@@ -20,8 +20,16 @@ export interface LoopRow {
   createdAt: Date | string;
   ackAt?: Date | string | null;
   relayedAt?: Date | string | null;
+  /** İletildiği kişi/kanal metni (rapor ve özette gösterilir). */
+  relayedTo?: string;
   escalated?: boolean;
   escalatedAt?: Date | string | null;
+  /** Son hatırlatmanın gönderildiği an (tekrar üretimi sınırlar). */
+  lastReminderAt?: Date | string | null;
+  reminderCount?: number;
+  /** Ayrıştırılmış eskalasyon hedefi (rol + kişi/iletişim). */
+  escalationRole?: string;
+  escalationContact?: string;
 }
 
 export interface LoopPolicy {
@@ -101,6 +109,48 @@ export function loopStatus(r: LoopRow, now = Date.now()): LoopStatus {
     return { state: "gecikmis", ageMinutes, dueInMinutes, severity: sev, policy, label: `gecikmiş (${ageMinutes} dk)`, remind: true };
   }
   return { state: "yeni", ageMinutes, dueInMinutes, severity: sev, policy, label: "yeni", remind: false };
+}
+
+/**
+ * Sunucu katmanının uygulayacağı eylem listesi (saf karar).
+ *
+ * `loopStatus` durumu söyler; burada "şimdi ne yapılmalı" sorusu yanıtlanır.
+ * Ayrı tutulmasının nedeni: DB'ye yazma ile kararın testte ayrı doğrulanabilmesi.
+ */
+export type LoopAction =
+  | { kind: "remind"; id: number; state: LoopState; severity: Severity }
+  | { kind: "escalate"; id: number; state: LoopState; severity: Severity; ageMinutes: number };
+
+export function planLoopAction(r: LoopRow, s: LoopStatus, now = Date.now()): LoopAction | null {
+  if (!s.remind) return null;
+  // Eskalasyon bir kez yapılır: kayıt varsa yalnız hatırlatma üretilir.
+  const alreadyEscalated = !!r.escalated || !!r.escalatedAt;
+  if (s.state === "eskalasyon-gerekli" && !alreadyEscalated) {
+    return { kind: "escalate", id: r.id, state: s.state, severity: s.severity, ageMinutes: s.ageMinutes };
+  }
+  if (shouldRemind(r, s, r.lastReminderAt, now)) {
+    return { kind: "remind", id: r.id, state: s.state, severity: s.severity };
+  }
+  return null;
+}
+
+/** Bir satırın "kapanış" sayılması için gereken kanıt var mı (ack + iletim). */
+export function closureComplete(r: LoopRow): boolean {
+  return !!r.ackAt && !!r.relayedAt;
+}
+
+/**
+ * Kapanış zinciri özeti: hasta güvenliği açısından "kim, ne zaman" sorusunun
+ * tek satırlık yanıtı. Rapor/denetim çıktısına gider; eksik adımlar açıkça
+ * yazılır (sessizce "tamam" denmez).
+ */
+export function closureSummary(r: LoopRow, s: LoopStatus): string {
+  const parts: string[] = [];
+  parts.push(r.ackAt ? `alındı: ${new Date(r.ackAt).toISOString()}` : "ALINMADI");
+  parts.push(r.relayedAt ? `iletildi: ${r.relayedTo || "kanal"} @ ${new Date(r.relayedAt).toISOString()}` : "iletim kanıtı YOK");
+  if (r.escalatedAt) parts.push(`eskalasyon: ${r.escalationRole || "rol?"}${r.escalationContact ? ` — ${r.escalationContact}` : ""} @ ${new Date(r.escalatedAt).toISOString()}`);
+  parts.push(`durum: ${s.state}`);
+  return `#${r.id} ${parts.join(" · ")}`;
 }
 
 /** Eskalasyon hedefi: birincil hekim dışında ikinci hekim/kurum. */

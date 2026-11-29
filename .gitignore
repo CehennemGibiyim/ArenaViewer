@@ -46,3 +46,6 @@ ai-worker/data/
 
 # Testlerin ürettiği geçici yardımcılar (mwl köprüsü testi)
 .mwl-fake-cfind.*
+
+# Yerel gömülü PostgreSQL verisi (scripts/local-postgres.mjs) — asla commit'lenmez
+.localdb/

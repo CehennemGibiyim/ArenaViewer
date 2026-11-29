@@ -57,6 +57,13 @@ jobs:
           AUTH_INTEGRATION_TEST: "1"
         run: npm run test:auth-integration
 
+      # Kapanış döngüsü: eskalasyon, hatırlatma, takip uyarıları ve kapanış
+      # kanıtı gerçek PostgreSQL üzerinde sınanır (mock yok).
+      - name: PostgreSQL kapanış döngüsü entegrasyon testi
+        env:
+          CLOSE_LOOP_INTEGRATION: "1"
+        run: npm run test:close-loop-integration
+
 
   # Pages yalnız main'e dağıtılır; PR'da aynı statik derleme dağıtımsız sınanır.
   pages-build:
