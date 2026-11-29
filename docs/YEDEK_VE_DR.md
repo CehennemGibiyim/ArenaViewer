@@ -160,7 +160,12 @@ AUDIT_ARCHIVE_BATCH=1000         # koşu başına en çok kayıt (üst sınır 5
   şifre çözme + içerik SHA-256 + satır zinciri doğrulaması). Doğrulama **ayrı uçtur**:
   duyarlı işlem kullanıcı parametresiyle seçilmez.
 - Panel: Yönetim → Denetim → "Şifreli arşiv ve saklama politikası" (koşu + doğrula).
-- **Zamanlanmış koşu depoda yok** (cron altyapısı yok): kurumun kendi cron/K8s CronJob
-  tanımından `POST /api/audit/archive` çağrılmalı.
+- **Zamanlanmış koşu:** makine ucu `POST /api/audit/archive/sweep` yalnızca
+  `Authorization: Bearer $CRON_SECRET` kabul eder (sabit zamanlı karşılaştırma; sır
+  tanımsızsa 503, yanlışsa 401). `npm run audit-archive` bir parti çalıştırır;
+  `npm run audit-archive -- --until-done` en çok 50 partiyle eski kayıtları bitirir.
+  Cron/K8s CronJob/Task Scheduler ortamında `CRON_SECRET` ve `APP_URL` verin.
+  Her başarılı çağrı `audit.archive_auto` olarak denetlenir. Elle yönetici koşusu
+  için `POST /api/audit/archive` kullanılmaya devam eder.
 - **Fiziksel silme:** arşiv kopyaladıktan sonra canlı tablodan silme DB tarafında
   (tablo partisyonu + bakım penceresi) yapılır; uygulama "sildim" demez.
