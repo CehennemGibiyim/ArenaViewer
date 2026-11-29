@@ -210,7 +210,10 @@ async function main() {
   const read = (p: string) => fs.readFileSync(path.join(root, p), "utf8");
   const route = read("src/app/api/admin/keyring/route.ts");
   assert.ok(route.includes('authorize(req, ["yonetici"])'), "rotasyon yalnız yönetici");
-  assert.ok(route.includes("planRotation") && route.includes("rotationProgress"), "plan/ilerleme kullanılır");
+  // Plan/ilerleme artık paylaşılan yürütücüde (keyRotationRun); panel onu çağırır.
+  const yurutucu = read("src/lib/server/keyRotationRun.ts");
+  assert.ok(yurutucu.includes("planRotation") && yurutucu.includes("rotationProgress"), "plan/ilerleme yürütücüde kullanılır");
+  assert.ok(route.includes("runKeyRotation("), "panel paylaşılan rotasyon yürütücüsünü çağırır");
   assert.ok(route.includes("security.key_rotate") && route.includes("security.key_generated") && route.includes("security.key_drop_old"), "tüm adımlar denetimde");
   assert.ok(route.includes("409"), "çözülemeyen kayıtta rotasyon reddedilir");
   assert.ok(route.includes("dataEncryptionKeys"), "operatöre ortam değeri verilir");

@@ -6,16 +6,11 @@ import { audit } from "@/lib/server/audit";
 import { authorize } from "@/lib/server/auth";
 import { decryptText, encryptText, encryptionKeyId, getKeyring, isEncrypted, keyringInfo, resetKeyring } from "@/lib/server/crypto";
 import {
-  appendKey,
-  describeRotation,
-  dropOldKeys,
-  generateKey,
-  planRotation,
-  rotationProgress,
-  validateKey,
-  verifyRoundtrip,
-  type RotationRow,
+  appendKey, describeRotation, dropOldKeys, generateKey, planRotation, validateKey,
 } from "@/lib/keyRotation";
+import {
+  collectRotationRows, currentKid, rotationScope, runKeyRotation, verifyNewKey,
+} from "@/lib/server/keyRotationRun";
 
 export const dynamic = "force-dynamic";
 
@@ -63,64 +58,33 @@ export async function POST(req: NextRequest) {
   }
 
   if (action === "rotate") {
+    // Yeni anahtar doğrulaması (gizli değer denetime yazılmaz).
+    let newKey: { kid: string; valid: boolean } | undefined;
     if (b.newKey) {
-      const v = validateKey(b.newKey);
+      const v = verifyNewKey(b.newKey);
       if (!v.ok) return NextResponse.json({ error: `Yeni anahtar geçersiz: ${v.error}` }, { status: 400 });
-      const rt = verifyRoundtrip(Buffer.from(b.newKey, "base64"), ["rotasyon-ornek-1", "Türkçe örnek", "12345"]);
-      if (!rt.ok) return NextResponse.json({ error: `Anahtar doğrulanamadı: ${rt.failures.join(", ")}` }, { status: 400 });
+      newKey = { kid: v.kid!, valid: true };
     }
-    const rows = await collectRows();
-    const plan = planRotation(rows, {
-      currentKid: getKeyring().current,
-      isEncrypted,
-      keyIdOf: encryptionKeyId,
-      decrypt: decryptText,
-    });
-    if (plan.unreadable.length) {
-      await audit(a.user, "security.rotation_blocked", "system", "", { unreadable: plan.unreadable.length });
+    // Yürütme tek yoldan: panel, zamanlanmış uç ve cron aynı fonksiyonu çağırır.
+    const run = await runKeyRotation({ limit: b.limit });
+    if (!run.ok) {
+      await audit(a.user, "security.rotation_blocked", "system", "", {
+        unreadable: run.blocked?.unreadable.length ?? 0,
+      });
       return NextResponse.json(
-        {
-          error: `Rotasyon durduruldu: ${plan.unreadable.length} kayıt çözülemiyor (önce anahtar halkasını düzeltin).`,
-          unreadable: plan.unreadable.slice(0, 20).map((u) => ({ target: u.row.target, id: u.row.id, field: u.row.field })),
-        },
+        { error: run.blocked?.reason ?? "Rotasyon durduruldu", unreadable: run.blocked?.unreadable ?? [] },
         { status: 409 },
       );
     }
-    const limit = Math.max(1, Math.min(500, b.limit ?? 200));
-    const batch = plan.pending.slice(0, limit);
-    let written = 0;
-    for (const row of batch) {
-      const plain = decryptText(row.value);
-      if (plain === "[çözülemedi]") continue;
-      const next = encryptText(plain);
-      if (row.target === "studies") {
-        await db
-          .update(studies)
-          .set(row.field === "patientName" ? { patientName: next } : { patientId: next })
-          .where(eq(studies.id, row.id));
-      } else if (row.target === "reports") {
-        await db
-          .update(reports)
-          .set(row.field === "clinicalInfo" ? { clinicalInfo: next } : { keyImageDataUrl: next })
-          .where(eq(reports.id, row.id));
-      }
-      written++;
-    }
-    const progress = rotationProgress(plan, written);
     await audit(a.user, "security.key_rotate", "system", "", {
-      planned: plan.pending.length,
-      written,
-      remaining: progress.remaining,
-      currentKid: getKeyring().current,
+      planned: run.pending, written: run.written, remaining: run.remaining, currentKid: currentKid(),
     });
-    // Halka değişmediyse (yeni anahtar .env'e eklenmediyse) uyarı ver.
-    const uyari =
-      progress.remaining === 0 && plan.pending.length > 0
-        ? "Rotasyon tamamlandı. Eski anahtarı DATA_ENCRYPTION_KEYS'ten çıkarmak için 'drop-old' çağırın."
-        : progress.remaining > 0
-          ? `${progress.remaining} kayıt kaldı; aynı çağrıyı tekrarlayın.`
-          : "Yeniden şifrelenecek kayıt yok.";
-    return NextResponse.json({ ok: true, written, ...progress, plan: describeRotation(plan), note: uyari });
+    return NextResponse.json({
+      ok: true, written: run.written, remaining: run.remaining, percent: run.percent,
+      safeToDropOldKeys: run.safeToDropOldKeys, plan: run.summary, note: run.note,
+      ...(newKey ? { newKey } : {}),
+      scope: rotationScope(),
+    });
   }
 
   if (action === "drop-old") {
@@ -130,7 +94,7 @@ export async function POST(req: NextRequest) {
     if (v.kid !== getKeyring().current) {
       return NextResponse.json({ error: `currentKey aktif anahtar değil (aktif: ${getKeyring().current})` }, { status: 400 });
     }
-    const rows = await collectRows();
+    const rows = await collectRotationRows();
     const plan = planRotation(rows, { currentKid: v.kid!, isEncrypted, keyIdOf: encryptionKeyId, decrypt: decryptText });
     if (plan.pending.length || plan.unreadable.length) {
       return NextResponse.json(
@@ -149,27 +113,15 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({ error: "Bulunamadı" }, { status: 404 });
 }
 
-async function collectRows(): Promise<RotationRow[]> {
-  const rows: RotationRow[] = [];
-  for (const s of await db.select({ id: studies.id, n: studies.patientName, p: studies.patientId }).from(studies)) {
-    rows.push({ target: "studies", id: s.id, field: "patientName", value: s.n });
-    rows.push({ target: "studies", id: s.id, field: "patientId", value: s.p });
-  }
-  for (const r of await db.select({ id: reports.id, k: reports.keyImageDataUrl, c: reports.clinicalInfo }).from(reports)) {
-    rows.push({ target: "reports", id: r.id, field: "keyImageDataUrl", value: r.k });
-    rows.push({ target: "reports", id: r.id, field: "clinicalInfo", value: r.c });
-  }
-  return rows;
-}
-
 async function buildStatus() {
   // Ayar kaydındaki şifreli değerler de halkaya bağlı; halka bilgisi yeterli.
   resetKeyring();
   const info = keyringInfo();
-  const rows = await collectRows();
+  const rows = await collectRotationRows();
   const plan = planRotation(rows, { currentKid: info.current, isEncrypted, keyIdOf: encryptionKeyId, decrypt: decryptText });
   return {
     ...info,
+    scope: rotationScope(),
     rotation: {
       summary: describeRotation(plan),
       pending: plan.pending.length,

@@ -69,6 +69,11 @@ jobs:
           ADDENDUM_INTEGRATION: "1"
         run: npm run test:addendum-integration
 
+      - name: PostgreSQL anahtar rotasyonu entegrasyon testi
+        env:
+          KEYROT_INTEGRATION: "1"
+        run: npm run test:key-rotate
+
 
   # Pages yalnız main'e dağıtılır; PR'da aynı statik derleme dağıtımsız sınanır.
   pages-build:
