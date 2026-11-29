@@ -6,6 +6,7 @@ import { users } from "@/db/schema";
 import type { Role, UserInfo } from "@/lib/types";
 import { sessionFromRequest } from "./session";
 import { checkSession } from "./sessionStore";
+import { dbDownRecently, markDbDown } from "./dbGuard";
 
 /**
  * KİMLİK DOĞRULAMA KATMANI.
@@ -42,19 +43,27 @@ let ensured = false;
 /** Operatör profili satırını (id=1) garanti eder; atama gibi yabancı anahtarlar buna bağlıdır. */
 async function ensureOperator(): Promise<void> {
   if (ensured) return;
-  await db
-    .insert(users)
-    .values({
-      id: OPERATOR_ID,
-      username: FALLBACK.username,
-      passwordHash: "-", // parolasız demo satırı
-      fullName: FALLBACK.fullName,
-      title: FALLBACK.title,
-      regNo: FALLBACK.regNo,
-      role: "yonetici",
-    })
-    .onConflictDoNothing();
-  ensured = true;
+  // Veritabanı erişilemezse buraya hiç girmeyiz: hata sayfayı düşürmesin,
+  // çağıran demo profiliyle (FALLBACK) devam eder. `ensured` yalnız gerçek
+  // yazma başarılı olduğunda işaretlenir; DB gelince yeniden denenir.
+  if (dbDownRecently()) return;
+  try {
+    await db
+      .insert(users)
+      .values({
+        id: OPERATOR_ID,
+        username: FALLBACK.username,
+        passwordHash: "-", // parolasız demo satırı
+        fullName: FALLBACK.fullName,
+        title: FALLBACK.title,
+        regNo: FALLBACK.regNo,
+        role: "yonetici",
+      })
+      .onConflictDoNothing();
+    ensured = true;
+  } catch (e) {
+    markDbDown(e);
+  }
 }
 
 function toUserInfo(r: {
@@ -71,6 +80,8 @@ function toUserInfo(r: {
 /** Etkin kullanıcıyı id ile okur; yok/pasifse null. */
 export async function getUserById(id: number | null): Promise<UserInfo | null> {
   if (!id) return null;
+  // Veritabanı yeni hata verdiyse denemeden dön (sayfa asılı kalmasın).
+  if (dbDownRecently()) return null;
   try {
     const r = (
       await db
@@ -80,7 +91,8 @@ export async function getUserById(id: number | null): Promise<UserInfo | null> {
         .limit(1)
     )[0];
     return r && r.active ? toUserInfo(r) : null;
-  } catch {
+  } catch (e) {
+    markDbDown(e);
     return null;
   }
 }
@@ -91,15 +103,20 @@ export async function getUserById(id: number | null): Promise<UserInfo | null> {
  *  - oturum yoksa: `hesap` modunda null (kapı 401 verir), demo modunda operatör profili.
  */
 export async function getCurrentUser(sessionUid?: number | null): Promise<UserInfo | null> {
-  if (sessionUid != null) return getUserById(sessionUid);
+  if (sessionUid != null) {
+    // Veritabanı yeni hata verdiyse hiç denemeden dön (sayfa asılı kalmasın).
+    if (dbDownRecently()) return null;
+    return getUserById(sessionUid);
+  }
   if (authRequired()) {
     // Hesap modunda oturumsuz istek kabul edilmez.
     return null;
   }
   try {
     await ensureOperator();
-    return await getUserById(OPERATOR_ID);
-  } catch {
+    return (await getUserById(OPERATOR_ID)) ?? FALLBACK;
+  } catch (e) {
+    markDbDown(e);
     return FALLBACK;
   }
 }

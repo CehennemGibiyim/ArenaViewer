@@ -3,6 +3,7 @@ import { and, asc, desc, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { loginAttempts, userSessions, users } from "@/db/schema";
 import { describeClient, lockPolicyFromEnv, lockState, type AttemptRow } from "@/lib/sessionPolicy";
+import { dbDownRecently, markDbDown } from "./dbGuard";
 
 /**
  * SUNUCU TARAFLI OTURUM KAYDI.
@@ -26,10 +27,14 @@ let tableReady: boolean | null = null;
 /** user_sessions tablosu var mı? (yalnız bir kez sorulur) */
 export async function sessionsSupported(): Promise<boolean> {
   if (tableReady !== null) return tableReady;
+  // DB yeni hata verdiyse tabloyu yok say: oturum kaydı kapalı yola düşer,
+  // sayfa asılı kalmaz (yükseltme sırasında kimse kilitlenmez).
+  if (dbDownRecently()) return false;
   try {
     await db.execute(sql`select 1 from user_sessions limit 1`);
     tableReady = true;
-  } catch {
+  } catch (e) {
+    markDbDown(e);
     tableReady = false;
   }
   return tableReady;
@@ -75,13 +80,21 @@ export interface SessionCheck {
 /** Çerezdeki sid'i doğrular; her kullanımda son görülme zamanını tazeler. */
 export async function checkSession(sid: string | undefined | null, userId: number | null): Promise<SessionCheck> {
   if (!sid || !(await sessionsSupported())) return { ok: true }; // kayıt yok → eski davranış
-  const row = (
-    await db
+  let rows;
+  try {
+    rows = await db
       .select({ id: userSessions.id, userId: userSessions.userId, expiresAt: userSessions.expiresAt, revokedAt: userSessions.revokedAt })
       .from(userSessions)
       .where(eq(userSessions.idHash, sha256(sid)))
-      .limit(1)
-  )[0];
+      .limit(1);
+  } catch (e) {
+    // DB erişilemezse oturum kaydı denetlenemez: çerezle gelen geçerli
+    // imzalı oturum kabul edilir (eski davranış). Aksi halde DB kesintisinde
+    // herkes dışarıda kalırdı.
+    markDbDown(e);
+    return { ok: true };
+  }
+  const row = rows[0];
   if (!row) return { ok: false, reason: "yok" };
   if (row.revokedAt) return { ok: false, reason: "iptal" };
   if (row.expiresAt.getTime() <= Date.now()) return { ok: false, reason: "suresi-dolmus" };

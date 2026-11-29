@@ -42,6 +42,9 @@ ok(sw.includes("c.add(BASE + p).catch") || sw.includes("catch(() => undefined)")
 const off = read("public/offline.html");
 ok(off.includes("Çevrimdışı") && off.includes("/giris"), "çevrimdışı sayfası Türkçe ve yeniden deneme bağlantısı içeriyor");
 ok(!off.includes("fetch(") && !off.includes("/api/"), "çevrimdışı sayfa hasta verisi istemiyor");
+// GitHub Pages'te site /<repo>/ altında: kök mutlak "/giris" orada 404 verir,
+// yani çevrimdışı sayfadaki «Tekrar dene» bağlantısı ölü olurdu.
+ok(off.includes("data-retry-link") && off.includes("data-base-path"), "çevrimdışı «Tekrar dene» bağlantısı basePath ile çözülüyor");
 
 // ── kayıt ve meta ──
 const reg = read("src/components/ServiceWorkerRegister.tsx");

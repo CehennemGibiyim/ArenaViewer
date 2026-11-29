@@ -17,7 +17,22 @@
   <div class="card">
     <h1>Bağlantı yok</h1>
     <p>AtikViewer şu anda çevrimdışı. Görüntü ve rapor verileri istek üzerine sunucudan gelir.</p>
-    <p><a href="/giris" style="color:#22d3ee">Tekrar dene</a></p>
+    <!-- GitHub Pages'te site /<repo>/ altında yayımlanır: kök mutlak "/giris"
+         404 verir. Hizmet işçisi bu boş bağlantıyı kapsama göre çözer
+         (public/sw.js → bağlantıları çevrimdışı önbelleğe alırken basePath ekler). -->
+    <p><a href="/giris" data-retry-link style="color:#22d3ee">Tekrar dene</a></p>
+    <script>
+      // basePath: <base> yoksa hizmet işçisi kapsamından türetilir.
+      (function () {
+        var base = document.documentElement.getAttribute("data-base-path") || "";
+        if (!base) {
+          var m = location.pathname.match(/^(\/[^/]+)\/offline\.html$/);
+          base = m ? m[1] : "";
+        }
+        var a = document.querySelector("[data-retry-link]");
+        if (a && base && !a.getAttribute("href").startsWith(base + "/")) a.setAttribute("href", base + "/giris");
+      })();
+    </script>
     <p class="warn">Çevrimdışıyken hasta verisi gösterilmez; son görülen veri yenileme amacıyla tutulmaz.</p>
   </div>
 </body>
