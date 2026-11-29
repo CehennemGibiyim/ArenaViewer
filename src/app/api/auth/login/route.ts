@@ -9,6 +9,7 @@ import { lockMessage, sessionTtlMs } from "@/lib/sessionPolicy";
 import { createSession, loginLocked, recordAttempt } from "@/lib/server/sessionStore";
 import { ldapAuthenticate, type LdapOutcome } from "@/lib/server/ldapAuth";
 import { ldapConfig } from "@/lib/server/ldap";
+import { MemoryRateStore, resetRateSubject, type RateStore } from "@/lib/webSecurity";
 
 /** İstemci IP'si: ters vekil başlıkları (TRUST_PROXY=1) veya soket adresi. */
 function clientIp(req: NextRequest): string {
@@ -163,6 +164,21 @@ export async function POST(req: NextRequest) {
     if (authRequired()) {
       return NextResponse.json({ error: "Oturum imzalama anahtarı (SESSION_SECRET/DATA_ENCRYPTION_KEY) tanımsız" }, { status: 503 });
     }
+  }
+  // Başarılı giriş → bu istemcinin `auth` sayacı sıfırlanır (ikinci şans).
+  // Başarısız denemeler kotayı yakmaya devam eder; kaba kuvvet koruması sürer.
+  // Proxy sayacı süreç belleğinde ya da paylaşılan Redis deposunda tutar; ikisi
+  // de `globalThis` üzerinden görünür (proxy ile AYNI kaynak).
+  try {
+    const g = globalThis as unknown as { __avRate?: RateStore; __avRateStore?: RateStore };
+    if (g.__avRate || g.__avRateStore) {
+      await resetRateSubject("auth", req.headers, {
+        memory: g.__avRate ?? new MemoryRateStore(),
+        shared: g.__avRateStore,
+      });
+    }
+  } catch {
+    /* sayaç sıfırlanamadıysa giriş engellenmez */
   }
   if (accessEnabled()) {
     res.cookies.set(ACCESS_COOKIE, (b?.token ?? "").trim(), {
