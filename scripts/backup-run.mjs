@@ -51,7 +51,7 @@ function postgresEnv(connectionString) {
 }
 
 async function main() {
-  const [{ db }, { storedFiles }, { fileStorage, loadStorageFromSettings }, { decryptBuffer }, { createManifest, stringifyManifest }, { APP_VERSION }, { audit }, { backupEncryptionKey, encryptBackup }] = await Promise.all([
+  const [{ db }, { storedFiles }, { fileStorage, loadStorageFromSettings }, { decryptBuffer }, { createManifest, stringifyManifest }, { APP_VERSION }, { audit }, { backupEncryptionKey, encryptBackup }, { backupObjectLockOptions }] = await Promise.all([
     import("../src/db/index.ts"),
     import("../src/db/schema.ts"),
     import("../src/lib/server/storage.ts"),
@@ -60,9 +60,11 @@ async function main() {
     import("../src/lib/version.ts"),
     import("../src/lib/server/audit.ts"),
     import("../src/lib/server/backupCrypto.ts"),
+    import("../src/lib/server/backupPolicy.ts"),
   ]);
   const key = backupEncryptionKey();
   const storage = (await loadStorageFromSettings()) ?? fileStorage();
+  const objectLock = backupObjectLockOptions(storage.kind);
   const work = await mkdtemp(path.join(os.tmpdir(), "av-backup-"));
   try {
     await chmod(work, 0o700);
@@ -108,22 +110,27 @@ async function main() {
       createdAt: now.toISOString(),
       appVersion: APP_VERSION,
       storage: storage.describe(),
+      objectLock: objectLock ? { mode: objectLock.mode, retainUntil: objectLock.retainUntil.toISOString() } : null,
       database: { format: "pg_dump-custom", sha256: dumpSha256, bytes: dumpInfo.size, tocVerified: true },
       files: JSON.parse(stringifyManifest(fileManifest)),
     };
     const manifestCipher = encryptBackup(Buffer.from(JSON.stringify(bundle), "utf8"), key);
     const prefix = `backups/${stamp}`;
     // Dump first, manifest last: manifest presence marks a complete run.
-    await storage.put(`${prefix}/database-${runId}.dump.avbkp`, dumpCipher);
-    await storage.put(`${prefix}/manifest-${runId}.json.avbkp`, manifestCipher);
+    const putOptions = objectLock ? { objectLock } : undefined;
+    await storage.put(`${prefix}/database-${runId}.dump.avbkp`, dumpCipher, putOptions);
+    await storage.put(`${prefix}/manifest-${runId}.json.avbkp`, manifestCipher, putOptions);
     await audit(null, "backup.scheduled", "storage", runId, {
       databaseBytes: dumpInfo.size,
       files: fileManifest.entries.length,
       storage: storage.kind,
+      objectLock: objectLock ? { mode: objectLock.mode, retainUntil: objectLock.retainUntil.toISOString() } : null,
       manifestKey: `${prefix}/manifest-${runId}.json.avbkp`,
     });
     console.log(`Yedek tamamlandı: ${runId}; DB ${dumpInfo.size} bayt, ${fileManifest.entries.length} dosya; depo=${storage.kind}.`);
     console.log("Yedek ve manifest AES-256-GCM ile şifrelendi; anahtar içerikte veya çıktıda yok.");
+    if (objectLock) console.log(`S3 Object Lock: ${objectLock.mode}, saklama sonu ${objectLock.retainUntil.toISOString()}.`);
+    else console.warn("UYARI: bu FS yedeğine WORM/Object Lock uygulanmadı; offsite ve değiştirilemez kopya kurum tarafından sağlanmalı.");
   } finally {
     // Private temporary directory; removal is best-effort and is not claimed as
     // forensic secure erase on SSD/COW filesystems.
