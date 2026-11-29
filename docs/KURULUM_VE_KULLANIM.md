@@ -222,10 +222,24 @@ INSTANCE_COUNT=3   # yalnızca Redis YOKKEN uyarı üretmek için kullanılır
   Kendi istemcinizi bağlamak için `installRateStore` yerine `globalThis.__avRateStore = new RedisRateStore(ioredisClient)`
   yeterlidir (`RedisLike`: `eval` + `ping`).
 
-## 5c. Zamanlanmış anahtar rotasyonu
+## 5c. Günlük seviyesi ve zamanlanmış anahtar rotasyonu
 
-Yeni anahtar `DATA_ENCRYPTION_KEYS`'e eklendikten sonra kalan kayıtlar gruplar
-hâlinde taşınır; panelde düğmeye basmak zorunlu değildir:
+**Günlük (G6).** Günlük hacmi ve biçimi ortamdan ayarlanır:
+
+```bash
+LOG_LEVEL=bilgi     # hareketli|debug|bilgi|uyari|hata|sessiz
+LOG_FORMAT=json     # metin (varsayılan) | json → her satır tek JSON nesnesi
+```
+
+- `hata`/`uyari` **stderr**'e, diğerleri **stdout**'a yazılır (journald/Docker ayrımı).
+- Tanınmayan `LOG_LEVEL` sessizce yutulmaz: `bilgi`'ye düşer ve Yönetim → Sağlık
+  ekranında uyarı olarak listelenir.
+- Mesajlardaki kontrol karakterleri ve satır sonları temizlenir (günlük enjeksiyonu);
+  çok uzun mesaj kırpılır. **Hasta verisi günlüğe yazılmaz** — denetim izi
+  (`audit_logs`) ve SIEM akışı ayrı ve şifreli yoldadır.
+
+**Anahtar rotasyonu (G5).** Yeni anahtar `DATA_ENCRYPTION_KEYS`'e eklendikten sonra
+kalan kayıtlar gruplar hâlinde taşınır; panelde düğmeye basmak zorunlu değildir:
 
 ```bash
 # cron / systemd timer / Windows Görev Zamanlayıcı (haftalık önerilir)
@@ -233,7 +247,7 @@ node scripts/key-rotate.mjs --until-done             # CRON_SECRET + APP_URL
 node scripts/key-rotate.mjs --until-done --direct    # DATABASE_URL (aynı sunucu)
 ```
 
-- Kapsam tüm şifreli alanlar: `studies.patientName/patientId`,
+- Kapsam **tüm** şifreli alanlar: `studies.patientName/patientId`,
   `reports.clinicalInfo/keyImageDataUrl`, `app_settings.value`.
 - Çözülemeyen tek bir kayıt varsa rotasyon **DURUR** (anahtar kaybı sinyali) ve
   betik 1 ile çıkar; yarım kalan rotasyon veri kaybına yol açmaz, çünkü her kayıt

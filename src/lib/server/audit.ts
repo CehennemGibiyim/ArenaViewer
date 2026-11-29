@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import dgram from "node:dgram";
 import { cefLine } from "@/lib/server/cef";
+import { log } from "@/lib/server/log";
 
 export { cefLine };
 import { asc, desc, sql } from "drizzle-orm";
@@ -72,7 +73,7 @@ export async function audit(
       try {
         await enqueueDelivery(tx, inserted[0].id, cefLine({ ts, username, action, entityType, entityId: String(entityId), details: detailsStr }));
       } catch (e) {
-        console.error("denetim kuyruğa yazılamadı:", e instanceof Error ? e.message : e);
+        log().error("audit", "denetim kuyruğa yazılamadı", { error: e instanceof Error ? e.message : String(e) });
       }
     }
   });
@@ -96,7 +97,7 @@ export async function forwardAudit(row: { ts: Date | string; username: string; a
       udpClient!.send(payload, port, host, () => resolve());
     });
   } catch (e) {
-    console.error("denetim dışa aktarımı başarısız:", e instanceof Error ? e.message : e);
+    log().error("audit", "denetim dışa aktarımı başarısız", { error: e instanceof Error ? e.message : String(e) });
   }
 }
 

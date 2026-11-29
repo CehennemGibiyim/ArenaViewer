@@ -9,6 +9,7 @@ export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   const { installRateStore } = await import("./lib/rateStoreRuntime");
   const result = installRateStore();
-  if (result.warning) console.warn(`[rate-store] ${result.warning}`);
-  console.log(`[rate-store] ${result.kind}: ${result.detail}`);
+  const { log } = await import("./lib/server/log");
+  if (result.warning) log().warn("rate-store", result.warning);
+  log().info("rate-store", `${result.kind}: ${result.detail}`);
 }

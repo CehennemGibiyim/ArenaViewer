@@ -766,7 +766,7 @@ export async function loadMedicalFiles(
       );
     } catch (e) {
       assertNotAborted(signal);
-      console.warn("Dosya okuma hatası:", file.name, e);
+      console.warn("Dosya okuma hatası:", file.name, e instanceof Error ? e.message : e);
       unreadable++;
     }
   }

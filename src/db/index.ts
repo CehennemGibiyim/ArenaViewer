@@ -1,5 +1,6 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { log } from "@/lib/server/log";
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -52,7 +53,7 @@ export const pool =
 // Havuz düzeyindeki beklenmeyen hatalar süreci düşürmesin (boşta bağlantı kopması).
 export const dbPoolErrorHandlerInstalled = (() => {
   pool.on("error", (e) => {
-    console.error("[db] havuz hatası:", e instanceof Error ? e.message : e);
+    log().error("db", "havuz hatası", { error: e instanceof Error ? e.message : String(e) });
   });
   return true;
 })();
