@@ -82,12 +82,12 @@ async function main() {
 
   // ── 4) S3 istemcisi: sahte uç noktaya karşı ────────────────────────────
   const store = new Map<string, Buffer>();
-  const calls: { method: string; url: string; auth: string }[] = [];
+  const calls: { method: string; url: string; auth: string; objectLockMode: string | null; retainUntil: string | null }[] = [];
   const fakeFetch = (async (input: string | URL | Request, init: RequestInit = {}) => {
     const u = String(input);
     const method = (init.method ?? "GET").toUpperCase();
     const headers = new Headers(init.headers);
-    calls.push({ method, url: u, auth: headers.get("authorization") ?? "" });
+    calls.push({ method, url: u, auth: headers.get("authorization") ?? "", objectLockMode: headers.get("x-amz-object-lock-mode"), retainUntil: headers.get("x-amz-object-lock-retain-until-date") });
     const key = decodeURIComponent(new URL(u).pathname.replace(/^\/klinik\//, ""));
     if (method === "PUT") {
       store.set(key, Buffer.from(init.body as Uint8Array));
@@ -123,10 +123,15 @@ async function main() {
   assert.equal(calls[0].method, "PUT", "PUT gönderildi");
   assert.equal(calls[0].url, "http://minio.local:9000/klinik/dicom/7/a.bin", "yol tarzı adresleme");
   assert.match(calls[0].auth, /^AWS4-HMAC-SHA256 Credential=minio\//, "istek imzalanır");
+  const retainUntil = new Date(Date.now() + 30 * 86_400_000);
+  await s3.put("backups/sample.dump.avbkp", Buffer.from("cipher"), { objectLock: { mode: "COMPLIANCE", retainUntil } });
+  assert.equal(calls[1].objectLockMode, "COMPLIANCE", "Object Lock mode SigV4 başlığıyla gönderilir");
+  assert.equal(calls[1].retainUntil, retainUntil.toISOString().replace(/\.\d{3}Z$/, "Z"), "Object Lock saklama tarihi gönderilir");
+  await assert.rejects(() => s3.put("backups/invalid", Buffer.from("x"), { objectLock: { mode: "GOVERNANCE", retainUntil: new Date(0) } }), /gelecekte/, "geçmiş saklama tarihi reddedilir");
   assert.deepEqual(await s3.get("dicom/7/a.bin"), Buffer.from("ABC"), "PUT edilen nesne okunur");
   assert.equal(await s3.get("dicom/7/yok.bin"), null, "olmayan nesne null");
   const list = await s3.list("dicom/");
-  assert.deepEqual(list, [{ key: "dicom/7/a.bin", size: 3 }], "liste doğru");
+  assert.deepEqual(list, [{ key: "dicom/7/a.bin", size: 3 }, { key: "backups/sample.dump.avbkp", size: 6 }], "liste doğru (kilitli yedek dahil)");
   await s3.delete("dicom/7/a.bin");
   assert.equal(await s3.get("dicom/7/a.bin"), null, "silme sonrası yok");
   await s3.delete("dicom/7/a.bin"); // yoksa sessiz
@@ -243,6 +248,7 @@ async function main() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "av-store-"));
   try {
     const fsStore = new FsStorage(dir);
+    await assert.rejects(() => fsStore.put("backups/test", Buffer.from("x"), { objectLock: { mode: "COMPLIANCE", retainUntil: new Date(Date.now() + 60_000) } }), /WORM için S3 Object Lock/, "filesystem WORM'u sessizce taklit etmez");
     await fsStore.put("dicom/1/a.bin", Buffer.from("AAA"));
     await fsStore.put("dicom/1/b.bin", Buffer.from("BB"));
     assert.deepEqual(await fsStore.get("dicom/1/a.bin"), Buffer.from("AAA"), "disk adaptörü okur");

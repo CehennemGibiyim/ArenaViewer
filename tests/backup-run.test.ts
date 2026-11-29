@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { backupEncryptionKey, decryptBackup, encryptBackup } from "../src/lib/server/backupCrypto";
+import { backupObjectLockOptions } from "../src/lib/server/backupPolicy";
 
 const key = Buffer.alloc(32, 0x42);
 const plaintext = Buffer.from("PostgreSQL dump fixture — değil gerçek hasta verisi.", "utf8");
@@ -17,9 +18,18 @@ assert.throws(() => encryptBackup(plaintext, Buffer.alloc(31)), /32 bayt/);
 assert.throws(() => backupEncryptionKey({}), /BACKUP_ENCRYPTION_KEY/);
 assert.throws(() => backupEncryptionKey({ BACKUP_ENCRYPTION_KEY: Buffer.alloc(31).toString("base64") }), /32 bayt/);
 assert.deepEqual(backupEncryptionKey({ BACKUP_ENCRYPTION_KEY: key.toString("base64") }), key);
+const now = new Date("2026-11-29T12:00:00.000Z");
+assert.deepEqual(backupObjectLockOptions("s3", { S3_BACKUP_OBJECT_LOCK_DAYS: "30", S3_BACKUP_OBJECT_LOCK_MODE: "COMPLIANCE" }, now), {
+  mode: "COMPLIANCE", retainUntil: new Date("2026-12-29T12:00:00.000Z"),
+});
+assert.throws(() => backupObjectLockOptions("s3", {}, now), /S3_BACKUP_OBJECT_LOCK_DAYS/);
+assert.throws(() => backupObjectLockOptions("s3", { S3_BACKUP_OBJECT_LOCK_DAYS: "0", S3_BACKUP_OBJECT_LOCK_MODE: "GOVERNANCE" }, now), /1..36500/);
+assert.equal(backupObjectLockOptions("fs", {}, now), undefined);
+assert.throws(() => backupObjectLockOptions("fs", { BACKUP_REQUIRE_OBJECT_LOCK: "1" }, now), /FsStorage/);
 
 const read = (p: string) => readFileSync(resolve(p), "utf8");
 const script = read("scripts/backup-run.mjs");
+const policy = read("src/lib/server/backupPolicy.ts");
 const decryptScript = read("scripts/backup-decrypt.mjs");
 const pkg = JSON.parse(read("package.json")) as { scripts: Record<string, string> };
 const docs = read("docs/YEDEK_VE_DR.md");
@@ -28,6 +38,10 @@ assert.match(script, /pg_restore/);
 assert.match(script, /BACKUP_MAX_BYTES/);
 assert.match(script, /O_NOFOLLOW/);
 assert.match(script, /dumpHandle\.stat\(\)/);
+assert.match(policy, /S3_BACKUP_OBJECT_LOCK_DAYS/);
+assert.match(policy, /S3_BACKUP_OBJECT_LOCK_MODE/);
+assert.match(policy, /BACKUP_REQUIRE_OBJECT_LOCK/);
+assert.match(script, /backupObjectLockOptions\(storage\.kind\)/);
 assert.match(script, /encryptBackup/);
 assert.match(script, /backup\.scheduled/);
 assert.match(script, /manifest-\$\{runId\}/);

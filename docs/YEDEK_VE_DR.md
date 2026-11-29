@@ -66,10 +66,16 @@ artırılabilir. Geçici açık döküm yalnızca izinleri `0700/0600` olan dizi
 ve işlem sonunda kaldırılır (SSD/COW üzerinde adli güvenli silme garantisi verilmez).
 
 Saklama: en az 7 günlük, tercihen 30 günlük döngü ve **haftalık offsite** kopya
-(3-2-1 kuralı). Yedek nesnelerini WORM yapmak için S3 bucket'ı oluştururken
-**Versioning + Object Lock** etkinleştirin ve uygun governance/compliance retention
-varsayılanını bucket üzerinde ayarlayın. Kod `DeleteObject`/Object Lock yönetmez;
-retention ayarı ve ayrı hesap/kasa yönetişimi kurum sorumluluğundadır.
+(3-2-1 kuralı). S3 yedekleri için bucket'ı oluştururken **Versioning + Object Lock**
+etkinleştirin; ayrıca `S3_BACKUP_OBJECT_LOCK_DAYS` (1..36500) ve
+`S3_BACKUP_OBJECT_LOCK_MODE` (`GOVERNANCE` veya `COMPLIANCE`) ayarlayın. `backup:run`
+iki `backups/` nesnesine imzalı PUT isteğinde object-lock mode ve retain-until
+başlıkları gönderir. Bucket Object Lock desteklemiyorsa veya IAM rolünde
+`s3:PutObjectRetention` izni yoksa koşu hata verir; kilit sessizce atlanmaz.
+`COMPLIANCE` süresince nesne hiçbir hesapça silinemez; modu/süreyi kurumun mevzuat
+ve yasal saklama politikasıyla belirleyin. `FsStorage` WORM değildir; gerekirse
+`BACKUP_REQUIRE_OBJECT_LOCK=1` ile yerel disk koşusunu reddedin. Ayrı hesap/kasa ve
+3-2-1 kopya yönetişimi kurum sorumluluğundadır.
 
 ## 3. Görüntü dosyaları ve manifest
 

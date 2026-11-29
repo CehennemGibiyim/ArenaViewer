@@ -32,10 +32,15 @@ export interface StoredObject {
   size: number;
 }
 
+export interface PutOptions {
+  /** S3 Object Lock; filesystem adapter refuses this instead of silently ignoring it. */
+  objectLock?: { mode: "GOVERNANCE" | "COMPLIANCE"; retainUntil: Date };
+}
+
 export interface StorageAdapter {
   readonly kind: "fs" | "s3";
-  /** Nesne yazar (üzerine yazar). */
-  put(key: string, body: Buffer): Promise<void>;
+  /** Nesne yazar (üzerine yazar); Object Lock yalnız S3 üzerinde desteklenir. */
+  put(key: string, body: Buffer, options?: PutOptions): Promise<void>;
   /** Nesneyi okur; yoksa `null`. */
   get(key: string): Promise<Buffer | null>;
   /** Nesne siler; yoksa sessizce geçer. */
@@ -171,9 +176,19 @@ export class S3Storage implements StorageAdapter {
     return f(url.toString(), { method, headers, body: method === "GET" || method === "HEAD" ? undefined : new Uint8Array(body) });
   }
 
-  async put(key: string, body: Buffer): Promise<void> {
+  async put(key: string, body: Buffer, options: PutOptions = {}): Promise<void> {
     const url = this.url(safeKey(key));
-    const res = await this.request("PUT", url, body, { "content-type": "application/octet-stream" });
+    const headers: Record<string, string> = { "content-type": "application/octet-stream" };
+    if (options.objectLock) {
+      const { mode, retainUntil } = options.objectLock;
+      if (mode !== "GOVERNANCE" && mode !== "COMPLIANCE") throw new Error("S3 Object Lock mode geçersiz.");
+      if (!(retainUntil instanceof Date) || !Number.isFinite(retainUntil.getTime()) || retainUntil.getTime() <= Date.now()) {
+        throw new Error("S3 Object Lock retainUntil gelecekte geçerli bir tarih olmalı.");
+      }
+      headers["x-amz-object-lock-mode"] = mode;
+      headers["x-amz-object-lock-retain-until-date"] = `${retainUntil.toISOString().slice(0, 19)}Z`;
+    }
+    const res = await this.request("PUT", url, body, headers);
     if (!res.ok) throw new Error(`S3 PUT ${res.status}: ${(await res.text()).slice(0, 200)}`);
   }
 
@@ -441,7 +456,8 @@ export class FsStorage implements StorageAdapter {
     return `${this.root.replace(/[\\/]+$/, "")}/${safeKey(key)}`;
   }
 
-  async put(key: string, body: Buffer): Promise<void> {
+  async put(key: string, body: Buffer, options: PutOptions = {}): Promise<void> {
+    if (options.objectLock) throw new Error("FsStorage değiştirilemez Object Lock sağlayamaz; WORM için S3 Object Lock bucket kullanın.");
     const full = this.full(key);
     fs.mkdirSync(path.dirname(full), { recursive: true });
     // Atomik yazma: yarım dosya asla görünmesin (DR sırasında yarıda kalma).
