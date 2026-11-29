@@ -6,6 +6,7 @@ import { APP_VERSION } from "@/lib/version";
 import { evaluateEnv, parsePrometheus, summarizeChecks, type EnvSnapshot } from "@/lib/adminHealth";
 import { rateStorePlan } from "@/lib/webSecurity";
 import { describeRetention, retentionConfig } from "@/lib/auditArchivePlan";
+import { ldapConfig } from "@/lib/server/ldap";
 
 export const dynamic = "force-dynamic";
 
@@ -53,6 +54,15 @@ export async function GET(req: NextRequest) {
     ingestApiKey: !!process.env.INGEST_API_KEY,
     hisApiKey: !!process.env.HIS_API_KEY,
     requireTotpRoles: process.env.REQUIRE_TOTP_FOR_ROLES ?? "yonetici",
+    ldap: (() => {
+      const c = ldapConfig();
+      return {
+        enabled: !!c,
+        mode: (c ? (c.bindDn ? "arama" : "sablon") : "yok") as "arama" | "sablon" | "yok",
+        tls: !!c && c.url.toLowerCase().startsWith("ldaps://"),
+        autoProvision: !!c?.autoProvision,
+      };
+    })(),
   };
 
   // Hız sınırı deposu: çok örnekli kurulumda bellek deposu sessiz seyreltme

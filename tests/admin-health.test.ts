@@ -51,6 +51,22 @@ const dump = JSON.stringify(good) + JSON.stringify(bad);
 ok(!/sk-|password|secret|BEGIN PRIVATE/.test(dump), "rapor metinlerinde sır örneği yok");
 ok(dump.includes("HSTS"), "HSTS bilgisi gösterilir (sır değil; max-age genel yapılandırmadır)");
 
+// ── 1b. Kurumsal dizin (LDAP/AD) denetimi ──
+// LDAP tanımlı değilse satır yok (mevcut kurulumların kural sayısı değişmez).
+ok(evaluateEnv(base).every((c) => c.id !== "ldap"), "LDAP kapalıyken satır eklenmez");
+const ldapSecure = evaluateEnv({ ...base, ldap: { enabled: true, mode: "arama", tls: true, autoProvision: false } });
+const ldapRow = ldapSecure.find((c) => c.id === "ldap");
+ok(!!ldapRow, "LDAP açıkken sağlık satırı görünür");
+ok(ldapRow?.level === "ok", `ldaps:// → ok (${String(ldapRow?.level)})`);
+ok(!!ldapRow?.value.includes("arama"), "arama modu değerde yazılı");
+ok(!!ldapRow?.value.includes("yalnız tanımlı"), "otomatik hesap kapalıyken açıkça belirtilir");
+// Şifresiz ldap:// üretimde KRİTİK: parola ağda açık gider.
+const ldapPlain = evaluateEnv({ ...base, ldap: { enabled: true, mode: "sablon", tls: false, autoProvision: true } });
+ok(ldapPlain.find((c) => c.id === "ldap")?.level === "kritik", "üretimde ldap:// → kritik");
+ok(evaluateEnv({ ...base, nodeEnv: "development", ldap: { enabled: true, mode: "sablon", tls: false, autoProvision: true } })
+  .find((c) => c.id === "ldap")?.level === "uyari", "geliştirmede ldap:// → uyarı");
+ok(!!ldapRow && ldapRow.doc === "docs/LDAP.md", "satır LDAP kılavuzuna yönlendirir");
+
 // ── 2. Prometheus ayrıştırıcı ──
 const text = [
   "# HELP atik_db_up Veritabanı bağlantısı 1/0",

@@ -5,6 +5,7 @@ import SetupForm from "@/components/SetupForm";
 import { accessEnabled } from "@/lib/server/access";
 import { authRequired } from "@/lib/server/auth";
 import { hasAnyActiveUser } from "@/lib/server/accounts";
+import { ldapConfig } from "@/lib/server/ldap";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "ATIKVIEWER — Giriş" };
@@ -36,7 +37,7 @@ export default async function GirisPage() {
           {needsSetup ? (
             <SetupForm accessEnabled={accessEnabled()} />
           ) : (
-            <LoginForm mode={{ accessEnabled: accessEnabled(), authRequired: authRequired() }} />
+            <LoginForm mode={{ accessEnabled: accessEnabled(), authRequired: authRequired(), ldapEnabled: !!ldapConfig() }} />
           )}
         </Suspense>
         {/* Giriş yapmadan da ulaşılabilen yardım: kilitli ekranda "nasıl girerim"

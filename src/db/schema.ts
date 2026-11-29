@@ -27,9 +27,15 @@ export const users = pgTable("users", {
   active: boolean("active").notNull().default(true),
   twoFactorSecret: text("two_factor_secret").notNull().default(""),
   twoFactorEnabled: boolean("two_factor_enabled").notNull().default(false),
+  /**
+   * Kurumsal dizin (LDAP/AD) kimliği: dizindeki kullanıcının DN'i.
+   * Parola **asla** burada tutulmaz (`password_hash` = "-"); kimlik doğrulama
+   * her girişte dizinde yapılır. Boş = yerel hesap.
+   */
+  ldapDn: text("ldap_dn").notNull().default(""),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   lastLoginAt: timestamp("last_login_at"),
-});
+}, (t) => [index("users_ldap_dn_idx").on(t.ldapDn)]);
 
 /**
  * Sunucu taraflı oturum kaydı (w-auth / f-kimlik-rbac).

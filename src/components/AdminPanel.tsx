@@ -12,7 +12,7 @@ import { drReadiness, type DrillReport } from "@/lib/backupDrill";
 
 type Tab = "profile" | "sessions" | "users" | "audit" | "ai" | "stats" | "security" | "integration" | "compliance" | "health" | "backup" | "sharing";
 interface AuditRow { id: number; ts: string; username: string; action: string; entityType: string; entityId: string; details: string; hash: string }
-interface UserRow { id: number; username: string; fullName: string; title: string; regNo: string; role: string; active: boolean; twoFactorEnabled: boolean; lastLoginAt: string | null }
+interface UserRow { id: number; username: string; fullName: string; title: string; regNo: string; role: string; active: boolean; twoFactorEnabled: boolean; lastLoginAt: string | null; ldap?: boolean; ldapDn?: string }
 interface SessionRow { id: string; userId: number; username: string; fullName: string; role: string; createdAt: string; lastSeenAt: string; expiresAt: string; revokedAt: string | null; ip: string; client: string; state: "aktif" | "suresi-dolmus" | "iptal-edilmis"; current: boolean }
 interface RegistryRow { id?: number; name: string; version: string; modality: string; task: string; stage: "aday" | "aktif" | "emekli"; trafficPercent: number; fingerprint: string; notes: string; updatedAt?: string }
 interface RegistryState { entries: RegistryRow[]; summary: Record<string, number>; issues: string[] }
@@ -740,12 +740,19 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
             )}
             <div className={`${card} overflow-x-auto p-0`}>
               <table className="w-full text-[11px]">
-                <thead className="bg-[var(--t06)] text-left text-[var(--sl500)]"><tr>{["#", "Kullanıcı", "Ad soyad", "Rol", "MFA", "Son giriş", "Durum", ""].map((h) => <th key={h} className="border-b border-[var(--t25)] px-3 py-2 font-semibold">{h}</th>)}</tr></thead>
+                <thead className="bg-[var(--t06)] text-left text-[var(--sl500)]"><tr>{["#", "Kullanıcı", "Kimlik", "Ad soyad", "Rol", "MFA", "Son giriş", "Durum", ""].map((h) => <th key={h} className="border-b border-[var(--t25)] px-3 py-2 font-semibold">{h}</th>)}</tr></thead>
                 <tbody>
                   {userList.map((u) => (
                     <tr key={u.id} className="hover:bg-[var(--t14)]">
                       <td className="px-3 py-2 font-mono text-[var(--sl500)]">{u.id}</td>
                       <td className="px-3 py-2 text-[var(--sl200)]">{u.username}{u.id === user.id ? " (siz)" : ""}</td>
+                      <td className="px-3 py-2" title={u.ldapDn || ""}>
+                        {u.ldap ? (
+                          <span className="inline-flex items-center gap-1 rounded border border-cyan-400/40 bg-cyan-400/10 px-1.5 py-0.5 text-[10px] font-bold text-[var(--ac-cyan300)]">🏥 dizin</span>
+                        ) : (
+                          <span className="text-[10px] text-[var(--sl500)]">yerel</span>
+                        )}
+                      </td>
                       <td className="px-3 py-2 text-[var(--sl300)]">{[u.title, u.fullName].filter(Boolean).join(" ") || "—"}</td>
                       <td className="px-3 py-2">
                         <select value={u.role} onChange={(e) => void patchUser(u, { role: e.target.value })} className="rounded border border-[var(--t30)] bg-[var(--t10)] px-1.5 py-1 text-[10.5px] text-[var(--sl100)]">
@@ -758,11 +765,15 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                         <button onClick={() => void patchUser(u, { active: !u.active })} className={`${btn} border ${u.active ? "border-rose-400/40 text-[var(--ac-rose300)] hover:bg-rose-400/10" : "border-emerald-400/40 text-[var(--ac-emerald300)] hover:bg-emerald-400/10"}`}>{u.active ? "Pasif yap" : "Etkinleştir"}</button>
                       </td>
                       <td className="px-3 py-2">
-                        <button onClick={() => { const p = window.prompt("Yeni parola (en az 8 karakter, harf+rakam):"); if (p) void patchUser(u, { password: p }); }} className={`${btn} border border-[var(--sl400)]/40 text-[var(--sl300)] hover:bg-[var(--sl400)]/10`}>Parola sıfırla</button>
+                        {u.ldap ? (
+                          <button onClick={() => void patchUser(u, { unlinkLdap: true })} className={`${btn} border border-amber-400/40 text-[var(--ac-amber300)] hover:bg-amber-400/10`} title="Dizin bağlantısını çözer; kullanıcı yeniden yerel parolayla girer">Dizini çöz</button>
+                        ) : (
+                          <button onClick={() => { const p = window.prompt("Yeni parola (en az 8 karakter, harf+rakam):"); if (p) void patchUser(u, { password: p }); }} className={`${btn} border border-[var(--sl400)]/40 text-[var(--sl300)] hover:bg-[var(--sl400)]/10`}>Parola sıfırla</button>
+                        )}
                       </td>
                     </tr>
                   ))}
-                  {userList.length === 0 && <tr><td colSpan={8} className="px-3 py-6 text-center text-[var(--sl500)]">Kullanıcı yok.</td></tr>}
+                  {userList.length === 0 && <tr><td colSpan={9} className="px-3 py-6 text-center text-[var(--sl500)]">Kullanıcı yok.</td></tr>}
                 </tbody>
               </table>
             </div>

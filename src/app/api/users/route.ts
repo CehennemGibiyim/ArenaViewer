@@ -22,6 +22,9 @@ const safeUser = (u: typeof users.$inferSelect) => ({
   active: u.active,
   twoFactorEnabled: u.twoFactorEnabled,
   lastLoginAt: u.lastLoginAt,
+  /** Kurumsal dizin (LDAP/AD) bağlantısı: parola yerel değil, dizinde. */
+  ldap: !!u.ldapDn,
+  ldapDn: u.ldapDn || "",
 });
 
 export async function GET(req: NextRequest) {
@@ -78,6 +81,7 @@ export async function PATCH(req: NextRequest) {
     title?: string;
     regNo?: string;
     password?: string;
+    unlinkLdap?: boolean;
   } | null;
   if (!b?.id) return NextResponse.json({ error: "id gerekli" }, { status: 400 });
   const cur = (await db.select().from(users).where(eq(users.id, b.id)).limit(1))[0];
@@ -94,6 +98,8 @@ export async function PATCH(req: NextRequest) {
     if (!strength.ok) return NextResponse.json({ error: strength.reason }, { status: 400 });
     set.passwordHash = makePasswordHash(b.password);
   }
+  // Dizin bağlantısını çözme: yalnız açık istekle (hesap yerel parolaya döner).
+  if (b.unlinkLdap === true && cur.ldapDn) set.ldapDn = "";
   if (Object.keys(set).length === 0) return NextResponse.json({ error: "Değişiklik yok" }, { status: 400 });
 
   // Son yöneticiyi pasif yapma/kaldırma: hesap modunda kilitlenmeyi önler.
