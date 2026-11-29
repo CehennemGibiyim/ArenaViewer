@@ -11,7 +11,30 @@
  */
 
 export const MIRROR_CHANNEL = "atikviewer-mirror";
+/**
+ * İkinci ekranın **kök-göreli** yolu. GitHub Pages derlemesinde site
+ * `/ArenaViewer/` altında yayımlanır (`basePath`); bu durumda ham `"/ayna"`
+ * adresi 404 verir. Bu yüzden pencere `mirrorUrl()` ile üretilen adresten açılır.
+ */
 export const MIRROR_PATH = "/ayna";
+
+/**
+ * `basePath` verisini hesaba katarak ikinci ekran adresini üretir.
+ *
+ * - Statik dışa aktarım (GitHub Pages) `trailingSlash: true` ile derlenir ve
+ *   `NEXT_PUBLIC_BASE_PATH` **her zaman** tanımlıdır → `/ArenaViewer/ayna/`.
+ * - Sunucu derlemesinde basePath boştur → `/ayna`.
+ *
+ * Yalnız `NEXT_PUBLIC_*` değişkeni kullanılır: istemci paketine gömülür, bu
+ * yüzden çalışma zamanında da doğru değeri verir. Saf fonksiyon, testlerle kilitli.
+ */
+export function mirrorUrl(basePath = ""): string {
+  const base = basePath.replace(/\/+$/, "");
+  return base ? `${base}${MIRROR_PATH}/` : MIRROR_PATH;
+}
+
+/** İstemci/sunucu için ikinci ekran adresi (derleme zamanında gömülür). */
+export const MIRROR_URL = mirrorUrl(process.env.NEXT_PUBLIC_BASE_PATH ?? "");
 /** Tek kesit yayın üst sınırı: 16 MP ≈ 64 MB Float32. */
 export const MIRROR_MAX_SLICE_PIXELS = 16_000_000;
 /** Alıcıda tutulan kesit sayısı (bellek kapısı). */
@@ -49,6 +72,16 @@ export type MirrorMessage =
   | { type: "series"; series: MirrorMeta; state: MirrorState }
   | { type: "slice"; index: number; pixels: MirrorPixels; rgba?: Uint32Array }
   | { type: "state"; state: MirrorState }
+  /**
+   * Alıcıdan yayıncıya: "buradayım, tam durumu gönder".
+   *
+   * Neden: `BroadcastChannel` geçmiş mesajları saklamaz. İkinci pencere ana
+   * pencereden **sonra** açıldığında (normal akış) künye ve kesit mesajları
+   * çoktan gönderilmiş olur; alıcı bunları kaçırır ve yayıncı yeni bir
+   * kesit/pencere değişimi olmadıkça tekrar göndermez → ekran boş kalırdı.
+   * El sıkışma bu yarışı kapatır.
+   */
+  | { type: "hello" }
   | { type: "bye" };
 
 /** Seriden yayın künyesi (piksel taşımaz). */
@@ -113,6 +146,7 @@ export function readMirrorMessage(data: unknown): MirrorMessage | null {
   if (!data || typeof data !== "object") return null;
   const m = data as Record<string, unknown>;
   if (m.type === "bye") return { type: "bye" };
+  if (m.type === "hello") return { type: "hello" };
   if (m.type === "state" && isMirrorState(m.state)) return { type: "state", state: m.state };
   if (m.type === "series" && isMirrorMeta(m.series) && isMirrorState(m.state)) {
     return { type: "series", series: m.series, state: m.state };

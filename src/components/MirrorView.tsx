@@ -6,8 +6,13 @@
  * pikselleri ve görünüm durumu gelir. Son `MIRROR_CACHE_MAX` kesit bellekte
  * tutulur; eksik kesitler paylaşılan sıfır tamponuyla çizilir. Veri sunucuya
  * yazılmaz; bu pencere salt izlemedir.
+ *
+ * El sıkışma: `BroadcastChannel` geçmiş mesaj tutmaz. Bu pencere açıldığında
+ * yayıncıya `hello` yollar ve yayıncı tam durumu yeniden gönderir; ayrıca
+ * görüntülenmek istenen kesit önbellekte yoksa tekrar `hello` istenir. Böylece
+ * «pencere açıldı ama ekran boş kaldı» durumu oluşmaz.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Viewport from "./Viewport";
 import type { SeriesData } from "@/lib/types";
 import {
@@ -18,12 +23,29 @@ import {
 const INITIAL: MirrorState = { slice: 0, wl: 40, ww: 80, invert: false, zoom: 1, pan: { x: 0, y: 0 } };
 type Status = "waiting" | "live" | "unsupported";
 
+/** Yayın 15 sn susarsa «koptu» say; bu süre dolmadan yeniden istek yapılmaz. */
+const IDLE_TIMEOUT_MS = 15_000;
+/** Eksik kesit için yeniden istek aralığı (yayıncıyı boğmamak için). */
+const REQUEST_INTERVAL_MS = 4_000;
+
 export default function MirrorView() {
   const [meta, setMeta] = useState<MirrorMeta | null>(null);
   const [state, setState] = useState<MirrorState>(INITIAL);
   const [received, setReceived] = useState<Map<number, { pixels: MirrorPixels; rgba?: Uint32Array }>>(new Map());
   const [status, setStatus] = useState<Status>("waiting");
   const [lastAt, setLastAt] = useState("");
+  const chRef = useRef<BroadcastChannel | null>(null);
+  const lastRequestRef = useRef(0);
+
+  /** Yayıncıdan tam durum ister (açılışta ve eksik kesitte). */
+  const requestSync = useCallback((force = false) => {
+    const ch = chRef.current;
+    if (!ch) return;
+    const now = Date.now();
+    if (!force && now - lastRequestRef.current < REQUEST_INTERVAL_MS) return;
+    lastRequestRef.current = now;
+    ch.postMessage({ type: "hello" });
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof BroadcastChannel === "undefined") {
@@ -31,10 +53,11 @@ export default function MirrorView() {
       return;
     }
     const ch = new BroadcastChannel(MIRROR_CHANNEL);
+    chRef.current = ch;
     let timer: ReturnType<typeof setTimeout> | null = null;
     ch.onmessage = (ev: MessageEvent) => {
       const m = readMirrorMessage(ev.data);
-      if (!m) return;
+      if (!m || m.type === "hello") return;
       if (m.type === "bye") {
         setStatus("waiting");
         setMeta(null);
@@ -58,10 +81,21 @@ export default function MirrorView() {
       setLastAt(new Date().toLocaleTimeString("tr-TR"));
       if (timer) clearTimeout(timer);
       // 15 sn mesaj gelmezse yayın koptu say (ana pencere kapandı/dondu).
-      timer = setTimeout(() => setStatus("waiting"), 15000);
+      timer = setTimeout(() => setStatus("waiting"), IDLE_TIMEOUT_MS);
     };
-    return () => { ch.close(); if (timer) clearTimeout(timer); };
-  }, []);
+    // Pencere yayıncıdan SONRA açılır: geçmiş mesaj yok → tam durum iste.
+    requestSync(true);
+    return () => { ch.close(); chRef.current = null; if (timer) clearTimeout(timer); };
+  }, [requestSync]);
+
+  // Görüntülenen kesit gelmediyse (yayıncı o mesajı kaçırmış/atlamış olabilir)
+  // seyrek aralıkla yeniden iste; kullanıcı boş/siyah kesitte kalmaz.
+  const sliceReady = received.has(state.slice);
+  useEffect(() => {
+    if (status !== "live" || sliceReady) return;
+    const t = setTimeout(() => requestSync(), 800);
+    return () => clearTimeout(t);
+  }, [status, sliceReady, state.slice, requestSync]);
 
   // Alıcı salt izleme: geri çağrılar bilinçli olarak boş.
   const noop = useCallback(() => {}, []);
@@ -69,11 +103,14 @@ export default function MirrorView() {
   const series = useMemo<SeriesData | null>(() => {
     if (!meta) return null;
     // Yayın künyesi `SeriesData`nın görüntüleme alt kümesidir; eksik alanlar
-    // yalnız etiket/ölçüm içindir ve boş bırakılır.
-    return { ...meta, slices: buildSlices(meta, received) } as unknown as SeriesData;
+    // yalnız etiket/ölçüm içindir ve boş bırakılır. Renkli seride piksellerle
+    // birlikte gelen RGBA tamponu da kesit sırasına göre verilir.
+    const hasRgba = [...received.values()].some((v) => v.rgba);
+    const rgbaSlices = hasRgba
+      ? Array.from({ length: meta.sliceCount }, (_, i) => received.get(i)?.rgba ?? new Uint32Array(meta.width * meta.height))
+      : undefined;
+    return { ...meta, slices: buildSlices(meta, received), rgbaSlices } as unknown as SeriesData;
   }, [meta, received]);
-
-  const sliceReady = received.has(state.slice);
 
   return (
     <main className="flex h-screen w-screen flex-col bg-[var(--t01)] text-[var(--sl200)]">
@@ -84,6 +121,16 @@ export default function MirrorView() {
         </span>
         {status === "live" && <span className="min-w-0 truncate font-mono text-[var(--sl400)]">{stateLabel(state, meta, meta?.sliceCount)}</span>}
         {status === "live" && !sliceReady && <span className="rounded bg-[var(--sl500)]/20 px-1.5 py-0.5 text-[var(--sl300)]">kesit alınıyor…</span>}
+        {status === "waiting" && (
+          <button
+            type="button"
+            onClick={() => requestSync(true)}
+            className="rounded border border-cyan-400/50 bg-cyan-500/10 px-2 py-0.5 font-bold text-[var(--ac-cyan200)] hover:bg-cyan-500/20"
+            title="Ana pencereden güncel görünümü yeniden iste"
+          >
+            ⟳ Yeniden iste
+          </button>
+        )}
         {lastAt && <span className="ml-auto font-mono text-[var(--sl500)]">son mesaj {lastAt}</span>}
       </header>
       <div className="relative min-h-0 flex-1">

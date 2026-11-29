@@ -215,7 +215,11 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   vardır. Araç çubuğu → 🖥 İkinci ekran, aktif seriyi `/ayna` penceresine canlı
   yayınlar (BroadcastChannel; yalnız görüntülenen kesit + WL/WW/zoom gönderilir,
   veri sunucuya gitmez, alıcı salt izlemedir) — pencereyi başka bir monitöre
-  sürükleyin. Dokunmatikte iki parmak kıstırma = zoom, iki parmak = kaydırma,
+  sürükleyin. Pencere adresi `basePath` ile üretilir (`/ayna`, GitHub Pages
+  demosunda `/ArenaViewer/ayna/`); açılan pencere yayıncıya **el sıkışma**
+  (`hello`) gönderir ve kaçırdığı künye/kesidi yeniden ister — bu yüzden ikinci
+  pencere ana pencereden sonra açılsa da boş kalmaz (`tests/mirror.test.ts`).
+  Dokunmatikte iki parmak kıstırma = zoom, iki parmak = kaydırma,
   tek parmak = kaydırma (`src/lib/gestures.ts`).
 - **Canlı XA/US akışı (STOW-RS alımı):** Modalite/ağ geçidi/Orthanc/dcm4chee,
   `POST /api/dicomweb/studies` (başlık `x-api-key: <INGEST_API_KEY>`, gövde
