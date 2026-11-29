@@ -3,16 +3,27 @@
  * Klinik veri asla önbelleğe alınmaz: /api, /paylas ve rapor sayfaları ağdan
  * gelir. Bu sayede çevrimdışı açılışta eski hasta bilgisi gösterilmez; açılış
  * kabuğu (statik shell) çevrimdışı da çalışır.
+ *
+ * Yollar hizmet işçisinin **kapsamından** türetilir: GitHub Pages'te site
+ * `/ArenaViewer/` altında yayımlanır ve kök mutlak yollar (`/giris`,
+ * `/icons/...`) orada 404 verir — bu yüzden kabuk kurulumu sessizce
+ * başarısız olurdu (kayıt olur, çevrimdışı destek hiç kurulmazdı).
  */
-const VERSION = "atikviewer-v1";
+const VERSION = "atikviewer-v2";
 const STATIC_CACHE = `${VERSION}-static`;
 const RUNTIME_CACHE = `${VERSION}-runtime`;
-const SHELL = ["/giris", "/icons/icon-192.png", "/icons/icon-512.png", "/offline.html"];
+/** Kapsam: "/" veya "/ArenaViewer/" → sondaki eğik çizgi atılır ("", "/ArenaViewer"). */
+const BASE = new URL(self.registration.scope).pathname.replace(/\/+$/, "");
+const SHELL = ["/offline.html", "/icons/icon-192.png", "/icons/icon-512.png"];
 const STATIC_PREFIXES = ["/_next/static/", "/wasm/", "/codecs/", "/icons/", "/kilavuz/"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(STATIC_CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()),
+    caches
+      .open(STATIC_CACHE)
+      // Her dosya ayrı denenir: biri 404/eksikse kurulum tamamen düşmez.
+      .then((c) => Promise.all(SHELL.map((p) => c.add(BASE + p).catch(() => undefined))))
+      .then(() => self.skipWaiting()),
   );
 });
 
@@ -24,19 +35,24 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-function isStaticAsset(url) {
-  return STATIC_PREFIXES.some((p) => url.pathname.startsWith(p));
+/** basePath ön ekini atar: "/ArenaViewer/api/x" → "/api/x" */
+function rel(pathname) {
+  return BASE && (pathname === BASE || pathname.startsWith(`${BASE}/`)) ? pathname.slice(BASE.length) || "/" : pathname;
+}
+
+function isStaticAsset(pathname) {
+  return STATIC_PREFIXES.some((p) => pathname.startsWith(p));
 }
 
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET" || new URL(req.url).origin !== self.location.origin) return;
-  const url = new URL(req.url);
+  const path = rel(new URL(req.url).pathname);
 
   // Klinik/uzak kaynak: hiçbir şekilde önbelleğe yazma.
-  if (url.pathname.startsWith("/api") || url.pathname.startsWith("/paylas") || url.pathname === "/cevrimdisi") return;
+  if (path.startsWith("/api") || path.startsWith("/paylas") || path === "/cevrimdisi") return;
 
-  if (isStaticAsset(url)) {
+  if (isStaticAsset(path)) {
     event.respondWith(
       caches.match(req, { ignoreSearch: true }).then((hit) =>
         hit ||
@@ -52,10 +68,10 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Sayfa gezinmesi: ağdan al; sadece statik kabuk çevrimdışıda kullanılabilir.
+  // Sayfa gezinmesi: ağdan al; yalnız statik kabuk çevrimdışı kullanılabilir.
   if (req.mode === "navigate") {
     event.respondWith(
-      fetch(req).catch(() => caches.match("/giris").then((r) => r || caches.match("/offline.html"))),
+      fetch(req).catch(() => caches.match(req).then((r) => r || caches.match(BASE + "/offline.html"))),
     );
   }
 });

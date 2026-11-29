@@ -32,6 +32,11 @@ ok(sw.includes('"/api"'), "API yolları önbellek kurulardan çıkarılıyor");
 ok(!/caches\.put\(\s*req/.test(sw), "bilinmeyen istekler önbelleğe yazılmıyor");
 ok(sw.includes('"/offline.html"') || sw.includes("/offline.html"), "çevrimdışı sayfasına düşüş var");
 ok(sw.includes("skipWaiting") && sw.includes("clients.claim"), "yeni sürüm devralmayı uygular");
+// GitHub Pages'te site /ArenaViewer/ altındadır: kabuk yolları kök mutlak
+// yazılırsa kurulum sessizce 404 verir (kayıt olur, çevrimdışı hiç kurulmaz).
+ok(sw.includes("self.registration.scope") && /const BASE =/.test(sw), "kabuk yolları hizmet işçisi kapsamından türetiliyor (basePath)");
+ok(!/const SHELL = \["\/giris"/.test(sw), "kabuk kök mutlak yol içermiyor");
+ok(sw.includes("c.add(BASE + p).catch") || sw.includes("catch(() => undefined)"), "tek dosya 404 kurulumu düşürmüyor");
 
 // ── çevrimdışı sayfası ──
 const off = read("public/offline.html");

@@ -28,7 +28,7 @@ import KneeSegPanel from "./KneeSegPanel";
 import NuclearPanel from "./NuclearPanel";
 import TicPanel from "./TicPanel";
 import { HIGH_CONTRAST_CLASS, HIGH_CONTRAST_STORAGE_KEY, SKIP_LINK_LABEL } from "@/lib/a11y";
-import { canMirror, metaOf, MIRROR_CHANNEL, MIRROR_PATH, type MirrorMessage, type MirrorState } from "@/lib/mirror";
+import { canMirror, metaOf, MIRROR_CHANNEL, MIRROR_URL, readMirrorMessage, type MirrorMessage, type MirrorState } from "@/lib/mirror";
 import ViewerErrorBoundary from "./ViewerErrorBoundary";
 import FileSelectControl from "./FileSelectControl";
 import { APP_BUILD } from "./ClientRecovery";
@@ -1148,7 +1148,34 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
   // Ana pencere seriyi ve görünüm durumunu BroadcastChannel ile yayınlar; alıcı
   // `/ayna` penceresidir. Veri sunucuya gitmez, yalnız aynı kökenli pencereler görür.
   const mirrorChRef = useRef<BroadcastChannel | null>(null);
+  /** Son gönderilen kesidin anahtarı (`seri|kesit|lazyPending`) — aynı kesit iki kez gitmesin. */
+  const mirrorSliceRef = useRef<string>("");
   const [mirrorOn, setMirrorOn] = useState(false);
+
+  /**
+   * Yayının tam görüntüsünü gönderir: künye + görüntülenen kesit + durum.
+   *
+   * Tek bir yerden çağrılır (yeni abone «hello» dediğinde veya yayın/durum
+   * değiştiğinde) ki ikinci pencere kaçırdığı mesajları her zaman telafi
+   * edebilsin. `BroadcastChannel` geçmiş tutmadığı için bu, boş ekranın
+   * (yalnız «yayın bekleniyor») tek gerçek çözümüdür.
+   */
+  const publishMirror = useCallback((bc: BroadcastChannel, s: SeriesData) => {
+    const state: MirrorState = {
+      slice, wl, ww, invert, zoom, pan,
+      label: `${s.modality} · ${s.description}`,
+    };
+    bc.postMessage({ type: "series", series: metaOf(s), state } satisfies MirrorMessage);
+    const idx = Math.max(0, Math.min(slice, s.slices.length - 1));
+    const sl = s.slices[idx];
+    if (sl) {
+      mirrorSliceRef.current = `${s.id}|${idx}|${s.lazyPending ?? 0}`;
+      bc.postMessage({
+        type: "slice", index: idx, pixels: sl,
+        rgba: s.isColor ? s.rgbaSlices?.[idx] : undefined,
+      } satisfies MirrorMessage);
+    }
+  }, [slice, wl, ww, invert, zoom, pan]);
 
   const toggleMirror = () => {
     if (mirrorChRef.current) {
@@ -1161,18 +1188,40 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
     }
     const guard = canMirror(series);
     if (!guard.ok) { toast(guard.reason ?? "Yayın yapılamıyor."); return; }
-    const w = window.open(MIRROR_PATH, "atikviewer-mirror", "width=1280,height=900");
-    if (!w) { toast("Tarayıcı açılır pencereyi engelledi; /ayna adresini yeni pencerede açın.", 7000); return; }
-    try {
-      mirrorChRef.current = new BroadcastChannel(MIRROR_CHANNEL);
-      setMirrorOn(true);
+    if (typeof BroadcastChannel === "undefined") { toast("Bu tarayıcı çoklu pencere yayınını desteklemiyor."); return; }
+    const bc = new BroadcastChannel(MIRROR_CHANNEL);
+    // Alıcı açıldığında «hello» der; geçmiş mesaj olmadığı için tam durumu
+    // yeniden gönderiyoruz. Güncel seri/durum `mirrorRespondRef` üzerinden
+    // okunur (kapak bayatlamaz: kesit değişince de doğru cevap gider).
+    bc.onmessage = (ev: MessageEvent) => {
+      const m = readMirrorMessage(ev.data);
+      if (m?.type !== "hello") return;
+      mirrorRespondRef.current();
+    };
+    mirrorChRef.current = bc;
+    setMirrorOn(true);
+    // basePath farkındalıklı adres: GitHub Pages demosunda `/ArenaViewer/ayna/`
+    // (ham "/ayna" orada 404 verir).
+    const w = window.open(MIRROR_URL, "atikviewer-mirror", "width=1280,height=900");
+    if (!w) {
+      // Açılır pencere engellendi: doğru adresi bildir (ana çalışma kaybolmasın).
+      toast(`Tarayıcı açılır pencereyi engelledi. Adresi yeni sekmede açın: ${MIRROR_URL}`, 9000);
+    } else {
       toast("İkinci ekran açıldı — pencereyi başka bir monitöre sürükleyebilirsiniz.", 6000);
-    } catch {
-      toast("Bu tarayıcı çoklu pencere yayınını desteklemiyor.");
     }
   };
 
-  // Seri değişiminde yalnız künye (piksel yok), ardından görüntülenen kesit.
+  /** «hello» yanıtı: her zaman EN GÜNCEL seri/durumu gönderir. */
+  const mirrorRespondRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    mirrorRespondRef.current = () => {
+      const bc = mirrorChRef.current;
+      if (!bc || !series || !canMirror(series).ok) return;
+      publishMirror(bc, series);
+    };
+  }, [series, publishMirror]);
+
+  // Künye: seri değişince (ve yayın açılınca) pikselsiz künye gider.
   useEffect(() => {
     const bc = mirrorChRef.current;
     if (!bc || !mirrorOn || !series) return;
@@ -1187,7 +1236,6 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
   }, [series, mirrorOn, wl, ww, zoom, pan, slice, invert, toast]);
 
   // Kesit değişince yalnız o kesidin pikselleri gider (tüm seri değil).
-  const mirrorSliceRef = useRef<string>("");
   useEffect(() => {
     const bc = mirrorChRef.current;
     if (!bc || !mirrorOn || !series) return;

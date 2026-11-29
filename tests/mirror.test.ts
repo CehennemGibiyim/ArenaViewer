@@ -6,8 +6,8 @@
  */
 import assert from "node:assert/strict";
 import {
-  buildSlices, canMirror, isMirrorMeta, isMirrorState, metaOf, MIRROR_CACHE_MAX, MIRROR_CHANNEL,
-  MIRROR_MAX_SLICE_PIXELS, pixelsMatch, putSlice, readMirrorMessage, stateLabel, type MirrorState,
+  buildSlices, canMirror, isMirrorMeta, isMirrorState, metaOf, mirrorUrl, MIRROR_CACHE_MAX, MIRROR_CHANNEL,
+  MIRROR_MAX_SLICE_PIXELS, MIRROR_PATH, pixelsMatch, putSlice, readMirrorMessage, stateLabel, type MirrorState,
 } from "../src/lib/mirror";
 
 const state: MirrorState = { slice: 3, wl: 40, ww: 400, invert: false, zoom: 1.5, pan: { x: 10, y: -5 } };
@@ -21,6 +21,17 @@ assert.equal(tooBig.ok, false, "16 MP üstü tek kesit yayınlanmaz");
 assert.ok(tooBig.reason?.includes("MP"));
 assert.equal(MIRROR_MAX_SLICE_PIXELS, 16_000_000);
 console.log("PASS boyut kapısı: kesit başına sınır, kesit sayısı sınırsız (yalnız görüntülenen gider).");
+
+// ── Adres: basePath (GitHub Pages) — 404 regresyonu ────────────────────────
+// Hata: ana penceredeki «İkinci ekran» düğmesi sabit "/ayna" adresini açıyordu.
+// GitHub Pages'te site /ArenaViewer/ altında yayımlandığı için o adres 404
+// veriyordu. Adres artık basePath ile üretilir ve testle kilitlidir.
+assert.equal(MIRROR_PATH, "/ayna", "sunucu yolu kök-göreli kalır");
+assert.equal(mirrorUrl(""), "/ayna", "basePath yok → /ayna");
+assert.equal(mirrorUrl("/ArenaViewer"), "/ArenaViewer/ayna/", "basePath var → /ArenaViewer/ayna/ (statik export trailingSlash)");
+assert.equal(mirrorUrl("/ArenaViewer/"), "/ArenaViewer/ayna/", "sondaki eğik çizgi çiftlenmez");
+assert.equal(mirrorUrl("/a/b/"), "/a/b/ayna/", "iç içe basePath korunur");
+console.log("PASS adres: basePath'li /ayna üretimi (404 regresyonu kilitli).");
 
 // ── Künye ──────────────────────────────────────────────────────────────────
 const src = { id: "s1", modality: "CT", description: "Beyin", width: 2, height: 2, pixelSpacing: 0.5, sliceThickness: 1, slices: [1, 2, 3] };
@@ -51,6 +62,9 @@ assert.ok(slice && slice.type === "slice" && slice.index === 2);
 assert.equal(readMirrorMessage({ type: "slice", index: 2 }), null, "pikselsiz kesit yok sayılır");
 assert.equal(readMirrorMessage({ type: "series", series: { ...meta, sliceCount: 0 }, state }), null, "bozuk künye reddedilir");
 assert.equal(readMirrorMessage({ type: "state", state: { slice: "x" } }), null);
+// El sıkışma: alıcı «hello» der, yayıncı tam durumu yeniden gönderir.
+assert.deepEqual(readMirrorMessage({ type: "hello" }), { type: "hello" });
+assert.equal(readMirrorMessage({ type: "bilinmeyen" }), null, "tanınmayan tür yok sayılır");
 assert.equal(readMirrorMessage("metin"), null);
 assert.equal(readMirrorMessage(null), null);
 console.log("PASS mesaj okuma: tanınmayan/bozuk mesaj sessizce yok sayılır.");
@@ -102,9 +116,47 @@ async function transportTest() {
   assert.equal(got.meta, "s1");
   assert.deepEqual(Array.from(got.pixels!), [1, 2, 3, 4], "pikseller bozulmadan ulaşır");
   assert.equal(got.state!.slice, 1, "durum güncellemesi ulaşır");
+  console.log("PASS taşıma: iki pencere arasında künye + kesit + durum gerçekten aktarıldı.");
+
+  // ── El sıkışma: alıcı SONRADAN açılır (gerçek akış) ─────────────────────
+  // Önce yayıncı yayına başlar, mesajlar gider; sonra alıcı açılır. Geçmiş
+  // mesaj tutulmadığı için alıcı boş kalırdı; «hello» ile tam durum ister.
+  const pub = new BroadcastChannel(MIRROR_CHANNEL);
+  pub.postMessage({ type: "series", series: metaOf(src), state });
+  pub.postMessage({ type: "slice", index: 0, pixels: new Float32Array(4) });
+  const late = new BroadcastChannel(MIRROR_CHANNEL);
+  const gotLate = { hello: 0, series: 0, slice: 0 };
+  const handshake = new Promise<void>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error("el sıkışma 2 sn içinde tamamlanmadı")), 2000);
+    pub.onmessage = (ev: MessageEvent) => {
+      const m = readMirrorMessage(ev.data);
+      if (m?.type !== "hello") return;
+      gotLate.hello++;
+      // Yayıncının gerçek davranışı: tam durumu yeniden gönder.
+      pub.postMessage({ type: "series", series: metaOf(src), state });
+      pub.postMessage({ type: "slice", index: 0, pixels: new Float32Array([7, 7, 7, 7]) });
+    };
+    late.onmessage = (ev: MessageEvent) => {
+      const m = readMirrorMessage(ev.data);
+      if (!m) return;
+      if (m.type === "series") gotLate.series++;
+      if (m.type === "slice") {
+        gotLate.slice++;
+        clearTimeout(t);
+        resolve();
+      }
+    };
+    late.postMessage({ type: "hello" });
+  });
+  await handshake;
+  assert.equal(gotLate.hello, 1, "yayıncı hello mesajını aldı");
+  assert.ok(gotLate.series >= 1 && gotLate.slice >= 1, "geç mesajı kaçıran alıcı tam durumu yeniden aldı");
+  console.log("PASS el sıkışma: sonradan açılan pencere künye+kesidi yeniden ister (boş ekran yok).");
+
   sender.close();
   receiver.close();
-  console.log("PASS taşıma: iki pencere arasında künye + kesit + durum gerçekten aktarıldı.");
+  pub.close();
+  late.close();
 }
 
 transportTest()
