@@ -51,6 +51,41 @@ async function main() {
     await db.update(users).set({ twoFactorEnabled: false, role: "yonetici", lastLoginAt: null }).where(eq(users.id, id));
     assert.equal((await login(password)).status, 403);
     assert.equal(await lastLogin(), null, "zorunlu MFA kurulmadığında son giriş değişmemeli");
+
+    // ── Hız sınırı sayacı: başarılı girişte sıfırlanır ────────────────────
+    // Proxy `auth` sınıfını `<sınıf>:<istemci>` anahtarıyla sayar; başarılı
+    // giriş aynı anahtarı sıfırlar (kullanıcıya ikinci şans). Kaba kuvvet
+    // koruması başarısız denemelerde sürer.
+    {
+      const { MemoryRateStore, rateSubject, resetRateSubject } = await import("../src/lib/webSecurity");
+      const store = new MemoryRateStore();
+      const hdr = new Headers({ "x-forwarded-for": "198.51.100.7" });
+      (globalThis as unknown as { __avRate?: unknown }).__avRate = store;
+      const anahtar = rateSubject("auth", hdr);
+      for (let i = 0; i < 10; i++) await store.hit(anahtar, { limit: 10, windowMs: 60_000 }, Date.now());
+      assert.equal((await store.hit(anahtar, { limit: 10, windowMs: 60_000 }, Date.now())).ok, false, "auth kotası doldu");
+      // Önceki adımlar MFA durumunu değiştirmiş olabilir; bu blok yalnız sayaç
+      // davranışını sınadığı için MFA'yı kapatıp parola ile giriş yapıyoruz.
+      await db.update(users).set({ twoFactorEnabled: false, role: "radyolog" }).where(eq(users.id, id!));
+      const ok = await POST(new NextRequest("http://localhost/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.7" },
+        body: JSON.stringify({ username, password }),
+      }));
+      assert.equal(ok.status, 200, "geçerli giriş başarılı");
+      const sonra = await store.hit(anahtar, { limit: 10, windowMs: 60_000 }, Date.now());
+      assert.equal(sonra.ok, true, "başarılı giriş `auth` sayacını sıfırladı");
+      assert.equal(sonra.remaining, 9, "sayaç sıfırdan başlar");
+      // Başarısız giriş sayacı sıfırlamaz.
+      for (let i = 0; i < 10; i++) await store.hit(anahtar, { limit: 10, windowMs: 60_000 }, Date.now());
+      assert.equal((await POST(new NextRequest("http://localhost/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.7" },
+        body: JSON.stringify({ username, password: "yanlis-parola" }),
+      }))).status, 401);
+      assert.equal((await store.hit(anahtar, { limit: 10, windowMs: 60_000 }, Date.now())).ok, false, "başarısız giriş sayacı SIFIRLAMAZ");
+      assert.equal(typeof resetRateSubject, "function");
+    }
     console.log("PASS PostgreSQL giriş akışı: parola, MFA, imzasız oturum ve başarılı oturum zamanı");
 
     // ── Sunucu taraflı oturum kaydı + iptal + kilitleme ─────────────────────

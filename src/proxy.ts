@@ -5,15 +5,19 @@ import {
   checkCsrf,
   clientKey,
   CSRF_COOKIE,
+  rateSubject,
   CSP_REPORT_PATH,
   hstsHeader,
   httpsUrlFor,
   isStateChanging,
   newCsrfToken,
   rateStorePlan,
-  RateLimiter,
+  MemoryRateStore,
+  rateHit,
   reportingHeaders,
   ruleFor,
+  settleWith,
+  type RateStore,
   tlsPolicy,
   tlsViolation,
 } from "@/lib/webSecurity";
@@ -33,19 +37,39 @@ import {
  *
  * `globalThis` üzerinde: geliştirme modunda modül yeniden yüklenince sıfırlanmasın.
  */
-type AsyncStore = {
-  hit(key: string, rule: { limit: number; windowMs: number }, now?: number): Promise<{ ok: boolean; remaining: number; retryAfterSec: number; limit: number }>;
-  shared: boolean;
+/** Paylaşılan depo yüzeyi — `RateStore` ile birebir aynı (import yolu Edge uyumlu kalsın diye yerel). */
+type AsyncStore = RateStore;
+const g = globalThis as unknown as {
+  __avRate?: MemoryRateStore; __avRateStore?: AsyncStore; __avRateWarned?: boolean;
 };
-const g = globalThis as unknown as { __avRate?: RateLimiter; __avRateStore?: AsyncStore; __avRateWarned?: boolean };
-const limiter = (g.__avRate ??= new RateLimiter());
+const memoryStore = (): MemoryRateStore => (g.__avRate ??= new MemoryRateStore());
+// Not: bellek deposu `globalThis.__avRate` üzerinde tutulur; başarılı giriş
+// (`/api/auth/login`) aynı sayacı sıfırlayabilsin diye dışa açıktır.
 const plan = rateStorePlan();
 if (plan.warning && !g.__avRateWarned) {
   g.__avRateWarned = true;
+  // Edge çalışma zamanında düğümlü günlükçü yüklenmez; proxy kendi konsolunu kullanır.
   console.warn(`[g-webhard] ${plan.warning}`);
 }
 /** Redis destekli depo (varsa) — instrumentation tarafından atanır. */
 const sharedStore = (): AsyncStore | undefined => (plan.kind === "redis" ? g.__avRateStore : undefined);
+
+/** Tek biçimli `429` yanıtı: sınır, kalan süre ve sayacın paylaşımlı olup olmadığı. */
+function rate429(name: string, r: { retryAfterSec: number; limit: number }, shared: boolean): NextResponse {
+  return NextResponse.json(
+    { error: `Çok fazla istek (${name}). ${r.retryAfterSec} sn sonra deneyin.`, retryAfter: r.retryAfterSec },
+    {
+      status: 429,
+      headers: {
+        "Retry-After": String(r.retryAfterSec),
+        "X-RateLimit-Limit": String(r.limit),
+        "X-RateLimit-Remaining": "0",
+        "X-RateLimit-Shared": shared ? "1" : "0",
+        "Cache-Control": "no-store",
+      },
+    },
+  );
+}
 
 /**
  * Önizleme panelleri uygulamayı bazen kökeni "null" olan kısıtlı bir iframe içinde açar.
@@ -98,7 +122,7 @@ function selfOrigin(req: NextRequest): string | null {
   return `${proto}://${host}`;
 }
 
-export function proxy(req: NextRequest) {
+export async function proxy(req: NextRequest) {
   const path = req.nextUrl.pathname;
 
   // ── 0) TLS zorunluluğu (t-privacy) ──────────────────────────────────────
@@ -125,27 +149,24 @@ export function proxy(req: NextRequest) {
   // ── 1) Hız sınırı: API uçlarında IP (ve oturum varsa kullanıcı) bazlı ──
   // `AV_RATE_LIMIT=off` testler/ölçüm için kapatır (varsayılan: açık).
   const rule = process.env.AV_RATE_LIMIT === "off" ? null : ruleFor(path, req.method);
+  /** Bu isteğin hız sınırı kararı (sonraki yanıt başlıklarında kullanılır). */
+  let rl: { limit: number; remaining: number; shared: boolean } | null = null;
   if (rule) {
-    // Proxy SENKRON kalır (Edge uyumu): paylaşılan depo varsa da burada bellek
-    // yolu kullanılır ve `shared` bayrağı yanlış yapılandırmayı görünür kılar.
-    // Paylaşılan sayaçlar API uçlarında `rateHit` üzerinden okunur; proxy'nin
-    // amacı kaba kuvveti erken kesmek — ikinci katman API'de daha doğru sayar.
-    const r = limiter.hit(clientKey(req.headers), rule.rule);
-    if (!r.ok) {
-      return NextResponse.json(
-        { error: `Çok fazla istek (${rule.name}). ${r.retryAfterSec} sn sonra deneyin.`, retryAfter: r.retryAfterSec },
-        {
-          status: 429,
-          headers: {
-            "Retry-After": String(r.retryAfterSec),
-            "X-RateLimit-Limit": String(r.limit),
-            "X-RateLimit-Remaining": "0",
-            "X-RateLimit-Shared": sharedStore() ? "1" : "0",
-            "Cache-Control": "no-store",
-          },
-        },
-      );
-    }
+    // Paylaşılan sayaç GERÇEKTEN devrede: `REDIS_URL` varsa sayaçlar örnekler
+    // arasında ortak tutulur (instrumentation → globalThis.__avRateStore).
+    // Ağ deposu yavaşlarsa kısa bir zaman aşımıyla yarışılır ve **fail-open**
+    // davranılır: hız sınırı kullanılabilirlik kalkanıdır, kimlik doğrulama
+    // değil — Redis arızası tüm hastaneyi kilitlememeli. Aşım sessiz değil:
+    // yanıtta X-RateLimit-Shared: 0 ve Sağlık sekmesinde durum görünür.
+    const store = sharedStore();
+    // Sayaç anahtarı SINIF ADINI taşır (`auth:ip:…`, `ai:u:…`): aksi hâlde bir
+    // uçtaki trafik diğer uçların sınırını tüketirdi (aynı IP hem `auth` hem
+    // `ai` sayacını paylaşırdı).
+    const karar = rateHit(rateSubject(rule.name, req.headers), rule.rule, { memory: memoryStore(), shared: store });
+    const { result, timedOut } = await settleWith({ immediate: null, pending: karar }, rule.rule);
+    const shared = !!store && !timedOut;
+    rl = { limit: result.limit, remaining: result.remaining, shared };
+    if (!result.ok) return rate429(rule.name, result, shared);
   }
 
   // ── 2) CSRF: durum değiştiren API istekleri ──
@@ -203,6 +224,11 @@ export function proxy(req: NextRequest) {
   }
   const res = NextResponse.next({ request: { headers: requestHeaders } });
   for (const [k, v] of Object.entries(cors)) res.headers.set(k, v);
+  if (rl) {
+    res.headers.set("X-RateLimit-Limit", String(rl.limit));
+    res.headers.set("X-RateLimit-Remaining", String(rl.remaining));
+    res.headers.set("X-RateLimit-Shared", rl.shared ? "1" : "0");
+  }
   // HSTS: yalnız TLS ile erişilmiş yanıtlarda yazılır (http üzerinden HSTS
   // göndermek etkisizdir ve tarayıcı yok sayar).
   const hsts = hstsHeader(tls);

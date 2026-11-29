@@ -163,7 +163,9 @@ async function main() {
 
   // ── 6) Proxy ve istemci bağlantısı (kaynak sözleşmesi) ─────────────────
   const proxy = read("src/proxy.ts");
-  assert.ok(proxy.includes("RateLimiter") && proxy.includes("limiter.hit("), "proxy hız sınırını uygular");
+  // Proxy artık paylaşılan depoyu kullanır (G1): bellek deposu + Redis aynı yoldan.
+  assert.ok(proxy.includes("memoryStore()") && proxy.includes("rateHit("), "proxy hız sınırını uygular");
+  assert.ok(proxy.includes("shared: store"), "proxy paylaşılan sayacı devreye alır");
   assert.ok(proxy.includes("checkCsrf(") && proxy.includes("isStateChanging(req.method)"), "proxy CSRF kontrolü yapar");
   assert.ok(proxy.includes("buildCsp(") && proxy.includes("Content-Security-Policy"), "proxy CSP başlığını yazar");
   assert.ok(proxy.includes("X-Frame-Options"), "proxy X-Frame-Options yazar");

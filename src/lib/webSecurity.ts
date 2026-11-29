@@ -98,7 +98,10 @@ export const RATE_RULES: { match: RegExp; rule: RateRule; name: string }[] = [
   // Kaba kuvvet: giriş/kurulum/MFA denemeleri
   { name: "auth", match: /^\/api\/auth\/(login|setup|totp)$/, rule: { limit: 10, windowMs: 60_000 } },
   // Yazma uçları: rapor kaydı, ayar değişikliği, paylaşım…
-  { name: "write", match: /^\/api\/(reports|settings|users|shares?|studies|notifications|admin|profile|templates|peer-review)\b/, rule: { limit: 120, windowMs: 60_000 } },
+  // Sınır bilinçli olarak `/` veya `?` sonrası: `\b` yerine bu kullanılıyor çünkü
+  // alt yollar da yazma sayılır — `POST /api/shares/<token>` (bağlantı kapatma)
+  // `\b` ile "api" sınıfına düşüyordu ve 600/dk gevşek sınıra kayıyordu.
+  { name: "write", match: /^\/api\/(reports|settings|users|shares?|studies|notifications|admin|profile|templates|peer-review)(?:\/|$)/, rule: { limit: 120, windowMs: 60_000 } },
   // Yapay zekâ/analiz: pahalı, GPU/CPU tüketir
   { name: "ai", match: /^\/api\/(analyze|multi-analyze|ai|deep-scan)\b/, rule: { limit: 30, windowMs: 60_000 } },
   // PACS/HBYS köprüleri: dış sistemlere giden istekler
@@ -131,6 +134,38 @@ export function clientKey(headers: Headers, user?: string | null): string {
   const xff = headers.get("x-forwarded-for") ?? "";
   const ip = (xff.split(",")[0] || headers.get("x-real-ip") || "").trim();
   return `ip:${ip || "bilinmeyen"}`;
+}
+
+/**
+ * Hız sınırı sayaç anahtarı: `<sınıf>:<istemci>`.
+ *
+ * Neden sınıf adı: tek bir istemci (IP/kullanıcı) tüm uçlar için **tek** sayaç
+ * paylaşırsa, bir uçtaki trafik diğer uçların sınırını tüketir (ör. 10 giriş
+ * denemesi AI ucunun da kotasını yakardı). Sınıf adıyla ayrılır; Redis anahtarı
+ * `av:rate:auth:ip:1.2.3.4` biçiminde olur.
+ */
+export function rateSubject(ruleName: string, headers: Headers, user?: string | null): string {
+  return `${ruleName}:${clientKey(headers, user)}`;
+}
+
+/**
+ * Başarılı girişte ilgili sayaç sıfırlanır: kullanıcıya ikinci şans, ama
+ * başarısız denemeler kotayı yakmaya devam eder (kaba kuvvet koruması sürer).
+ * Paylaşılan depo (Redis) varsa orada, yoksa süreç belleğinde sıfırlanır.
+ */
+export async function resetRateSubject(
+  ruleName: string,
+  headers: Headers,
+  opts: { memory: RateStore; shared?: RateStore },
+): Promise<boolean> {
+  const anahtar = rateSubject(ruleName, headers);
+  try {
+    if (opts.shared) { await opts.shared.reset(anahtar); return true; }
+    await opts.memory.reset(anahtar);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // ───────────────────────── CSRF ─────────────────────────
@@ -367,6 +402,13 @@ export interface RateStore {
   readonly shared: boolean;
   /** Tek adımda say ve sonucu döndür (atomik). */
   hit(key: string, rule: RateRule, now?: number): Promise<RateResult>;
+  /**
+   * Proxy'nin **senkron** yolunda kullanılan yazma: sayacı hemen düşer ve
+   * sonucu döner; ağ üzerindeki depo (Redis) ise işlemi iptal edilebilir bir
+   * söz olarak döndürür. `networkLatency: true` ise proxy bağımsız bir zaman
+   * aşımıyla yarıştırır (bkz. `rateSettle`).
+   */
+  pending?(key: string, rule: RateRule, now?: number): { promise: Promise<RateResult>; networkLatency: boolean };
   /** Kaydı sil (başarılı girişte). */
   reset(key: string): Promise<void>;
   /** Depo sağlığı — fail-open durumunu görünür kılar. */
@@ -380,6 +422,10 @@ export class MemoryRateStore implements RateStore {
   constructor(maxKeys = 5000) { this.limiter = new RateLimiter(maxKeys); }
   async hit(key: string, rule: RateRule, now = Date.now()): Promise<RateResult> {
     return this.limiter.hit(key, rule, now);
+  }
+  /** Bellekte ağ gecikmesi yok: karar aynı anda hazır (proxy senkron okur). */
+  pending(key: string, rule: RateRule, now = Date.now()): { promise: Promise<RateResult>; networkLatency: boolean } {
+    return { promise: Promise.resolve(this.limiter.hit(key, rule, now)), networkLatency: false };
   }
   async reset(key: string): Promise<void> { this.limiter.reset(key); }
   async health() {
@@ -455,6 +501,16 @@ export class RedisRateStore implements RateStore {
     }
   }
 
+  /**
+   * Proxy için iptal edilebilir yazma. Redis burada **ağ gecikmesi** taşır:
+   * proxy karar veremezse bellek sayacına düşer (fail-open) ve bunu
+   * `X-RateLimit-Shared: 0` + `health()` ile görünür kılar. Söz asla reddetmez
+   * (fail-open kararı `hit` içinde verilir), yalnız geç bitebilir.
+   */
+  pending(key: string, rule: RateRule, now = Date.now()): { promise: Promise<RateResult>; networkLatency: boolean } {
+    return { promise: this.hit(key, rule, now), networkLatency: true };
+  }
+
   async reset(key: string): Promise<void> {
     try { await this.client.eval("redis.call('DEL', KEYS[1]) return 1", 1, this.keyPrefix + key); } catch { this.failCount++; }
   }
@@ -521,6 +577,55 @@ export async function rateHit(
   }
   const r = await opts.memory.hit(subject, rule, opts.now);
   return { ...r, shared: opts.memory.shared };
+}
+
+/**
+ * Proxy'nin senkron/asenkron yarışı — **tek kural**.
+ *
+ * Edge çalışma zamanı `await` edemez (proxy senkron kalmalı). Bu yüzden:
+ *  - bellek deposu: karar hazırdır, `immediate` dolu döner;
+ *  - paylaşılan (ağ) depo: karar hazırsa `immediate`, değilse `pending`
+ *    dolu döner ve çağıran `settleWith(maybe, timeoutMs)` ile bekler.
+ *
+ * Zaman aşımında **fail-open** (istek geçer) — hız sınırı bir kullanılabilirlik
+ * kalkanıdır, kimlik doğrulama değil; Redis arızası tüm hastaneyi kilitlemez.
+ */
+export function rateSettle(
+  store: { pending?(key: string, rule: RateRule, now?: number): { promise: Promise<RateResult>; networkLatency: boolean } },
+  key: string,
+  rule: RateRule,
+  now = Date.now(),
+): { immediate: RateResult | null; pending: Promise<RateResult> | null; shared: boolean } {
+  const shared = !!(store as { shared?: boolean }).shared;
+  if (!store.pending) return { immediate: null, pending: null, shared };
+  const { promise, networkLatency } = store.pending(key, rule, now);
+  if (!networkLatency) {
+    // Bellek: söz aynı turda çözülür; senkron sonucu okumak için bir kez deneriz.
+    let settled: RateResult | null = null;
+    void promise.then((r) => { settled = r; });
+    return { immediate: settled, pending: settled ? null : promise, shared };
+  }
+  return { immediate: null, pending: promise, shared };
+}
+
+/** `rateSettle` sonucunu zaman aşımıyla çözer; süre dolarsa OPEN (geçirir). */
+export async function settleWith(
+  maybe: { immediate: RateResult | null; pending: Promise<RateResult> | null },
+  rule: RateRule,
+  timeoutMs = 750,
+): Promise<{ result: RateResult; timedOut: boolean }> {
+  if (maybe.immediate) return { result: maybe.immediate, timedOut: false };
+  if (!maybe.pending) return { result: { ok: true, remaining: rule.limit, retryAfterSec: 0, limit: rule.limit }, timedOut: false };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<{ result: RateResult; timedOut: boolean }>((res) => {
+    timer = setTimeout(() => res({ result: { ok: true, remaining: rule.limit, retryAfterSec: 0, limit: rule.limit }, timedOut: true }), timeoutMs);
+  });
+  const settled = maybe.pending.then((result) => ({ result, timedOut: false }));
+  try {
+    return await Promise.race([settled, timeout]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 // ───────────────────────── Raporlama (report-to) ─────────────────────────
