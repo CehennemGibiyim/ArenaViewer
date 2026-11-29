@@ -1,0 +1,126 @@
+#!/usr/bin/env node
+/**
+ * Scheduled encrypted database + file-manifest backup.
+ * Requires pg_dump/pg_restore, DATABASE_URL, and an independent
+ * BACKUP_ENCRYPTION_KEY. The configured StorageAdapter receives encrypted
+ * objects; S3 Object Lock retention is configured on the bucket itself.
+ */
+import { createHash, randomBytes } from "node:crypto";
+import { spawn } from "node:child_process";
+import { chmod, mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import nextEnv from "@next/env";
+
+nextEnv.loadEnvConfig(process.cwd());
+const dbUrl = (process.env.DATABASE_URL ?? "").trim();
+const maxBytes = Number(process.env.BACKUP_MAX_BYTES ?? 256 * 1024 * 1024);
+if (!dbUrl) throw new Error("DATABASE_URL tanımlı değil.");
+if (!Number.isSafeInteger(maxBytes) || maxBytes < 1024 * 1024) throw new Error("BACKUP_MAX_BYTES en az 1 MiB olmalı.");
+
+function command(file, args, env = process.env) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(file, args, { env, stdio: ["ignore", "pipe", "pipe"] });
+    const out = [];
+    const err = [];
+    child.stdout.on("data", (b) => out.push(b));
+    child.stderr.on("data", (b) => err.push(b));
+    child.once("error", reject);
+    child.once("close", (code) => {
+      if (code !== 0) reject(new Error(`${file} başarısız (çıkış ${code}): ${Buffer.concat(err).toString("utf8").slice(-1200)}`));
+      else resolve(Buffer.concat(out));
+    });
+  });
+}
+
+function postgresEnv(connectionString) {
+  let url;
+  try { url = new URL(connectionString); } catch { throw new Error("DATABASE_URL geçerli bir PostgreSQL URL'si olmalı."); }
+  if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") throw new Error("DATABASE_URL PostgreSQL postgresql:// biçiminde olmalı.");
+  const host = url.hostname.startsWith("[") ? url.hostname.slice(1, -1) : url.hostname;
+  const env = { ...process.env, PGHOST: decodeURIComponent(host), PGPORT: url.port || "5432", PGDATABASE: decodeURIComponent(url.pathname.slice(1)) };
+  if (url.username) env.PGUSER = decodeURIComponent(url.username);
+  if (url.password) env.PGPASSWORD = decodeURIComponent(url.password);
+  for (const [query, variable] of [["sslmode", "PGSSLMODE"], ["sslrootcert", "PGSSLROOTCERT"], ["sslcert", "PGSSLCERT"], ["sslkey", "PGSSLKEY"], ["target_session_attrs", "PGTARGETSESSIONATTRS"], ["application_name", "PGAPPNAME"], ["connect_timeout", "PGCONNECT_TIMEOUT"]]) {
+    const value = url.searchParams.get(query);
+    if (value) env[variable] = value;
+  }
+  if (!env.PGDATABASE) throw new Error("DATABASE_URL içinde veritabanı adı yok.");
+  return env;
+}
+
+async function main() {
+  const [{ db }, { storedFiles }, { fileStorage, loadStorageFromSettings }, { decryptBuffer }, { createManifest, stringifyManifest }, { APP_VERSION }, { audit }, { backupEncryptionKey, encryptBackup }] = await Promise.all([
+    import("../src/db/index.ts"),
+    import("../src/db/schema.ts"),
+    import("../src/lib/server/storage.ts"),
+    import("../src/lib/server/crypto.ts"),
+    import("../src/lib/storageAdapter.ts"),
+    import("../src/lib/version.ts"),
+    import("../src/lib/server/audit.ts"),
+    import("../src/lib/server/backupCrypto.ts"),
+  ]);
+  const key = backupEncryptionKey();
+  const storage = (await loadStorageFromSettings()) ?? fileStorage();
+  const work = await mkdtemp(path.join(os.tmpdir(), "av-backup-"));
+  try {
+    await chmod(work, 0o700);
+    const dumpPath = path.join(work, "database.dump");
+    // Connection fields are passed through libpq environment variables, not argv,
+    // so the database URL/password is not exposed in the process command line.
+    await command("pg_dump", ["--format=custom", "--compress=6", "--file", dumpPath], postgresEnv(dbUrl));
+    await chmod(dumpPath, 0o600);
+    const toc = await command("pg_restore", ["--list", dumpPath]);
+    if (!toc.toString("utf8").startsWith("; Archive created at")) throw new Error("pg_restore liste doğrulaması başarısız.");
+
+    const dumpInfo = await stat(dumpPath);
+    if (dumpInfo.size > maxBytes) throw new Error(`Veritabanı dökümü sınırı aşıyor (${dumpInfo.size} > ${maxBytes} bayt); BACKUP_MAX_BYTES değerini kontrollü artırın.`);
+    const dumpPlain = await readFile(dumpPath);
+    const dumpCipher = encryptBackup(dumpPlain, key);
+    const dumpSha256 = createHash("sha256").update(dumpPlain).digest("hex");
+
+    const rows = await db.select({ path: storedFiles.path }).from(storedFiles);
+    const files = [];
+    for (const row of rows) {
+      const encrypted = await storage.get(row.path);
+      if (!encrypted) throw new Error("Manifestteki kayıtlı dosyalardan biri depoda bulunamadı.");
+      let plaintext = null;
+      try { plaintext = decryptBuffer(encrypted); } catch { /* ciphertext scope is explicit */ }
+      files.push(plaintext ? { key: row.path, plaintext } : { key: row.path, encryptedBytes: encrypted });
+    }
+    const fileManifest = createManifest(files, { source: storage.describe(), appVersion: APP_VERSION });
+    const now = new Date();
+    const stamp = now.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+    const runId = `${stamp}-${process.pid}-${randomBytes(3).toString("hex")}`;
+    const bundle = {
+      version: 1,
+      createdAt: now.toISOString(),
+      appVersion: APP_VERSION,
+      storage: storage.describe(),
+      database: { format: "pg_dump-custom", sha256: dumpSha256, bytes: dumpInfo.size, tocVerified: true },
+      files: JSON.parse(stringifyManifest(fileManifest)),
+    };
+    const manifestCipher = encryptBackup(Buffer.from(JSON.stringify(bundle), "utf8"), key);
+    const prefix = `backups/${stamp}`;
+    // Dump first, manifest last: manifest presence marks a complete run.
+    await storage.put(`${prefix}/database-${runId}.dump.avbkp`, dumpCipher);
+    await storage.put(`${prefix}/manifest-${runId}.json.avbkp`, manifestCipher);
+    await audit(null, "backup.scheduled", "storage", runId, {
+      databaseBytes: dumpInfo.size,
+      files: fileManifest.entries.length,
+      storage: storage.kind,
+      manifestKey: `${prefix}/manifest-${runId}.json.avbkp`,
+    });
+    console.log(`Yedek tamamlandı: ${runId}; DB ${dumpInfo.size} bayt, ${fileManifest.entries.length} dosya; depo=${storage.kind}.`);
+    console.log("Yedek ve manifest AES-256-GCM ile şifrelendi; anahtar içerikte veya çıktıda yok.");
+  } finally {
+    // Private temporary directory; removal is best-effort and is not claimed as
+    // forensic secure erase on SSD/COW filesystems.
+    await rm(work, { recursive: true, force: true });
+  }
+}
+
+main().catch((error) => {
+  console.error("Zamanlanmış yedek başarısız:", error instanceof Error ? error.message : String(error));
+  process.exitCode = 1;
+});
