@@ -26,6 +26,8 @@ const docs = read("docs/YEDEK_VE_DR.md");
 assert.match(script, /pg_dump/);
 assert.match(script, /pg_restore/);
 assert.match(script, /BACKUP_MAX_BYTES/);
+assert.match(script, /O_NOFOLLOW/);
+assert.match(script, /dumpHandle\.stat\(\)/);
 assert.match(script, /encryptBackup/);
 assert.match(script, /backup\.scheduled/);
 assert.match(script, /manifest-\$\{runId\}/);

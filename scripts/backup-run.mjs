@@ -7,7 +7,8 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
-import { chmod, mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { constants } from "node:fs";
+import { chmod, mkdtemp, open, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import nextEnv from "@next/env";
@@ -69,13 +70,23 @@ async function main() {
     // Connection fields are passed through libpq environment variables, not argv,
     // so the database URL/password is not exposed in the process command line.
     await command("pg_dump", ["--format=custom", "--compress=6", "--file", dumpPath], postgresEnv(dbUrl));
-    await chmod(dumpPath, 0o600);
     const toc = await command("pg_restore", ["--list", dumpPath]);
     if (!toc.toString("utf8").startsWith("; Archive created at")) throw new Error("pg_restore liste doğrulaması başarısız.");
 
-    const dumpInfo = await stat(dumpPath);
-    if (dumpInfo.size > maxBytes) throw new Error(`Veritabanı dökümü sınırı aşıyor (${dumpInfo.size} > ${maxBytes} bayt); BACKUP_MAX_BYTES değerini kontrollü artırın.`);
-    const dumpPlain = await readFile(dumpPath);
+    // Open once, reject symlinks, and use the same descriptor for size + bytes
+    // to avoid a path-based stat/read race.
+    const dumpHandle = await open(dumpPath, constants.O_RDONLY | constants.O_NOFOLLOW);
+    let dumpInfo;
+    let dumpPlain;
+    try {
+      await dumpHandle.chmod(0o600);
+      dumpInfo = await dumpHandle.stat();
+      if (!dumpInfo.isFile()) throw new Error("pg_dump çıktısı normal dosya değil.");
+      if (dumpInfo.size > maxBytes) throw new Error(`Veritabanı dökümü sınırı aşıyor (${dumpInfo.size} > ${maxBytes} bayt); BACKUP_MAX_BYTES değerini kontrollü artırın.`);
+      dumpPlain = await dumpHandle.readFile();
+    } finally {
+      await dumpHandle.close();
+    }
     const dumpCipher = encryptBackup(dumpPlain, key);
     const dumpSha256 = createHash("sha256").update(dumpPlain).digest("hex");
 
