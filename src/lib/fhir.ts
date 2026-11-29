@@ -9,8 +9,14 @@ function toBase64(text: string): string {
 }
 
 /** HL7 FHIR R4 DiagnosticReport kaynağı. Sunucu ucu ve statik demo aynı fonksiyonu kullanır. */
-export function buildFhirReport(r: SavedReport) {
-  const text = [`TEKNİK\n${r.technique}`, `BULGULAR\n${r.findingsText}`, `SONUÇ/İZLENİM\n${r.impression}`, `ÖNERİ\n${r.recommendation}`].join("\n\n");
+export interface FhirAddendum { text: string; createdAt?: string; createdByName?: string }
+
+export function buildFhirReport(r: SavedReport, addenda: FhirAddendum[] = []) {
+  // Ekler gövdeye "EK 1 — tarih, yazar" başlığıyla girer; dışa aktarılan
+  // DiagnosticReport, onaylı metnin yanında düzeltmeleri de taşır.
+  const ekler = addenda.map((a, i) =>
+    `EK ${i + 1}${a.createdAt ? ` — ${a.createdAt}` : ""}${a.createdByName ? `, ${a.createdByName}` : ""}\n${a.text}`);
+  const text = [`TEKNİK\n${r.technique}`, `BULGULAR\n${r.findingsText}`, `SONUÇ/İZLENİM\n${r.impression}`, `ÖNERİ\n${r.recommendation}`, ...ekler].join("\n\n");
   return {
     resourceType: "DiagnosticReport",
     id: String(r.id),
@@ -28,6 +34,7 @@ export function buildFhirReport(r: SavedReport) {
     extension: [
       { url: "urn:atikviewer:engine", valueString: r.engine },
       { url: "urn:atikviewer:content-hash", valueString: r.contentHash },
+      { url: "urn:atikviewer:addenda", valueInteger: addenda.length },
     ],
   };
 }

@@ -16,6 +16,7 @@ import type { AnalyzeBody } from "@/lib/analyze";
 import { missingReviewReasons, sanitizeReviewReasons } from "@/lib/findingReview";
 import type { Finding, FindingApprovalStatus, SavedReport } from "@/lib/types";
 import { parseReportSnapshot } from "@/lib/reportDiff";
+import { evaluateAddendum } from "@/lib/reportAddendum";
 import { DEFAULT_PREFS, mergePrefs, sanitizePrefs, type UserPrefs } from "@/lib/prefs";
 import { loadStoredPrefs, saveStoredPrefs, clearStoredPrefs } from "@/lib/prefsStore";
 
@@ -191,11 +192,16 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
     if (m[2] === "/addenda" && method === "POST") {
       const b = await body<{ text?: string }>();
       const text = (b?.text ?? "").trim();
-      if (text.length < 3 || text.length > 4000) return fail("Addendum metni 3–4000 karakter olmalı");
       if (!rep) return fail("Rapor bulunamadı", 404);
-      if (rep.status !== "onaylandi") return fail("Addendum yalnızca onaylı rapora eklenir; taslağı doğrudan düzenleyin");
+      // Sunucuyla AYNI politika (src/lib/reportAddendum.ts): demo da boş/anlamsız
+      // ya da rapordaki metnin aynısı olan eki kabul etmez.
+      const karar = evaluateAddendum({
+        text: b?.text, status: rep.status,
+        reportTexts: [rep.technique, rep.findingsText, rep.impression, rep.recommendation],
+      });
+      if (!karar.ok) return fail(karar.message);
       const list = addenda[id] ?? [];
-      list.push({ id: list.length + 1, text, createdByName: `${OPERATOR.title} ${OPERATOR.fullName}`, createdAt: new Date().toISOString() });
+      list.push({ id: list.length + 1, text: karar.text, createdByName: `${OPERATOR.title} ${OPERATOR.fullName}`, createdAt: new Date().toISOString() });
       addenda[id] = list;
       save(K_ADDENDA, addenda);
       return json({ ok: true, id: list.length });

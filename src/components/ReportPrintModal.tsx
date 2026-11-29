@@ -4,6 +4,7 @@ import { buildReportSr, type EvidenceRef } from "@/lib/dicomSr";
 import { processDictation } from "@/lib/dictate";
 import { appropriatenessFor, isValidIcd10, suggestIcd10 } from "@/lib/icd10";
 import { SIGNATURE_METHODS, signatureNote, type SignatureMethod, type SignatureRecord } from "@/lib/esign";
+import { evaluateAddendum, summarizeAddendumSignatures } from "@/lib/reportAddendum";
 import ReportDiffView from "@/components/ReportDiffView";
 import { reportPlaceholders } from "@/lib/templateMacro";
 import { pickStyleSample } from "@/lib/styleProfile";
@@ -297,6 +298,24 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
     return [t.name, t.bodyPart, t.indication, t.protocol].join(" ").toLocaleLowerCase("tr-TR").includes(tplNormalized);
   });
 
+  /**
+   * Ek metni yazılmadan ÖNCE aynı saf politika çalıştırılır (sunucu da aynı
+   * kararı verir): boş/anlamsız ya da rapordaki metnin aynısı olan ek
+   * kaydedilemez. Kullanıcı hatayı sunucuya gitmeden görür.
+   */
+  const addDecision = useMemo(() => evaluateAddendum({
+    text: addText,
+    status: report.status,
+    reportTexts: [report.technique, report.findingsText, report.impression, report.recommendation],
+    snapshotRaw: versions[0]?.snapshot ?? null,
+  }), [addText, report.status, report.technique, report.findingsText, report.impression, report.recommendation, versions]);
+
+  /** Eklerin imza kaydıyla eşleşmesi: imzasız ek sessizce "tamam" sayılmaz. */
+  const addSeal = useMemo(
+    () => summarizeAddendumSignatures(addenda.map((a) => ({ id: a.id })), sigRecords.map((r) => r.addendumId)),
+    [addenda, sigRecords],
+  );
+
   if (!open) return null;
   const approved = report.status === "onaylandi";
   const canWrite = true;
@@ -440,6 +459,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
         studyUid: report.studyUid, studyDate: report.studyDate, institution: report.institution, studyModality: report.modality,
         clinicalInfo: report.clinicalInfo, technique: report.technique, findings: report.findingsText, impression: report.impression, recommendation: report.recommendation,
         measurements: report.measurementsText, approvedBy: report.approvedBy, doctorTitle: report.doctorTitle, approvedAt: report.approvedAt, evidence: srEvidence,
+        addenda: addenda.map((a) => ({ text: a.text, createdAt: a.createdAt, createdByName: a.createdByName })),
       });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([bytes.slice().buffer as ArrayBuffer], { type: "application/dicom" }));
@@ -506,7 +526,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
   };
 
   const addAddendum = async () => {
-    if (!report.id || addText.trim().length < 3) return;
+    if (!report.id || !addDecision.ok) return;
     setBusy(true);
     const r = await apiFetch(`/api/reports/${report.id}/addenda`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: addText }) });
     setBusy(false);
@@ -940,7 +960,14 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
               <div className="rounded-lg border border-[var(--t30)] bg-[var(--t05)] p-3">
                 <div className="text-xs font-bold text-[var(--sl200)]">Addendum ekle (onaylı rapor değiştirilemez; düzeltme ek olarak kaydedilir)</div>
                 <textarea value={addText} onChange={(e) => setAddText(e.target.value)} rows={3} className="mt-2 w-full rounded border border-[var(--t30)] bg-[var(--t10)] p-2 text-xs text-[var(--sl200)]" placeholder="Ek bulgu / düzeltme metni…" />
-                <button disabled={busy || addText.trim().length < 3} onClick={() => void addAddendum()} className="mt-2 cursor-pointer rounded bg-cyan-500 px-3 py-1 text-xs font-bold text-[var(--sl950)] disabled:opacity-40">Addendum kaydet</button>
+                {addDecision && !addDecision.ok && (
+                  <p className="mt-1 rounded border border-amber-500/40 bg-amber-500/10 p-1.5 text-[10px] leading-snug text-[var(--ac-amber200)]">{addDecision.message}</p>
+                )}
+                {addenda.length > 0 && (
+                  <p className={`mt-1 text-[10px] leading-snug ${addSeal.state === "imzasiz" ? "text-[var(--ac-amber300)]" : "text-[var(--ac-emerald300)]"}`}>{addSeal.note}</p>
+                )}
+                <button disabled={busy || !!addDecision} onClick={() => void addAddendum()} className="mt-2 cursor-pointer rounded bg-cyan-500 px-3 py-1 text-xs font-bold text-[var(--sl950)] disabled:opacity-40">Addendum kaydet</button>
+                <span className="ml-2 text-[10px] text-[var(--sl500)]">Ek, rapordaki metinlerin aynısı olamaz; imza kaydı eke ayrıca düşülür.</span>
               </div>
             )}
             {approved && report.id && (
