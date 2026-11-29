@@ -13,6 +13,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorize } from "@/lib/server/auth";
 import { buildAccessAnomalyReport } from "@/lib/server/accessAnomaly";
+import { log } from "@/lib/server/log";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +24,7 @@ export async function GET(req: NextRequest) {
     const report = await buildAccessAnomalyReport(a.user);
     return NextResponse.json(report);
   } catch (e) {
-    console.error("Erişim anomalisi raporu üretilemedi:", e);
+    log().error("access-anomaly", "erişim anomalisi raporu üretilemedi", { error: e instanceof Error ? e.message : String(e) });
     return NextResponse.json({ error: "Erişim anomalisi raporu üretilemedi" }, { status: 500 });
   }
 }

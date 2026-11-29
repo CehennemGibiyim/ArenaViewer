@@ -4,6 +4,7 @@ import { keySource, getKeyring } from "@/lib/server/crypto";
 import { fileStorage } from "@/lib/server/storage";
 import { APP_VERSION } from "@/lib/version";
 import { evaluateEnv, parsePrometheus, summarizeChecks, type EnvSnapshot } from "@/lib/adminHealth";
+import { loggingInfo } from "@/lib/server/log";
 import { rateStorePlan } from "@/lib/webSecurity";
 import { describeRetention, retentionConfig } from "@/lib/auditArchivePlan";
 import { ldapConfig } from "@/lib/server/ldap";
@@ -104,6 +105,20 @@ export async function GET(req: NextRequest) {
       doc: "docs/KURULUM_VE_KULLANIM.md §5b",
     });
   }
+  // Günlük yapılandırması: seviye/biçim görünür olsun; tanınmayan değer
+  // sessizce yutulmaz (uyarı olarak listelenir — g-metrics/G6).
+  const logging = loggingInfo();
+  if (logging.warning) {
+    checks.push({
+      id: "log-level",
+      label: "Günlük seviyesi (LOG_LEVEL)",
+      level: "uyari",
+      value: String(process.env.LOG_LEVEL ?? "").slice(0, 20) || "tanımsız",
+      hint: logging.warning,
+      doc: "docs/KURULUM_VE_KULLANIM.md §5c",
+    });
+  }
+
   const summary = summarizeChecks(checks);
 
   // Metrikler: kendi ucumuzu HTTP üzerinden çağırmak yerine aynı süreçte
@@ -142,6 +157,7 @@ export async function GET(req: NextRequest) {
     health,
     metrics,
     rateStore,
+    logging,
     archive,
     /** Panelin gösterdiği uyarı: veri yoksa \"sağlıklı\" denmez. */
     note: metrics.ok && health.ready !== null

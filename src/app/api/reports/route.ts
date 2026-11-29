@@ -13,6 +13,7 @@ import { mapReport, upsertStudy, type StudyMeta } from "@/lib/server/studyRepo";
 import { reportHistoryQueryLimit, selectReportHistory } from "@/lib/reportHistory";
 import { measurementHash, srHashOf, type ReportHashInput } from "@/lib/reportHash";
 import type { Finding, FindingApprovalStatus } from "@/lib/types";
+import { log } from "@/lib/server/log";
 
 export const dynamic = "force-dynamic";
 const err = (m: string, s = 400) => NextResponse.json({ error: m }, { status: s });
@@ -155,7 +156,7 @@ export async function POST(req: NextRequest) {
       });
       if (followupId) await audit(user, "notify.followup.fromReport", "notification", followupId, { reportId });
     } catch (e) {
-      console.error("takip önerisi oluşturulamadı:", e);
+      log().error("reports", "takip önerisi oluşturulamadı", { error: e instanceof Error ? e.message : String(e) });
     }
   }
 

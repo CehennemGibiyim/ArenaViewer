@@ -749,8 +749,8 @@ export const BASE_ITEMS: GapItem[] = [
     id: "g-metrics", category: "trust", title: "Gözlem: Prometheus metrik, yapılandırılabilir log, readiness/liveness ayrımı",
     status: "kismi", priority: "P2", effort: "M",
     market: ["Tüm kurumsal ürünler"],
-    ours: "**Bu sürümde eklendi:** `/api/metrics` (Prometheus metin, opsiyonel Bearer), liveness/ready ayrımı (`/api/health/live`, `/api/health/ready`). **Yeni — Yönetim → Sistem sağlığı sekmesi:** `/api/admin/health` (12 kural ortam denetimi + liveness/readiness + `/api/metrics` metinlerinin ayrıştırılmış tablosu; sır değeri yanıta yazılmaz). Yapılandırılabilir/şifrelenmiş log ve harici pano paketlemesi yok.",
-    action: "Loglama seviyesi ortam değişkenine bağla; Grafana panosu örneği ekle.",
+    ours: "**Bu sürümde tamamlandı:** `/api/metrics` (Prometheus metin, opsiyonel Bearer), liveness/readiness ayrımı (`/api/health/live`, `/api/health/ready`) ve Yönetim → Sağlık sekmesi (`/api/admin/health`: ortam denetimleri + metrik tablosu + hız sınırı deposu durumu; sır değeri yanıta yazılmaz). **Yapılandırılabilir günlük:** `LOG_LEVEL` (hareketli/bilgi/uyari/hata/sessiz; İngilizce adlar da kabul) ve `LOG_FORMAT` (metin/json). Uyarı/hata **stderr**'e, diğerleri **stdout**'a yazılır (journald ayrımı); satır sonları ve kontrol karakterleri temizlenir (günlük enjeksiyonu), uzun mesaj kırpılır. Tanınmayan seviye sessizce yutulmaz: `bilgi`ye düşer ve Sağlık ekranında uyarı olarak listelenir. Sunucu kodundaki `console.*` çağrıları günlükçüye taşındı (proxy Edge çalışma zamanı istisnası, belgeli). Test: `test:logging`.",
+    action: "Kalan: Grafana panosu örneği ve günlük toplayıcı (Loki) örnek yapılandırması — belgeleye işi."
   },
   {
     id: "i-mobile", category: "trust", title: "Mobil/PWA + çevrimdışı okuma",

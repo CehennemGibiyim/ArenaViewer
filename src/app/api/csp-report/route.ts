@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { CspReportFilter, clientKey, reportLines } from "@/lib/webSecurity";
 import { audit } from "@/lib/server/audit";
+import { log } from "@/lib/server/log";
 
 export const dynamic = "force-dynamic";
 
@@ -45,10 +46,10 @@ export async function POST(req: NextRequest) {
           await audit(null, "csp.report", "security", "", { line, type });
         } catch (e) {
           // Denetim yazılamadı: sayfa kırılmasın; satırı yerelde bırak.
-          console.warn(`[csp] denetim yazılamadı (${e instanceof Error ? e.message : String(e)}): ${line}`);
+          log().warn("csp", `denetim yazılamadı: ${e instanceof Error ? e.message : String(e)}`, { line });
         }
       } else {
-        console.warn(`[csp] bastırıldı: ${line}`);
+        log().debug("csp", "rapor bastırıldı (yinelenme/gürültü filtresi)", { line });
       }
     }
   }
