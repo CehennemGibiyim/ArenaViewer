@@ -31,9 +31,45 @@ createdb app_db_restore
 pg_restore -d app_db_restore --no-owner --clean --if-exists "yedek/db-YYYYmmdd-HHMM.dump"
 ```
 
+### 2.1 Zamanlanmış, şifreli yedek
+
+`npm run backup:run` tek bir otomasyon işi olarak şu adımları yürütür: `pg_dump`
+(custom + sıkıştırma), `pg_restore --list` ile arşiv doğrulaması, kayıtlı dosyaların
+manifestini üretme, DB dump'ı ve manifesti **AES-256-GCM** ile şifreleme, ikisini
+seçili `StorageAdapter`'a yazma ve `backup.scheduled` denetim kaydı. Manifest en son
+yazılır; ikisinin de varlığı koşunun tamamlandığını gösterir. Eksik depo nesnesi,
+başarısız doğrulama veya eksik anahtar koşuyu başarısız kılar. `FsStorage` seçiliyse
+çıktı aynı makinenin `.data/` dizinindedir — bu tek başına felaket kurtarma/offsite
+yedek değildir; offsite için S3/MinIO depolaması ve ayrıca sınanmış geri yükleme gerekir.
+
+```bash
+# Linux systemd timer / cron / Kubernetes CronJob; pg_dump ve pg_restore PATH'te olmalı.
+# .env'den DATABASE_URL, BACKUP_ENCRYPTION_KEY ve S3_* (veya DB'deki storage ayarı) yüklenir.
+npm run backup:run
+# Örnek cron (her gün 02:15; uygulama sunucusunda, pg client kurulu):
+# 15 2 * * * cd /srv/atikviewer && npm run backup:run >> /var/log/atikviewer-backup.log 2>&1
+
+# S3'ten / depodan database-*.dump.avbkp dosyasını indirdikten sonra:
+npm run backup:decrypt -- --in=database.dump.avbkp --out=database.dump
+# İsteğe bağlı şifreli manifesti açıp JSON olarak doğrula:
+npm run backup:decrypt -- --in=manifest.json.avbkp --out=manifest.json --type=manifest
+pg_restore --list database.dump      # betik de bu doğrulamayı yapar
+createdb app_db_restore
+pg_restore -d app_db_restore --no-owner --clean --if-exists database.dump
+```
+
+`BACKUP_ENCRYPTION_KEY`, `DATA_ENCRYPTION_KEY`'den **ayrı** 32 bayt base64 sırdır
+(`openssl rand -base64 32`); yedeklerle aynı depoda tutulmamalıdır. Anahtar olmadan
+şifreli döküm kurtarılamaz. Varsayılan `BACKUP_MAX_BYTES=268435456` (256 MiB),
+bellek tüketimini sınırlar; gerçek DB boyutuna ve sunucu belleğine göre kontrollü
+artırılabilir. Geçici açık döküm yalnızca izinleri `0700/0600` olan dizinde tutulur
+ve işlem sonunda kaldırılır (SSD/COW üzerinde adli güvenli silme garantisi verilmez).
+
 Saklama: en az 7 günlük, tercihen 30 günlük döngü ve **haftalık offsite** kopya
-(3-2-1 kuralı). Yedekler `DATA_ENCRYPTION_KEY`'den bağımsız bir anahtarla da
-şifrelenmelidir (`age`/`gpg`).
+(3-2-1 kuralı). Yedek nesnelerini WORM yapmak için S3 bucket'ı oluştururken
+**Versioning + Object Lock** etkinleştirin ve uygun governance/compliance retention
+varsayılanını bucket üzerinde ayarlayın. Kod `DeleteObject`/Object Lock yönetmez;
+retention ayarı ve ayrı hesap/kasa yönetişimi kurum sorumluluğundadır.
 
 ## 3. Görüntü dosyaları ve manifest
 
