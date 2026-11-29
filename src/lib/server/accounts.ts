@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { dbDownRecently, markDbDown } from "./dbGuard";
 import { db } from "@/db";
 import { users } from "@/db/schema";
 import type { Role, UserInfo } from "@/lib/types";
@@ -48,10 +49,14 @@ const selectAccount = () =>
 
 /** Hiç etkin kullanıcı var mı? (ilk kurulum kararı için) */
 export async function hasAnyActiveUser(): Promise<boolean> {
+  // Veritabanı yeni hata verdiyse tekrar denemeden «kurulum gerekli» say:
+  // /giris sayfası bu kararla anında açılır (yoksa dakikalarca asılı kalıyordu).
+  if (dbDownRecently()) return false;
   try {
     const rows = await db.select({ id: users.id }).from(users).where(eq(users.active, true)).limit(1);
     return rows.length > 0;
-  } catch {
+  } catch (e) {
+    markDbDown(e);
     // Veritabanı henüz hazırsa kurulum sayfası yine açılmalı.
     return false;
   }
@@ -63,7 +68,8 @@ export async function findAccountByUsername(username: string): Promise<AccountRe
   try {
     const row = (await selectAccount().where(eq(users.username, u)).limit(1))[0];
     return row ? toRec(row) : null;
-  } catch {
+  } catch (e) {
+    markDbDown(e);
     return null;
   }
 }
@@ -72,7 +78,8 @@ export async function getAccountById(id: number): Promise<AccountRecord | null> 
   try {
     const row = (await selectAccount().where(eq(users.id, id)).limit(1))[0];
     return row ? toRec(row) : null;
-  } catch {
+  } catch (e) {
+    markDbDown(e);
     return null;
   }
 }

@@ -71,7 +71,24 @@ self.addEventListener("fetch", (event) => {
   // Sayfa gezinmesi: ağdan al; yalnız statik kabuk çevrimdışı kullanılabilir.
   if (req.mode === "navigate") {
     event.respondWith(
-      fetch(req).catch(() => caches.match(req).then((r) => r || caches.match(BASE + "/offline.html"))),
+      fetch(req).catch(() => caches.match(req).then((r) => r || offlinePage())),
     );
   }
 });
+
+/**
+ * Çevrimdışı sayfası — basePath'e göre sunulur.
+ *
+ * `public/offline.html` içindeki «Tekrar dene» bağlantısı kök mutlaktır
+ * (`/giris`); GitHub Pages'te site `/<repo>/` altında olduğu için o bağlantı
+ * 404 verirdi. Sayfa sunulurken kök mutlak yollar kapsam ön ekiyle yeniden
+ * yazılır. Sabit metin değişimi (DOM'a kullanıcı girdisi yazılmaz).
+ */
+function offlinePage() {
+  return caches.match(BASE + "/offline.html").then(async (r) => {
+    if (!r) return new Response("Çevrimdışı", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+    if (!BASE) return r;
+    const html = (await r.text()).replace(/href="\//g, `href="${BASE}/`);
+    return new Response(html, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+  });
+}

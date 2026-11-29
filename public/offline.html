@@ -17,7 +17,11 @@
   <div class="card">
     <h1>Bağlantı yok</h1>
     <p>AtikViewer şu anda çevrimdışı. Görüntü ve rapor verileri istek üzerine sunucudan gelir.</p>
-    <p><a href="/giris" style="color:#22d3ee">Tekrar dene</a></p>
+    <!-- GitHub Pages'te site /<repo>/ altında yayımlanır: kök mutlak "/giris"
+         orada 404 verir. Bağlantı hizmet işçisi tarafından sunulurken kapsama
+         (basePath) göre yeniden yazılır (public/sw.js) — sayfada DOM'a yazma
+         yok, bu yüzden istemci tarafı betik gerekmez. -->
+    <p><a href="/giris" data-retry-link style="color:#22d3ee">Tekrar dene</a></p>
     <p class="warn">Çevrimdışıyken hasta verisi gösterilmez; son görülen veri yenileme amacıyla tutulmaz.</p>
   </div>
 </body>

@@ -42,6 +42,12 @@ ok(sw.includes("c.add(BASE + p).catch") || sw.includes("catch(() => undefined)")
 const off = read("public/offline.html");
 ok(off.includes("Çevrimdışı") && off.includes("/giris"), "çevrimdışı sayfası Türkçe ve yeniden deneme bağlantısı içeriyor");
 ok(!off.includes("fetch(") && !off.includes("/api/"), "çevrimdışı sayfa hasta verisi istemiyor");
+// GitHub Pages'te site /<repo>/ altında: kök mutlak "/giris" orada 404 verir,
+// yani çevrimdışı sayfadaki «Tekrar dene» bağlantısı ölü olurdu.
+// Sayfada DOM'a yol yazan betik YOK (CodeQL: "DOM text reinterpreted as HTML");
+// basePath yeniden yazımı hizmet işçisinde, sunum sırasında ve sabit metinle yapılır.
+ok(off.includes("data-retry-link") && !off.includes("<script"), "çevrimdışı sayfada betik yok (yeniden yazım hizmet işçisinde)");
+ok(sw.includes("offlinePage") && sw.includes('replace(/href="\\//g'), "hizmet işçisi çevrimdışı sayfayı basePath ile sunuyor");
 
 // ── kayıt ve meta ──
 const reg = read("src/components/ServiceWorkerRegister.tsx");
