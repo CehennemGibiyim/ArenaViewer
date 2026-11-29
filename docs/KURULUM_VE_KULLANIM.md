@@ -222,6 +222,24 @@ INSTANCE_COUNT=3   # yalnızca Redis YOKKEN uyarı üretmek için kullanılır
   Kendi istemcinizi bağlamak için `installRateStore` yerine `globalThis.__avRateStore = new RedisRateStore(ioredisClient)`
   yeterlidir (`RedisLike`: `eval` + `ping`).
 
+## 5c. Zamanlanmış anahtar rotasyonu
+
+Yeni anahtar `DATA_ENCRYPTION_KEYS`'e eklendikten sonra kalan kayıtlar gruplar
+hâlinde taşınır; panelde düğmeye basmak zorunlu değildir:
+
+```bash
+# cron / systemd timer / Windows Görev Zamanlayıcı (haftalık önerilir)
+node scripts/key-rotate.mjs --until-done             # CRON_SECRET + APP_URL
+node scripts/key-rotate.mjs --until-done --direct    # DATABASE_URL (aynı sunucu)
+```
+
+- Kapsam tüm şifreli alanlar: `studies.patientName/patientId`,
+  `reports.clinicalInfo/keyImageDataUrl`, `app_settings.value`.
+- Çözülemeyen tek bir kayıt varsa rotasyon **DURUR** (anahtar kaybı sinyali) ve
+  betik 1 ile çıkar; yarım kalan rotasyon veri kaybına yol açmaz, çünkü her kayıt
+  kendi anahtar kimliğini taşır.
+- Eski anahtar ancak tüm kayıtlar doğrulandıktan sonra `drop-old` ile atılır.
+
 ## 6. Sorun giderme
 
 ![Sorun giderme akışı](img/diyagram-sorun-giderme.jpg)
