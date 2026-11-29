@@ -140,6 +140,8 @@ Notlar:
 | D6 | **Hasta dostu sonuç mektubu (çok dilli)** | P3 | S | Hasta özeti var | PDF/e-posta çıktısı; okuma düzeyi seçeneği. |
 | D7 | **Üretken AI’da hekim üslubu öğrenme + alıntı** | P2 | M | LLM taslak var; üslup yok | Hekim düzeltmelerinden stil öğrenimi (opsiyonel, gönüllü); çıktıda kesit referansları. |
 
+| D0 | **Rapor sürümleme + ek (addendum) yönetimi** | P0 | M | PowerScribe, Rad AI | **Bu sürümde tamamlandı:** her kayıt/onay anlık görüntüyle sürümlenir; iki sürüm arasında satır bazlı **metin farkı** ve «bu sürüme dön» (geçmişi değiştirmez, yeni sürüm yazar, raporu taslağa çeker, onaylıda 409). Onaylı rapor **değiştirilemez**; düzeltme **ek** olarak yazılır. Ek politikası tek saf modülde (`src/lib/reportAddendum.ts`): boş/anlamsız ek ve **rapordaki metnin aynısı** reddedilir (sunucu + arayüz + statik demo aynı kararı verir); her ek yazarı/zamanıyla saklanır ve **eke ayrıca imza kaydı** düşülebilir (`report.esignature`, ek kimliğiyle ilişkili). Eklerin imza durumu arayüzde açıkça yazar — imzasız ek sessizce "tamam" sayılmaz. **Dışa aktarımda ekler kaybolmaz:** DICOM SR'ye «Ek rapor N (tarih, yazar)» bölümü, FHIR DiagnosticReport gövdesine `EK N` + `urn:atikviewer:addenda` uzantısı girer. | Kalan: NES sağlayıcısı olmadan nitelikli imza dayanağı; ek metninin PACS'e ayrı nesne olarak gönderimi. |
+
 **Hızlı kazanç:** D1 + D2 birlikte “kritik bulgu yönetimi” açısını kapatır; denetim zinciri zaten var.
 
 ---
@@ -219,7 +221,7 @@ açıktır; bu nedenle `w-pacs` kısmi kalır.
 ## J. Önerilen 90 günlük yol haritası
 
 1. **1–2 hafta — güvenlik/altyapı (P0/P1):** F1/F2 kimlik minimumu, G1 hardening, G3 CodeQL/SBOM, E6 gerçek Orthanc testi, `.gitattributes` + migration stratejisi.
-2. **3–6 hafta — klinik iş akışı:** D1 kapanış döngüsü, D2 takip önerisi, C3 RECIST tamamlayıcı, C1/C2 SR TID 1500 + SEG/RTSTRUCT, E1/E2 PACS gönderme/alma.
+2. **3–6 hafta — klinik iş akışı:** D1 kapanış döngüsü, D2 takip önerisi, D0 sürüm/ek yönetimi, C3 RECIST tamamlayıcı, C1/C2 SR TID 1500 + SEG/RTSTRUCT, E1/E2 PACS gönderme/alma.
 3. **6–12 hafta — AI ürünleşme:** A1 CXR + heatmap, A2 ASPECTS/CTP, A5 kalsiyum skoru, C5 ölçüm geçmişi, H3 model operasyonları.
 4. **Sürekli:** G7 uyum, G4 yedek/DR, I2 erişilebilirlik.
 

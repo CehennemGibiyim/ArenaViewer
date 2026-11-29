@@ -1,22 +1,42 @@
 import { NextRequest, NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { reportAddenda, reports } from "@/db/schema";
+import { reportAddenda, reportVersions, reports } from "@/db/schema";
 import { audit } from "@/lib/server/audit";
 import { authorize } from "@/lib/server/auth";
+import { evaluateAddendum } from "@/lib/reportAddendum";
 
 export const dynamic = "force-dynamic";
+
+/**
+ * Ek rapor (r-version): onaylı rapor değiştirilmez, düzeltme ek olarak yazılır.
+ * Uzunluk denetimine ek olarak «anlamsız ek» ve «raporla aynı ek» reddedilir
+ * (saf politika: `src/lib/reportAddendum.ts`); yinelenen denetimi için son
+ * sürümün anlık görüntüsü de okunur.
+ */
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const a = await authorize(req, ["radyolog", "yonetici"]);
   if ("error" in a) return a.error;
   const id = Number((await params).id);
   const b = (await req.json().catch(() => ({}))) as { text?: string };
-  const text = (b.text ?? "").trim();
-  if (text.length < 3 || text.length > 4000) return NextResponse.json({ error: "Addendum metni 3–4000 karakter olmalı" }, { status: 400 });
-  const r = (await db.select({ status: reports.status }).from(reports).where(eq(reports.id, id)).limit(1))[0];
+  const r = (await db.select({
+    status: reports.status, technique: reports.technique, findingsText: reports.findingsText,
+    impression: reports.impression, recommendation: reports.recommendation,
+  }).from(reports).where(eq(reports.id, id)).limit(1))[0];
   if (!r) return NextResponse.json({ error: "Rapor bulunamadı" }, { status: 404 });
-  if (r.status !== "onaylandi") return NextResponse.json({ error: "Addendum yalnızca onaylı rapora eklenir; taslağı doğrudan düzenleyin" }, { status: 400 });
+  const lastSnapshot = (await db.select({ snapshot: reportVersions.snapshot }).from(reportVersions)
+    .where(eq(reportVersions.reportId, id)).orderBy(desc(reportVersions.versionNo)).limit(1))[0]?.snapshot ?? null;
+  const decision = evaluateAddendum({
+    text: b.text, status: r.status,
+    reportTexts: [r.technique, r.findingsText, r.impression, r.recommendation],
+    snapshotRaw: lastSnapshot,
+  });
+  if (!decision.ok) {
+    // Onaylı olmayan rapor eski davranışla 400 döner (uyumluluk).
+    return NextResponse.json({ error: decision.message, reason: decision.reason }, { status: 400 });
+  }
+  const text = decision.text;
   const ins = await db.insert(reportAddenda).values({ reportId: id, text, createdBy: a.user.id, createdByName: `${a.user.title ? a.user.title + " " : ""}${a.user.fullName}` }).returning({ id: reportAddenda.id });
   await db.update(reports).set({ updatedAt: new Date() }).where(eq(reports.id, id));
   await audit(a.user, "report.addendum", "report", id, { addendumId: ins[0].id, chars: text.length });

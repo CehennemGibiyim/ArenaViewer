@@ -107,6 +107,12 @@ export interface ReportSrInput extends PatientStudy {
   clinicalInfo: string; technique: string; findings: string; impression: string; recommendation: string; measurements?: string;
   approvedBy?: string; doctorTitle?: string; approvedAt?: string | null; contentHash?: string;
   evidence?: EvidenceRef | null;
+  /**
+   * Rapor eklentileri (addendum). Onaylı rapor değiştirilmez; düzeltme ek olarak
+   * yazıldığı için dışa aktarılan SR'da da görünmelidir — aksi hâlde SR, raporda
+   * olmayan bir içeriği tek doğru kaynak gibi gösterirdi.
+   */
+  addenda?: { text: string; createdAt?: string; createdByName?: string }[];
 }
 
 /** Radyoloji raporu → DICOM Basic Text SR. Onaylı rapor VERIFIED işaretlenir (imza değildir). */
@@ -121,6 +127,12 @@ export function buildReportSr(r: ReportSrInput): Uint8Array {
   if (r.measurements) add(code("ATIK-MEAS", "99ATIKVIEWER", "Ölçümler"), r.measurements);
   add(code("121073", "DCM", "Impression"), r.impression);
   add(code("ATIK-RECO", "99ATIKVIEWER", "Öneri"), r.recommendation);
+  // Ekler ayrı bölüm: tarih/yazar bilgisi metnin başına yazılır, böylece SR'ı
+  // okuyan sistem düzeltmenin sonradan eklendiğini ayırt edebilir.
+  for (const [i, ek] of (r.addenda ?? []).entries()) {
+    const meta = [ek.createdAt ? `(${ek.createdAt}${ek.createdByName ? `, ${ek.createdByName}` : ""})` : ek.createdByName ? `(${ek.createdByName})` : ""].filter(Boolean).join(" ");
+    add(code(`ATIK-EK${i + 1}`, "99ATIKVIEWER", `Ek rapor ${i + 1}`), [meta, ek.text].filter(Boolean).join(" "));
+  }
   const els: E[] = [
     ...common(r, SOP_BASIC_TEXT_SR, sop, "SR", "Radyoloji Raporu", 900, 1),
     S(0x0040, 0xa040, "CS", "CONTAINER"),

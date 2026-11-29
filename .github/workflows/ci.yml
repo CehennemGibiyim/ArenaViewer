@@ -64,6 +64,11 @@ jobs:
           CLOSE_LOOP_INTEGRATION: "1"
         run: npm run test:close-loop-integration
 
+      - name: PostgreSQL ek rapor (addendum) entegrasyon testi
+        env:
+          ADDENDUM_INTEGRATION: "1"
+        run: npm run test:addendum-integration
+
 
   # Pages yalnız main'e dağıtılır; PR'da aynı statik derleme dağıtımsız sınanır.
   pages-build:
