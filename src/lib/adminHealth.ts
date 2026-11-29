@@ -41,6 +41,8 @@ export interface EnvSnapshot {
   ingestApiKey: boolean;
   hisApiKey: boolean;
   requireTotpRoles: string;
+  /** Kurumsal dizin (LDAP/AD): tanımlı mı, TLS zorunlu mu, şablon mu arama mı. */
+  ldap?: { enabled: boolean; mode: "arama" | "sablon" | "yok"; tls: boolean; autoProvision: boolean };
 }
 
 const yes = (v: boolean) => (v ? "tanımlı" : "tanımsız");
@@ -176,6 +178,23 @@ export function evaluateEnv(env: EnvSnapshot): EnvCheck[] {
     value: `${env.appVersion}${prod ? " · production" : ` · ${env.nodeEnv || "development"}`}`,
     hint: "Sürüm üç yerde aynı olmalı: src/lib/version.ts, package.json, git etiketi.",
   });
+
+  // Kurumsal dizin (LDAP/AD) — parola artık dizinde; yanlış yapılandırma
+  // kullanıcıyı "parolanız hatalı" sanısına düşürür, bu yüzden görünür olmalı.
+  if (env.ldap?.enabled) {
+    const modeText = env.ldap.mode === "arama" ? "arama (servis hesabı)" : "DN şablonu";
+    const plain = !env.ldap.tls;
+    out.push({
+      id: "ldap",
+      label: "Kurumsal dizin (LDAP/AD)",
+      level: plain && prod ? "kritik" : plain ? "uyari" : "ok",
+      value: `${modeText}${env.ldap.autoProvision ? " · otomatik hesap" : " · yalnız tanımlı hesaplar"}`,
+      hint: plain
+        ? "ldap:// şifresizdir: kullanıcı parolası ağda açık gider. Üretimde ldaps:// (636) kullanın."
+        : "Giriş önce yerel hesabı dener, sonra dizini; parola yalnız dizinde doğrulanır ve saklanmaz.",
+      doc: "docs/LDAP.md",
+    });
+  }
 
   return out;
 }

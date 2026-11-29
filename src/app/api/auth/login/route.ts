@@ -7,6 +7,8 @@ import { authenticate, recordSuccessfulLogin, totpRequiredFor, toUserInfo } from
 import { issueSessionCookie, SESSION_COOKIE } from "@/lib/server/session";
 import { lockMessage, sessionTtlMs } from "@/lib/sessionPolicy";
 import { createSession, loginLocked, recordAttempt } from "@/lib/server/sessionStore";
+import { ldapAuthenticate, type LdapOutcome } from "@/lib/server/ldapAuth";
+import { ldapConfig } from "@/lib/server/ldap";
 
 /** İstemci IP'si: ters vekil başlıkları (TRUST_PROXY=1) veya soket adresi. */
 function clientIp(req: NextRequest): string {
@@ -78,9 +80,43 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const acc = await authenticate(username, password);
+  // ── Kimlik: önce yerel hesap, sonra kurumsal dizin (LDAP/AD) ─────────────
+  // Sıra bilinçli: yerel parola doğruysa dizin hiç denenmez (ağ yükü yok).
+  // Dizin yalnız LDAP_URL tanımlıysa ve yerel doğrulama başarısızsa devreye
+  // girer; dizin kimliğiyle gelen kullanıcı için parola yalnız dizinde
+  // doğrulanır ve uygulamada saklanmaz.
+  let acc = await authenticate(username, password);
+  let viaLdap: Extract<LdapOutcome, { ok: true }> | null = null;
+  let ldapFailure: Extract<LdapOutcome, { ok: false }> | null = null;
+  if (!acc && ldapConfig()) {
+    const out = await ldapAuthenticate(username, password);
+    if (out.ok) {
+      acc = out.account;
+      viaLdap = out;
+    } else if (out.reason !== "kimlik" && out.reason !== "kapali") {
+      // "kimlik" = kullanıcı/parola dizinde de hatalı → aşağıdaki 401 (sızıntı yok).
+      // Diğer nedenler (dizin kapalı/erişilemiyor/hesap yok) ayrı raporlanır ki
+      // kullanıcı parolasını boşuna değiştirmesin.
+      ldapFailure = out;
+    }
+  }
   if (!acc) {
-    await recordAttempt(username, ip, false, "parola");
+    await recordAttempt(username, ip, false, ldapFailure ? `ldap:${ldapFailure.reason}` : "parola");
+    if (ldapFailure) {
+      const status = ldapFailure.reason === "sunucu" ? 503 : 403;
+      return NextResponse.json(
+        {
+          error:
+            ldapFailure.reason === "sunucu"
+              ? `Kurumsal dizin erişilemiyor: ${ldapFailure.detail ?? "bağlantı kurulamadı"}. Yerel yönetici hesabıyla giriş yapabilirsiniz.`
+              : ldapFailure.reason === "hesap"
+                ? (ldapFailure.detail ?? "Dizin kimliği bir hesaba bağlanamadı.")
+                : "Kullanıcı adı veya parola hatalı",
+          ldap: ldapFailure.reason,
+        },
+        { status }
+      );
+    }
     return NextResponse.json({ error: "Kullanıcı adı veya parola hatalı" }, { status: 401 });
   }
 
@@ -138,7 +174,10 @@ export async function POST(req: NextRequest) {
     });
   }
   try {
-    await audit({ id: acc.id, username: acc.username }, "auth.login", "user", acc.id, { mfa: acc.twoFactorEnabled });
+    await audit({ id: acc.id, username: acc.username }, "auth.login", "user", acc.id, {
+      mfa: acc.twoFactorEnabled,
+      ...(viaLdap ? { source: "ldap", created: viaLdap.created, linked: viaLdap.linked, roleUpgraded: viaLdap.roleUpgraded } : { source: "local" }),
+    });
   } catch {
     /* denetim yazılamadı diye girişi engelleme */
   }
@@ -151,5 +190,7 @@ export async function GET() {
     accessEnabled: accessEnabled(),
     authRequired: authRequired(),
     hasSigningKey: !!(process.env.SESSION_SECRET || process.env.DATA_ENCRYPTION_KEY),
+    // Giriş sayfası «Kurumsal dizin ile giriş» ipucunu buna göre gösterir.
+    ldapEnabled: !!ldapConfig(),
   });
 }

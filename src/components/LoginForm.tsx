@@ -7,6 +7,8 @@ import { apiFetch } from "@/lib/csrfClient";
 export interface LoginMode {
   accessEnabled: boolean;
   authRequired: boolean;
+  /** Kurumsal dizin (LDAP/AD) tanımlı mı? Yalnız ipucu metnini etkiler. */
+  ldapEnabled?: boolean;
 }
 
 /**
@@ -148,6 +150,11 @@ export default function LoginForm({ mode }: { mode: LoginMode }) {
       >
         {busy ? "Doğrulanıyor…" : "Giriş"}
       </button>
+      {mode.ldapEnabled && (
+        <p className="rounded-lg border border-cyan-400/25 bg-cyan-500/5 px-3 py-2 text-center text-[11px] leading-relaxed text-[var(--ac-cyan300)]">
+          🏥 Kurumsal dizin (LDAP/AD) etkin: aynı alanlara <b>dizin kullanıcı adınızı ve parolanızı</b> girin.
+        </p>
+      )}
       <p className="text-center text-[11px] leading-relaxed text-[var(--sl500)]">
         Bu uygulama araştırma/demo amaçlıdır; klinik karar için kullanılamaz.
         <br />
