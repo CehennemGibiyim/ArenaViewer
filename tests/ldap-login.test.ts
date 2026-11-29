@@ -63,7 +63,7 @@ function startFakeLdap(): Promise<{ port: number; close: () => Promise<void> }> 
   const server = net.createServer((sock) => {
     connections += 1;
     let buf = Buffer.alloc(0);
-    sock.on("data", (chunk) => {
+    sock.on("data", (chunk: Buffer) => {
       buf = Buffer.concat([buf, chunk]);
       for (;;) {
         const r = readTlv(buf, 0);
