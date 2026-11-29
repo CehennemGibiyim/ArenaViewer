@@ -580,6 +580,16 @@ export interface NotificationRow {
   status: FollowupStatus;
   completedAt: string | null;
   reportId: number | null;
+  /** Otomatik hatırlatma (d-close-loop): son hatırlatma anı ve sayısı. */
+  lastReminderAt?: string | null;
+  reminderCount?: number;
+  /** Ayrıştırılmış eskalasyon hedefi. */
+  escalationRole?: string;
+  escalationContact?: string;
+  /** Takip kapanış kanıtı (d-followup): sonuç metni ve doğrulayan kişi. */
+  outcomeText?: string;
+  confirmedByName?: string;
+  confirmedAt?: string | null;
   /** Kapanış döngüsü süre durumu (sunucu hesaplar; d-close-loop). */
   loopState?: "yeni" | "gecikmis" | "eskalasyon-gerekli" | "eskale-edildi" | "iletildi" | "alinmis";
   loopLabel?: string;

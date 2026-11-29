@@ -32,6 +32,44 @@ export default function NotificationsBell() {
     return () => clearInterval(t);
   }, [load]);
 
+  /**
+   * Süre taraması: yalnız biri düğmeye bastığında değil, panel açıkken de
+   * düzenli çalışır. Sunucu tarafı idempotenttir (eskalasyon bir kez, hatırlatma
+   * 15 dk'da bir), bu yüzden sık çağrı güvenlidir. Sayfa görünür değilken
+   * çalışmaz: gereksiz istek ve pil tüketimi olmasın.
+   */
+  const autoSweep = useCallback(async () => {
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+    try {
+      const r = await apiFetch("/api/notifications/sweep", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      if (r.status === 401) return; // oturum yok / yetki yok: sessizce geç
+      const d = (await r.json().catch(() => null)) as { escalated?: number; reminded?: number; followupAlerts?: number } | null;
+      if (!d) return;
+      const total = (d.escalated ?? 0) + (d.reminded ?? 0) + (d.followupAlerts ?? 0);
+      if (total > 0) {
+        // Masaüstü bildirimi: klinik yazılımda sekme arka planda olabilir.
+        // İzin yoksa istek yapılmaz; sistem bildirimi gösterilmez (sessiz başarısızlık).
+        if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+          new Notification("ATIKVIEWER — kritik bulgu kapanış döngüsü", {
+            body: `${d.escalated ?? 0} eskalasyon · ${d.reminded ?? 0} hatırlatma · ${d.followupAlerts ?? 0} takip uyarısı`,
+            tag: "atikviewer-close-loop",
+          });
+        }
+        setSweepMsg(`Otomatik tarama: ${d.escalated ?? 0} eskalasyon, ${d.reminded ?? 0} hatırlatma, ${d.followupAlerts ?? 0} takip uyarısı.`);
+        void load();
+      }
+    } catch {
+      /* çevrimdışı: sonraki turda denenir */
+    }
+  }, [load]);
+
+  useEffect(() => {
+    // İlk tarama 30 sn sonra (sayfa yüküyle yarışmasın), sonra 5 dakikada bir.
+    const first = setTimeout(() => void autoSweep(), 30_000);
+    const t = setInterval(() => void autoSweep(), 5 * 60_000);
+    return () => { clearTimeout(first); clearInterval(t); };
+  }, [autoSweep]);
+
   const findings = items.filter((n) => n.kind !== "followup");
   const followups = items.filter((n) => n.kind === "followup");
   const unacked = findings.filter((n) => !n.ackAt).length;
@@ -74,9 +112,11 @@ export default function NotificationsBell() {
   const sweep = async () => {
     setSweepMsg("Taranıyor…");
     try {
-      const r = await apiFetch("/api/notifications", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "sweep", escalationRole: "ikinci-hekim" }) });
-      const d = (await r.json().catch(() => ({}))) as { overdue?: number; escalated?: number; error?: string };
-      setSweepMsg(r.ok ? `${d.overdue ?? 0} gecikmiş bildirim; ${d.escalated ?? 0} eskalasyon kaydı açıldı.` : (d.error ?? "Tarama başarısız (yönetici/radyolog yetkisi gerekir)."));
+      const r = await apiFetch("/api/notifications/sweep", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ escalationRole: "ikinci-hekim" }) });
+      const d = (await r.json().catch(() => ({}))) as { overdue?: number; escalated?: number; reminded?: number; followupAlerts?: number; error?: string };
+      setSweepMsg(r.ok
+        ? `${d.overdue ?? 0} gecikmiş · ${d.escalated ?? 0} eskalasyon · ${d.reminded ?? 0} hatırlatma · ${d.followupAlerts ?? 0} takip uyarısı.`
+        : (d.error ?? "Tarama başarısız (yönetici/radyolog yetkisi gerekir)."));
       void load();
     } catch { setSweepMsg("Tarama başarısız (çevrimdışı)."); }
   };
@@ -96,7 +136,7 @@ export default function NotificationsBell() {
           <div className="flex items-center gap-1 border-b border-[var(--t25)] px-3 py-2">
             <button onClick={() => setTab("bildirim")} className={`rounded px-2 py-1 text-[10px] font-bold ${tab === "bildirim" ? "bg-cyan-400/15 text-[var(--ac-cyan300)]" : "text-[var(--sl400)]"}`}>Bildirimler {unacked > 0 ? `(${unacked})` : ""}</button>
             <button onClick={() => setTab("takip")} className={`rounded px-2 py-1 text-[10px] font-bold ${tab === "takip" ? "bg-emerald-400/15 text-[var(--ac-emerald300)]" : "text-[var(--sl400)]"}`}>Takip önerileri {openFollowups > 0 ? `(${openFollowups})` : ""}</button>
-            <button onClick={() => void sweep()} title="Süresi dolan bildirimleri tara, ikinci hekime eskale et" className="cursor-pointer rounded border border-amber-500/40 px-2 py-1 text-[10px] font-bold text-[var(--ac-amber300)] hover:bg-amber-500/10">⏱ Süre taraması</button>
+            <button onClick={() => { if (typeof Notification !== "undefined" && Notification.permission === "default") void Notification.requestPermission(); void sweep(); }} title="Süresi dolan bildirimleri tara, ikinci hekime eskale et, takip uyarılarını üret" className="cursor-pointer rounded border border-amber-500/40 px-2 py-1 text-[10px] font-bold text-[var(--ac-amber300)] hover:bg-amber-500/10">⏱ Süre taraması</button>
             <button onClick={() => void recordOutcome()} title="HBYS/RIS iadesindeki sonucu açık takip görevine bağla" className="cursor-pointer rounded border border-cyan-500/40 px-2 py-1 text-[10px] font-bold text-[var(--ac-cyan300)] hover:bg-cyan-500/10">📥 İade bağla</button>
           </div>
           {sweepMsg && <p className="border-b border-[var(--t25)] bg-[var(--t10)] px-3 py-1 text-[10px] text-[var(--ac-cyan300)]">{sweepMsg}</p>}
@@ -128,6 +168,16 @@ export default function NotificationsBell() {
                     {!n.ackAt && <button onClick={() => void ack(n.id)} className="cursor-pointer rounded bg-cyan-500 px-2.5 py-1 text-[10.5px] font-bold text-[var(--sl950)] hover:bg-cyan-400">Alındı</button>}
                     <button onClick={() => relay(n.id)} title="Bildirimin iletildiğini kaydet" className="cursor-pointer rounded border border-[var(--sl500)]/40 px-2 py-1 text-[10px] font-semibold text-[var(--sl300)] hover:bg-[var(--sl500)]/10">İletildi…</button>
                     <button onClick={() => escalate(n.id)} title="Eskalasyonu kaydet" className="cursor-pointer rounded border border-amber-500/40 px-2 py-1 text-[10px] font-semibold text-[var(--ac-amber300)] hover:bg-amber-500/10">⚑ Eskalasyon</button>
+                    {n.reminderCount ? (
+                      <span className="rounded bg-[var(--sl500)]/15 px-1 py-0.5 text-[9px] text-[var(--sl300)]" title={n.lastReminderAt ? `Son hatırlatma: ${new Date(n.lastReminderAt).toLocaleTimeString("tr-TR")}` : undefined}>
+                        🔔 {n.reminderCount} hatırlatma
+                      </span>
+                    ) : null}
+                    {n.escalated && n.escalationRole && (
+                      <span className="rounded bg-amber-500/15 px-1 py-0.5 text-[9px] text-[var(--ac-amber200)]" title={n.escalationContact || undefined}>
+                        ⚑ {n.escalationRole}
+                      </span>
+                    )}
                     <span className={`ml-auto text-[9.5px] ${n.escalated ? "text-[var(--ac-amber300)]" : "text-[var(--sl500)]"}`}>
                       {n.escalated ? "⚑ Eskalasyonlu" : "kapanış:"}
                     </span>
@@ -176,7 +226,17 @@ export default function NotificationsBell() {
                       <button onClick={() => void recordOutcome(n.id)} title="Sonuç kaydıyla kapat (HBYS iadesi)" className="cursor-pointer rounded border border-cyan-500/40 px-2 py-1 text-[10px] font-semibold text-[var(--ac-cyan300)] hover:bg-cyan-500/10">📥 Sonuç</button>
                     </div>
                   )}
-                  {n.completedAt && <p className="mt-1 text-[10px] text-[var(--sl500)]">Kapatıldı: {new Date(n.completedAt).toLocaleString("tr-TR")}</p>}
+                  {n.outcomeText && (
+                    <p className="mt-1 rounded border border-emerald-500/25 bg-emerald-500/5 px-1.5 py-1 text-[10px] text-[var(--ac-emerald200)]">
+                      ✓ Sonuç: {n.outcomeText.slice(0, 220)}
+                    </p>
+                  )}
+                  {n.completedAt && (
+                    <p className="mt-1 text-[10px] text-[var(--sl500)]">
+                      Kapatıldı: {new Date(n.completedAt).toLocaleString("tr-TR")}
+                      {n.confirmedByName ? ` · doğrulayan: ${n.confirmedByName}` : " · doğrulama kaydı yok"}
+                    </p>
+                  )}
                 </div>
               ))}
             </div>

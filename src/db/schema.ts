@@ -364,6 +364,20 @@ export const notifications = pgTable("notifications", {
   relayedAt: timestamp("relayed_at"),
   escalated: boolean("escalated").notNull().default(false),
   escalatedAt: timestamp("escalated_at"),
+  /**
+   * Kapanış döngüsü — otomatik hatırlatma (d-close-loop).
+   * `lastReminderAt`: son hatırlatmacının (zil/masaüstü bildirimi) gönderildiği
+   * an; tekrar üretim `REMIND_EVERY_MIN` ile sınırlanır.
+   * `reminderCount`: kaç kez hatırlatıldığı (denetim/istatistik).
+   */
+  lastReminderAt: timestamp("last_reminder_at"),
+  reminderCount: integer("reminder_count").notNull().default(0),
+  /**
+   * Eskalasyon hedefi: yalnız 'eskalasyon:rol[:kişi]' metni değil, ayrıştırılmış
+   * alanlar da tutulur (raporlama ve "kim, ne zaman" kanıtı için).
+   */
+  escalationRole: text("escalation_role").notNull().default(""),
+  escalationContact: text("escalation_contact").notNull().default(""),
   /** Takip önerisi alanları (D2). */
   modality: text("modality").notNull().default(""),
   bodyRegion: text("body_region").notNull().default(""),
@@ -372,6 +386,15 @@ export const notifications = pgTable("notifications", {
   status: text("status").notNull().default("acik"), // acik | tamamlandi | iptal
   completedAt: timestamp("completed_at"),
   reportId: integer("report_id"),
+  /**
+   * Takip görevi kapanış kanıtı (d-followup): sonucun hasta kaydına işlendiği
+   * doğrulaması kim/ne zaman yaptı. "Görev kapandı" tek başına yeterli değildir;
+   * klinik kapanış döngüsünde sonucun görüldüğü kanıtı aranır.
+   */
+  outcomeText: text("outcome_text").notNull().default(""),
+  confirmedBy: integer("confirmed_by"),
+  confirmedByName: text("confirmed_by_name").notNull().default(""),
+  confirmedAt: timestamp("confirmed_at"),
 });
 
 /**

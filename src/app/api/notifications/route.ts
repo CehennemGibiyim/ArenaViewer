@@ -4,7 +4,8 @@ import { db } from "@/db";
 import { notifications } from "@/db/schema";
 import { audit } from "@/lib/server/audit";
 import { authorize } from "@/lib/server/auth";
-import { closeLoopUpdate, setFollowupStatus, sweepCloseLoop } from "@/lib/server/closeLoop";
+import { closeLoopUpdate, setFollowupStatus } from "@/lib/server/closeLoop";
+import { closureLedger, confirmFollowupOutcome, parseEscalationTarget, runCloseLoopSweep } from "@/lib/server/closeLoopSweep";
 import { ESCALATION_ROLES, loopStatus } from "@/lib/closeLoopRules";
 import { followupCsv, matchReturnedResult, summarizeFollowups, type FollowupTask } from "@/lib/followupQueue";
 
@@ -26,12 +27,19 @@ const map = (r: typeof notifications.$inferSelect) => ({
   relayedAt: r.relayedAt,
   escalated: r.escalated,
   escalatedAt: r.escalatedAt,
+  lastReminderAt: r.lastReminderAt,
+  reminderCount: r.reminderCount,
+  escalationRole: r.escalationRole,
+  escalationContact: r.escalationContact,
   modality: r.modality,
   bodyRegion: r.bodyRegion,
   recommendedIntervalDays: r.recommendedIntervalDays,
   dueDate: r.dueDate,
   status: r.status as "acik" | "tamamlandi" | "iptal",
   completedAt: r.completedAt,
+  outcomeText: r.outcomeText,
+  confirmedByName: r.confirmedByName,
+  confirmedAt: r.confirmedAt,
   reportId: r.reportId,
   ...(() => {
     const st = loopStatus({ id: r.id, severity: r.severity, createdAt: r.createdAt, ackAt: r.ackAt, relayedAt: r.relayedAt, escalated: r.escalated, escalatedAt: r.escalatedAt });
@@ -60,6 +68,19 @@ export async function GET(req: NextRequest) {
       alerting: sum.alerting.map((t) => ({ id: t.id, message: t.message.slice(0, 160), dueDate: t.dueDate, severity: t.severity })),
       ordered: sum.ordered.slice(0, 100).map((t) => ({ id: t.id, message: t.message.slice(0, 160), dueDate: t.dueDate, severity: t.severity, modality: t.modality, bodyRegion: t.bodyRegion, status: t.status })),
     });
+  }
+  // Kapanış defteri: "kim, ne zaman aldı/iletti/eskale etti" zinciri — dış
+  // denetim ve akreditasyon için indirilebilir metin. Hasta kimliği içermez.
+  if (sp.get("ledger") === "1") {
+    const led = await closureLedger();
+    await audit(a.user, "notify.ledger_export", "notification", 0, { rows: led.rows.length });
+    if (sp.get("format") === "txt") {
+      return new NextResponse(
+        [`# Kapanış defteri — ${led.generatedAt}`, `# açık: ${led.open} · süresi geçmiş-alınmamış: ${led.overdueUnacked}`, ...led.rows].join("\n"),
+        { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } },
+      );
+    }
+    return NextResponse.json(led);
   }
   if (sp.get("escalation") === "1") {
     const rowsAll = await db.select().from(notifications).orderBy(desc(notifications.id)).limit(500);
@@ -102,10 +123,11 @@ export async function PATCH(req: NextRequest) {
 
   // Toplu tarama: süresi dolan bildirimleri eskale et (id gerekmez).
   if (b.action === "sweep") {
-    const role = (b as { escalationRole?: string }).escalationRole ?? "ikinci-hekim";
-    const contact = (b as { escalationContact?: string }).escalationContact ?? "";
-    const res = await sweepCloseLoop({ target: { role, contact }, actor: a.user });
-    await audit(a.user, "notify.sweep", "notification", 0, { escalated: res.escalated, overdue: res.overdue });
+    // Kapanış döngüsü taraması: eskalasyon + hatırlatma + takip uyarıları.
+    // Zamanlanmış uçla AYNI kod yolu (mantık ikizlenmez).
+    const target = parseEscalationTarget(b as { escalationRole?: string; escalationContact?: string });
+    if (!target.ok) return NextResponse.json({ error: target.error }, { status: 400 });
+    const res = await runCloseLoopSweep({ target: target.target, actor: a.user });
     return NextResponse.json(res);
   }
 
@@ -123,10 +145,11 @@ export async function PATCH(req: NextRequest) {
     if (!match.task) return NextResponse.json({ error: match.reason }, { status: 409 });
     const text = (ob.outcome ?? "").trim();
     if (text.length < 1) return NextResponse.json({ error: "Sonuç metni gerekli" }, { status: 400 });
+    // Kapanış kanıtı: sonuç metni ayrı alanda saklanır (mesaj geçmişi bozulmaz)
+    // ve "kim doğruladı" bilgisi ile birlikte denetim izine yazılır.
     const stamp = new Date();
+    await confirmFollowupOutcome({ id: match.task.id, outcomeText: text, actor: a.user });
     await db.update(notifications).set({
-      status: "tamamlandi", completedAt: stamp,
-      // Sonuç metni görev kaydına eklenir (ayrı sütun yok; tarihçe mesajda tutulur).
       message: `${match.task.message}\n---\nSonuç (${stamp.toISOString().slice(0, 16).replace("T", " ")}): ${text}`.slice(0, 8000),
     }).where(eq(notifications.id, match.task.id));
     await audit(a.user, "notify.followup_outcome", "notification", match.task.id, { match: match.reason, chars: text.length });

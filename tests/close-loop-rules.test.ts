@@ -3,7 +3,9 @@
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { ESCALATION_ROLES, escalationMessage, loopAuditDetails, loopStatus, policyFor, shouldRemind } from "../src/lib/closeLoopRules";
+import {
+  ESCALATION_ROLES, closureComplete, closureSummary, escalationMessage, loopAuditDetails, loopStatus, planLoopAction, policyFor, shouldRemind,
+} from "../src/lib/closeLoopRules";
 
 let failed = 0;
 const ok = (cond: boolean, msg: string) => {
@@ -67,16 +69,43 @@ ok(ESCALATION_ROLES.length === 3 && ESCALATION_ROLES.some((r) => r.id === "kurum
 
 // ── entegrasyon: sunucu ucu ve zil ──
 const root = path.resolve(__dirname, "..");
-const srv = readFileSync(path.join(root, "src/lib/server/closeLoop.ts"), "utf8");
-ok(srv.includes("sweepCloseLoop") && srv.includes("notify.escalate"), "sunucu taraması eskalasyonu denetim kaydına yazıyor");
+// Tarama tek bir kod yolunda toplanmıştır (closeLoopSweep): eskalasyon,
+// hatırlatma, takip uyarıları ve kanal gönderimi aynı işlemde yürür.
+const srv = readFileSync(path.join(root, "src/lib/server/closeLoopSweep.ts"), "utf8");
+ok(srv.includes("notify.escalate") && srv.includes("notify.remind"), "tarama eskalasyon ve hatırlatmayı denetim kaydına yazıyor");
 ok(srv.includes("relayedTo: `eskalasyon:"), "eskalasyon hedefi iletilen kanıtı olarak yazılıyor");
+ok(srv.includes("escalationRole") && srv.includes("escalationContact"), "eskalasyon hedefi ayrıştırılmış alanlarda saklanıyor");
+ok(srv.includes("followupAlert") && srv.includes("notify.followup_due"), "takip görevleri için son tarih uyarısı üretiliyor");
+// Karar (hangi eylem, ne zaman) saf katmanda; sunucu yalnız uygular.
+ok(srv.includes("planLoopAction") && !srv.includes("ackMinutes >= "), "karar mantığı saf kural katmanından gelir (ikizlenmez)");
+// Zamanlanmış uç: CRON_SECRET yoksa sessizce açık kalmaz.
+const cron = readFileSync(path.join(root, "src/app/api/notifications/sweep/route.ts"), "utf8");
+ok(cron.includes("timingSafeEqual") && cron.includes("CRON_SECRET"), "zamanlanmış uç sabit zamanlı sır ile korunur");
+ok(cron.includes("status: 401"), "yetkisiz çağrı reddedilir");
+const script = readFileSync(path.join(root, "scripts/close-loop-sweep.mjs"), "utf8");
+ok(script.includes("/api/notifications/sweep") && script.includes("--direct"), "zamanlayıcı betiği HTTP ve doğrudan DB yolunu destekler");
 const api = readFileSync(path.join(root, "src/app/api/notifications/route.ts"), "utf8");
-ok(api.includes('b.action === "sweep"') && api.includes("notify.sweep"), "toplu tarama ucu var ve denetime yazıyor");
+ok(api.includes('b.action === "sweep"') && api.includes("runCloseLoopSweep"), "toplu tarama tek kod yolunu kullanıyor");
+ok(api.includes('sp.get("ledger")'), "kapanış defteri dışa aktarılabiliyor");
 ok(api.includes('sp.get("escalation")'), "gecikmiş bildirimler listelenebiliyor");
 ok(api.includes("loopState"), "satırlarda süre durumu dönüyor");
 const bell = readFileSync(path.join(root, "src/components/NotificationsBell.tsx"), "utf8");
 ok(bell.includes("Süre taraması") && bell.includes("sweep"), "bildirim zilinde tarama düğmesi");
 ok(bell.includes("loopLabel") && bell.includes("eskalasyon:"), "süre etiketi ve hedef seçimi arayüzde");
+
+// ── yeni saf kararlar: eylem planı ve kapanış kanıtı ──
+const kritikRow = row();
+const eskStatus = loopStatus(kritikRow, min(45));
+const act = planLoopAction(kritikRow, eskStatus, min(45));
+ok(act?.kind === "escalate", "eskalasyon süresi geçmiş satır için eylem: escalate");
+const doneRow = { ...row(), ackAt: new Date(min(2)), relayedAt: new Date(min(3)), relayedTo: "Göğüs Cerrahisi" };
+ok(planLoopAction(doneRow, loopStatus(doneRow, min(45)), min(45)) === null, "kapanmış satır için eylem yok");
+ok(closureComplete(doneRow) && !closureComplete(kritikRow), "kapanış yalnız alındı + iletim birlikteyse tamam");
+ok(closureSummary(doneRow, loopStatus(doneRow, min(45))).includes("Göğüs Cerrahisi"), "özet iletim kanıtını gösterir");
+ok(closureSummary(kritikRow, eskStatus).includes("iletim kanıtı YOK"), "eksik adım sessizce gizlenmez");
+// Aynı satır için ikinci eylem: eskalasyon tekrar edilmez, hatırlatmaya düşer.
+const justEscalated = { ...kritikRow, escalated: true, escalatedAt: new Date(min(40)), lastReminderAt: null };
+ok(planLoopAction(justEscalated, loopStatus(justEscalated, min(41)), min(41))?.kind === "remind", "eskale edilmiş satırda eylem hatırlatma");
 
 if (failed) { console.error(`${failed} kapanış döngüsü testi başarısız`); process.exit(1); }
 console.log("Tüm d-close-loop (süre + eskalasyon) testleri geçti.");
