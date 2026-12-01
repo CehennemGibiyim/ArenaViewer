@@ -85,7 +85,18 @@ export async function scanIdentityLeaksForErasure(input: {
   }));
 
   const scan = scanReports(inputs, { patientName, patientId: input.patientId, accession: input.accession });
-  return { studyCount: ids.length, reportCount: repRows.length, scan };
+  // Sınıra takıldıysa bunu saklamayız: "hepsi tarandı" sanılmasın.
+  const capped = ids.length >= MAX_SCAN_STUDIES || repRows.length >= MAX_SCAN_REPORTS;
+  if (!capped) return { studyCount: ids.length, reportCount: repRows.length, scan };
+  return {
+    studyCount: ids.length,
+    reportCount: repRows.length,
+    scan: {
+      ...scan,
+      note: scan.note ?? "tarama-sinirli",
+      summary: `${scan.summary} Tarama sınırı (en çok ${MAX_SCAN_STUDIES} çalışma / ${MAX_SCAN_REPORTS} rapor) doldu; kalan kayıtlar elle incelenmelidir.`,
+    },
+  };
 }
 
 /** Karar/denetim için kısa metin (açık kimlik yok). */

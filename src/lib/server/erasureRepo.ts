@@ -107,9 +107,19 @@ export async function decideErasure(
     const updated = await db.update(studies).set(anon).where(where).returning({ id: studies.id });
     affected = updated.length;
     // Ölçüm geçmişi de hasta kimliği taşır; ad temizlenir, hasta no anonimleşir.
-    await db.update(measurementHistory)
-      .set({ patientName: anon.patientName, patientId: anon.patientId })
-      .where(or(eq(measurementHistory.patientId, req.patientId), eq(measurementHistory.patientName, req.patientId)));
+    // Eşleşme YALNIZ hasta numarasıyladır: ada göre eşleşme aynı adlı başka
+    // hastanın satırlarını da temizleyebilirdi (ad tek başına kimlik değildir).
+    const mhWhere = eq(measurementHistory.patientId, req.patientId);
+    const anonMh = (pid: string) =>
+      db.update(measurementHistory).set({ patientName: anon.patientName, patientId: pid }).where(mhWhere);
+    try {
+      await anonMh(anon.patientId);
+    } catch {
+      // `measurement_history_uq` (hasta no + tarih + etiket) çakışması: aynı gün
+      // aynı etiketli ölçüm başka bir hastada da varsa `TR-000000` tekil değildir.
+      // Başvuruya özgü ekle çakışmayı kır; satır silinmez, yalnız kimlik maskelenir.
+      await anonMh(`${anon.patientId}-${id}`);
+    }
   }
 
   await db.update(erasureRequests).set({

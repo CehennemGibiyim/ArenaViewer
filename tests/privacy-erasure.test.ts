@@ -72,6 +72,9 @@ ok(!/erasure_requests[\s\S]{0,400}patient_name/.test(schema), "başvuru tablosu 
 const repo = read("src/lib/server/erasureRepo.ts");
 ok(repo.includes("anonymizedStudyFields()"), "onayda sabit anonim değerler kullanılır");
 ok(repo.includes("db.update(studies)") && repo.includes("db.update(measurementHistory)"), "çalışma ve ölçüm kimlikleri temizlenir");
+ok(!/eq\(measurementHistory\.patientName, req\.patientId\)/.test(repo), "ölçüm eşleşmesi ada değil hasta numarasına dayanır");
+ok(repo.includes("measurement_history_uq") || repo.includes("çakışma"), "tekil dizin çakışması ele alınır");
+ok(repo.includes("anonMh(") && repo.includes("patientId}-${id}"), "çakışmada başvuruya özgü hasta no kullanılır");
 ok(!repo.includes("db.delete(studies)"), "onayda çalışma satırı SİLİNMEZ (anonimleştirilir)");
 ok(!repo.includes("db.delete(erasureRequests)"), "başvuru kaydı silinmez (denetim izi)");
 ok(repo.includes("privacy.erasure_request") && repo.includes("privacy.erasure_approved") && repo.includes("privacy.erasure_rejected"), "üç aşama da denetime yazılır");

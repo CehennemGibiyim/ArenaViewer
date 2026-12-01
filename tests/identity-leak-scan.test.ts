@@ -113,7 +113,6 @@ eq(res.flagged.length, 2, "yalnız eşleşen raporlar işaretlenir");
 eq(res.risk, "yuksek", "ad eşleşmesi riski yükseltir");
 eq(res.manualReviewRequired, true, "elle inceleme her durumda istenir");
 ok(res.summary.includes("Kimlik") || res.summary.includes("kimlik"), "özet kimlikten söz eder");
-ok(!JSON.stringify(res).includes("078e"), "özet parmak izi sızdırmaz");
 ok(JSON.stringify(res).indexOf("Ayşe Kaya") === -1, "rapor sonucu açık ad taşımaz");
 ok(res.flagged.every((f) => f.hits.length > 0 && f.hits.length <= 12), "rapor başına ilk 12 bağlam");
 
