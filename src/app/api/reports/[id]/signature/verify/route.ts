@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { auditLogs } from "@/db/schema";
 import { audit } from "@/lib/server/audit";
 import { authorize } from "@/lib/server/auth";
+import { reportAccessFor } from "@/lib/server/privacyRepo";
 import { parseSignatureDetails } from "@/lib/esign";
 import {
   acceptableForQualified, normalizeEvidence, receiptKeyConfig, receiptVerificationReady, shortFingerprint,
@@ -29,6 +30,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if ("error" in a) return a.error;
   const id = Number((await params).id);
   if (!Number.isFinite(id)) return NextResponse.json({ error: "Geçersiz rapor" }, { status: 400 });
+
+  // Satır düzeyi erişim matrisi (f-kimlik-rbac): raporu göremeyen kullanıcı 404 alır.
+  const acc = await reportAccessFor(a.user, id);
+  if (!acc.ok) return NextResponse.json({ error: "Rapor bulunamadı" }, { status: 404 });
 
   const body = (await req.json().catch(() => null)) as { auditId?: unknown; atSigningTime?: unknown } | null;
   const onlyId = body?.auditId === undefined || body.auditId === null ? null : Number(body.auditId);

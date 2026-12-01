@@ -13,7 +13,8 @@ export const dynamic = "force-dynamic";
  * - `POST`: başvuru açar (gerekçe zorunlu, en az 10 karakter).
  */
 export async function GET(req: NextRequest) {
-  const a = await authorize(req);
+  // KVKK başvurusu klinik kayıt sahibi rollerin işidir; teknisyen liste göremez.
+  const a = await authorize(req, ["radyolog", "yonetici"]);
   if ("error" in a) return a.error;
   const isAdmin = canDecideErasure(a.user.role);
   const rows = await erasureRowsWithNames(200);
@@ -22,7 +23,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const a = await authorize(req);
+  const a = await authorize(req, ["radyolog", "yonetici"]);
   if ("error" in a) return a.error;
   const body = await req.json().catch(() => null);
   const r = await createErasureRequest(a.user, body);

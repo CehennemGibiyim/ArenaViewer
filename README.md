@@ -883,6 +883,8 @@ geldiğinde yalnız ortam değişkenleri tanımlanır.
 
 ## Rol matrisi, veri sahibi başvurusu ve parola sıfırlama
 
+**Rol → izin matrisi (`src/lib/rbac.ts`, f-kimlik-rbac).** "Hangi rol ne yapabilir" tek yerde tanımlıdır: `yonetici` tüm izinler; `radyolog` çalışma/rapor yazma-imzalama-paylaşma, AI ve ölçüm, PACS; `teknisyen` yalnız çalışma durumu, ölçüm, iş listesi ve görüntü aktarımı — **hiçbir rapor izni ve hiçbir yönetim izni yok**. Bilinmeyen/bozuk rol (DB ya da IdP iddiası) **boş izin kümesi** alır (kapalı varsayılan). `tests/rbac.test.ts` gerçek uç dosyalarını tarar ve şunları zorunlu kılar: her `/api` ucu ya kimlik doğrulaması taşır ya da gerekçesi yazılmış `public`/`machine` listesindedir; `/api/admin`, `/api/users`, `/api/settings`, `/api/integrations`, `/api/security`, `/api/privacy` önekleri yalnız `["yonetici"]` ile korunur (belgeli tek istisna: personel kendi KVKK başvurusu); teknisyen yalnız `/api/his/mwl` ucunda geçer; rapor alt kaynakları (`/fhir`, `/addenda`, `/restore`, `/signature`, `/signature/verify`) **satır düzeyi matrisi** (`reportAccessFor`) uygular ve yetkisize 404 döner (varlık sızıntısı yok). Oturum çerezinde rol taşınmaz — rol her istekte DB'den okunur, pasif hesap anında reddedilir; bu yüzden rol düşürme/pasifleştirme eski oturumda hayatta kalmaz.
+
 **Alan düzeyi maskeleme (`src/lib/fieldAccess.ts`).** Satır düzeyi görünürlük zaten vardı; bu katman aynı satırı gören rollerin **farklı alanları** görmesini sağlar. Maskeleme sunucuda, `GET /api/studies` yanıtı üretilirken uygulanır — istemciye tam değer gönderip arayüzde gizlemek maskeleme değildir.
 
 | Alan | yönetici | radyolog | teknisyen | misafir |
@@ -1027,6 +1029,7 @@ npm run test:compliance-dossier       # uyum dosyası: amaçlanan kullanım, kan
 npm run mdr:check                     # ISO 14971 risk tabloları: aritmetik, kalan risk, kabul gerekçesi, belge kayması
 npm run test:mdr                      # risk motoru: ayrıştırma, kabul düzeyleri, IEC 62304 sınıf önerisi, uyum dosyası
 npm run test:field-access             # alan düzeyi rol matrisi: maskeleme biçimleri, sunucuda uygulanma değişmezleri
+npm run test:rbac                     # rol→izin matrisi + uç taraması: yönetim önekleri, public/machine listeleri, rapor satır matrisi
 npm run test:privacy-erasure          # veri sahibi başvurusu: doğrulama, yalnız yönetici kararı, anonimleştirme
 npm run test:password-reset           # parola sıfırlama: tek kullanımlık özetli jeton, politika, oturum iptali
 npm run test:password-reset-email     # e-posta ile kendi kendine sıfırlama: numaralandırma, SMTP protokolü, hız sınırı

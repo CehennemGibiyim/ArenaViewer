@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { reportAddenda, reportVersions, reports } from "@/db/schema";
 import { audit } from "@/lib/server/audit";
 import { authorize } from "@/lib/server/auth";
+import { reportAccessFor } from "@/lib/server/privacyRepo";
 import { evaluateAddendum } from "@/lib/reportAddendum";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +20,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const a = await authorize(req, ["radyolog", "yonetici"]);
   if ("error" in a) return a.error;
   const id = Number((await params).id);
+
+  // Satır düzeyi erişim matrisi (f-kimlik-rbac): raporu göremeyen kullanıcı 404 alır.
+  const acc = await reportAccessFor(a.user, id);
+  if (!acc.ok) return NextResponse.json({ error: "Rapor bulunamadı" }, { status: 404 });
   const b = (await req.json().catch(() => ({}))) as { text?: string };
   const r = (await db.select({
     status: reports.status, technique: reports.technique, findingsText: reports.findingsText,

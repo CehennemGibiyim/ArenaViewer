@@ -3,6 +3,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { auditLogs, reportAddenda, reports, studies } from "@/db/schema";
 import { sha256 } from "@/lib/server/auth";
+import { reportAccessFor } from "@/lib/server/privacyRepo";
 import { audit } from "@/lib/server/audit";
 import { authorize } from "@/lib/server/auth";
 import {
@@ -35,6 +36,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if ("error" in a) return a.error;
   const id = Number((await params).id);
   if (!Number.isFinite(id)) return NextResponse.json({ error: "Geçersiz rapor" }, { status: 400 });
+
+  // Satır düzeyi erişim matrisi (f-kimlik-rbac): raporu göremeyen kullanıcı 404 alır.
+  const acc = await reportAccessFor(a.user, id);
+  if (!acc.ok) return NextResponse.json({ error: "Rapor bulunamadı" }, { status: 404 });
   const rows = await db.select().from(auditLogs)
     .where(and(eq(auditLogs.action, ACTION), eq(auditLogs.entityType, "report"), eq(auditLogs.entityId, String(id))))
     .orderBy(asc(auditLogs.id));
