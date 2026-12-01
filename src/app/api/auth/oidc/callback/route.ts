@@ -1,4 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { eq } from "drizzle-orm";
+import { db } from "@/db";
+import { users } from "@/db/schema";
 import { audit } from "@/lib/server/audit";
 import { createSession } from "@/lib/server/sessionStore";
 import { issueSessionCookie, SESSION_COOKIE } from "@/lib/server/session";
@@ -53,7 +56,11 @@ export async function GET(req: NextRequest) {
     redirectUri,
   });
   if (!r.ok) {
-    await safeAudit("auth.sso_denied", null, { reason: r.reason.slice(0, 200), status: r.status });
+    await safeAudit("auth.sso_denied", null, {
+      reason: r.reason.slice(0, 200),
+      status: r.status,
+      ...(r.assurance ? { assurance: r.assurance } : {}),
+    });
     return fail("hata");
   }
 
@@ -66,17 +73,38 @@ export async function GET(req: NextRequest) {
     return fail("hesap");
   }
 
+  // IdP rolü **yalnız** açık grup listesinden gelir ve yalnız **yükseltme**
+  // yapar; otomatik düşürme yoktur (yerel yönetici IdP'de grup taşımayabilir).
+  // Eşleşme `roleFromClaims` içinde tam (birebir) grup adıyladır.
+  let roleUpgraded = false;
+  if (r.role === "yonetici" && acc.role !== "yonetici") {
+    await db.update(users).set({ role: "yonetici" }).where(eq(users.id, acc.id)).catch(() => undefined);
+    roleUpgraded = true;
+  }
+
   const ttlMs = sessionTtlMs();
   const record = await createSession({
     userId: acc.id, ttlMs,
     ip: req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "",
     userAgent: req.headers.get("user-agent") ?? "",
+    // Oturum IdP kimliğine bağlanır: back-channel logout bu kayıtları düşürür.
+    idpSub: r.subject,
+    idpSid: r.idpSid,
   });
   const cookie = issueSessionCookie(acc.id, record?.id, ttlMs);
   if (!cookie) return fail("hata");
 
   await recordSuccessfulLogin(acc.id);
-  await safeAudit("auth.sso_login", acc.id, { provider: "oidc", session: record ? "kayitli" : "cerezsiz" });
+  await safeAudit("auth.sso_login", acc.id, {
+    provider: "oidc",
+    session: record ? "kayitli" : "cerezsiz",
+    roleUpgraded,
+    // Yalnız sayı/bayrak: iddia içeriği ve kimlik metni denetime yazılmaz.
+    assurance: r.assurance ?? null,
+  });
+  if (roleUpgraded) {
+    await safeAudit("auth.sso_role_upgrade", acc.id, { provider: "oidc", to: "yonetici" });
+  }
 
   const next = safeReturnPath(req.cookies.get("av_sso_next")?.value) ?? "/";
   const res = NextResponse.redirect(new URL(next, origin));

@@ -119,6 +119,12 @@ export const userSessions = pgTable(
     revokedAt: timestamp("revoked_at"),
     ip: text("ip").notNull().default(""),
     userAgent: text("user_agent").notNull().default(""),
+    /**
+     * SSO oturum bağı (w-auth): IdP `sub` ve `sid` iddiaları. Back-channel
+     * logout bu değerlerle oturumu düşürür. Yerel girişlerde boş kalır.
+     */
+    idpSub: text("idp_sub").notNull().default(""),
+    idpSid: text("idp_sid").notNull().default(""),
   },
   (t) => [index("user_sessions_user_idx").on(t.userId), index("user_sessions_exp_idx").on(t.expiresAt)]
 );

@@ -73,7 +73,7 @@ const routeFiles: { file: string; path: string }[] = [];
 ok(routeFiles.length >= 90, `uç dosyaları tarandı (${routeFiles.length})`);
 
 const AUTH_MARKERS = ["authorize(", "currentUser(", "sessionFromRequest("];
-const MACHINE_MARKERS = ["CRON_SECRET", "METRICS_TOKEN", "x-api-key", "INGEST_API_KEY", "timingSafeEqual"];
+const MACHINE_MARKERS = ["CRON_SECRET", "METRICS_TOKEN", "x-api-key", "INGEST_API_KEY", "timingSafeEqual", "logout_token"];
 const authorizeCalls = (src: string): string[][] =>
   [...src.matchAll(/authorize\(req([^)]*)\)/g)].map((m) => {
     const list = /\[([^\]]*)\]/.exec(m[1] ?? "");

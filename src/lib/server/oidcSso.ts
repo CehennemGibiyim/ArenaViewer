@@ -16,6 +16,7 @@ import {
   type IdTokenClaims, type JwksDocument, type OidcDiscovery,
 } from "@/lib/oidc";
 import { providerStatus, type EnvLike } from "@/lib/integrationAdapters";
+import { assessLogin, roleFromClaims, ssoConfig, verifyLogoutToken, type SsoAssessment } from "@/lib/ssoPolicy";
 
 export const SSO_STATE_COOKIE = "av_sso_state";
 export const SSO_NONCE_COOKIE = "av_sso_nonce";
@@ -114,12 +115,17 @@ export async function ssoBegin(
   const pair = pkcePair(params.verifier);
   const state = params.state ?? randomToken(24);
   const nonce = params.nonce ?? randomToken(24);
+  const cfg = ssoConfig(env);
   let url: string;
   try {
     url = buildAuthorizeUrl(d.value, {
       clientId: String(env.OIDC_CLIENT_ID ?? "").trim(),
       redirectUri: params.redirectUri,
       state, nonce, challenge: pair.challenge,
+      scope: cfg.scope,
+      // Tazelik ve güvence sağlayıcıdan **istenir**; sağlamazsa callback reddeder.
+      maxAgeSec: cfg.maxAuthAgeSec > 0 ? cfg.maxAuthAgeSec : undefined,
+      acrValues: cfg.acrValues.length ? cfg.acrValues : undefined,
     });
   } catch (e) {
     return { ok: false, url: "", state: "", nonce: "", verifier: "", status: 500, reason: e instanceof Error ? e.message : "Yetkilendirme adresi kurulamadı" };
@@ -134,7 +140,17 @@ export interface SsoCompleteResult {
   username: string;
   claims: IdTokenClaims | null;
   mode: string;
+  /** IdP özne kimliği (oturum bağlama / back-channel logout için). */
+  subject: string;
+  /** IdP oturum kimliği (`sid` iddiası) — varsa. */
+  idpSid: string;
+  /** IdP'nin verdiği rol: yalnız açık grup listesinden, aksi hâlde null. */
+  role: "yonetici" | null;
+  /** Denetime yazılacak güvence özeti (kişisel veri yok). */
+  assurance: SsoAssessment["assurance"] | null;
 }
+
+const EMPTY_EXTRA = { subject: "", idpSid: "", role: null, assurance: null } as const;
 
 /** Callback: kodu değiştirir, ID token'ı doğrular ve yerel kullanıcı adını verir. */
 export async function ssoComplete(
@@ -144,16 +160,16 @@ export async function ssoComplete(
 ): Promise<SsoCompleteResult> {
   const st = providerStatus("identity", env);
   if (st.mode !== "live") {
-    return { ok: false, status: 503, reason: ssoStatus(env).reason, username: "", claims: null, mode: st.mode };
+    return { ok: false, status: 503, reason: ssoStatus(env).reason, username: "", claims: null, mode: st.mode, ...EMPTY_EXTRA };
   }
-  if (!params.code.trim()) return { ok: false, status: 400, reason: "Yetkilendirme kodu yok", username: "", claims: null, mode: "live" };
+  if (!params.code.trim()) return { ok: false, status: 400, reason: "Yetkilendirme kodu yok", username: "", claims: null, mode: "live", ...EMPTY_EXTRA };
   if (!params.state || !params.expectedState || params.state !== params.expectedState) {
-    return { ok: false, status: 400, reason: "`state` eşleşmiyor; akış başka bir oturumdan gelmiş olabilir", username: "", claims: null, mode: "live" };
+    return { ok: false, status: 400, reason: "`state` eşleşmiyor; akış başka bir oturumdan gelmiş olabilir", username: "", claims: null, mode: "live", ...EMPTY_EXTRA };
   }
-  if (!params.verifier) return { ok: false, status: 400, reason: "PKCE verifier çerezi yok", username: "", claims: null, mode: "live" };
+  if (!params.verifier) return { ok: false, status: 400, reason: "PKCE verifier çerezi yok", username: "", claims: null, mode: "live", ...EMPTY_EXTRA };
 
   const d = await discovery(env, fetchImpl);
-  if (!d.ok) return { ok: false, status: 502, reason: d.reason, username: "", claims: null, mode: "live" };
+  if (!d.ok) return { ok: false, status: 502, reason: d.reason, username: "", claims: null, mode: "live", ...EMPTY_EXTRA };
 
   const form = new URLSearchParams({
     grant_type: "authorization_code",
@@ -169,13 +185,13 @@ export async function ssoComplete(
     body: form.toString(),
   }, fetchImpl);
   if (!tok.ok) {
-    return { ok: false, status: 502, reason: tok.error ? `Token ucu hatası: ${tok.error}` : `Token ucu ${tok.status} döndü`, username: "", claims: null, mode: "live" };
+    return { ok: false, status: 502, reason: tok.error ? `Token ucu hatası: ${tok.error}` : `Token ucu ${tok.status} döndü`, username: "", claims: null, mode: "live", ...EMPTY_EXTRA };
   }
   const idToken = (tok.body as { id_token?: unknown } | null)?.id_token;
-  if (typeof idToken !== "string" || !idToken) return { ok: false, status: 502, reason: "Token yanıtında id_token yok", username: "", claims: null, mode: "live" };
+  if (typeof idToken !== "string" || !idToken) return { ok: false, status: 502, reason: "Token yanıtında id_token yok", username: "", claims: null, mode: "live", ...EMPTY_EXTRA };
 
   const key = await jwks(d.value, env, fetchImpl);
-  if (!key.ok) return { ok: false, status: 502, reason: key.reason, username: "", claims: null, mode: "live" };
+  if (!key.ok) return { ok: false, status: 502, reason: key.reason, username: "", claims: null, mode: "live", ...EMPTY_EXTRA };
 
   const v = verifyIdToken(idToken, {
     jwks: key.value,
@@ -183,9 +199,87 @@ export async function ssoComplete(
     audience: String(env.OIDC_CLIENT_ID ?? "").trim(),
     nonce: params.nonce || undefined,
   });
-  if (!v.ok) return { ok: false, status: 401, reason: v.reason, username: "", claims: null, mode: "live" };
+  if (!v.ok) return { ok: false, status: 401, reason: v.reason, username: "", claims: null, mode: "live", ...EMPTY_EXTRA };
 
   const username = usernameFromClaims(v.claims);
-  if (!username) return { ok: false, status: 403, reason: "Kimlik sağlayıcı kullanılabilir kullanıcı adı sağlamadı", username: "", claims: v.claims, mode: "live" };
-  return { ok: true, status: 200, reason: "", username, claims: v.claims, mode: "live" };
+  if (!username) return { ok: false, status: 403, reason: "Kimlik sağlayıcı kullanılabilir kullanıcı adı sağlamadı", username: "", claims: v.claims, mode: "live", ...EMPTY_EXTRA };
+
+  // Politika: MFA/tazelik/alan adı. Sağlayıcı bunları sağlamıyorsa oturum AÇILMAZ.
+  const policy = assessLogin(v.claims, ssoConfig(env));
+  if (!policy.ok) {
+    return {
+      ok: false, status: 403, reason: policy.reason, username, claims: v.claims, mode: "live",
+      subject: String(v.claims.sub ?? ""), idpSid: "", role: null, assurance: policy.assurance,
+    };
+  }
+  const role = roleFromClaims(v.claims, ssoConfig(env))?.role ?? null;
+  const sid = typeof (v.claims as Record<string, unknown>).sid === "string" ? String((v.claims as Record<string, unknown>).sid).slice(0, 128) : "";
+  return {
+    ok: true, status: 200, reason: "", username, claims: v.claims, mode: "live",
+    subject: String(v.claims.sub ?? "").slice(0, 255), idpSid: sid, role, assurance: policy.assurance,
+  };
+}
+
+/**
+ * RP-initiated logout adresi (OIDC Session Management). `OIDC_SLO=1` değilse boş
+ * döner; keşif belgesinde `end_session_endpoint` yoksa da boş döner (zorlanmaz).
+ * Ağ hatası oturum kapatmayı **engellemez**; çağıran yalnız yerel çıkışı yapar.
+ */
+export async function ssoLogoutUrl(
+  postLogoutRedirectUri: string,
+  env: EnvLike = process.env,
+  fetchImpl: typeof fetch = fetch,
+): Promise<string> {
+  const cfg = ssoConfig(env);
+  if (!cfg.sloEnabled) return "";
+  if (providerStatus("identity", env).mode !== "live") return "";
+  const d = await discovery(env, fetchImpl);
+  if (!d.ok) return "";
+  const end = d.value.end_session_endpoint ?? "";
+  if (!end) return "";
+  try {
+    const u = new URL(end);
+    // Açık yönlendirme koruması: yalnız https (yerel geliştirmede localhost http).
+    const localHost = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname);
+    if (!(u.protocol === "https:" || (u.protocol === "http:" && localHost))) return "";
+    u.searchParams.set("client_id", String(env.OIDC_CLIENT_ID ?? "").trim());
+    if (postLogoutRedirectUri) u.searchParams.set("post_logout_redirect_uri", postLogoutRedirectUri);
+    return u.toString();
+  } catch {
+    return "";
+  }
+}
+
+export interface BackchannelResult {
+  ok: boolean;
+  status: number;
+  reason: string;
+  sub: string;
+  sid: string;
+}
+
+/**
+ * Back-channel logout: IdP'nin imzalı `logout_token`'ı ile oturumları düşürür.
+ * Token doğrulanmadan **hiçbir** oturum iptal edilmez; yanıt gövdesi sır içermez.
+ */
+export async function backchannelLogout(
+  token: string,
+  env: EnvLike = process.env,
+  fetchImpl: typeof fetch = fetch,
+): Promise<BackchannelResult> {
+  const fail = (status: number, reason: string): BackchannelResult => ({ ok: false, status, reason, sub: "", sid: "" });
+  if (providerStatus("identity", env).mode !== "live") return fail(503, ssoStatus(env).reason);
+  const raw = String(token ?? "").trim();
+  if (!raw || raw.length > 8192) return fail(400, "logout_token yok ya da çok uzun");
+  const d = await discovery(env, fetchImpl);
+  if (!d.ok) return fail(502, d.reason);
+  const key = await jwks(d.value, env, fetchImpl);
+  if (!key.ok) return fail(502, key.reason);
+  const v = verifyLogoutToken(raw, {
+    jwks: key.value,
+    issuer: d.value.issuer,
+    audience: String(env.OIDC_CLIENT_ID ?? "").trim(),
+  });
+  if (!v.ok) return fail(401, v.reason);
+  return { ok: true, status: 200, reason: "", sub: v.sub, sid: v.sid };
 }

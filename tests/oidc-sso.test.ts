@@ -15,8 +15,12 @@ import {
   type IdTokenClaims, type JwksDocument,
 } from "../src/lib/oidc";
 import {
-  resetOidcCache, ssoBegin, ssoComplete, ssoConfigured, ssoStatus,
+  resetOidcCache, ssoBegin, ssoComplete, ssoConfigured, ssoLogoutUrl, ssoStatus,
 } from "../src/lib/server/oidcSso";
+import {
+  BACKCHANNEL_LOGOUT_EVENT, assessLogin, claimGroups, mfaSatisfied, roleFromClaims, ssoConfig, verifyLogoutToken,
+  type SsoConfig,
+} from "../src/lib/ssoPolicy";
 import type { EnvLike } from "../src/lib/integrationAdapters";
 
 let failed = 0;
@@ -78,6 +82,8 @@ const now = Math.floor(Date.now() / 1000);
 const baseClaims: IdTokenClaims = {
   iss: disc.issuer, aud: "atikviewer", sub: "abc", exp: now + 300, iat: now, nonce: "no",
   preferred_username: "Ayse.Yilmaz", name: "Ayşe Yılmaz",
+  // Güvenli varsayılanı geçen güvence: MFA kanıtı + taze kimlik doğrulama.
+  amr: ["pwd", "mfa"], auth_time: now, acr: "urn:mucahit:iap:silver",
 };
 const signJwt = (claims: Partial<IdTokenClaims>, opts: { alg?: string; kid?: string; key?: typeof privateKey } = {}) => {
   const header = { alg: opts.alg ?? "RS256", kid: opts.kid ?? "k1", typ: "JWT" };
@@ -115,6 +121,56 @@ eq(usernameFromClaims({ email: "Mehmet@Kurum.Example" }), "mehmet", "e-posta yer
 eq(usernameFromClaims({}), null, "kullanıcı adı yoksa null");
 eq(usernameFromClaims({ preferred_username: "!!" }), null, "geçersiz karakterler null");
 eq(usernameFromClaims({ preferred_username: ".gizli" }), null, "nokta ile başlayan ad reddedilir");
+
+// ── SSO politikası (saf) ───────────────────────────────────────────────────
+const cfgDefault: SsoConfig = ssoConfig({});
+eq(cfgDefault.requireMfa, true, "MFA varsayılan olarak zorunlu");
+eq(cfgDefault.maxAuthAgeSec, 480 * 60, "tazelik varsayılanı 8 saat");
+eq(cfgDefault.adminGroups, [], "yönetici grubu listesi varsayılan boş (IdP rol veremez)");
+eq(cfgDefault.scope, "openid profile email", "varsayılan kapsam");
+eq(cfgDefault.sloEnabled, false, "SLO varsayılan kapalı");
+eq(ssoConfig({ OIDC_MFA: "optional" }).requireMfa, false, "MFA açıkça gevşetilebilir");
+eq(ssoConfig({ OIDC_MAX_AUTH_AGE_MIN: "0" }).maxAuthAgeSec, 0, "tazelik 0 ile kapatılır");
+eq(ssoConfig({ OIDC_MAX_AUTH_AGE_MIN: "saçma" }).maxAuthAgeSec, 480 * 60, "geçersiz süre varsayılana döner");
+eq(ssoConfig({ OIDC_ADMIN_GROUPS: " AV-Yonetici , radyoloji-okur " }).adminGroups, ["av-yonetici", "radyoloji-okur"], "grup listesi kırpılır/küçültülür");
+eq(ssoConfig({ OIDC_ALLOWED_EMAIL_DOMAINS: "@Kurum.Example" }).allowedEmailDomains, ["kurum.example"], "alan adı listesi normalize edilir");
+
+const cfgGroups = ssoConfig({ OIDC_ADMIN_GROUPS: "av-yonetici" });
+eq(roleFromClaims({ ...baseClaims, groups: ["av-yonetici"] } as IdTokenClaims, cfgGroups)?.role, "yonetici", "tam grup eşleşmesi yönetici verir");
+eq(roleFromClaims({ ...baseClaims, groups: ["AV-Yonetici"] } as IdTokenClaims, cfgGroups)?.role, "yonetici", "grup eşleşmesi büyük/küçük harf duyarsız");
+eq(roleFromClaims({ ...baseClaims, groups: ["av-yonetici-olmayan"] } as IdTokenClaims, cfgGroups), null, "önek/alt dize eşleşmesi rol vermez");
+eq(roleFromClaims({ ...baseClaims, groups: ["av"] } as IdTokenClaims, cfgGroups), null, "kısa grup adı rol vermez");
+eq(roleFromClaims({ ...baseClaims, groups: ["av-yonetici"] } as IdTokenClaims, ssoConfig({})), null, "liste boşsa IdP rol veremez");
+eq(claimGroups({ ...baseClaims, groups: "a, b" } as IdTokenClaims), ["a", "b"], "metin grup iddiası ayrıştırılır");
+eq(claimGroups(baseClaims), [], "grup iddiası yoksa boş");
+
+ok(mfaSatisfied(baseClaims, cfgDefault), "amr=mfa MFA sayılır");
+ok(!mfaSatisfied({ ...baseClaims, amr: ["pwd"] } as IdTokenClaims, cfgDefault), "yalnız parola MFA sayılmaz");
+ok(mfaSatisfied({ ...baseClaims, amr: undefined, acr: "altin" } as IdTokenClaims, ssoConfig({ OIDC_ACR_VALUES: "altin" })), "izinli acr MFA yerine geçer");
+ok(!mfaSatisfied({ ...baseClaims, amr: undefined, acr: "gumus" } as IdTokenClaims, ssoConfig({ OIDC_ACR_VALUES: "altin" })), "izinsiz acr MFA sayılmaz");
+
+ok(assessLogin(baseClaims, cfgDefault).ok, "MFA + taze oturum kabul edilir");
+const noMfa = assessLogin({ ...baseClaims, amr: ["pwd"] } as IdTokenClaims, cfgDefault);
+ok(!noMfa.ok && noMfa.reason.includes("çok faktörlü"), "MFA kanıtı yoksa giriş reddedilir");
+ok(!noMfa.assurance.mfa, "reddedilen oturumun güvence özeti MFA=false");
+ok(assessLogin({ ...baseClaims, amr: ["pwd"] } as IdTokenClaims, ssoConfig({ OIDC_MFA: "optional" })).ok, "optional modda MFA aranmaz");
+const stale = assessLogin({ ...baseClaims, auth_time: now - 9 * 3600 } as IdTokenClaims, cfgDefault);
+ok(!stale.ok && stale.reason.includes("eski"), "eski kimlik doğrulama reddedilir");
+ok(!assessLogin({ ...baseClaims, auth_time: undefined } as IdTokenClaims, cfgDefault).ok, "auth_time yoksa tazelik kanıtlanamaz");
+ok(assessLogin({ ...baseClaims, auth_time: undefined } as IdTokenClaims, ssoConfig({ OIDC_MAX_AUTH_AGE_MIN: "0" })).ok, "tazelik kapalıysa auth_time aranmaz");
+const wrongDomain = assessLogin({ ...baseClaims, email: "biri@gmail.com" } as IdTokenClaims, ssoConfig({ OIDC_ALLOWED_EMAIL_DOMAINS: "kurum.example" }));
+ok(!wrongDomain.ok && wrongDomain.reason.includes("alan adı"), "izinli alan adı dışındaki e-posta reddedilir");
+ok(assessLogin({ ...baseClaims, email: "hekim@kurum.example" } as IdTokenClaims, ssoConfig({ OIDC_ALLOWED_EMAIL_DOMAINS: "kurum.example" })).ok, "izinli alan adı kabul edilir");
+ok(!assessLogin(baseClaims, ssoConfig({ OIDC_ALLOWED_EMAIL_DOMAINS: "kurum.example" })).ok, "alan adı listesi varsa e-posta zorunlu");
+
+const logoutBase = { ...baseClaims, nonce: undefined, events: { [BACKCHANNEL_LOGOUT_EVENT]: {} }, sid: "idp-session-1" };
+const logoutOpts = { jwks, issuer: disc.issuer, audience: "atikviewer" };
+const lo = verifyLogoutToken(signJwt(logoutBase as Partial<IdTokenClaims>), logoutOpts);
+ok(lo.ok && lo.sid === "idp-session-1" && lo.sub === "abc", "geçerli logout token sid+sub verir");
+ok(!verifyLogoutToken(signJwt({ ...logoutBase, events: {} } as Partial<IdTokenClaims>), logoutOpts).ok, "olay iddiası olmayan token reddedilir");
+ok(!verifyLogoutToken(signJwt({ ...logoutBase, nonce: "no" } as Partial<IdTokenClaims>), logoutOpts).ok, "nonce taşıyan logout token reddedilir");
+ok(!verifyLogoutToken(signJwt({ ...logoutBase, aud: "baska" } as Partial<IdTokenClaims>), logoutOpts).ok, "aud uyuşmazlığı reddedilir");
+ok(!verifyLogoutToken("bozuk", logoutOpts).ok, "bozuk logout token reddedilir");
 
 // ── akış: mod ayrımı ──
 const empty: EnvLike = {};
@@ -163,6 +219,21 @@ async function main(): Promise<void> {
   }, full, fetchImpl);
   ok(c1.ok && c1.username === "ayse.yilmaz" && c1.mode === "live", "callback ID token'ı doğrular ve kullanıcı adını verir");
 
+  // MFA kanıtı taşımayan token: kimlik doğrulaması geçse de oturum AÇILMAZ.
+  const fetchNoMfa = (async (input: RequestInfo | URL) => {
+    const u = String(input);
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status }) as unknown as Response;
+    if (u.endsWith("/.well-known/openid-configuration")) return json(disc);
+    if (u.endsWith("/jwks")) return json(jwks);
+    return json({ id_token: signJwt({ ...baseClaims, amr: ["pwd"], nonce: b1.nonce }), access_token: "at" });
+  }) as unknown as typeof fetch;
+  resetOidcCache();
+  const cNoMfa = await ssoComplete({
+    code: "kod", state: b1.state, expectedState: b1.state, nonce: b1.nonce, verifier: b1.verifier,
+    redirectUri: "https://app.kurum.invalid/api/auth/oidc/callback",
+  }, full, fetchNoMfa);
+  ok(!cNoMfa.ok && cNoMfa.status === 403 && cNoMfa.assurance?.mfa === false, "MFA'sız SSO oturumu reddedilir (403)");
+
   tokenCalls = 0;
   const c2 = await ssoComplete({
     code: "kod", state: "baska", expectedState: b1.state, nonce: b1.nonce, verifier: b1.verifier,
@@ -198,11 +269,30 @@ async function main(): Promise<void> {
   ok(cb.includes("ssoComplete") && cb.includes("auth.sso_login") && cb.includes("auth.sso_denied"), "callback doğrular ve girişi denetime yazar");
   ok(cb.includes("findAccountByUsername") && cb.includes("acc.active"), "otomatik hesap açılmaz; yerel hesap aranır ve etkin olmalı");
   ok(!cb.includes("insert(users)"), "callback kullanıcı oluşturmaz");
+  ok(cb.includes("idpSub") && cb.includes("idpSid"), "oturum IdP sub/sid ile bağlanır (back-channel logout)");
+  ok(cb.includes("roleFromClaims") || cb.includes("r.role"), "rol IdP iddialarından politikayla türetilir");
+  ok(cb.includes("auth.sso_role_upgrade"), "rol yükseltmesi denetime yazılır");
+  ok(cb.includes("assurance"), "güvence özeti (MFA/tazelik) denetime yazılır");
+
+  const bc = src("src/app/api/auth/oidc/backchannel-logout/route.ts");
+  ok(bc.includes("logout_token") && bc.includes("backchannelLogout"), "back-channel logout imzalı jetonla çalışır");
+  ok(bc.includes("revokeSessionsBySubject") && bc.indexOf("if (!r.ok)") < bc.lastIndexOf("revokeSessionsBySubject("), "jeton doğrulanmadan hiçbir oturum iptal edilmez");
+  ok(bc.includes("ssoConfigured"), "yapılandırılmamışsa back-channel uç çalışmaz");
+
+  const sess = src("src/lib/server/sessionStore.ts");
+  ok(sess.includes("idpSub") && sess.includes("revokeSessionsBySubject"), "oturum deposu IdP kimliğiyle iptal eder");
+  ok(src("src/lib/server/ssoSchema.ts").includes("ADD COLUMN IF NOT EXISTS"), "SSO oturum sütunları çalışma anında eklenir");
+  ok(src("src/lib/server/oidcSso.ts").includes("ssoLogoutUrl"), "tek oturum kapatma adresi üretilir");
+  const lo2 = src("src/app/api/auth/logout/route.ts");
+  ok(lo2.includes("ssoLogoutUrl") && lo2.includes("revokeSession"), "çıkış hem yerel oturumu hem IdP oturumunu kapatır");
+  ok(src("src/lib/logoutClient.ts").includes("ssoLogoutUrl"), "istemci SLO adresini kullanır");
+
   const login = src("src/components/LoginForm.tsx");
   ok(login.includes("Kurumsal SSO") && login.includes("/api/auth/oidc/start"), "giriş ekranı SSO düğmesini gösterir");
   const page = src("src/app/giris/page.tsx");
   ok(page.includes("ssoStatus") && page.includes("providerStatus(\"identity\")"), "giriş sayfası SSO durumunu sunucudan alır");
   const proxy = src("src/proxy.ts");
+  ok(proxy.includes('pathname === "/api/auth/oidc/backchannel-logout"'), "back-channel uç erişim kapısından muaf (IdP çerezi taşımaz)");
   ok(proxy.includes('pathname === "/api/auth/oidc/start"') && proxy.includes('pathname === "/api/auth/oidc/callback"'), "SSO yolları erişim kapısından önce geçer (login gibi)");
   ok(!proxy.includes('startsWith("/api/auth/oidc")'), "SSO muafiyeti tüm /api/auth/oidc alt ağacına genişletilmez");
   const pkg = JSON.parse(src("package.json")) as { scripts: Record<string, string> };
