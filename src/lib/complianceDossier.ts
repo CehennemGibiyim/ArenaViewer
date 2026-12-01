@@ -12,6 +12,8 @@
  * klinik değerlendirme, hukuki danışmanlık) ve bunu açıkça yazar.
  */
 import { INTENDED_USE, versionLine } from "./intendedUse";
+import { riskDossierSummary } from "./mdrRisk";
+import { RISK_REGISTER } from "./riskRegister";
 
 export const DOSSIER_SCHEMA = "atikviewer.compliance-dossier/1";
 
@@ -135,7 +137,7 @@ export const CLASSIFICATION: ClassificationBlock = {
   fda:
     "510(k)/De Novo YOK. Klinik endikasyon eklenirse yazılım tıbbi cihaz adayı olur; sınıf ve yüklem (predicate) kurum/üretici tarafından belirlenmelidir.",
   iec62304:
-    "Yazılım güvenlik sınıfı atanmadı. Klinik kullanım hedeflenirse hasar olasılığı nedeniyle en az **Sınıf B** süreçleri (ayrıntılı tasarım, birim doğrulama, problem çözme) önerilir.",
+    "Yazılım güvenlik sınıfı **atanmadı** (resmî atama üreticide). Risk dosyasındaki azaltıcı kontrollerden önceki şiddet incelendiğinde otomatik öneri **Sınıf C**'tür (ölüm/ciddi yaralanma olasılığı); §4'teki risk özeti bu öneriyi ve sınırını yazar.",
   rationale: [
     "Ürün tanı/tedavi iddiası taşımıyor; amaçlanan kullanım metni her ekranda bunu yazıyor.",
     "Yapay zeka çıktıları yalnız aday gösterir; hekim onayı olmadan rapora giremez.",
@@ -161,6 +163,8 @@ export function openComplianceItems(
     .map((i) => ({ id: i.id, title: i.title, status: i.status, priority: i.priority, action: i.action }));
 }
 
+export type DossierRisk = ReturnType<typeof riskDossierSummary>;
+
 export interface Dossier {
   schema: string;
   generatedAt: string;
@@ -169,6 +173,8 @@ export interface Dossier {
   intendedUse: typeof INTENDED_USE;
   classification: ClassificationBlock;
   evidence: EvidenceRow[];
+  /** ISO 14971 risk kaydının otomatik özeti (kabul/ALARP sayıları, sınıf önerisi). */
+  risk: DossierRisk;
   openItems: OpenItem[];
   summary: { evidence: number; proven: number; partial: number; institutional: number; open: number };
   disclaimer: string;
@@ -191,6 +197,7 @@ export function buildDossier(input: BuildInput): Dossier {
     intendedUse: INTENDED_USE,
     classification: CLASSIFICATION,
     evidence,
+    risk: riskDossierSummary(RISK_REGISTER),
     openItems,
     summary: {
       evidence: evidence.length,
@@ -256,7 +263,21 @@ export function dossierMarkdown(d: Dossier): string {
     lines.push(`| ${e.id} | ${mdCell(e.requirement)} | ${mdCell(e.evidence)} | ${mdCell(e.command)} | ${STATUS_TR[e.status]} | ${mdCell(e.note)} |`);
   }
   lines.push("");
-  lines.push("## 4. Açık P0 kalemleri");
+  lines.push("## 4. Risk yönetimi özeti (ISO 14971)");
+  lines.push("");
+  lines.push(
+    `${d.risk.total} risk · başlangıçta kabul edilemez ${d.risk.initialUnacceptable} · ` +
+      `kalan: ${d.risk.residual["kabul-edilemez"]} kabul edilemez, ${d.risk.residual.alarp} ALARP, ${d.risk.residual["kabul-edilebilir"]} kabul edilebilir.`,
+  );
+  lines.push("");
+  lines.push(`- **IEC 62304 sınıf önerisi:** Sınıf ${d.risk.safetyClass} — ${d.risk.safetyClassRationale}`);
+  if (d.risk.unacceptableIds.length) {
+    lines.push(`- **Kurumsal kabul gerekli (kalan risk ≥ 6):** ${d.risk.unacceptableIds.join(", ")} — \`docs/RISK_YONETIMI.md\` §6'daki yazılı gerekçe olmadan kullanılamaz.`);
+  }
+  lines.push(`- ${d.risk.note}`);
+  lines.push("- Risk kabulü, sınıflandırma ve teknik dosya üretici sorumluluğundadır; bu özet karar değildir.");
+  lines.push("");
+  lines.push("## 5. Açık P0 kalemleri");
   lines.push("");
   if (d.openItems.length === 0) lines.push("Açık P0 maddesi yok.");
   else {
@@ -265,7 +286,7 @@ export function dossierMarkdown(d: Dossier): string {
     for (const o of d.openItems) lines.push(`| ${o.id} | ${mdCell(o.title)} | ${o.status} | ${mdCell(o.action)} |`);
   }
   lines.push("");
-  lines.push("## 5. Kurumun tamamlaması gerekenler");
+  lines.push("## 6. Kurumun tamamlaması gerekenler");
   lines.push("");
   for (const s of [
     "Kalite yönetim sistemi (ISO 13485) kapsamına alma ve süreç sahipliği.",

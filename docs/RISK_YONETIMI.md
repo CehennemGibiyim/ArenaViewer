@@ -9,6 +9,12 @@ Risk puanı: **Olasılık** (1 nadir, 2 olası, 3 sık) × **Şiddet** (1 hafif,
 3 ciddi). Puan ≥ 6 kabul edilemez sayılır; azaltıcı kontroller sonrası kalan risk
 (RR) tabloya yazılmalıdır.
 
+> **Otomatik denetim:** Tablolar `npm run mdr:check` ile denetlenir (ÖKP = O × Ş,
+> RR ≤ ÖKP, kontroller dolu, kimlik tekil, kalan riski ≥ 6 olan satırlarda yazılı
+> kabul gerekçesi). Aynı kayıt `src/lib/riskRegister.ts` içinde tipli tutulur;
+> belge ile kayıt ayrışırsa `npm run test:mdr` kırılır. Denetim **risk kabulü veya
+> CE beyanı değildir**.
+
 ## 1. Genel (tüm modaliteler)
 
 | # | Tehlike | Olası hasar | O | Ş | ÖKP | Azaltıcı kontroller | RR |
@@ -57,3 +63,11 @@ makro AUROC’u 0,851, en zayıf sınıf (Pnömoni) AUPRC 0,054. Model lokalizas
   güncellenmelidir. Model kartı ve doğrulama raporları bu dosyanın kanıtıdır.
 - **Sorumlu kullanım**: Her raporda ve her bulgu satırında “hekim onayı zorunlu”
   ibaresi yer alır; kullanıcı eğitimi kurum içinde verilmelidir.
+
+## 6. Kabul edilemez kalan riskler (gerekçeli)
+
+Kural: kalan risk (RR) ≥ 6 ise risk **kabul edilemez** sayılır ve ancak yazılı,
+kurum tarafından onaylanmış bir gerekçeyle kullanılabilir. Bu bölümdeki satırlar
+`npm run mdr:check` tarafından zorunlu tutulur (gerekçe yoksa denetim kırılır).
+
+- **T1**: Küçük nodüllerde (<4 mm) duyarlılık düşüktür ve kalan risk 6’dır. Bu risk **tek başına kabul edilemez**; klinik kullanım ancak kurumun yazılı kabulü, hekim onayı zorunluluğu ve Lung-RADS tabanlı takip protokolüyle mümkündür. Kabul kararı üretici kurumundadır; bu depo yalnız kanıtı ve sınırı belgeler.
