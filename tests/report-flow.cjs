@@ -96,7 +96,7 @@ async function main() {
       await modal.getByRole("button", { name: "İptal", exact: true }).click();
       console.log("PASS Rapor onay kapıları: bekleyen bulgu kilidi, profil zorunluluğu ve SR kilidi doğrulandı (kayıt yazılmadı).");
     }
-    await modal.getByRole("button", { name: "✕" }).click();
+    await modal.getByRole("button", { name: /Rapor penceresini kapat/ }).click();
 
     // ── 2) Toraks BT: derin AI akışı (worker yoksa zarif yedek) ──
     await side.getByText("Toraks BT (akciğer penceresi)", { exact: true }).click();
@@ -117,7 +117,7 @@ async function main() {
     } else {
       console.log("PASS Derin AI: akış tamamlandı (worker kapalı/eşik: kural tabanlı yedek veya aday yok) — analiz bozulmadı.");
     }
-    await modal.getByRole("button", { name: "✕" }).click();
+    await modal.getByRole("button", { name: /Rapor penceresini kapat/ }).click();
 
     assert.deepEqual(errors, []);
     console.log("PASS Tarayıcı JavaScript hatası yok.");
