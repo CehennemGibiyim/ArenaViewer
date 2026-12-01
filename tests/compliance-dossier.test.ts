@@ -30,7 +30,7 @@ const d = buildDossier({ items: GAP_ITEMS, generatedAt: fixed });
 eq(d.intendedUse, INTENDED_USE, "amaçlanan kullanım tek kaynaktan (intendedUse.ts) gelir");
 ok(d.intendedUse.regulatory.includes("YOKTUR"), "düzenleyici durum belge olmadığını açıkça yazar");
 ok(d.classification.euMdr.includes("YAPILMADI"), "MDR sınıflandırması yapılmadı denir");
-ok(d.classification.iec62304.includes("Sınıf B"), "klinik kullanım için önerilen IEC 62304 sınıfı yazılır");
+ok(d.classification.iec62304.includes("Sınıf C"), "risk şiddetine göre IEC 62304 sınıf önerisi yazılır");
 ok(d.classification.rationale.length >= 3, "sınıflandırma gerekçeleri var");
 
 // ── kanıtlar ──

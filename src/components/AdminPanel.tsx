@@ -161,8 +161,13 @@ const json = (method: string, body: unknown): RequestInit => ({ method, headers:
 import { formatHours } from "@/lib/workflowStats";
 import { apiFetch } from "@/lib/csrfClient";
 import IntegrationProviders from "./IntegrationProviders";
+import { riskDossierSummary } from "@/lib/mdrRisk";
+import { RISK_REGISTER } from "@/lib/riskRegister";
 
 const card = "rounded-xl border border-[var(--t30)] bg-[var(--t06)] p-4";
+
+/** Risk özeti sabittir ve sunucudaki uyum dosyasıyla aynı modülden gelir (ISO 14971). */
+const RISK = riskDossierSummary(RISK_REGISTER);
 const input = "rounded-lg border border-[var(--t30)] bg-[var(--t10)] px-2.5 py-1.5 text-xs text-[var(--sl100)] focus:border-cyan-400/50 focus:outline-none";
 const btn = "cursor-pointer rounded-lg px-3 py-1.5 text-xs font-bold";
 /** Paylaşım listesindeki süresi dolmuş bağlantılar için tek satır bilgi. */
@@ -1993,6 +1998,29 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
 
         {tab === "compliance" && settings && (
           <div className="mt-4 space-y-2">
+            <div className="rounded-xl border border-[var(--t30)] bg-[var(--t06)] p-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-bold text-[var(--sl100)]">Risk dosyası (ISO 14971) — otomatik özet</h2>
+                <span className="rounded-full border border-cyan-400/40 bg-cyan-400/10 px-2 py-0.5 text-[10.5px] font-bold text-[var(--ac-cyan200)]">IEC 62304 önerisi: Sınıf {RISK.safetyClass}</span>
+              </div>
+              <div className="mt-2 grid grid-cols-2 gap-1 text-[11px] text-[var(--sl300)] sm:grid-cols-4">
+                <div><span className="text-[var(--sl500)]">Toplam risk</span><div className="font-bold text-[var(--sl100)]">{RISK.total}</div></div>
+                <div><span className="text-[var(--sl500)]">Başlangıçta kabul edilemez</span><div className="font-bold text-[var(--sl100)]">{RISK.initialUnacceptable}</div></div>
+                <div><span className="text-[var(--sl500)]">ALARP</span><div className="font-bold text-[var(--ac-amber300)]">{RISK.residual.alarp}</div></div>
+                <div><span className="text-[var(--sl500)]">Kalan kabul edilemez</span><div className={`font-bold ${RISK.residual["kabul-edilemez"] ? "text-[var(--ac-rose300)]" : "text-[var(--ac-emerald300)]"}`}>{RISK.residual["kabul-edilemez"]}</div></div>
+              </div>
+              <p className="mt-2 text-[11px] leading-relaxed text-[var(--sl400)]">
+                {RISK.safetyClassRationale} Sınıf <b>öneridir</b>; resmî atama ve risk kabulü üreticidedir.
+              </p>
+              {RISK.unacceptableIds.length > 0 && (
+                <p className="mt-1 rounded border border-rose-400/30 bg-rose-400/5 p-1.5 text-[11px] text-[var(--ac-rose200)]">
+                  Kalan riski kabul edilemez: <b>{RISK.unacceptableIds.join(", ")}</b> — <code>docs/RISK_YONETIMI.md</code> §6 yazılı kabul gerekçesi olmadan kullanılamaz.
+                </p>
+              )}
+              <p className="mt-1 text-[10.5px] text-[var(--sl500)]">
+                Tablolar <code>npm run mdr:check</code> ile denetlenir (ÖKP = O × Ş, RR ≤ başlangıç, kabul gerekçesi, belge kayması). Bu kart sertifika/beyan değildir.
+              </p>
+            </div>
             <div className="flex flex-wrap items-center gap-3 rounded-lg border border-cyan-400/40 bg-cyan-400/5 p-3 text-xs text-[var(--sl200)]">
               <div className="min-w-0 flex-1">
                 <b className="text-[var(--sl100)]">Uyum dosyası (kanıt özeti)</b>

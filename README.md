@@ -1024,6 +1024,8 @@ npm run test:focus-trap              # odak tuzağı çekirdeği + diyalog/ikon 
 npm run test:integrations            # dış servis adaptörleri: mod seçimi, sahte servisler, fail-closed, sır sızdırmama
 npm run test:oidc-sso                 # SSO: PKCE vektörü, RS256/JWKS doğrulama, state/PKCE, sahte sağlayıcı oturum açmaz
 npm run test:compliance-dossier       # uyum dosyası: amaçlanan kullanım, kanıt izlenebilirliği, açık P0 kalemleri
+npm run mdr:check                     # ISO 14971 risk tabloları: aritmetik, kalan risk, kabul gerekçesi, belge kayması
+npm run test:mdr                      # risk motoru: ayrıştırma, kabul düzeyleri, IEC 62304 sınıf önerisi, uyum dosyası
 npm run test:field-access             # alan düzeyi rol matrisi: maskeleme biçimleri, sunucuda uygulanma değişmezleri
 npm run test:privacy-erasure          # veri sahibi başvurusu: doğrulama, yalnız yönetici kararı, anonimleştirme
 npm run test:password-reset           # parola sıfırlama: tek kullanımlık özetli jeton, politika, oturum iptali
@@ -1247,6 +1249,17 @@ docs/             Yayınlama ve işletim kılavuzları (görsel + videolu: docs/
 - **Uyum:** Yönetim → Uyum sekmesi kurumsal süreç takip listesidir (amaçlanan kullanım,
   sınıflandırma, ISO 13485/IEC 62304/14971, klinik değerlendirme, KVKK, NES, satış
   sonrası izleme). Liste kodla tamamlanamaz; sorumluluk üretici kuruma aittir.
+
+- **Risk dosyası otomatik denetimi (ISO 14971 / IEC 62304):** `docs/RISK_YONETIMI.md`
+  tabloları `npm run mdr:check` ile makine tarafından denetlenir: ÖKP = O × Ş,
+  kalan risk (RR) ≤ başlangıç, azaltıcı kontroller dolu, risk kimlikleri tekil ve
+  **kalan riski ≥ 6 olan satırların yazılı kabul gerekçesi** var (§6). Aynı kayıt
+  `src/lib/riskRegister.ts` içinde tipli tutulur; belge ayrışırsa `test:mdr` kırılır
+  (eskimiş risk dosyası sessizce kalmaz). IEC 62304 sınıfı **önerilir** — kontrollerden
+  önceki şiddete göre 3 → Sınıf C, 2 → B, 1 → A; bu depoda Sınıf C önerilir ve
+  resmî atama üreticidedir. Uyum dosyası (Yönetim → Uyum) artık §4'te risk özetini,
+  kalan risk dağılımını ve kurumsal kabul gerektiren satırları (ör. **T1**) taşır.
+  Denetim bir sertifika/beyan değildir; risk kabulü ve sınıflandırma kurumdadır.
 
 ## Lisans
 
