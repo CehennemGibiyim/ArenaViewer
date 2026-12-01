@@ -99,6 +99,15 @@ function isPublic(pathname: string): boolean {
     pathname === "/api/auth/login" ||
     pathname === "/api/auth/logout" ||
     pathname === "/api/auth/setup" ||
+    // SSO (OIDC): giriş akışı erişim kapısından önce geçer (login/setup gibi).
+    // Yalnızca başlatma ve callback yolları açıktır; başka /api/auth yolu değil.
+    // Parola sıfırlama (jetonla gelen kullanıcı henüz oturum açmamıştır).
+    pathname === "/api/auth/password-reset/request" ||
+    pathname === "/api/auth/password-reset/check" ||
+    pathname === "/api/auth/password-reset/confirm" ||
+    pathname === "/sifre-sifirla" ||
+    pathname === "/api/auth/oidc/start" ||
+    pathname === "/api/auth/oidc/callback" ||
     pathname === "/favicon.ico"
   ) {
     return true;

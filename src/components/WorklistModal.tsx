@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useFocusTrap } from "@/lib/useFocusTrap";
 import type { StudyRow, UserInfo } from "@/lib/types";
 import { apiFetch } from "@/lib/csrfClient";
 import TriageQueue from "./TriageQueue";
@@ -76,6 +77,11 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
   const [mwlLoaded, setMwlLoaded] = useState(false);
   // metadata-first «ilk kare» önizlemesi: yalnız 1 kesit indirilir (PACS import değildir)
   const [preview, setPreview] = useState<{ patientName: string; patientId: string; modality: string } | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
+  // Odak tuzağı: çalışma listesi ve üstteki PACS önizlemesi (i-a11y).
+  useFocusTrap(dialogRef, open);
+  useFocusTrap(previewRef, open && preview !== null);
   const [previewBusy, setPreviewBusy] = useState(false);
   const [previewErr, setPreviewErr] = useState("");
   const [previewShot, setPreviewShot] = useState<{ width: number; height: number; rgba: Uint8Array; wl: number; ww: number; min: number; max: number; frames: number } | null>(null);
@@ -194,14 +200,14 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
 
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+    <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Çalışma listesi" className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
       <div className="flex h-full max-h-[88vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-[var(--t34)] bg-[var(--t05)] shadow-2xl">
         <div className="flex items-center gap-3 border-b border-[var(--t25)] px-4 py-3">
           <h2 className="text-sm font-black tracking-wide text-[var(--sl100)]">Çalışma listesi</h2>
           {(["liste", "triaj", "pacs", "mwl"] as const).map((t) => (
             <button key={t} onClick={() => setTab(t)} className={`cursor-pointer rounded px-3 py-1 text-xs font-bold ${tab === t ? "bg-cyan-400/15 text-[var(--ac-cyan300)] ring-1 ring-cyan-400/40" : "text-[var(--sl400)] hover:text-[var(--sl200)]"}`}>{t === "liste" ? "Yerel / HBYS" : t === "triaj" ? "AI Triaj" : t === "pacs" ? "PACS (DICOMweb)" : "İş listesi (MWL)"}</button>
           ))}
-          <button onClick={onClose} className="ml-auto cursor-pointer rounded border border-[var(--t39)] bg-[var(--t17)] px-2.5 py-1 text-xs text-[var(--sl300)] hover:text-white">✕</button>
+          <button type="button" onClick={onClose} aria-label="Çalışma listesini kapat" className="ml-auto cursor-pointer rounded border border-[var(--t39)] bg-[var(--t17)] px-2.5 py-1 text-xs text-[var(--sl300)] hover:text-white">✕</button>
         </div>
 
         {tab === "liste" && (
@@ -319,11 +325,11 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
           </>
         )}
         {preview && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70">
+          <div ref={previewRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="PACS önizlemesi" className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70">
             <div className="w-[480px] max-w-[92vw] rounded-xl border border-[var(--t34)] bg-[var(--t05)] p-4 shadow-2xl">
               <div className="mb-2 flex items-center gap-2">
                 <div className="text-xs font-black tracking-wide text-[var(--ac-cyan300)]">PACS önizleme — yalnız 1. kare</div>
-                <button onClick={() => { setPreview(null); setPreviewShot(null); }} className="ml-auto cursor-pointer rounded border border-[var(--t39)] bg-[var(--t17)] px-2 py-0.5 text-xs text-[var(--sl300)] hover:text-white">✕</button>
+                <button type="button" onClick={() => { setPreview(null); setPreviewShot(null); }} aria-label="PACS önizlemesini kapat" className="ml-auto cursor-pointer rounded border border-[var(--t39)] bg-[var(--t17)] px-2 py-0.5 text-xs text-[var(--sl300)] hover:text-white">✕</button>
               </div>
               <div className="mb-2 text-[10px] text-[var(--sl500)]">{preview.patientName || "—"} · {preview.patientId || "—"} · {preview.modality || "—"} — bu görüntü tanı amaçlı değildir; değerlendirme için seriyi açın.</div>
               {previewBusy && !previewShot && !previewErr && <div className="py-10 text-center text-xs text-[var(--sl400)]">İlk kesit PACS&apos;ten getiriliyor…</div>}

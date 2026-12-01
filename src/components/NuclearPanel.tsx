@@ -8,13 +8,15 @@
  * progresif) sınıflandırması yapar. TIC ve MTV, klinik karar aracı değildir;
  * mutlak kalibrasyon (doz, decay, atenüasyon) seri meta verisine bağlıdır.
  */
-import { useMemo, useState } from "react";
+import { useMemo, useState, useRef } from "react";
 import type { SeriesData } from "@/lib/types";
 import {
   metabolicTumorVolume, resolveSuvThreshold, sampleSuvVoxels, suvMeanAbove, ticCurve,
 } from "@/lib/nuclear";
 import { useEscapeKey } from "@/lib/useEscapeKey";
 import { suvVariants, type Sex } from "@/lib/suvVariants";
+import { useFocusTrap } from "@/lib/useFocusTrap";
+import { apiFetch } from "@/lib/csrfClient";
 
 interface Props {
   series: SeriesData;
@@ -35,6 +37,9 @@ const patternLabel: Record<string, string> = {
 };
 
 export default function NuclearPanel({ series, onClose, onAddToFindings }: Props) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef);
+
   useEscapeKey(onClose);
   const factor = series.suv?.factor ?? null;
   const [manualFactor, setManualFactor] = useState("");
@@ -48,6 +53,13 @@ export default function NuclearPanel({ series, onClose, onAddToFindings }: Props
   const [tic, setTic] = useState<TicRow[]>([
     { t: "60", v: "" }, { t: "120", v: "" }, { t: "300", v: "" },
   ]);
+  // c-measure-history: SUV'lu ölçümü hasta geçmişine yazma
+  const [histLabel, setHistLabel] = useState("PET lezyon");
+  const [histMm, setHistMm] = useState("");
+  const [histSuv, setHistSuv] = useState("");
+  const [histBusy, setHistBusy] = useState(false);
+  const [histMsg, setHistMsg] = useState("");
+  const [histErr, setHistErr] = useState("");
 
   const effFactor = useMemo(() => {
     if (factor && factor > 0) return factor;
@@ -87,6 +99,43 @@ export default function NuclearPanel({ series, onClose, onAddToFindings }: Props
     [sample, threshold],
   );
   const meanAbove = useMemo(() => (sample ? suvMeanAbove(sample.values, threshold) : null), [sample, threshold]);
+  // Kullanıcı elle değiştirmediyse alan hesaplanan SUVpeak'i gösterir (uydurma değil).
+  const suvValue = histSuv.trim() ? histSuv : mtv ? mtv.suvPeak.toFixed(1) : "";
+
+  const saveHistory = async () => {
+    setHistErr(""); setHistMsg("");
+    if (!series.patientId) { setHistErr("Seride hasta kimliği yok; ölçüm geçmişe yazılamaz."); return; }
+    const mm = Number(histMm.replace(",", "."));
+    const suv = Number(suvValue.replace(",", "."));
+    if (!Number.isFinite(mm) || mm <= 0 || mm > 500) { setHistErr("Çap 0–500 mm arasında olmalı (mm)."); return; }
+    if (!Number.isFinite(suv) || suv < 0) { setHistErr("SUV negatif olamaz."); return; }
+    setHistBusy(true);
+    try {
+      const r = await apiFetch("/api/measurements", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          entries: [{
+            patientId: series.patientId,
+            patientName: series.patientName,
+            studyDate: series.studyDate,
+            label: histLabel.trim() || "PET lezyon",
+            anatomy: series.bodyPart,
+            kind: "pet",
+            longMm: mm,
+            suv,
+          }],
+        }),
+      });
+      const d = (await r.json().catch(() => ({}))) as { ok?: boolean; saved?: number; error?: string };
+      if (!r.ok || !d.ok) throw new Error(d.error ?? `Sunucu hatası (${r.status})`);
+      setHistMsg(`${d.saved ?? 1} ölçüm sunucuya yazıldı. Aynı etiketi sonraki tetkikte de kullanın.`);
+    } catch (e) {
+      setHistErr(e instanceof Error ? e.message : "Ölçüm yazılamadı");
+    } finally {
+      setHistBusy(false);
+    }
+  };
 
   const ticResult = useMemo(() => {
     const t: number[] = [];
@@ -110,7 +159,7 @@ export default function NuclearPanel({ series, onClose, onAddToFindings }: Props
   const noise = Math.max(1, ...(sample?.values.slice(0, 1) ?? [1]));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" data-testid="nuclear-panel" role="dialog" aria-modal="true" aria-label="Nükleer tıp analizi">
+    <div ref={dialogRef} tabIndex={-1} className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" data-testid="nuclear-panel" role="dialog" aria-modal="true" aria-label="Nükleer tıp analizi">
       <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-[var(--t39)] bg-[var(--t05)] text-xs text-[var(--sl200)] shadow-2xl">
         <div className="flex items-center justify-between border-b border-[var(--t25)] px-4 py-2">
           <div>
@@ -197,6 +246,40 @@ export default function NuclearPanel({ series, onClose, onAddToFindings }: Props
               <div className="mt-1 text-[10px] text-[var(--sl500)]">Örneklenen voksel: {sample.sampledVoxels.toLocaleString("tr-TR")} · örnek hacmi {sample.voxelMl.toFixed(4)} mL · toplam ölçek {noise.toFixed(0)} (ilk SUV değerleri)</div>
             </>
           )}
+
+          <div className="mt-3 rounded border border-cyan-400/30 bg-cyan-400/5 p-2" data-testid="pet-measure-history">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <b className="text-[var(--sl200)]">SUV ölçümünü geçmişe yaz</b>
+              <span className="text-[10px] text-[var(--sl500)]">{series.patientId ? `hasta ${series.patientId}` : "hasta kimliği yok"}</span>
+            </div>
+            <p className="mt-1 text-[10px] leading-relaxed text-[var(--sl400)]">
+              Lezyon çapı (mm) ve SUV değeri hasta geçmişine yazılır; trend panelinde aynı etiketle eşleşir.
+              SUV değeri kullanıcı tarafından doğrulanmalıdır.
+            </p>
+            <div className="mt-1.5 flex flex-wrap items-end gap-2 text-[10.5px]">
+              <label className="flex flex-col gap-0.5">
+                Etiket
+                <input value={histLabel} onChange={(e) => setHistLabel(e.target.value)} maxLength={128} aria-label="Lezyon etiketi" className="w-40 rounded border border-[var(--t34)] bg-[var(--t17)] px-1.5 py-0.5 text-[var(--sl100)]" />
+              </label>
+              <label className="flex flex-col gap-0.5">
+                Çap (mm)
+                <input value={histMm} onChange={(e) => setHistMm(e.target.value)} inputMode="decimal" aria-label="Lezyon çapı (mm)" className="w-20 rounded border border-[var(--t34)] bg-[var(--t17)] px-1.5 py-0.5 text-[var(--sl100)]" />
+              </label>
+              <label className="flex flex-col gap-0.5">
+                SUV
+                <input value={suvValue} onChange={(e) => setHistSuv(e.target.value)} inputMode="decimal" aria-label="SUV değeri" className="w-20 rounded border border-[var(--t34)] bg-[var(--t17)] px-1.5 py-0.5 text-[var(--sl100)]" />
+              </label>
+              <button
+                type="button"
+                onClick={() => void saveHistory()}
+                disabled={histBusy || !series.patientId || !histMm.trim()}
+                className="cursor-pointer rounded bg-cyan-500 px-2.5 py-1 font-bold text-[var(--sl950)] hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-50"
+              >{histBusy ? "Yazılıyor…" : "☁ Geçmişe yaz"}</button>
+            </div>
+            {!series.patientId && <p className="mt-1 text-[10px] text-[var(--ac-amber300)]">Hasta kimliği olmadan kayıt yazılmaz; trend eşleşmesi buna bağlıdır.</p>}
+            {histMsg && <p className="mt-1 text-[10.5px] text-[var(--ac-emerald300)]" role="status">✓ {histMsg}</p>}
+            {histErr && <p className="mt-1 text-[10.5px] text-[var(--ac-rose300)]" role="alert">{histErr}</p>}
+          </div>
 
           <div className="mt-3 rounded border border-[var(--t25)] p-2">
             <div className="flex items-center justify-between">

@@ -4,15 +4,17 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { UserInfo } from "@/lib/types";
 import { AUTH_LABELS, PACS_PRESETS, type PacsAuthType, type PacsConfig } from "@/lib/pacsPresets";
+import RetrievalQueuePanel from "@/components/RetrievalQueuePanel";
 import {
   backupAge, backupState, formatBytes, formatMetricValue, maskShareToken, shareRemaining, shadowRows,
   summarizeChecks, type CheckLevel, type EnvCheck, type ParsedMetric,
 } from "@/lib/adminHealth";
 import { drReadiness, type DrillReport } from "@/lib/backupDrill";
+import ErasurePanel from "@/components/ErasurePanel";
 
-type Tab = "profile" | "sessions" | "users" | "audit" | "ai" | "stats" | "security" | "integration" | "compliance" | "health" | "backup" | "sharing";
+type Tab = "profile" | "sessions" | "users" | "audit" | "ai" | "stats" | "security" | "integration" | "providers" | "compliance" | "health" | "backup" | "sharing";
 interface AuditRow { id: number; ts: string; username: string; action: string; entityType: string; entityId: string; details: string; hash: string }
-interface UserRow { id: number; username: string; fullName: string; title: string; regNo: string; role: string; active: boolean; twoFactorEnabled: boolean; lastLoginAt: string | null; ldap?: boolean; ldapDn?: string }
+interface UserRow { id: number; username: string; fullName: string; title: string; regNo: string; role: string; active: boolean; twoFactorEnabled: boolean; lastLoginAt: string | null; ldap?: boolean; ldapDn?: string; emailMasked?: string }
 interface SessionRow { id: string; userId: number; username: string; fullName: string; role: string; createdAt: string; lastSeenAt: string; expiresAt: string; revokedAt: string | null; ip: string; client: string; state: "aktif" | "suresi-dolmus" | "iptal-edilmis"; current: boolean }
 interface RegistryRow { id?: number; name: string; version: string; modality: string; task: string; stage: "aday" | "aktif" | "emekli"; trafficPercent: number; fingerprint: string; notes: string; updatedAt?: string }
 interface RegistryState { entries: RegistryRow[]; summary: Record<string, number>; issues: string[] }
@@ -40,6 +42,8 @@ interface HealthOut {
 interface ShareRowView {
   id: number; token: string; kind: string; reportId: number | null; createdByName: string;
   expiresAt: string; revokedAt: string | null; accessCount: number; lastAccessAt: string | null; createdAt: string;
+  /** Alıcı erişim kodu isteniyor mu? (özet/sayaç sunucuda kalır) */
+  protected?: boolean;
 }
 interface ShadowRowView { engine: string; model: string; count: number; findings: number; firstAt: string | null; lastAt: string | null }
 
@@ -156,6 +160,7 @@ async function api<T>(url: string, init?: RequestInit): Promise<{ ok: boolean; d
 const json = (method: string, body: unknown): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 import { formatHours } from "@/lib/workflowStats";
 import { apiFetch } from "@/lib/csrfClient";
+import IntegrationProviders from "./IntegrationProviders";
 
 const card = "rounded-xl border border-[var(--t30)] bg-[var(--t06)] p-4";
 const input = "rounded-lg border border-[var(--t30)] bg-[var(--t10)] px-2.5 py-1.5 text-xs text-[var(--sl100)] focus:border-cyan-400/50 focus:outline-none";
@@ -337,8 +342,14 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
   // kullanıcı hesapları (F1) ve MFA kurulumu (F2)
   const [userList, setUserList] = useState<UserRow[]>([]);
   const [userMsg, setUserMsg] = useState("");
+  // Yönetici tarafından üretilen tek kullanımlık parola sıfırlama bağlantısı.
+  // E-posta tanımlıysa kullanıcı kendi kendine sıfırlama isteyebilir; aksi halde
+  // bağlantı yönetici tarafından güvenli kanaldan iletilir.
+  const [resetLink, setResetLink] = useState<{ username: string; url: string; expiresAt: string } | null>(null);
   const [showUserForm, setShowUserForm] = useState(false);
-  const [userForm, setUserForm] = useState({ username: "", fullName: "", title: "", regNo: "", role: "radyolog", password: "" });
+  const [userForm, setUserForm] = useState({ username: "", fullName: "", title: "", regNo: "", role: "radyolog", password: "", email: "" });
+  // E-posta satır içi düzenleme (yalnız yönetici; tam adres istemciye gelmez).
+  const [emailEdit, setEmailEdit] = useState<{ id: number; value: string } | null>(null);
   const [mfa, setMfa] = useState<{ enabled: boolean; secret?: string; qr?: string } | null>(null);
   const [mfaCode, setMfaCode] = useState("");
   const [mfaBusy, setMfaBusy] = useState(false);
@@ -477,10 +488,21 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
     const r = await api<{ ok?: boolean; id?: number; error?: string }>("/api/users", json("POST", userForm));
     if (!r.ok) { userFlash(r.data.error ?? "Kullanıcı oluşturulamadı"); return; }
     userFlash(`Kullanıcı oluşturuldu (#${r.data.id}).`);
-    setUserForm({ username: "", fullName: "", title: "", regNo: "", role: "radyolog", password: "" });
+    setUserForm({ username: "", fullName: "", title: "", regNo: "", role: "radyolog", password: "", email: "" });
     setShowUserForm(false);
     void loadUsers();
   };
+  const issueResetLink = async (u: UserRow) => {
+    const r = await api<{ ok?: boolean; url?: string; username?: string; expiresAt?: string; error?: string; note?: string }>(
+      `/api/admin/users/${u.id}/reset-link`, { method: "POST" });
+    if (r.ok && r.data.url) {
+      setResetLink({ username: r.data.username ?? u.username, url: r.data.url, expiresAt: r.data.expiresAt ?? "" });
+      userFlash("Sıfırlama bağlantısı üretildi — tek kullanımlık, 30 dk.");
+    } else {
+      userFlash(r.data.error ?? "Bağlantı üretilemedi");
+    }
+  };
+
   const patchUser = async (u: UserRow, patch: Record<string, unknown>) => {
     const r = await api<{ ok?: boolean; error?: string }>("/api/users", json("PATCH", { id: u.id, ...patch }));
     userFlash(r.ok ? "Kaydedildi" : r.data.error ?? "Hata");
@@ -532,7 +554,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
     flash(`CSV indirildi (${audit.length} kayıt${aq ? ", filtreli" : ""}). Tüm geçmiş için arama kutusunu boş bırakıp yenileyin.`);
   };
 
-  const tabs: [Tab, string][] = [["profile", "Profil & MFA"], ["sessions", "Oturumlar"], ["users", "Kullanıcılar"], ["audit", "Denetim kaydı"], ["ai", "AI performans"], ["stats", "İş akışı"], ["security", "Güvenlik & saklama"], ["backup", "Yedekleme & DR"], ["sharing", "Paylaşım"], ["health", "Sistem sağlığı"], ["integration", "Entegrasyon"], ["compliance", "Uyum"]];
+  const tabs: [Tab, string][] = [["profile", "Profil & MFA"], ["sessions", "Oturumlar"], ["users", "Kullanıcılar"], ["audit", "Denetim kaydı"], ["ai", "AI performans"], ["stats", "İş akışı"], ["security", "Güvenlik & saklama"], ["backup", "Yedekleme & DR"], ["sharing", "Paylaşım"], ["health", "Sistem sağlığı"], ["integration", "Entegrasyon"], ["providers", "Sağlayıcılar"], ["compliance", "Uyum"]];
 
   const savePeerPct = async () => {
     const n = Number(peerPct);
@@ -709,6 +731,17 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
               <button className={`${btn} ml-auto bg-cyan-500 text-[var(--sl950)]`} onClick={() => setShowUserForm((v) => !v)}>+ Yeni kullanıcı</button>
             </div>
             {userMsg && <div className="rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-3 py-2 text-xs font-semibold text-[var(--ac-cyan200)]">{userMsg}</div>}
+            {resetLink && (
+              <div className="space-y-1 rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-[11px] text-[var(--ac-amber200)]">
+                <div className="font-bold">{resetLink.username} için tek kullanımlık bağlantı (30 dk)</div>
+                <code className="block select-all break-all rounded bg-[var(--t50)] px-2 py-1 font-mono text-[10.5px] text-[var(--sl100)]">{resetLink.url}</code>
+                <div className="flex items-center gap-2">
+                  <button className={`${btn} border border-amber-400/40`} onClick={() => { void navigator.clipboard?.writeText(resetLink.url).then(() => userFlash("Bağlantı kopyalandı")).catch(() => userFlash("Kopyalanamadı — elle seçin")); }}>Kopyala</button>
+                  <button className={`${btn} border border-[var(--sl400)]/40`} onClick={() => setResetLink(null)}>Kapat</button>
+                  <span className="text-[10px] text-[var(--sl500)]">Bağlantı yalnız bir kez gösterilir; güvenli kanaldan iletin.</span>
+                </div>
+              </div>
+            )}
             {showUserForm && (
               <div className={`${card} grid gap-2 sm:grid-cols-2 lg:grid-cols-3`}>
                 <label className="text-[11px] font-semibold text-[var(--sl400)]">Kullanıcı adı
@@ -730,17 +763,20 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                     <option value="yonetici">yonetici</option>
                   </select>
                 </label>
-                <label className="text-[11px] font-semibold text-[var(--sl400)]">Parola (en az 8, harf+rakam)
+                <label className="text-[11px] font-semibold text-[var(--sl400)]">Parola (en az 12, üç sınıf)
                   <input type="password" value={userForm.password} onChange={(e) => setUserForm({ ...userForm, password: e.target.value })} className={`${input} mt-1 w-full`} />
                 </label>
+                <label className="text-[11px] font-semibold text-[var(--sl400)]">E-posta (isteğe bağlı, kendi kendine sıfırlama)
+                  <input type="email" value={userForm.email} onChange={(e) => setUserForm({ ...userForm, email: e.target.value })} className={`${input} mt-1 w-full`} placeholder="ad.soyad@kurum.gov.tr" />
+                </label>
                 <div className="sm:col-span-2 lg:col-span-3">
-                  <button className={`${btn} bg-cyan-500 text-[var(--sl950)] disabled:opacity-40`} disabled={!userForm.username.trim() || userForm.fullName.trim().length < 3 || userForm.password.length < 8} onClick={() => void createUser()}>Oluştur</button>
+                  <button className={`${btn} bg-cyan-500 text-[var(--sl950)] disabled:opacity-40`} disabled={!userForm.username.trim() || userForm.fullName.trim().length < 3 || userForm.password.length < 12} onClick={() => void createUser()}>Oluştur</button>
                 </div>
               </div>
             )}
             <div className={`${card} overflow-x-auto p-0`}>
               <table className="w-full text-[11px]">
-                <thead className="bg-[var(--t06)] text-left text-[var(--sl500)]"><tr>{["#", "Kullanıcı", "Kimlik", "Ad soyad", "Rol", "MFA", "Son giriş", "Durum", ""].map((h) => <th key={h} className="border-b border-[var(--t25)] px-3 py-2 font-semibold">{h}</th>)}</tr></thead>
+                <thead className="bg-[var(--t06)] text-left text-[var(--sl500)]"><tr>{["#", "Kullanıcı", "Kimlik", "Ad soyad", "E-posta", "Rol", "MFA", "Son giriş", "Durum", ""].map((h) => <th key={h} className="border-b border-[var(--t25)] px-3 py-2 font-semibold">{h}</th>)}</tr></thead>
                 <tbody>
                   {userList.map((u) => (
                     <tr key={u.id} className="hover:bg-[var(--t14)]">
@@ -755,6 +791,25 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                       </td>
                       <td className="px-3 py-2 text-[var(--sl300)]">{[u.title, u.fullName].filter(Boolean).join(" ") || "—"}</td>
                       <td className="px-3 py-2">
+                        {emailEdit?.id === u.id ? (
+                          <span className="flex items-center gap-1">
+                            <input
+                              value={emailEdit.value}
+                              onChange={(e) => setEmailEdit({ id: u.id, value: e.target.value })}
+                              placeholder="ad@kurum.gov.tr"
+                              className="w-40 rounded border border-[var(--t30)] bg-[var(--t10)] px-1.5 py-1 text-[10.5px] text-[var(--sl100)]"
+                            />
+                            <button className="cursor-pointer text-[10px] font-bold text-[var(--ac-emerald300)]" onClick={() => { void patchUser(u, { email: emailEdit.value }); setEmailEdit(null); }}>kaydet</button>
+                            <button className="cursor-pointer text-[10px] text-[var(--sl500)]" onClick={() => setEmailEdit(null)}>iptal</button>
+                          </span>
+                        ) : (
+                          <span className="flex items-center gap-1">
+                            <span className="text-[10px] text-[var(--sl400)]" title="Adres şifreli saklanır; yalnız maskeli görünür">{u.emailMasked || "—"}</span>
+                            <button className="cursor-pointer text-[10px] text-[var(--ac-cyan300)]" onClick={() => setEmailEdit({ id: u.id, value: "" })}>düzenle</button>
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2">
                         <select value={u.role} onChange={(e) => void patchUser(u, { role: e.target.value })} className="rounded border border-[var(--t30)] bg-[var(--t10)] px-1.5 py-1 text-[10.5px] text-[var(--sl100)]">
                           <option value="radyolog">radyolog</option><option value="teknisyen">teknisyen</option><option value="yonetici">yonetici</option>
                         </select>
@@ -768,7 +823,10 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                         {u.ldap ? (
                           <button onClick={() => void patchUser(u, { unlinkLdap: true })} className={`${btn} border border-amber-400/40 text-[var(--ac-amber300)] hover:bg-amber-400/10`} title="Dizin bağlantısını çözer; kullanıcı yeniden yerel parolayla girer">Dizini çöz</button>
                         ) : (
-                          <button onClick={() => { const p = window.prompt("Yeni parola (en az 8 karakter, harf+rakam):"); if (p) void patchUser(u, { password: p }); }} className={`${btn} border border-[var(--sl400)]/40 text-[var(--sl300)] hover:bg-[var(--sl400)]/10`}>Parola sıfırla</button>
+                          <div className="flex flex-wrap gap-1">
+                            <button onClick={() => void issueResetLink(u)} className={`${btn} border border-cyan-400/40 text-[var(--ac-cyan300)] hover:bg-cyan-400/10`} title="Tek kullanımlık sıfırlama bağlantısı üretir; parolayı yönetici görmez">Sıfırlama bağlantısı</button>
+                            <button onClick={() => { const p = window.prompt("Yeni parola (en az 12 karakter, üç sınıf):"); if (p) void patchUser(u, { password: p }); }} className={`${btn} border border-[var(--sl400)]/40 text-[var(--sl300)] hover:bg-[var(--sl400)]/10`}>Parola ata</button>
+                          </div>
                         )}
                       </td>
                     </tr>
@@ -1413,6 +1471,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
 
         {tab === "security" && status && settings && (
           <div className="mt-4 grid gap-4 md:grid-cols-2">
+            <ErasurePanel />
             <div className={card}>
               <h2 className="text-sm font-bold text-[var(--sl100)]">Şifreleme (hareketsiz veri)</h2>
               <p className="mt-2 text-xs leading-relaxed text-[var(--sl300)]">Hasta adı/kimliği, klinik bilgi, anahtar kesit görüntüleri ve sunucuda saklanan DICOM dosyaları <b>AES-256-GCM</b> ile şifrelenir. Anahtar kaynağı: <b className={status.keySource === "env" ? "text-[var(--ac-emerald300)]" : "text-[var(--ac-amber300)]"}>{status.keySource === "env" ? "ortam değişkeni (DATA_ENCRYPTION_KEY)" : "sunucu dosyası (.data/enc.key)"}</b>.</p>
@@ -1755,6 +1814,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                       <tr key={x.id} className="hover:bg-[var(--t14)]">
                         <td className="border-b border-[var(--t18)] px-2 py-1.5 font-mono text-[10px] text-[var(--sl300)]" title="Tam token yalnız oluşturma anında gösterilir">
                           {maskShareToken(x.token)}
+                          {x.protected && <span className="ml-1" title="Alıcı erişim kodu gerekir">🔒</span>}
                           <a className="ml-1 text-[var(--ac-cyan400)] hover:underline" href={`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/paylas/${x.token}`} target="_blank" rel="noreferrer">aç ↗</a>
                         </td>
                         <td className="border-b border-[var(--t18)] px-2 py-1.5 text-[var(--sl300)]">{x.createdByName || "—"}</td>
@@ -1784,6 +1844,8 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
             </p>
           </div>
         )}
+
+        {tab === "providers" && <IntegrationProviders />}
 
         {tab === "integration" && settings && (
           <div className="mt-4 grid gap-4 md:grid-cols-2">
@@ -1862,6 +1924,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                     </button>
                     <span className="text-[10.5px] text-[var(--sl500)]">{settings.env.pacsAuth ? "ortam: PACS_AUTH_HEADER tanımlı" : "ortam: PACS_AUTH_HEADER yok"}</span>
                   </div>
+                  <RetrievalQueuePanel />
                   {pacsTest && (
                     <ul className="grid gap-1">
                       {pacsTest.steps.map((s, i) => (
@@ -1875,7 +1938,9 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
               )}
               <p className="mt-3 text-[11px] text-[var(--sl500)]">
                 Kimlik bilgileri sunucuda AES-256-GCM ile şifrelenir; istekler tarayıcıdan değil uygulama sunucusundan gider (CORS/PHI riski yok).
-                DIMSE (C-FIND/C-MOVE) doğrudan desteklenmez — yalnızca DICOMweb uçları veya Orthanc/dcm4chee kapısı kullanın.
+                DIMSE (C-FIND/C-MOVE) **doğrudan** desteklenmez: geri çekme işleri yukarıdaki kuyruğa yazılır ve taşımayı köprü süreci
+                (<code>npm run dimse:bridge</code>, dcm4che <code>findscu</code>/<code>movescu</code>) yapar. Kuyruk yalnız meta veri tutar (hasta kimliği
+                ve görüntü baytı saklanmaz). DICOMweb uçları doğrudan kullanılabilir.
               </p>
             </div>
             <div className={card}>
@@ -1928,6 +1993,32 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
 
         {tab === "compliance" && settings && (
           <div className="mt-4 space-y-2">
+            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-cyan-400/40 bg-cyan-400/5 p-3 text-xs text-[var(--sl200)]">
+              <div className="min-w-0 flex-1">
+                <b className="text-[var(--sl100)]">Uyum dosyası (kanıt özeti)</b>
+                <div className="text-[11px] leading-relaxed text-[var(--sl400)]">
+                  Amaçlanan kullanım, sınıflandırma durumu, test→gereksinim izlenebilirliği ve açık P0 maddeleri tek dosyada.
+                  Sertifika/beyan değildir; indirme denetime yazılır.
+                </div>
+              </div>
+              <button type="button" onClick={() => {
+                // API indirmesi: bağlantı öğesi programatik tetiklenir (Content-Disposition eki).
+                const a = document.createElement("a");
+                a.href = "/api/admin/compliance/dossier?format=md";
+                a.download = "";
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+              }} className="cursor-pointer rounded border border-cyan-400/50 px-2 py-1 text-[11px] font-bold text-[var(--ac-cyan200)] hover:bg-cyan-400/10">⬇ Markdown</button>
+              <button type="button" onClick={() => {
+                const a = document.createElement("a");
+                a.href = "/api/admin/compliance/dossier?format=json";
+                a.download = "";
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+              }} className="cursor-pointer rounded border border-[var(--t39)] px-2 py-1 text-[11px] text-[var(--sl300)] hover:bg-[var(--t26)]">⬇ JSON</button>
+            </div>
             <div className="rounded-lg border border-amber-400/30 bg-amber-400/5 p-3 text-xs leading-relaxed text-[var(--ac-amber200)]">Aşağıdakiler <b>kodla tamamlanamayan</b>, kurum/üretici tarafından yürütülmesi gereken süreçlerdir. Bu liste yalnızca takip içindir; hukuki/regülasyon danışmanlığı değildir. Bulgu gösteren yapay zeka yazılımı çoğu yargı alanında tıbbi cihaz yazılımı sayılır.</div>
             {COMPLIANCE.map((c) => (
               <div key={c.id} className={`${card} flex items-center gap-3 py-3`}>

@@ -9,6 +9,8 @@ export interface LoginMode {
   authRequired: boolean;
   /** Kurumsal dizin (LDAP/AD) tanımlı mı? Yalnız ipucu metnini etkiler. */
   ldapEnabled?: boolean;
+  /** Kurumsal SSO (OIDC) durumu. Sahte sağlayıcı oturum AÇMAZ; buton gizlenir. */
+  sso?: { available: boolean; reason: string; misconfigured?: boolean };
 }
 
 /**
@@ -32,6 +34,14 @@ export default function LoginForm({ mode }: { mode: LoginMode }) {
   const [totpMissing, setTotpMissing] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  // SSO callback dönüşleri: hata kodu → kullanıcıya açık mesaj (sır yok).
+  const ssoCode = sp.get("sso");
+  const ssoMsg =
+    ssoCode === "yapilandirilmadi" ? "Kurumsal SSO yapılandırılmadı. Yerel hesabınızla giriş yapın; sahte sağlayıcı oturum açmaz."
+      : ssoCode === "hesap" ? "SSO kimliği yerel bir hesapla eşleşmedi. Hesabın yönetici tarafından açılmış olması gerekir."
+        : ssoCode === "hata" ? "SSO girişi tamamlanamadı (state/ID token doğrulaması). Yeniden deneyin veya yerel hesapla girin."
+          : "";
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -138,6 +148,7 @@ export default function LoginForm({ mode }: { mode: LoginMode }) {
         </>
       )}
 
+      {ssoMsg && <p role="alert" className="rounded-lg border border-amber-400/30 bg-amber-400/5 px-3 py-2 text-[11px] leading-relaxed text-[var(--ac-amber200)]">{ssoMsg}</p>}
       {error && <p role="alert" className="text-xs text-[var(--ac-rose300)]">{error}</p>}
       <button
         type="submit"
@@ -150,10 +161,28 @@ export default function LoginForm({ mode }: { mode: LoginMode }) {
       >
         {busy ? "Doğrulanıyor…" : "Giriş"}
       </button>
+      {mode.sso?.available && (
+        <a
+          href={`/api/auth/oidc/start?next=${encodeURIComponent(next)}`}
+          className="block w-full rounded-lg border border-cyan-400/50 bg-cyan-500/10 px-3 py-2 text-center text-sm font-bold text-[var(--ac-cyan200)] transition hover:bg-cyan-500/20"
+        >
+          🏛 Kurumsal SSO ile giriş (OIDC)
+        </a>
+      )}
+      {mode.sso?.misconfigured && (
+        <p className="rounded-lg border border-rose-400/30 bg-rose-400/5 px-3 py-2 text-[11px] leading-relaxed text-[var(--ac-rose300)]">
+          {mode.sso.reason}
+        </p>
+      )}
       {mode.ldapEnabled && (
         <p className="rounded-lg border border-cyan-400/25 bg-cyan-500/5 px-3 py-2 text-center text-[11px] leading-relaxed text-[var(--ac-cyan300)]">
           🏥 Kurumsal dizin (LDAP/AD) etkin: aynı alanlara <b>dizin kullanıcı adınızı ve parolanızı</b> girin.
         </p>
+      )}
+      {accountRequired && (
+        <a href="/sifre-sifirla" className="block text-center text-[11px] text-[var(--ac-cyan300)] hover:underline">
+          Parolamı unuttum
+        </a>
       )}
       <p className="text-center text-[11px] leading-relaxed text-[var(--sl500)]">
         Bu uygulama araştırma/demo amaçlıdır; klinik karar için kullanılamaz.

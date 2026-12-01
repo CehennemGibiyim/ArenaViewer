@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { fmtConf } from "@/lib/format";
 import { KIND_LABEL, annotationSummary } from "@/lib/geometry";
 import ReviewMetrics from "./ReviewMetrics";
+import MeasureHistoryPanel from "./MeasureHistoryPanel";
+import MeasurementHistoryWriter from "./MeasurementHistoryWriter";
+import { historyCandidates } from "@/lib/measurementHistoryBridge";
 import { priorDelta } from "@/lib/priorCompare";
 import { BAND_LABEL, uncertaintyBand, uncertaintyNote } from "@/lib/uncertainty";
 import type {
@@ -104,6 +107,11 @@ const PROTO_LABEL = {
 export default function RightPanel(p: Props) {
   const { series, status, scan, analysis, revealedIds, feed } = p;
   const [tab, setTab] = useState<"ai" | "rapor" | "olcum" | "dicom" | "gecmis">("ai");
+  // c-measure-history: ekran ölçümlerini sunucu geçmişine yazma / geçmişi görme
+  const [measureHistoryOpen, setMeasureHistoryOpen] = useState(false);
+  const [measureWriterOpen, setMeasureWriterOpen] = useState(false);
+  const [measureHistoryKey, setMeasureHistoryKey] = useState(0);
+  const [measureMsg, setMeasureMsg] = useState("");
   const [cardOpen, setCardOpen] = useState(false);
   const feedRef = useRef<HTMLDivElement>(null);
   useEffect(() => { feedRef.current?.scrollTo({ top: feedRef.current.scrollHeight }); }, [feed]);
@@ -116,6 +124,7 @@ export default function RightPanel(p: Props) {
   const revealed = analysis?.findings.filter((f) => revealedIds.has(f.id)) ?? [];
   const busy = status === "infer" || status === "scanning";
   const unit = series?.unit ?? "SI";
+  const measurable = useMemo(() => historyCandidates(p.annotations, p.pxMm).candidates.length, [p.annotations, p.pxMm]);
   const priors = p.patientReports.filter((r) => !series || r.studyUid !== series.studyUid).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
   return (
@@ -399,6 +408,32 @@ export default function RightPanel(p: Props) {
               )}
             </div>
 
+            <div className="rounded-lg border border-cyan-400/30 bg-cyan-400/5 p-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-bold uppercase tracking-widest text-[var(--ac-cyan200)]">Sunucu ölçüm geçmişi</span>
+                <span className="text-[10px] text-[var(--sl500)]">{measurable} yazılabilir</span>
+              </div>
+              <p className="mt-1 text-[10.5px] leading-relaxed text-[var(--sl400)]">
+                Uzunluk, elipsoid ve dikdörtgen ölçümlerini hasta geçmişine yazın; trend paneli aynı etiketleri eşler.
+              </p>
+              <div className="mt-1.5 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => { setMeasureMsg(""); setMeasureWriterOpen(true); }}
+                  disabled={!series || measurable === 0}
+                  title={measurable === 0 ? "Yazılabilir ölçüm yok (uzunluk/elipsoid/dikdörtgen çizin)" : "Ölçümleri etiketleriyle sunucuya yaz"}
+                  className="cursor-pointer rounded border border-cyan-400/50 px-2 py-1 text-[10.5px] font-bold text-[var(--ac-cyan200)] hover:bg-cyan-400/10 disabled:cursor-not-allowed disabled:opacity-40"
+                >☁ Ölçümleri geçmişe yaz</button>
+                <button
+                  type="button"
+                  onClick={() => { setMeasureHistoryKey((k) => k + 1); setMeasureHistoryOpen(true); }}
+                  disabled={!series}
+                  className="cursor-pointer rounded border border-[var(--t39)] px-2 py-1 text-[10.5px] text-[var(--sl300)] hover:bg-[var(--t26)] disabled:cursor-not-allowed disabled:opacity-40"
+                >☁ Sunucu geçmişi</button>
+              </div>
+              {measureMsg && <p className="mt-1 text-[10.5px] text-[var(--ac-emerald300)]" role="status">✓ {measureMsg}</p>}
+            </div>
+
             <div className="flex items-center justify-between"><span className="text-[10px] font-bold uppercase tracking-widest text-[var(--sl400)]">Ölçümler ({p.annotations.length})</span>{p.annotations.length > 0 && <button onClick={p.onClearAnnotations} className="cursor-pointer text-[10px] text-[var(--ac-rose400)] hover:underline">Tümünü sil</button>}</div>
             {p.annotations.length === 0 && <p className="text-[11px] text-[var(--sl500)]">Araç çubuğundan uzunluk, açı, ROI, ok vb. seçip görüntü üzerinde çizin. Ölçümler çalışmayla birlikte sunucuya kaydedilir ve rapora eklenir.</p>}
             {[...p.annotations].sort((a, b) => a.slice - b.slice).map((a) => (
@@ -415,10 +450,29 @@ export default function RightPanel(p: Props) {
                 <div key={k.id} className="relative overflow-hidden rounded-lg border border-[var(--t30)] bg-black">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={k.dataUrl} alt={`Kesit ${k.slice + 1}`} className="aspect-square w-full cursor-pointer object-contain" onClick={() => p.onGotoSlice(k.slice)} />
-                  <div className="flex items-center justify-between bg-[var(--t05)] px-1.5 py-1 text-[10px] text-[var(--sl300)]"><span>Kesit {k.slice + 1}{k.note ? ` · ${k.note}` : ""}</span><button onClick={() => p.onRemoveKeyImage(k.id)} className="cursor-pointer text-[var(--sl500)] hover:text-[var(--ac-rose400)]">✕</button></div>
+                  <div className="flex items-center justify-between bg-[var(--t05)] px-1.5 py-1 text-[10px] text-[var(--sl300)]"><span>Kesit {k.slice + 1}{k.note ? ` · ${k.note}` : ""}</span><button type="button" onClick={() => p.onRemoveKeyImage(k.id)} aria-label={`Anahtar görüntüyü kaldır (kesit ${k.slice + 1})`} className="cursor-pointer text-[var(--sl500)] hover:text-[var(--ac-rose400)]">✕</button></div>
                 </div>
               ))}
             </div>
+            {measureHistoryOpen && series && (
+              <MeasureHistoryPanel
+                patientId={series.patientId}
+                refreshKey={measureHistoryKey}
+                onClose={() => setMeasureHistoryOpen(false)}
+              />
+            )}
+            {measureWriterOpen && series && (
+              <MeasurementHistoryWriter
+                patientId={series.patientId}
+                patientName={series.patientName}
+                studyDate={series.studyDate}
+                anatomy={series.bodyPart}
+                annotations={p.annotations}
+                pxMm={p.pxMm}
+                onClose={() => setMeasureWriterOpen(false)}
+                onSaved={(n) => { setMeasureHistoryKey((k) => k + 1); setMeasureMsg(`${n} ölçüm sunucuya yazıldı.`); }}
+              />
+            )}
           </div>
         )}
 

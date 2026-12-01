@@ -8,10 +8,11 @@
  * eksenine dizilip wash-out / plato / progresif olarak sınıflanır.
  * Ölçüm yardımcısıdır — tanı aracı değildir.
  */
-import { useMemo, useState } from "react";
+import { useMemo, useState, useRef } from "react";
 import type { Annotation, SeriesData } from "@/lib/types";
 import { useEscapeKey } from "@/lib/useEscapeKey";
 import { analyzeRoiTic, buildTicPhases, ticRoiCandidates, ticSummaryLine, type TicAnalysis } from "@/lib/ticRoi";
+import { useFocusTrap } from "@/lib/useFocusTrap";
 
 interface Props {
   series: SeriesData;
@@ -33,6 +34,9 @@ const patternLabel: Record<string, string> = {
 };
 
 export default function TicPanel({ series, all, slice, annotations, onClose, onAddToFindings }: Props) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef);
+
   useEscapeKey(onClose);
   const candidates = useMemo(() => ticRoiCandidates(annotations, slice), [annotations, slice]);
   const [roiId, setRoiId] = useState<string>(candidates[0]?.id ?? "");
@@ -66,7 +70,7 @@ export default function TicPanel({ series, all, slice, annotations, onClose, onA
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-label="ROI tabanlı TIC analizi">
+    <div ref={dialogRef} tabIndex={-1} className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-label="ROI tabanlı TIC analizi">
       <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-[var(--t35)] bg-[var(--t06)] p-4 text-[var(--sl200)] shadow-2xl">
         <div className="flex items-start justify-between gap-3">
           <div>

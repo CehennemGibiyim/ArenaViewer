@@ -5,6 +5,7 @@ import { studies, users } from "@/db/schema";
 import { authorize } from "@/lib/server/auth";
 import { audit } from "@/lib/server/audit";
 import { mapStudyRow, upsertStudy, type StudyMeta } from "@/lib/server/studyRepo";
+import { fieldVisible, maskIdentifiers } from "@/lib/fieldAccess";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +27,19 @@ export async function GET(req: NextRequest) {
 
   let out = rows.map((r) => mapStudyRow(r.s, r.assignedName, rs.get(r.s.id) ?? null));
   if (status) out = out.filter((s) => s.workStatus === status);
-  if (q) out = out.filter((s) => `${s.patientName} ${s.patientId} ${s.seriesDescription} ${s.modality} ${s.bodyPart}`.toLowerCase().includes(q));
+  if (q) {
+    // Arama, role göre görünür alanlar üzerinden yapılır: tam adla arama,
+    // maskelenmiş kimliği olan rolde kimlik doğrulama kanalına dönüşmesin.
+    const canName = fieldVisible(a.user.role, "patientName");
+    const canId = fieldVisible(a.user.role, "patientId");
+    out = out.filter((s) => {
+      const hay = [s.seriesDescription, s.modality, s.bodyPart, canName ? s.patientName : "", canId ? s.patientId : ""]
+        .join(" ").toLowerCase();
+      return hay.includes(q);
+    });
+  }
+  // Alan düzeyi maskeleme SUNUCUDA yapılır (istemciye tam değer gitmez).
+  out = out.map((s) => maskIdentifiers(a.user.role, s));
   return NextResponse.json(out);
 }
 

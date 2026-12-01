@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import type { ImportStats } from "@/lib/dicom";
+import { useFocusTrap } from "@/lib/useFocusTrap";
 
 export interface ImportReport {
   stats: ImportStats;
@@ -11,6 +12,9 @@ export interface ImportReport {
 
 /** "Klasör yüklenmedi" belirsizliğini giderir: her dosyanın neden açılmadığını kalıcı olarak gösterir. */
 export default function ImportReportDialog({ report, onClose }: { report: ImportReport; onClose: () => void }) {
+  const dialogRef = useRef<HTMLElement>(null);
+  useFocusTrap(dialogRef);
+
   const { stats, warnings, source } = report;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -33,7 +37,7 @@ export default function ImportReportDialog({ report, onClose }: { report: Import
 
   return (
     <div className="fixed inset-0 z-[75] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <section role="dialog" aria-modal="true" aria-labelledby="import-report-title" className="flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-[var(--t36)] bg-[var(--t06)] shadow-2xl">
+      <section ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="import-report-title" className="flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-[var(--t36)] bg-[var(--t06)] shadow-2xl">
         <header className={`flex items-start justify-between gap-3 border-b border-[var(--t30)] p-4 ${nothing ? "bg-rose-500/10" : "bg-emerald-500/5"}`}>
           <div>
             <h2 id="import-report-title" className={`text-sm font-bold ${nothing ? "text-[var(--ac-rose200)]" : "text-[var(--ac-emerald200)]"}`}>

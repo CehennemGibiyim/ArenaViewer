@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { passwordPolicyError } from "@/lib/passwordReset";
 import { dbDownRecently, markDbDown } from "./dbGuard";
 import { db } from "@/db";
 import { users } from "@/db/schema";
@@ -101,15 +102,17 @@ export function toUserInfo(a: AccountRecord): UserInfo {
   return { id: a.id, username: a.username, fullName: a.fullName, title: a.title, regNo: a.regNo, role: a.role };
 }
 
-/** Parola kurma/inci denetim: en az 8 karakter, harf+räkäm karışımı değilse uyar. */
-export function checkPasswordStrength(plain: string): { ok: boolean; reason?: string } {
-  const p = plain ?? "";
-  if (p.length < 8) return { ok: false, reason: "Parola en az 8 karakter olmalı." };
-  if (p.length > 200) return { ok: false, reason: "Parola en fazla 200 karakter olabilir." };
-  const hasLetter = /[a-zçğıöşüâîû]/i.test(p) || /[A-ZÇĞIİÖŞÜÂÎÛ]/.test(p);
-  const hasDigit = /\d/.test(p);
-  if (!hasLetter || !hasDigit) return { ok: false, reason: "Parola hem harf hem rakam içermeli." };
-  return { ok: true };
+/**
+ * Parola politikası — tek kaynak `passwordReset.ts`.
+ *
+ * Eskiden yalnız "8 karakter + harf/rakam" idi; parola sıfırlama akışıyla
+ * tutarlı olması için 12 karakter/üç sınıf + kullanıcı adı/zayıf liste
+ * denetimine yükseltildi. Kurulum, kullanıcı oluşturma, yönetici ataması ve
+ * sıfırlama aynı kuralı uygular.
+ */
+export function checkPasswordStrength(plain: string, username = ""): { ok: boolean; reason?: string } {
+  const err = passwordPolicyError(plain, username);
+  return err ? { ok: false, reason: err } : { ok: true };
 }
 
 export const makePasswordHash = hashPassword;

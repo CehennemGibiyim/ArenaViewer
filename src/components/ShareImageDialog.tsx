@@ -1,11 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useRef } from "react";
 import type { SeriesData } from "@/lib/types";
 import { renderSliceCanvas } from "@/lib/exportMedia";
 import { apiFetch } from "@/lib/csrfClient";
 import { useI18n } from "@/lib/i18n";
 import { SHARE_IMAGE_MAX_SIDE, SHARE_IMAGE_QUALITY, formatBytes, sampleSelection } from "@/lib/shareImage";
+import { useFocusTrap } from "@/lib/useFocusTrap";
 
 const TTLS = [24, 72, 168, 720] as const;
 
@@ -25,6 +26,9 @@ export default function ShareImageDialog({
   onClose: () => void;
   toast: (m: string, ms?: number) => void;
 }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef);
+
   const { t } = useI18n();
   const n = series.slices.length;
   const [from, setFrom] = useState(Math.max(1, slice + 1));
@@ -92,7 +96,7 @@ export default function ShareImageDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label={t("share.title")}>
+    <div ref={dialogRef} tabIndex={-1} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label={t("share.title")}>
       <div className="w-[26rem] max-w-full rounded-xl border border-[var(--t39)] bg-[var(--t05)] p-4 text-xs text-[var(--sl200)] shadow-2xl">
         <div className="mb-3 text-sm font-bold text-[var(--ac-cyan300)]">{t("share.title")}</div>
 

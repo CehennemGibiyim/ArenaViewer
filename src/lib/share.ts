@@ -32,6 +32,12 @@ export interface ShareRow {
   revokedAt: Date | string | null;
   accessCount: number;
   lastAccessAt: Date | string | null;
+  /** Alıcı erişim kodu özeti — API yanıtlarına **konmaz** (f-share). */
+  accessHash?: string | null;
+  /** Kodlu bağlantıda ardışık yanlış deneme sayısı. */
+  failedAttempts?: number | null;
+  /** Deneme kilidinin bitişi. */
+  lockedUntil?: Date | string | null;
   createdAt: Date | string;
 }
 

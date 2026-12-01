@@ -116,7 +116,7 @@ const yokCount = GAP_ITEMS.filter((i) => i.status === "yok").length;
 ok(c.var === varCount && c.kismi === kismiCount && c.yok === yokCount, `sayaçlar durumlarla uyumlu (${c.var}/${c.kismi}/${c.yok})`);
 ok(varCount + kismiCount + yokCount === 101, "durum toplamı 101");
 ok(c.indexPercent === Math.round((100 * (varCount + 0.5 * kismiCount)) / (varCount + kismiCount + yokCount)), `endeks var + 0,5×kısmi/101 (${c.indexPercent})`);
-ok(c.completedPercent === varCount, `tamamlanan madde oranı yalnız "var" sayar (${c.completedPercent})`);
+ok(c.completedPercent === Math.round((100 * varCount) / (varCount + kismiCount + yokCount)), `tamamlanan madde oranı yalnız "var" sayar (${c.completedPercent})`);
 
 if (failed) { console.error(`${failed} kıyaslama drift testi başarısız`); process.exit(1); }
 console.log("Kıyaslama drift testleri geçti.");

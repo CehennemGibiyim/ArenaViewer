@@ -11,6 +11,7 @@
  * UYARI: Üretilen maske hekim düzenlemesine açıktır, tıbbi cihaz değildir.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useFocusTrap } from "@/lib/useFocusTrap";
 import type { SeriesData } from "@/lib/types";
 import {
   copySlice, emptyMask, growRegion, makeSegmentDef, maskFromJson, maskPixelCount, maskToJson,
@@ -312,9 +313,9 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
               <b className="w-6 text-right font-mono text-[var(--sl200)]">{radius}</b>
             </label>
             <span className="ml-auto flex items-center gap-1">
-              <button className="rounded border border-[var(--t35)] px-2 py-1 text-[var(--sl300)] hover:border-cyan-400/50" onClick={() => setSlice(Math.max(0, slice - 1))} disabled={slice <= 0}>◀</button>
+              <button type="button" aria-label="Önceki kesit" className="rounded border border-[var(--t35)] px-2 py-1 text-[var(--sl300)] hover:border-cyan-400/50" onClick={() => setSlice(Math.max(0, slice - 1))} disabled={slice <= 0}>◀</button>
               <span className="font-mono text-[var(--sl300)]">{slice + 1}/{sliceCount}</span>
-              <button className="rounded border border-[var(--t35)] px-2 py-1 text-[var(--sl300)] hover:border-cyan-400/50" onClick={() => setSlice(Math.min(sliceCount - 1, slice + 1))} disabled={slice >= sliceCount - 1}>▶</button>
+              <button type="button" aria-label="Sonraki kesit" className="rounded border border-[var(--t35)] px-2 py-1 text-[var(--sl300)] hover:border-cyan-400/50" onClick={() => setSlice(Math.min(sliceCount - 1, slice + 1))} disabled={slice >= sliceCount - 1}>▶</button>
             </span>
           </div>
           <canvas
@@ -391,13 +392,16 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
 }
 
 function Shell({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  // Odak tuzağı: düzenleyici açıkken Tab döngüsü panel içinde kalır (i-a11y).
+  useFocusTrap(dialogRef);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3">
+    <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Segmentasyon düzenleyici" className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3">
       <div className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-[var(--t35)] bg-[var(--t05)]">
         <header className="flex items-center gap-2 border-b border-[var(--t25)] px-3 py-2">
           <h2 className="text-sm font-bold text-[var(--sl100)]">{title}</h2>

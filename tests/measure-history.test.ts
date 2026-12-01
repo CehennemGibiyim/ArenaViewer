@@ -5,7 +5,7 @@
  * bozuk satırlar), Δ mm/%/HU, gün aralığı, SVG trend noktaları, CSV ve özet metni.
  */
 import {
-  buildSeries, historyCsv, historyRows, seriesKey, seriesSummary, sparkPoints,
+  buildSeries, historyCsv, historyRows, metricPoints, seriesKey, seriesSummary, sparkLine, sparkPoints,
   type MeasurementRecord,
 } from "../src/lib/measureHistory";
 
@@ -97,6 +97,20 @@ const sum = seriesSummary(s1);
 ok(sum.includes("Nodül 1 · sağ üst lob") && sum.includes("9.5 mm") && sum.includes("+3.5 mm") && sum.includes("3 ölçüm"),
   "özet metni lezyon, son çap, Δ ve ölçüm sayısını içerir");
 ok(seriesSummary(one[0]).includes("ölçüm"), "tek ölçümlü seri özeti çökmez");
+
+// ── HU/SUV trend ölçütleri ──
+const metricSeries = buildSeries([
+  rec({ studyDate: "2026-01-01", longMm: 10, hu: 40, suv: 2.5 }),
+  rec({ studyDate: "2026-02-01", longMm: 12, suv: 3.5 }),
+  rec({ studyDate: "2026-03-01", longMm: 14, hu: 55 }),
+])[0];
+ok(metricPoints(metricSeries.points, "hu").length === 2, "HU noktaları yalnız HU girilen ölçümlerden gelir");
+ok(metricPoints(metricSeries.points, "suv").map((p) => p.value).join(",") === "2.5,3.5", "SUV noktaları eksikleri atlar, sırayı korur");
+ok(metricPoints(metricSeries.points, "longMm").length === 3, "çap noktaları her ölçümde var");
+ok(sparkLine(metricSeries.points, "hu") !== "", "HU için 2 nokta çizgi üretir");
+ok(sparkLine(metricSeries.points, "suv") !== "", "SUV için 2 nokta çizgi üretir");
+ok(sparkLine(buildSeries([rec({ studyDate: "2026-01-01", longMm: 5 })])[0].points, "suv") === "", "tek/eksik SUV kaydında çizgi yok (uydurma yok)");
+ok(sparkLine(metricSeries.points, "longMm") === sparkPoints(metricSeries.points), "sparkPoints çap kısayolu olarak aynı sonucu verir");
 
 if (failed) { console.error(`${failed} ölçüm geçmişi testi başarısız`); process.exit(1); }
 console.log("Tüm ölçüm geçmişi testleri geçti.");

@@ -3,13 +3,16 @@
 import { buildReportSr, type EvidenceRef } from "@/lib/dicomSr";
 import { processDictation } from "@/lib/dictate";
 import { appropriatenessFor, isValidIcd10, suggestIcd10 } from "@/lib/icd10";
-import { SIGNATURE_METHODS, signatureNote, type SignatureMethod, type SignatureRecord } from "@/lib/esign";
+import {
+  SIGNATURE_METHODS, signatureNote, type SignatureMethod, type SignatureRecordView,
+} from "@/lib/esign";
 import { evaluateAddendum, summarizeAddendumSignatures } from "@/lib/reportAddendum";
 import ReportDiffView from "@/components/ReportDiffView";
 import { reportPlaceholders } from "@/lib/templateMacro";
 import { pickStyleSample } from "@/lib/styleProfile";
 import { REVIEW_REASON_MAX, missingReviewReasons, needsReviewReason, normalizeReviewReason, reviewReasonLines } from "@/lib/findingReview";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useFocusTrap } from "@/lib/useFocusTrap";
 import { fmtConf } from "@/lib/format";
 import StructuredScorePanel from "@/components/StructuredScorePanel";
 import PatientLetterModal from "@/components/PatientLetterModal";
@@ -171,10 +174,15 @@ function ReportField({ name, rows, value, editing, onChange, onMic, onClear, onG
 const STATUS_TR: Record<FindingApprovalStatus, string> = { onaylandi: "✓ Radyolog onayladı", reddedildi: "✗ Reddedildi", duzenlendi: "✎ Düzenlendi", bekliyor: "Onay bekliyor" };
 
 export default function ReportPrintModal({ open, onClose, report: initial, user, onSave, onGotoSlice, onGotoFinding, srEvidence = null, sessionIdentity = false, priorReports = [], onRestored }: Props) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const confirmRef = useRef<HTMLDivElement>(null);
   const [report, setReport] = useState<ReportData>(initial);
   const [editing, setEditing] = useState(false);
   const [dialog, setDialog] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Odak tuzağı: rapor penceresi ve üstteki onay diyaloğu (i-a11y).
+  useFocusTrap(dialogRef, open);
+  useFocusTrap(confirmRef, open && dialog);
   // Hasta mektubu (d-patient-letter)
   const [letterOpen, setLetterOpen] = useState(false);
   const [error, setError] = useState("");
@@ -188,7 +196,10 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
   const [sigAck, setSigAck] = useState(false);
   const [sigBusy, setSigBusy] = useState(false);
   const [sigMsg, setSigMsg] = useState("");
-  const [sigRecords, setSigRecords] = useState<SignatureRecord[]>([]);
+  const [sigRecords, setSigRecords] = useState<SignatureRecordView[]>([]);
+  // NES sağlayıcı durumu: nitelikli yöntem yalnız canlı sağlayıcı + makbuz
+  // doğrulama anahtarı birlikte varsa seçilebilir (sahte servis nitelikli imza üretmez).
+  const [nesStatus, setNesStatus] = useState<{ mode: string; receiptVerificationConfigured: boolean; note: string } | null>(null);
   const [tplQuery, setTplQuery] = useState("");
   const [versions, setVersions] = useState<ReportVersion[]>([]);
   const [addenda, setAddenda] = useState<ReportAddendum[]>([]);
@@ -204,8 +215,10 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
   const [peerNote, setPeerNote] = useState("");
   const [peerMsg, setPeerMsg] = useState("");
   // süreli paylaşım bağlantısı
-  const [shares, setShares] = useState<{ token: string; reportId: number | null; expiresAt: string | Date; revokedAt: string | Date | null; accessCount: number; createdAt: string | Date }[]>([]);
+  const [shares, setShares] = useState<{ token: string; reportId: number | null; expiresAt: string | Date; revokedAt: string | Date | null; accessCount: number; createdAt: string | Date; protected?: boolean }[]>([]);
   const [shareTtl, setShareTtl] = useState<number>(24);
+  // Alıcı erişim kodu (f-share): boş bırakılırsa bağlantı eski davranışla açıktır.
+  const [shareCode, setShareCode] = useState("");
   const [shareMsg, setShareMsg] = useState("");
   // createdAt yoksa yazdırma başlığında tutulacak yedik zaman damgası (mount anında bir kez).
   const [createdFallback] = useState(() => Date.now());
@@ -243,8 +256,12 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
     try {
       const r = await apiFetch(`/api/reports/${id}/signature`);
       if (!r.ok) return;
-      const d = (await r.json()) as { records?: SignatureRecord[] };
+      const d = (await r.json()) as {
+        records?: SignatureRecordView[];
+        nes?: { mode: string; receiptVerificationConfigured: boolean; note: string };
+      };
       setSigRecords(Array.isArray(d.records) ? d.records : []);
+      if (d.nes) setNesStatus(d.nes);
     } catch { /* kayıt listesi yüklenemezse sessiz geç */ }
   }, []);
 
@@ -263,6 +280,30 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
     } catch { setSigMsg("Ağ hatası — imza kaydı oluşturulamadı."); }
     finally { setSigBusy(false); }
   }, [report.id, sigMethod, loadSignatures]);
+
+  /** Saklanan makbuzu yeniden doğrular; sonuç denetim zincirine yazılır. */
+  const reverifyReceipts = useCallback(async () => {
+    if (!report.id) return;
+    setSigBusy(true);
+    setSigMsg("");
+    try {
+      const r = await apiFetch(`/api/reports/${report.id}/signature/verify`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+      });
+      const d = (await r.json().catch(() => ({}))) as {
+        ok?: boolean; error?: string; skipped?: number;
+        results?: { auditId: number; status: string; summary: string; warnings: string[] }[];
+      };
+      if (!r.ok || !d.ok) { setSigMsg(d.error ?? `Doğrulama başarısız (${r.status})`); return; }
+      const first = d.results?.[0];
+      setSigMsg(
+        `Doğrulama: ${d.results?.length ?? 0} kayıt · ${first ? first.summary : ""}`
+        + `${d.skipped ? ` · ${d.skipped} kayıt delil taşımadığı için atlandı` : ""}`,
+      );
+      await loadSignatures(report.id);
+    } catch { setSigMsg("Ağ hatası — makbuz doğrulanamadı."); }
+    finally { setSigBusy(false); }
+  }, [report.id, loadSignatures]);
 
   const loadDetail = useCallback(async (id: number) => {
     const r = await apiFetch(`/api/reports/${id}`);
@@ -429,11 +470,12 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
     if (!report.id) return;
     setBusy(true); setShareMsg(""); setError("");
     try {
-      const r = await apiFetch("/api/shares", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "report", reportId: report.id, ttlHours: shareTtl }) });
-      const d = (await r.json().catch(() => ({}))) as { ok?: boolean; url?: string; error?: string };
+      const r = await apiFetch("/api/shares", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "report", reportId: report.id, ttlHours: shareTtl, accessCode: shareCode.trim() || undefined }) });
+      const d = (await r.json().catch(() => ({}))) as { ok?: boolean; url?: string; error?: string; protected?: boolean };
       if (!r.ok || !d.url) throw new Error(d.error ?? "Bağlantı oluşturulamadı");
-      try { await navigator.clipboard.writeText(`${window.location.origin}${d.url}`); setShareMsg("Bağlantı kopyalandı."); }
-      catch { setShareMsg(`Bağlantı: ${d.url}`); }
+      const note = d.protected ? " Bağlantı kodla korunuyor; kodu alıcıya ayrı kanaldan iletin." : "";
+      try { await navigator.clipboard.writeText(`${window.location.origin}${d.url}`); setShareMsg(`Bağlantı kopyalandı.${note}`); }
+      catch { setShareMsg(`Bağlantı: ${d.url}${note}`); }
       await loadDetail(report.id);
     } catch (e) { setError(e instanceof Error ? e.message : "Bağlantı oluşturulamadı"); }
     finally { setBusy(false); }
@@ -585,7 +627,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
       : [];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-2 backdrop-blur-sm sm:p-4 print:static print:z-auto print:bg-white print:p-0">
+    <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Rapor ve onay penceresi" className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-2 backdrop-blur-sm sm:p-4 print:static print:z-auto print:bg-white print:p-0">
       <div className="flex h-full max-h-[96vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-[var(--t34)] bg-[var(--t07)] shadow-2xl print:max-h-none print:h-auto print:border-none print:bg-white print:shadow-none">
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--t30)] bg-[var(--t05)] px-4 py-3 print:hidden">
           <div className="flex items-center gap-3">
@@ -608,7 +650,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
             {report.id && <button type="button" onClick={() => void sendToPacs(report.id!)} disabled={!approved || busy} title={approved ? "Raporu DICOM SR olarak yapılandırılmış PACS'e gönder (STOW-RS)" : "Sadece radyoloji uzmanı onayı sonrası gönderilebilir"} className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${approved ? "cursor-pointer border-violet-400/50 bg-violet-500/10 text-[var(--ac-violet200)] hover:bg-violet-500/20" : "cursor-not-allowed border-[var(--t39)] bg-[var(--t17)]/50 text-[var(--sl500)] opacity-60"}`}>PACS’e gönder ⇧</button>}
             <button onClick={() => setLetterOpen(true)} title="Hasta dostu sonuç mektubu (TR/EN/DE, sade dil)" className="cursor-pointer rounded-lg border border-emerald-400/50 px-3 py-1.5 text-xs font-bold text-[var(--ac-emerald200)] hover:bg-emerald-400/10">💬 Hasta mektubu</button>
             <button onClick={approved ? printReport : undefined} disabled={!approved} title={approved ? "Yazdır / PDF olarak kaydet" : "Sadece radyoloji uzmanı onayı sonrası alınabilir"} className={`rounded-lg px-3.5 py-1.5 text-xs font-bold ${approved ? "cursor-pointer bg-cyan-500 text-[var(--sl950)] hover:bg-cyan-400" : "cursor-not-allowed bg-[var(--sl600)] text-[var(--sl400)] opacity-60"}`}>🖨 Yazdır / PDF</button>
-            <button onClick={onClose} className="cursor-pointer rounded-lg border border-[var(--t39)] bg-[var(--t17)] p-1.5 text-xs text-[var(--sl400)] hover:text-[var(--sl100)]">✕</button>
+            <button type="button" onClick={onClose} aria-label="Rapor penceresini kapat" className="cursor-pointer rounded-lg border border-[var(--t39)] bg-[var(--t17)] p-1.5 text-xs text-[var(--sl400)] hover:text-[var(--sl100)]">✕</button>
           </div>
         </div>
 
@@ -624,17 +666,29 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
           <div className="shrink-0 space-y-2 border-b border-[var(--t30)] bg-[var(--t05)] px-4 py-3 text-[11px] print:hidden">
             <div className="flex items-center justify-between">
               <span className="font-bold uppercase tracking-wider text-[var(--sl300)]">Elektronik imza kaydı</span>
-              <button onClick={() => setSigOpen(false)} className="cursor-pointer text-[var(--sl500)] hover:text-[var(--sl200)]">✕</button>
+              <button type="button" onClick={() => setSigOpen(false)} aria-label="İmza panelini kapat" className="cursor-pointer text-[var(--sl500)] hover:text-[var(--sl200)]">✕</button>
             </div>
             <p className="text-[var(--sl500)]">
               Kayıt; içeriğin SHA-256 hash değeri, imza sahibi, zaman ve yöntemi denetim zincirine yazar.
               Nitelikli elektronik imza (NES) için akreditasyonlu bir sağlayıcı entegrasyonu gerekir.
             </p>
             {!approved && <p className="font-semibold text-[var(--ac-amber300)]">Rapor henüz onaylanmadı: onaylanmamış içeriğe imza kaydı düşürülemez.</p>}
+            {nesStatus && (
+              <p className={`rounded border px-2 py-1 text-[10.5px] ${nesStatus.mode === "live" && nesStatus.receiptVerificationConfigured ? "border-emerald-400/30 bg-emerald-400/5 text-[var(--ac-emerald300)]" : "border-amber-400/30 bg-amber-400/5 text-[var(--ac-amber200)]"}`}>
+                NES: <b>{nesStatus.mode}</b> · makbuz doğrulama anahtarı: <b>{nesStatus.receiptVerificationConfigured ? "tanımlı" : "tanımsız"}</b> — {nesStatus.note}
+              </p>
+            )}
             <label className="block">
               <span className="mb-1 block font-bold text-[var(--sl400)]">Yöntem</span>
               <select value={sigMethod} onChange={(e) => setSigMethod(e.target.value as SignatureMethod)} className="w-full rounded-lg border border-[var(--t34)] bg-[var(--t10)] px-2 py-1.5 text-xs text-[var(--sl200)]">
-                {SIGNATURE_METHODS.map((m) => <option key={m.id} value={m.id} disabled={m.qualified}>{m.label}{m.qualified ? " (entegre edilmedi)" : ""}</option>)}
+                {SIGNATURE_METHODS.map((m) => {
+                  const nesReady = nesStatus?.mode === "live" && nesStatus.receiptVerificationConfigured;
+                  const disabled = m.qualified && !nesReady;
+                  const suffix = m.qualified
+                    ? nesReady ? " (sağlayıcı canlı · makbuz doğrulaması hazır)" : " (sağlayıcı/makbuz anahtarı yok)"
+                    : "";
+                  return <option key={m.id} value={m.id} disabled={disabled}>{m.label}{suffix}</option>;
+                })}
               </select>
             </label>
             <label className="flex items-start gap-2 text-[var(--sl400)]">
@@ -646,13 +700,48 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
               {sigMsg && <span className="text-[var(--sl300)]">{sigMsg}</span>}
             </div>
             {sigRecords.length > 0 && (
-              <ul className="space-y-1 border-t border-[var(--t30)] pt-2">
-                {sigRecords.slice(-5).map((r, i) => (
-                  <li key={`${r.signedAt}-${i}`} className="rounded border border-[var(--t25)] bg-[var(--t10)] px-2 py-1 font-mono text-[10px] text-[var(--sl400)]">
-                    {signatureNote(r)}
-                  </li>
-                ))}
-              </ul>
+              <>
+                <div className="flex flex-wrap items-center gap-2 border-t border-[var(--t30)] pt-2">
+                  <button type="button" onClick={() => void reverifyReceipts()} disabled={sigBusy}
+                    title="Saklanan NES makbuzunu bugünkü anahtarla yeniden doğrular; sonuç denetim zincirine yazılır"
+                    className="cursor-pointer rounded border border-cyan-400/50 bg-cyan-500/10 px-2 py-1 text-[10.5px] font-bold text-[var(--ac-cyan200)] hover:bg-cyan-500/20 disabled:opacity-40">
+                    ⟲ Makbuzları yeniden doğrula
+                  </button>
+                  <span className="text-[10px] text-[var(--sl500)]">İptal (OCSP/CRL) çevrimiçi sorgulanmaz; delil yoksa «kontrol edilemedi» yazar.</span>
+                </div>
+                <ul className="space-y-1">
+                  {sigRecords.slice(-5).map((r, i) => {
+                    const v = r.verification;
+                    const badge = !v
+                      ? { text: "makbuz delili yok", cls: "border-[var(--sl500)]/40 text-[var(--sl400)]" }
+                      : v.status === "dogrulandi"
+                        ? { text: "makbuz doğrulandı", cls: "border-emerald-400/40 bg-emerald-400/10 text-[var(--ac-emerald300)]" }
+                        : v.status === "iptal"
+                          ? { text: "sertifika iptal", cls: "border-rose-400/40 bg-rose-400/10 text-[var(--ac-rose300)]" }
+                          : { text: v.status === "dogrulanmadi" ? "makbuz doğrulanmadı" : "doğrulanamadı", cls: "border-amber-400/40 bg-amber-400/10 text-[var(--ac-amber200)]" };
+                    return (
+                      <li key={`${r.signedAt}-${i}`} className="rounded border border-[var(--t25)] bg-[var(--t10)] px-2 py-1 text-[10px] text-[var(--sl400)]">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className={`rounded border px-1.5 py-0.5 text-[9.5px] font-bold ${badge.cls}`}>{badge.text}</span>
+                          {r.qualified
+                            ? <span className="rounded border border-emerald-400/40 px-1.5 py-0.5 text-[9.5px] font-bold text-[var(--ac-emerald300)]">NES nitelikli</span>
+                            : <span className="text-[9.5px] text-[var(--sl500)]">nitelikli DEĞİL</span>}
+                          <span className="font-mono">{r.method} · {r.signedAt}</span>
+                        </div>
+                        <div className="mt-0.5 font-mono">{signatureNote(r)}</div>
+                        {v && (
+                          <div className="mt-0.5 space-y-0.5 text-[9.5px]">
+                            <div>anahtar: {v.keyFingerprint} · alg: {v.alg || "—"}{v.signerSubject ? ` · ${v.signerSubject}` : ""}</div>
+                            <div>delil özeti: <span className="font-mono">{v.evidenceHash.slice(0, 16)}…</span> · içerik bağı: {v.digestMatches ? "eşleşiyor" : "EŞLEŞMİYOR"}</div>
+                            {v.reasons.length > 0 && <div className="text-[var(--ac-rose300)]">neden: {v.reasons.join(", ")}</div>}
+                            {v.warnings.length > 0 && <div className="text-[var(--ac-amber300)]">uyarı: {v.warnings.join(", ")}</div>}
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
             )}
           </div>
         )}
@@ -1007,6 +1096,19 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                   <select aria-label="Bağlantı süresi" value={shareTtl} onChange={(e) => setShareTtl(Number(e.target.value))} className="rounded border border-[var(--t34)] bg-[var(--t17)] px-2 py-1 text-xs text-[var(--sl200)]">
                     {SHARE_TTL_HOURS.map((h) => <option key={h} value={h}>{h >= 24 ? `${h / 24} gün` : `${h} saat`}</option>)}
                   </select>
+                  <label className="flex items-center gap-1.5 text-[11px] text-[var(--sl400)]">
+                    Erişim kodu
+                    <input
+                      aria-label="Alıcı erişim kodu (isteğe bağlı, 6 hane)"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      maxLength={6}
+                      value={shareCode}
+                      onChange={(e) => setShareCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                      placeholder="isteğe bağlı"
+                      className="w-24 rounded border border-[var(--t34)] bg-[var(--t17)] px-2 py-1 font-mono text-xs tracking-[0.2em] text-[var(--sl200)]"
+                    />
+                  </label>
                   <button disabled={busy} onClick={() => void createShare()} className="cursor-pointer rounded bg-cyan-500 px-3 py-1 text-xs font-bold text-[var(--sl950)] hover:bg-cyan-400 disabled:opacity-40">Bağlantı oluştur + kopyala</button>
                 </div>
                 {shareMsg && <div className="mt-2 text-[var(--ac-emerald300)]">✓ {shareMsg}</div>}
@@ -1018,6 +1120,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                       <li key={sh.token} className="flex flex-wrap items-center gap-2 rounded border border-[var(--t25)] bg-[var(--t10)] px-2 py-1.5">
                         <span className="font-mono text-[10.5px] text-[var(--ac-cyan300)]">…{sh.token.slice(-8)}</span>
                         <span className={`text-[10.5px] font-bold ${st === "aktif" ? "text-[var(--ac-emerald300)]" : st === "kapatildi" ? "text-[var(--ac-rose300)]" : "text-[var(--ac-amber300)]"}`}>{st === "aktif" ? "aktif" : st}</span>
+                        {sh.protected && <span className="rounded bg-[var(--t25)] px-1 text-[9.5px] font-bold text-[var(--sl300)]" title="Alıcı erişim kodu gerekir">🔒 kodlu</span>}
                         <span className="text-[10.5px] text-[var(--sl500)]">{new Date(sh.expiresAt).toLocaleString("tr-TR")} · {sh.accessCount} erişim</span>
                         {st === "aktif" && <button onClick={() => void revokeShare(sh.token)} className="ml-auto cursor-pointer rounded border border-rose-400/40 px-2 py-0.5 text-[10.5px] font-bold text-[var(--ac-rose200)] hover:bg-rose-400/10">Kapat</button>}
                       </li>
@@ -1071,7 +1174,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
       </div>
 
       {dialog && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4">
+        <div ref={confirmRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Raporu onayla" className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4">
           <div className="w-full max-w-md rounded-xl border border-emerald-500/40 bg-[var(--t47)] p-5 shadow-2xl">
             <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--sl100)]">Raporu onayla</h3>
             <p className="mt-2 text-xs leading-relaxed text-[var(--sl400)]">

@@ -56,6 +56,106 @@ export function aspectsScore(abnormal: readonly string[]): AspectsResult {
   };
 }
 
+/** Bölgelerin damar alanı kırılımı (rapor ve denetim için). */
+export const ASPECTS_TERRITORY: Record<AspectsRegion, "derin-mca" | "insuler" | "kortikal-mca"> = {
+  caudate: "derin-mca",
+  lentiform: "derin-mca",
+  internalCapsule: "derin-mca",
+  insularRibbon: "insuler",
+  M1: "kortikal-mca",
+  M2: "kortikal-mca",
+  M3: "kortikal-mca",
+  M4: "kortikal-mca",
+  M5: "kortikal-mca",
+  M6: "kortikal-mca",
+};
+
+export const ASPECTS_TERRITORY_LABELS: Record<"derin-mca" | "insuler" | "kortikal-mca", string> = {
+  "derin-mca": "Derin MDA (kaudat, lentiformis, iç kapsül)",
+  insuler: "İnsüler bant",
+  "kortikal-mca": "Kortikal MDA (M1–M6)",
+};
+
+export interface AspectsAssessment {
+  /** Skor YALNIZCA 10 bölgenin tamamı değerlendirildiyse sayıdır; eksikse `null`. */
+  score: number | null;
+  /** Değerlendirilen bölgeler üzerinden geçici skor (eksikse 10'dan küçük tavan). */
+  assessedScore: number;
+  maxScore: number;
+  assessedCount: number;
+  complete: boolean;
+  abnormal: AspectsRegion[];
+  normal: AspectsRegion[];
+  unassessed: AspectsRegion[];
+  /** Tanınmayan/tekrarlanan girişler (sessizce yutulmaz). */
+  invalid: string[];
+  territories: Record<"derin-mca" | "insuler" | "kortikal-mca", { abnormal: number; total: number }>;
+  band: "iyi" | "orta" | "geniş" | "belirsiz";
+  note: string;
+  text: string;
+}
+
+/**
+ * ASPECTS değerlendirmesi — `aspectsScore`un **güvenli** sürümü.
+ *
+ * Fark: değerlendirilmemiş bölge "normal" sayılmaz. 10 bölgenin tamamı
+ * işaretlenmedikçe `score` `null` döner ve metin "kesinleşmedi" yazar; böylece
+ * eksik işaretleme yüksek skor gibi görünmez. Tanınmayan/tekrarlanan bölgeler
+ * `invalid` listesinde raporlanır.
+ */
+export function aspectsAssessment(
+  abnormal: readonly string[],
+  assessed: readonly string[] = ASPECTS_REGIONS,
+): AspectsAssessment {
+  const known = new Set<string>(ASPECTS_REGIONS);
+  const invalid: string[] = [];
+  const seen = new Set<string>();
+  const bad: AspectsRegion[] = [];
+  for (const raw of abnormal) {
+    if (!known.has(raw)) { invalid.push(String(raw)); continue; }
+    if (seen.has(raw)) { invalid.push(`${raw} (tekrar)`); continue; }
+    seen.add(raw);
+    bad.push(raw as AspectsRegion);
+  }
+  const assessedSet = new Set<string>();
+  for (const raw of assessed) {
+    if (!known.has(raw)) { invalid.push(`değerlendirme: ${String(raw)}`); continue; }
+    assessedSet.add(raw);
+  }
+  const assessedRegions = ASPECTS_REGIONS.filter((r) => assessedSet.has(r));
+  const unassessed = ASPECTS_REGIONS.filter((r) => !assessedSet.has(r));
+  const normal = assessedRegions.filter((r) => !seen.has(r));
+  const assessedScore = Math.max(0, assessedRegions.length - bad.filter((r) => assessedSet.has(r)).length);
+  const complete = unassessed.length === 0;
+  const score = complete ? assessedScore : null;
+  const territories = (Object.keys(ASPECTS_TERRITORY_LABELS) as (keyof typeof ASPECTS_TERRITORY_LABELS)[]).reduce(
+    (acc, key) => {
+      const regions = ASPECTS_REGIONS.filter((r) => ASPECTS_TERRITORY[r] === key);
+      acc[key] = { abnormal: regions.filter((r) => seen.has(r)).length, total: regions.length };
+      return acc;
+    },
+    {} as AspectsAssessment["territories"],
+  );
+  const band = score === null ? "belirsiz" : score >= 8 ? "iyi" : score >= 6 ? "orta" : "geniş";
+  const base = complete
+    ? aspectsScore(bad).note
+    : `Skor kesinleşmedi: ${unassessed.length} bölge değerlendirilmedi (${unassessed.map((r) => ASPECTS_LABELS[r]).join(", ")}). ` +
+      "Eksik bölge normal sayılmaz; tamamlanmadan ASPECTS raporlanmamalıdır.";
+  const note = invalid.length ? `${base} Geçersiz giriş: ${invalid.join(", ")}.` : base;
+  const text = [
+    `ASPECTS: ${score === null ? "kesinleşmedi" : `${score}/10`}` +
+      `${complete ? "" : ` (değerlendirilen ${assessedRegions.length}/10 bölgede geçici ${assessedScore})`}`,
+    `Anormal: ${bad.length ? bad.map((r) => ASPECTS_LABELS[r]).join(", ") : "yok"}`,
+    `Kırılım: ${(Object.keys(territories) as (keyof typeof territories)[]).map((k) => `${ASPECTS_TERRITORY_LABELS[k]} ${territories[k].abnormal}/${territories[k].total}`).join(" · ")}`,
+    complete ? "" : `Değerlendirilmemiş: ${unassessed.map((r) => ASPECTS_LABELS[r]).join(", ")}`,
+    "Skor yalnızca işaretlenen bölgelerden hesaplanır; bölge sınırlandırması ve nihai yorum radyologa aittir.",
+  ].filter(Boolean).join("\n");
+  return {
+    score, assessedScore, maxScore: 10, assessedCount: assessedRegions.length, complete,
+    abnormal: bad, normal, unassessed, invalid, territories, band, note, text,
+  };
+}
+
 // ─────────────── CTP / perfüzyon indeksleri ───────────────
 
 export interface TimeCurve {

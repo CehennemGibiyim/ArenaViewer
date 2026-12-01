@@ -117,27 +117,51 @@ export function buildSeries(records: readonly MeasurementRecord[]): LesionSeries
   return out;
 }
 
+/** Trend grafiğinde çizilebilen ölçütler (çap / HU / SUV). */
+export type TrendMetric = "longMm" | "hu" | "suv";
+
+export interface MetricPoint { date: string; value: number; }
+
+/**
+ * Bir ölçüt için boş olmayan noktalar (tarih sırası korunur). HU/SUV seride
+ * eksik olabilir; eksik noktalar atlanır, uydurma değer üretilmez.
+ */
+export function metricPoints(points: readonly TrendPoint[], metric: TrendMetric): MetricPoint[] {
+  const out: MetricPoint[] = [];
+  for (const p of points) {
+    const v = metric === "longMm" ? p.longMm : metric === "hu" ? p.hu : p.suv;
+    if (typeof v === "number" && Number.isFinite(v)) out.push({ date: p.date, value: v });
+  }
+  return out;
+}
+
 /**
  * Seri için SVG `points` dizisi ("x,y x,y …"). Değerler w×h kutusuna sığdırılır;
- * tüm çaplar eşitse dikey orta hatta çizgi olur. 2'den az nokta → "".
+ * tüm değerler eşitse dikey orta hatta çizgi olur. 2'den az geçerli nokta → "".
  */
-export function sparkPoints(points: readonly TrendPoint[], w = 120, h = 28, pad = 2): string {
-  if (points.length < 2) return "";
-  const ts = points.map((p) => msOf(p.date) ?? 0);
-  const vs = points.map((p) => p.longMm);
+export function sparkLine(points: readonly TrendPoint[], metric: TrendMetric, w = 120, h = 28, pad = 2): string {
+  const usable = metricPoints(points, metric);
+  if (usable.length < 2) return "";
+  const ts = usable.map((p) => msOf(p.date) ?? 0);
+  const vs = usable.map((p) => p.value);
   const tMin = Math.min(...ts);
   const tMax = Math.max(...ts);
   const vMin = Math.min(...vs);
   const vMax = Math.max(...vs);
   const iw = Math.max(1, w - 2 * pad);
   const ih = Math.max(1, h - 2 * pad);
-  return points
+  return usable
     .map((p, i) => {
       const x = tMax === tMin ? pad + iw / 2 : pad + ((ts[i] - tMin) / (tMax - tMin)) * iw;
       const y = vMax === vMin ? pad + ih / 2 : pad + ih - ((vs[i] - vMin) / (vMax - vMin)) * ih;
       return `${x.toFixed(1)},${y.toFixed(1)}`;
     })
     .join(" ");
+}
+
+/** Çap trendi (geriye uyumlu kısayol). */
+export function sparkPoints(points: readonly TrendPoint[], w = 120, h = 28, pad = 2): string {
+  return sparkLine(points, "longMm", w, h, pad);
 }
 
 /** Geçmiş tablosu için satırlar (CSV ve ekran aynı sırayı kullanır). */

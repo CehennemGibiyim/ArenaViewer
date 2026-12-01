@@ -1,0 +1,305 @@
+/**
+ * İnme paketi: ASPECTS güvenli değerlendirme + 4D perfüzyon (hareket düzeltmesi,
+ * ROI eğrisi, otomatik AIF, voksel haritaları ve hacim) — a-stroke.
+ *
+ * Sentetik fantom: 24×24 kare, 30 zaman noktası, 1 sn. Arteriyel blok erken/dar
+ * zirve; normal doku normal gecikme; "core" düşük genlik; "penumbra" halkası
+ * gecikmiş. Beklenen hacimler geometriden hesaplanır.
+ */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  MAX_FRAMES, MAX_VOXELS, autoAifCurve, correctMotion, estimateTranslation, meanFrame,
+  perfusionFromRegions, perfusionMaps, perfusionText, roiCurve, shiftFrame, validateSeries,
+  type Series4D,
+} from "../src/lib/perfusionSeries";
+import {
+  ASPECTS_LABELS, ASPECTS_REGIONS, ASPECTS_TERRITORY, aspectsAssessment, aspectsScore,
+} from "../src/lib/stroke";
+import { parseCtpRegions, ctpSvdSummary, selectAif } from "../src/lib/ctp";
+
+let failed = 0;
+const ok = (cond: boolean, msg: string) => {
+  if (cond) console.log(`PASS ${msg}`);
+  else { failed++; console.error(`FAIL ${msg}`); }
+};
+const eq = (a: unknown, b: unknown, msg: string) =>
+  ok(JSON.stringify(a) === JSON.stringify(b), `${msg} (beklenen ${JSON.stringify(b)}, gelen ${JSON.stringify(a)})`);
+const near = (a: number, b: number, tol: number, msg: string) =>
+  ok(Math.abs(a - b) <= tol, `${msg} (beklenen ${b}±${tol}, gelen ${a})`);
+
+const root = join(__dirname, "..");
+const read = (p: string) => readFileSync(join(root, p), "utf8");
+
+// ── sentetik fantom ────────────────────────────────────────────────────────
+const W = 24;
+const H = 24;
+const N = 30;
+const DT = 1;
+const base = 40;
+
+const gauss = (t: number, amp: number, t0: number, sigma: number): number =>
+  amp * Math.exp(-((t - t0) ** 2) / (2 * sigma * sigma));
+
+function phantom(opts: { shift?: (i: number) => [number, number] } = {}): Series4D {
+  const frames: Float32Array[] = [];
+  for (let i = 0; i < N; i++) {
+    const f = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        let v = base;
+        const dx = x - 12;
+        const dy = y - 12;
+        const r2 = dx * dx + dy * dy;
+        // Statik anatomi: kemik halkası + doku dokusu. Hareket kestirimi
+        // kontrasttan bağımsız yapıya dayanır (gerçek KP'de kafatası/parenkim).
+        if (r2 >= 100 && r2 <= 121) v += 700;
+        if ((x + y) % 5 === 0 && r2 < 144) v += 15;
+        if (x >= 2 && x <= 4 && y >= 2 && y <= 4) {
+          // arter: erken, dar, yüksek
+          v += gauss(i * DT, 220, 6, 2.2);
+        } else if (r2 <= 16) {
+          // core: düşük genlik, belirgin gecikme
+          v += gauss(i * DT, 22, 16, 3.2);
+        } else if (r2 <= 49) {
+          // penumbra halkası: gecikmiş akım (gecikme SVD'de genliği düşürür,
+          // bu yüzden "normal" dokuya göre daha yüksek giriş genliği verilir)
+          v += gauss(i * DT, 400, 16, 3.2);
+        } else if (r2 <= 100) {
+          // normal doku: normal genlik/gecikme
+          v += gauss(i * DT, 95, 6, 2.8);
+        }
+        f[y * W + x] = v;
+      }
+    }
+    frames.push(f);
+  }
+  if (opts.shift) {
+    return {
+      width: W, height: H,
+      frames: frames.map((f, i) => {
+        const [sx, sy] = opts.shift!(i);
+        return sx || sy ? shiftFrame(f, W, H, sx, sy) : f;
+      }),
+    };
+  }
+  return { width: W, height: H, frames };
+}
+
+const series = phantom();
+const aiFCurve = roiCurve(series, Array.from({ length: 9 }, (_, k) => ({ x: 2 + (k % 3), y: 2 + Math.floor(k / 3) })));
+
+// ── seri doğrulama ─────────────────────────────────────────────────────────
+eq(validateSeries(series), null, "geçerli seri kabul edilir");
+ok(!!validateSeries(null), "seri yoksa hata");
+ok(!!validateSeries({ ...series, frames: series.frames.slice(0, 2) }), "üç kareden az seri reddedilir");
+ok(!!validateSeries({ ...series, frames: Array.from({ length: MAX_FRAMES + 1 }, () => series.frames[0]) }), "kare sayısı üst sınırı uygulanır");
+ok(!!validateSeries({ ...series, frames: [new Float32Array(5), ...series.frames.slice(1)] }), "kare boyutu uyuşmazlığı yakalanır");
+ok(!!validateSeries({ ...series, width: 1024, height: 1024, frames: series.frames.map(() => new Float32Array(1024 * 1024)) }), "aşırı kare boyutu reddedilir");
+eq(MAX_FRAMES, 256, "kare üst sınırı sabit");
+eq(MAX_VOXELS, 65536, "voksel üst sınırı sabit");
+
+const mean = meanFrame(series.frames, W * H);
+ok(mean[2 * W + 2] > base + 20, "ortalama karede arter yükselir");
+near(mean[0], base, 1e-6, "köşe pikseli taban yoğunlukta");
+
+// ── hareket düzeltmesi ─────────────────────────────────────────────────────
+const clean = series.frames[0];
+const ePos = estimateTranslation(clean, shiftFrame(clean, W, H, 2, -1), W, H, 3);
+eq([ePos.dx, ePos.dy], [2, -1], "öteleme (2,-1) tam kestirilir");
+const eNeg = estimateTranslation(clean, shiftFrame(clean, W, H, -1, 1), W, H, 3);
+eq([eNeg.dx, eNeg.dy], [-1, 1], "öteleme (-1,1) tam kestirilir");
+const zero = estimateTranslation(clean, clean, W, H, 3);
+eq([zero.dx, zero.dy], [0, 0], "kaydırma yoksa merkez seçilir");
+
+// Hareket düzeltmesi: 10. kareden sonra sabit (2,0) öteleme.
+const shifted = phantom({ shift: (i) => (i < 10 ? [0, 0] : [2, 0]) });
+eq(shiftFrame(new Float32Array([1, 2, 3, 4]), 2, 2, 1, 0)[0], 2, "shiftFrame sağdan örnekler");
+eq(shiftFrame(new Float32Array([1, 2, 3, 4]), 2, 2, 0, 0)[3], 4, "sıfır kaydırma kopya döner");
+
+const corrected = correctMotion(shifted, { maxShift: 3 });
+eq(corrected.frames.length, N, "tüm kareler düzeltilir");
+eq(corrected.shifts.filter((s) => s.dx === 2 && s.dy === 0).length, N - 10, "kaydırılmış kareler (2,0) olarak tespit edilir");
+eq(corrected.shifts.filter((s) => s.dx !== 0 || s.dy !== 0).length, N - 10, "sabit kareler kaydırılmaz");
+ok(corrected.afterMeanSad < corrected.beforeMeanSad, "düzeltme sonrası ortalama fark azalır");
+ok(corrected.note.includes("Rotasyon") && corrected.note.includes("düzeltilmez"), "hareket sınırı notta yazılı");
+
+// Kenar doldurma taşma yapmaz.
+const clamped = shiftFrame(series.frames[0], W, H, 100, -100);
+ok(clamped.every((v) => Number.isFinite(v)), "aşırı kaydırma sonlu değer üretir");
+
+// ── ROI eğrisi ─────────────────────────────────────────────────────────────
+eq(aiFCurve.t.length, N, "ROI eğrisi her karede bir örnek verir");
+near(aiFCurve.t[1], DT, 1e-9, "zaman ekseni kare aralığıyla ilerler");
+const peakAiF = Math.max(...aiFCurve.v);
+near(peakAiF, base + 220, 15, "arter zirvesi beklenen aralıkta");
+eq(aiFCurve.v[0] < base + 12, true, "ilk kare taban yoğunluğa yakın");
+let threw = false;
+try { roiCurve(series, []); } catch { threw = true; }
+ok(threw, "boş ROI hata verir");
+threw = false;
+try { roiCurve(series, [{ x: -1, y: 0 }]); } catch { threw = true; }
+ok(threw, "sınır dışı ROI hata verir");
+
+// ── otomatik AIF ───────────────────────────────────────────────────────────
+const aif = autoAifCurve(series, { pick: 4 });
+ok(!!aif, "AIF adayı bulunur");
+ok(!!aif && aif.timeToPeakSec <= 8, "AIF erken zirve seçer");
+ok(!!aif && aif.peak > 150, "AIF yüksek genlikli");
+ok(!!aif && aif.note.includes("hekim doğrulaması"), "AIF seçimi sezgisel olduğunu yazar");
+ok(!aif!.voxelIndices.some((i) => {
+  const x = i % W;
+  const y = Math.floor(i / W);
+  return (x - 12) ** 2 + (y - 12) ** 2 <= 16;
+}), "AIF seçimi core bölgesine düşmez");
+const aifPick = selectAif([...series.frames.slice(0, 1).map(() => aiFCurve), ...[]]);
+eq(aifPick, 0, "selectAif tek eğriyle uyumlu");
+
+// ── voksel haritaları + hacim ──────────────────────────────────────────────
+const pm = perfusionMaps(series, aiFCurve, {
+  truncation: 0, pixelSpacingMm: [2, 2], sliceThicknessMm: 5,
+});
+eq(pm.maps.relCbf.length, W * H, "rCBF haritası tüm vokselleri kapsar");
+eq(pm.maps.tmax.length, W * H, "Tmax haritası tüm vokselleri kapsar");
+ok(pm.referenceCbf > 0, "normal doku referansı hesaplanır");
+ok(pm.coreVoxels > 20, `core vokselleri bulunur (${pm.coreVoxels})`);
+ok(pm.penumbraVoxels > pm.coreVoxels, `penumbra core'dan büyük (${pm.penumbraVoxels} > ${pm.coreVoxels})`);
+ok(pm.coreMl > 0 && pm.penumbraMl > 0, "hacimler mL olarak hesaplanır");
+near(pm.voxelVolumeMl, (2 * 2 * 5) / 1000, 1e-9, "voksel hacmi geometriden gelir");
+ok(pm.mismatchRatio !== null && pm.mismatchRatio > 1, "mismatch oranı > 1");
+ok(pm.note.includes("rölatif") && pm.note.includes("hekim doğrulaması"), "hacim notu rölatif olduğunu yazar");
+eq(pm.thresholds.coreRelCbf, 0.3, "varsayılan core eşiği %30 rCBF");
+eq(pm.thresholds.penumbraTmaxSec, 6, "varsayılan penumbra eşiği 6 sn");
+const { maps: mapsA } = pm;
+near(mapsA.relCbf[0] < 0.05 ? 1 : 0, 1, 0, "arka plan rCBF ~0");
+const coreIdx = 12 * W + 12;
+ok(mapsA.tmax[coreIdx] >= 6, "core bölgesinde Tmax eşiği aşılır");
+
+const pm2 = perfusionMaps(series, aiFCurve, { truncation: 0, pixelSpacingMm: [2, 2], sliceThicknessMm: 5 });
+eq([pm2.coreVoxels, pm2.penumbraVoxels], [pm.coreVoxels, pm.penumbraVoxels], "hesap deterministik");
+const pmStride = perfusionMaps(series, aiFCurve, { truncation: 0, pixelSpacingMm: [2, 2], sliceThicknessMm: 5, sampleStride: 2 });
+ok(pmStride.coreVoxels < pm.coreVoxels, "örnekleme seyreltildiğinde voksel sayısı azalır");
+ok(Math.abs(pmStride.coreMl - pm.coreMl) / Math.max(pm.coreMl, 1e-9) < 0.6, "seyreltmede hacim yaklaşık korunur");
+
+const noGeom = perfusionMaps(series, aiFCurve, { truncation: 0 });
+ok(noGeom.coreMl > 0, "geometri verilmese de varsayılan 1 mm³ ile hacim üretilir");
+ok(noGeom.note.includes("varsayımıyla"), "varsayılan geometri notta yazılı");
+
+// ── bölge düzeyi özet ──────────────────────────────────────────────────────
+// Bölge düzeyi: analitik eğriler (normalizasyon bölge kümesine göre yapılır,
+// bu yüzden fantomdan tek voksel yerine bilinen genlik/gecikme kullanılır).
+const tAxis = Array.from({ length: N }, (_, i) => i * DT);
+const mkCurve = (amp: number, t0: number, sigma: number) => ({
+  t: tAxis,
+  v: tAxis.map((t) => base + gauss(t, amp, t0, sigma)),
+});
+const curves = {
+  arterial: aiFCurve,
+  normal: mkCurve(95, 6, 2.8),
+  core: mkCurve(40, 16, 3.2),
+  penumbra: mkCurve(200, 16, 3.2),
+};
+const regionSummary = perfusionFromRegions([
+  { label: "Core", voxels: 1200, curve: curves.core },
+  { label: "Penumbra", voxels: 4000, curve: curves.penumbra },
+], curves.arterial, { pixelSpacingMm: [0.5, 0.5], sliceThicknessMm: 1, truncation: 0 });
+ok(!!regionSummary, "bölge özeti üretilir");
+ok(!!regionSummary && regionSummary.coreMl > 0, "bölge core hacmi > 0");
+ok(!!regionSummary && regionSummary.penumbraMl > regionSummary.coreMl, "bölge penumbra hacmi baskın");
+ok(!!regionSummary && regionSummary.mismatchRatio !== null && regionSummary.mismatchRatio > 1, "bölge mismatch oranı > 1");
+ok(!!regionSummary && regionSummary.regions.some((r) => r.core), "core bölgesi işaretlenir");
+ok(!!regionSummary && regionSummary.regions.some((r) => r.penumbra), "penumbra bölgesi işaretlenir");
+ok(!!regionSummary && regionSummary.note.includes("geometriktir"), "geometri notu yazılır");
+near(regionSummary?.coreMl ?? -1, 0.3, 0.02, "bölge core hacmi voksel×geometri");
+near(regionSummary?.penumbraMl ?? -1, 1.0, 0.02, "bölge penumbra hacmi voksel×geometri");
+near(regionSummary?.mismatchRatio ?? -1, 3.33, 0.05, "mismatch = penumbra/core");
+
+const noGeomRegions = perfusionFromRegions([
+  { label: "A", voxels: 100, curve: curves.penumbra },
+  { label: "B", voxels: 100, curve: curves.core },
+], curves.arterial, { truncation: 0 });
+eq(noGeomRegions?.coreMl, 0, "geometri yoksa mL 0");
+ok(!!noGeomRegions && noGeomRegions.note.includes("hesaplanmadı"), "geometri yokluğu açıkça yazılır");
+eq(perfusionFromRegions([], curves.arterial), null, "boş bölge listesi null");
+
+const text = perfusionText({ coreMl: 12.34, penumbraMl: 45.6, mismatchRatio: 3.7, note: "x" });
+ok(text.includes("12.3 mL") && text.includes("45.6 mL") && text.includes("3.7"), "rapor metni sayıları taşır");
+ok(text.includes("rölatif"), "rapor metni rölatif olduğunu yazar");
+
+// ── ASPECTS güvenli değerlendirme ──────────────────────────────────────────
+const all10 = aspectsAssessment([], ASPECTS_REGIONS);
+eq(all10.score, 10, "tüm bölgeler normal → 10");
+eq(all10.complete, true, "tam değerlendirme");
+eq(all10.band, "iyi", "10 → iyi bandı");
+eq(all10.unassessed, [], "eksik bölge yok");
+
+const twoBad = aspectsAssessment(["M1", "M4"], ASPECTS_REGIONS);
+eq(twoBad.score, 8, "iki anormal → 8");
+eq(twoBad.abnormal, ["M1", "M4"], "anormal bölgeler listelenir");
+eq(twoBad.territories["kortikal-mca"], { abnormal: 2, total: 6 }, "kortikal MDA kırılımı");
+eq(twoBad.territories.insuler, { abnormal: 0, total: 1 }, "insüler kırılım");
+
+const partial = aspectsAssessment(["M1"], ["M1", "M2", "M3"]);
+eq(partial.score, null, "eksik değerlendirmede skor null (uydurulmaz)");
+eq(partial.assessedScore, 2, "değerlendirilen bölgelerde geçici skor");
+eq(partial.complete, false, "tamamlanmadı");
+eq(partial.unassessed.length, 7, "eksik bölgeler sayılır");
+ok(partial.note.includes("kesinleşmedi"), "not kesinleşmediğini yazar");
+ok(partial.text.includes("Değerlendirilmemiş"), "metin eksik bölgeleri listeler");
+eq(partial.band, "belirsiz", "eksikte bant belirsiz");
+
+const dup = aspectsAssessment(["M1", "M1", "yok"], ASPECTS_REGIONS);
+eq(dup.abnormal, ["M1"], "tekrar eden bölge bir kez sayılır");
+eq(dup.score, 9, "tekrar skoru düşürmez");
+ok(dup.invalid.some((x) => x.includes("M1")), "tekrar invalid olarak raporlanır");
+ok(dup.invalid.includes("yok"), "tanınmayan bölge raporlanır");
+ok(dup.text.includes("Geçersiz") === false && dup.note.includes("Geçersiz"), "geçersiz giriş notta yazılır");
+
+const allBad = aspectsAssessment(ASPECTS_REGIONS, ASPECTS_REGIONS);
+eq(allBad.score, 0, "tüm bölgeler anormal → 0");
+eq(allBad.band, "geniş", "0 → geniş tutulum bandı");
+eq(allBad.normal, [], "normal bölge kalmaz");
+eq(aspectsScore(["M1", "M2"]).score, 8, "eski skor sözleşmesi korunur");
+eq(ASPECTS_REGIONS.length, 10, "ASPECTS on bölge");
+eq(new Set(Object.values(ASPECTS_TERRITORY)).size, 3, "bölgeler üç kırılıma ayrılır");
+eq(ASPECTS_LABELS.internalCapsule, "İç kapsül", "bölge etiketi Türkçe");
+ok(aspectsAssessment([], ASPECTS_REGIONS).text.includes("radyologa aittir"), "metin sorumluluğu hekime bırakır");
+
+// ── ayrıştırıcı + sunucu uyumu ─────────────────────────────────────────────
+const parsed = parseCtpRegions("AIF | 0,1,2,3,4 | 40,120,200,90,50 | 50\n# yorum\nCore | 0,1,2,3,4 | 40,60,55,50,45 | 1200\nbozuk\nTers | 4,3,2,1,0 | 1,2,3,4,5");
+eq(parsed.length, 2, "yalnız geçerli satırlar ayrıştırılır");
+eq(parsed[0].label, "AIF", "etiket korunur");
+eq(parsed[1].voxels, 1200, "voksel sayısı okunur");
+eq(parsed[0].curve.v[1], 120, "değerler sayıya çevrilir");
+const summaryFromParsed = ctpSvdSummary(parsed.map((p) => p.curve));
+ok(!!summaryFromParsed, "ayrıştırılan eğriler mevcut cSVD özetine girer");
+
+// ── kaynak değişmezleri ────────────────────────────────────────────────────
+const aspectsRoute = read("src/app/api/stroke/aspects/route.ts");
+ok(aspectsRoute.includes('authorize(req, ["radyolog", "yonetici"])'), "ASPECTS ucu hekim/yöneticiye açık");
+ok(aspectsRoute.includes("stroke.aspects") && aspectsRoute.includes("await audit("), "ASPECTS denetime yazılır");
+ok(aspectsRoute.includes("aspectsAssessment"), "skor sunucuda kuraldan hesaplanır");
+ok(!aspectsRoute.includes("patient"), "denetim kaydı hasta kimliği taşımaz");
+
+const perfRoute = read("src/app/api/stroke/perfusion/route.ts");
+ok(perfRoute.includes("stroke.perfusion") && perfRoute.includes("await audit("), "CTP hesabı denetime yazılır");
+ok(perfRoute.includes("MAX_REGIONS") && perfRoute.includes("MAX_SAMPLES"), "uç girdi sınırlarını uygular");
+ok(perfRoute.includes("selectAif"), "AIF sunucuda seçilir");
+ok(perfRoute.includes("perfusionFromRegions"), "hacim sunucuda hesaplanır");
+ok(!perfRoute.includes("patientName"), "uç hasta kimliği almaz");
+ok(perfRoute.includes("rölatif") || perfRoute.includes("Rölatif"), "yanıt rölatif olduğunu yazar");
+
+const ui = read("src/components/StructuredScorePanel.tsx");
+ok(ui.includes("/api/stroke/aspects"), "arayüz ASPECTS'i sunucuya yazar");
+ok(ui.includes("/api/stroke/perfusion"), "arayüz CTP hesabını sunucuya yazar");
+ok(ui.includes("değerlendirdim"), "arayüz tam değerlendirme onayı ister");
+ok(ui.includes("kesinleşmedi"), "arayüz eksik değerlendirmede skoru kesinleşmiş göstermez");
+ok(ui.includes("Boş bırakılırsa hacim mL hesaplanmaz"), "arayüz geometri sınırını yazar");
+
+const lib = read("src/lib/perfusionSeries.ts");
+ok(lib.includes("Klinik karar aracı DEĞİLDİR"), "kütüphane klinik sınırı yazar");
+ok(lib.includes("mutlak mL/100 g/dk") && lib.includes("YAPMAZ"), "mutlak perfüzyon iddiası reddedilir");
+ok(!/fetch\(|axios/.test(lib), "perfüzyon çekirdeği ağ çağrısı yapmaz");
+
+if (failed > 0) { console.error(`\n${failed} test başarısız`); process.exit(1); }
+console.log("\nTüm inme paketi testleri geçti");

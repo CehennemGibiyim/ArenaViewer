@@ -3,8 +3,11 @@ import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
 import { audit } from "@/lib/server/audit";
-import { authorize } from "@/lib/server/auth";
+import { authorize, requestSessionId } from "@/lib/server/auth";
+import { revokeAllForUser } from "@/lib/server/sessionStore";
 import { checkPasswordStrength, findAccountByUsername, makePasswordHash } from "@/lib/server/accounts";
+import { getUserEmail, setUserEmail } from "@/lib/server/emailIdentityRepo";
+import { maskEmail } from "@/lib/emailIdentity";
 import type { Role } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -31,7 +34,14 @@ export async function GET(req: NextRequest) {
   const a = await authorize(req, ["yonetici"]);
   if ("error" in a) return a.error;
   const rows = await db.select().from(users).orderBy(desc(users.id));
-  return NextResponse.json({ users: rows.map(safeUser) });
+  // E-posta **çözülüp maskelenir**; tam adres istemciye hiç gitmez.
+  const withEmail = await Promise.all(
+    rows.map(async (u) => {
+      const email = await getUserEmail(u.id).catch(() => "");
+      return { ...safeUser(u), emailMasked: email ? maskEmail(email) : "" };
+    })
+  );
+  return NextResponse.json({ users: withEmail });
 }
 
 export async function POST(req: NextRequest) {
@@ -44,13 +54,14 @@ export async function POST(req: NextRequest) {
     regNo?: string;
     role?: string;
     password?: string;
+    email?: string;
   } | null;
   const username = (b?.username ?? "").trim().toLocaleLowerCase("tr-TR");
   const fullName = (b?.fullName ?? "").trim();
   if (!/^[a-z0-9._-]{3,40}$/.test(username)) return NextResponse.json({ error: "Kullanıcı adı 3–40 karakter ve yalnız küçük harf/rakam/._- içermeli." }, { status: 400 });
   if (fullName.length < 3) return NextResponse.json({ error: "Ad soyad gerekli (en az 3 karakter)." }, { status: 400 });
   const role = (ROLES.includes(b?.role as Role) ? b?.role : "radyolog") as Role;
-  const strength = checkPasswordStrength(b?.password ?? "");
+  const strength = checkPasswordStrength(b?.password ?? "", b?.username ?? "");
   if (!strength.ok) return NextResponse.json({ error: strength.reason }, { status: 400 });
   if (await findAccountByUsername(username)) return NextResponse.json({ error: "Bu kullanıcı adı zaten var." }, { status: 409 });
 
@@ -66,6 +77,13 @@ export async function POST(req: NextRequest) {
       active: true,
     })
     .returning({ id: users.id });
+  if (typeof b?.email === "string" && b.email.trim()) {
+    const setEmail = await setUserEmail(ins[0].id, b.email);
+    if (!setEmail.ok) {
+      await audit(a.user, "user.email_rejected", "user", ins[0].id, { username });
+      return NextResponse.json({ ok: true, id: ins[0].id, emailWarning: setEmail.error });
+    }
+  }
   await audit(a.user, "user.create", "user", ins[0].id, { username, role });
   return NextResponse.json({ ok: true, id: ins[0].id });
 }
@@ -82,6 +100,8 @@ export async function PATCH(req: NextRequest) {
     regNo?: string;
     password?: string;
     unlinkLdap?: boolean;
+    /** E-posta ata (`""`/null = kaldır). Adres şifreli saklanır, maskeli görünür. */
+    email?: string | null;
   } | null;
   if (!b?.id) return NextResponse.json({ error: "id gerekli" }, { status: 400 });
   const cur = (await db.select().from(users).where(eq(users.id, b.id)).limit(1))[0];
@@ -94,13 +114,19 @@ export async function PATCH(req: NextRequest) {
   if (b.role && ROLES.includes(b.role as Role)) set.role = b.role;
   if (typeof b.active === "boolean") set.active = b.active;
   if (typeof b.password === "string" && b.password) {
-    const strength = checkPasswordStrength(b.password);
+    const strength = checkPasswordStrength(b.password, cur.username);
     if (!strength.ok) return NextResponse.json({ error: strength.reason }, { status: 400 });
     set.passwordHash = makePasswordHash(b.password);
   }
+  // E-posta: yalnız açıkça gönderildiğinde değişir (undefined = dokunma).
+  let emailOutcome: { ok: true; masked: string } | { ok: false; error: string } | null = null;
+  if (b.email !== undefined) {
+    emailOutcome = await setUserEmail(cur.id, b.email === null ? null : String(b.email));
+    if (!emailOutcome.ok) return NextResponse.json({ error: emailOutcome.error }, { status: 409 });
+  }
   // Dizin bağlantısını çözme: yalnız açık istekle (hesap yerel parolaya döner).
   if (b.unlinkLdap === true && cur.ldapDn) set.ldapDn = "";
-  if (Object.keys(set).length === 0) return NextResponse.json({ error: "Değişiklik yok" }, { status: 400 });
+  if (Object.keys(set).length === 0 && !emailOutcome) return NextResponse.json({ error: "Değişiklik yok" }, { status: 400 });
 
   // Son yöneticiyi pasif yapma/kaldırma: hesap modunda kilitlenmeyi önler.
   if ((set.active === false || set.role !== undefined) && cur.role === "yonetici") {
@@ -112,7 +138,21 @@ export async function PATCH(req: NextRequest) {
     }
   }
 
+  const passwordChanged = typeof set.passwordHash === "string";
   await db.update(users).set(set).where(eq(users.id, cur.id));
-  await audit(a.user, "user.update", "user", cur.id, { fields: Object.keys(set) });
+  // Yönetici parola atadıysa hedefin açık oturumları iptal edilir (çalınmış
+  // oturum eski parolayla hayatta kalmasın). Yönetici kendine atıyorsa kendi
+  // oturumu korunur.
+  let revoked = 0;
+  if (passwordChanged) {
+    revoked = await revokeAllForUser(cur.id, cur.id === a.user.id ? requestSessionId(req) ?? undefined : undefined);
+  }
+  const fields = Object.keys(set).map((k) => (k === "passwordHash" ? "password" : k));
+  if (emailOutcome) fields.push("email");
+  await audit(a.user, "user.update", "user", cur.id, {
+    fields,
+    ...(emailOutcome ? { email: emailOutcome.masked || "" } : {}),
+    revokedSessions: revoked,
+  });
   return NextResponse.json({ ok: true });
 }

@@ -7,13 +7,14 @@
  * özet üretilir; önizleme düzenlenebilir, yazdırma/PDF ve panoya kopyalama vardır.
  * Rapor onaylı değilse mektup TASLAK olarak işaretlenir ve yazdırma kilitlidir.
  */
-import { useMemo, useState } from "react";
+import { useMemo, useState, useRef } from "react";
 import {
   LANG_LABELS, LETTER_LANGS, READING_LEVELS, buildPatientLetter, letterToText, parseGlossary,
   type LetterLang, type ReadingLevel,
 } from "@/lib/patientLetter";
 import { analyzeReadability, readabilityVerdict } from "@/lib/readability";
 import { useEscapeKey } from "@/lib/useEscapeKey";
+import { useFocusTrap } from "@/lib/useFocusTrap";
 
 export interface PatientLetterSource {
   patientName: string;
@@ -35,6 +36,9 @@ interface Props {
 }
 
 export default function PatientLetterModal({ source, onClose }: Props) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef);
+
   useEscapeKey(onClose);
   const [lang, setLang] = useState<LetterLang>("tr");
   const [level, setLevel] = useState<ReadingLevel>("sade");
@@ -79,7 +83,7 @@ export default function PatientLetterModal({ source, onClose }: Props) {
   };
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-3" data-testid="patient-letter-modal" role="dialog" aria-modal="true" aria-label="Hasta mektubu">
+    <div ref={dialogRef} tabIndex={-1} className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-3" data-testid="patient-letter-modal" role="dialog" aria-modal="true" aria-label="Hasta mektubu">
       <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-[var(--t39)] bg-[var(--t05)] text-xs text-[var(--sl200)] shadow-2xl">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--t25)] px-4 py-2">
           <b className="text-sm text-[var(--sl100)]">Hasta mektubu</b>

@@ -5,6 +5,8 @@ import { reports, shareLinks } from "@/db/schema";
 import { audit } from "@/lib/server/audit";
 import { authorize } from "@/lib/server/auth";
 import { SHARE_TTL_HOURS, isShareKind } from "@/lib/share";
+import { accessCodeError, normalizeAccessCode } from "@/lib/shareAccess";
+import { hashAccessCode } from "@/lib/server/shareAccess";
 import { createShare, listShares, putShareImages } from "@/lib/server/shareRepo";
 import { MAX_SHARE_IMAGES, buildShareImagePackage, formatBytes } from "@/lib/shareImage";
 
@@ -27,7 +29,14 @@ export async function POST(req: NextRequest) {
   if (!isShareKind(b.kind)) {
     return NextResponse.json({ error: "Paylaşım türü 'report' ya da 'image' olmalı" }, { status: 400 });
   }
-  if (b.kind === "image") return createImageShare(req, a.user, b);
+
+  // Alıcı erişim kodu (f-share): isteğe bağlı; verilirse yalnız scrypt özeti saklanır.
+  const codeError = accessCodeError(b.accessCode);
+  if (codeError) return NextResponse.json({ error: codeError }, { status: 400 });
+  const accessCode = normalizeAccessCode(b.accessCode);
+  const accessHash = accessCode ? hashAccessCode(accessCode) : null;
+
+  if (b.kind === "image") return createImageShare(req, a.user, b, accessHash);
 
   const reportId = Number(b.reportId);
   if (!Number.isInteger(reportId) || reportId <= 0) return NextResponse.json({ error: "Geçersiz rapor kimliği" }, { status: 400 });
@@ -46,13 +55,15 @@ export async function POST(req: NextRequest) {
     createdBy: a.user.id,
     createdByName: `${a.user.title ? a.user.title + " " : ""}${a.user.fullName}`,
     ttlHours,
+    accessHash,
   });
-  await audit(a.user, "share.create", "report", reportId, { tokenPrefix: link.token.slice(0, 8), ttlHours, expiresAt: link.expiresAt });
+  await audit(a.user, "share.create", "report", reportId, { tokenPrefix: link.token.slice(0, 8), ttlHours, expiresAt: link.expiresAt, protected: !!accessHash });
   return NextResponse.json({
     ok: true,
     token: link.token,
     url: `/paylas/${link.token}`,
     expiresAt: link.expiresAt,
+    protected: !!accessHash,
   }, { status: 201 });
 }
 
@@ -71,6 +82,7 @@ async function createImageShare(
   req: NextRequest,
   user: { id: number; username: string; role: string; fullName: string; title?: string },
   b: Record<string, unknown>,
+  accessHash: string | null,
 ) {
   if (Object.keys(b).some((k) => /^patient/i.test(k))) {
     return NextResponse.json({ error: "Görüntü paylaşımında hasta kimliği alanı kabul edilmez" }, { status: 400 });
@@ -101,6 +113,7 @@ async function createImageShare(
     createdBy: user.id,
     createdByName: `${user.title ? user.title + " " : ""}${user.fullName}`,
     ttlHours,
+    accessHash,
   });
   try {
     await putShareImages(link.token, built.pkg);
@@ -112,7 +125,7 @@ async function createImageShare(
 
   const totalBytes = built.pkg.frames.reduce((n, f) => n + f.bytes, 0);
   await audit(user, "share.create", "share", link.token.slice(0, 8), {
-    kind: "image", ttlHours, expiresAt: link.expiresAt, frames: built.pkg.frames.length, bytes: totalBytes,
+    kind: "image", ttlHours, expiresAt: link.expiresAt, frames: built.pkg.frames.length, bytes: totalBytes, protected: !!accessHash,
   });
   return NextResponse.json({
     ok: true,
@@ -121,5 +134,6 @@ async function createImageShare(
     expiresAt: link.expiresAt,
     frames: built.pkg.frames.length,
     totalLabel: formatBytes(totalBytes),
+    protected: !!accessHash,
   }, { status: 201 });
 }

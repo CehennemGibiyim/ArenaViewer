@@ -311,7 +311,7 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
     if (method === "POST") {
       const b = await body<{ username?: string; fullName?: string; title?: string; regNo?: string; role?: string; password?: string }>();
       const username = (b?.username ?? "").trim();
-      if (!username || (b?.password ?? "").length < 8) return fail("Kullanıcı adı ve en az 8 karakter parola gerekli (örnek kural)");
+      if (!username || (b?.password ?? "").length < 12) return fail("Kullanıcı adı ve en az 12 karakter parola gerekli (örnek kural)");
       const row = { id: users.reduce((m, x) => Math.max(m, x.id), 0) + 1, username, fullName: b?.fullName ?? username, title: b?.title ?? "", regNo: b?.regNo ?? "", role: b?.role ?? "radyolog", active: true, twoFactorEnabled: false, lastLoginAt: null as string | null };
       users = [...users, row];
       return json({ ok: true, id: row.id });

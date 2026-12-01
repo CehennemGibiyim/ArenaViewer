@@ -33,9 +33,58 @@ export const users = pgTable("users", {
    * her girişte dizinde yapılır. Boş = yerel hesap.
    */
   ldapDn: text("ldap_dn").notNull().default(""),
+  /**
+   * Kendi kendine parola sıfırlama için e-posta (w-auth). Adres **şifreli**
+   * (`email_cipher`, AES-256-GCM) saklanır; yalnız arama için deterministik
+   * `email_hash` (pepper'lı SHA-256) tutulur. İkisi de boş = e-posta yok.
+   */
+  emailCipher: text("email_cipher"),
+  emailHash: text("email_hash"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   lastLoginAt: timestamp("last_login_at"),
-}, (t) => [index("users_ldap_dn_idx").on(t.ldapDn)]);
+}, (t) => [index("users_ldap_dn_idx").on(t.ldapDn), index("users_email_hash_idx").on(t.emailHash)]);
+
+/**
+ * Veri sahibi silme/anonimleştirme başvuruları (KVKK m.7/m.11, t-privacy).
+ *
+ * Başvuru **staff** tarafından veri sahibi adına açılır; karar yalnız yönetici
+ * verir. Onayda eşleşen çalışmaların kimlik alanları anonimleştirilir; serbest
+ * metin raporlar ve DICOM pikselleri otomatik temizlenmez (elle inceleme).
+ */
+export const erasureRequests = pgTable("erasure_requests", {
+  id: serial("id").primaryKey(),
+  patientId: text("patient_id").notNull(),
+  accession: text("accession").notNull().default(""),
+  reason: text("reason").notNull(),
+  status: text("status").notNull().default("talep"), // talep | onaylandi | reddedildi
+  requestedBy: integer("requested_by").references(() => users.id, { onDelete: "set null" }),
+  decidedBy: integer("decided_by").references(() => users.id, { onDelete: "set null" }),
+  decidedAt: timestamp("decided_at"),
+  decisionNote: text("decision_note").notNull().default(""),
+  affected: integer("affected").notNull().default(0),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [
+  index("erasure_status_idx").on(t.status),
+  index("erasure_patient_idx").on(t.patientId),
+]);
+
+/**
+ * Parola sıfırlama jetonları (w-auth).
+ *
+ * Jetonun kendisi **saklanmaz**: yalnız SHA-256 özeti. Tek kullanımlık ve
+ * 30 dakika ömürlüdür; kullanıldığında tüm oturumlar iptal edilir.
+ */
+export const passwordResetTokens = pgTable("password_reset_tokens", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  usedAt: timestamp("used_at"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [
+  index("password_reset_hash_idx").on(t.tokenHash),
+  index("password_reset_user_idx").on(t.userId),
+]);
 
 /**
  * Sunucu taraflı oturum kaydı (w-auth / f-kimlik-rbac).
@@ -214,6 +263,12 @@ export const shareLinks = pgTable("share_links", {
   revokedAt: timestamp("revoked_at"),
   accessCount: integer("access_count").notNull().default(0),
   lastAccessAt: timestamp("last_access_at"),
+  /** Alıcı erişim kodu özeti (scrypt); null → bağlantı kod istemez (f-share). */
+  accessHash: text("access_hash"),
+  /** Kodlu bağlantıda ardışık yanlış deneme sayısı. */
+  failedAttempts: integer("failed_attempts").notNull().default(0),
+  /** Deneme kilidinin bitişi (yanlış denemeler tükendiğinde). */
+  lockedUntil: timestamp("locked_until"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
@@ -539,6 +594,41 @@ export const cstoreQueue = pgTable(
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (t) => [index("cstore_queue_batch_idx").on(t.batchId, t.status)],
+);
+
+/**
+ * PACS geri çekme (DIMSE C-FIND/C-MOVE) işleri — w-pacs.
+ *
+ * Node içinde DIMSE yığını yoktur; köprü süreci (`scripts/dimse-bridge.ts`)
+ * gerçeği dcm4che `findscu`/`movescu` ile konuşur. Kuyruk yalnız **meta veri**
+ * tutar (çalışma UID listesi, hedef AET, sayaçlar); hasta kimliği ve görüntü
+ * baytı saklanmaz. Sayaçlar PACS'in alt işlem yanıtlarından gelir.
+ */
+export const pacsRetrievalJobs = pgTable(
+  "pacs_retrieval_jobs",
+  {
+    id: serial("id").primaryKey(),
+    batchId: text("batch_id").notNull(),
+    destinationAet: text("destination_aet").notNull(),
+    /** C-FIND anahtarlarının okunur özeti (hasta kimliği içermez). */
+    queryText: text("query_text").notNull().default(""),
+    level: text("level").notNull().default("STUDY"),
+    /** Taşınacak çalışma UID'leri (JSON dizi metni). */
+    studyUids: text("study_uids").notNull().default("[]"),
+    total: integer("total").notNull().default(0),
+    completed: integer("completed").notNull().default(0),
+    failed: integer("failed").notNull().default(0),
+    warning: integer("warning").notNull().default(0),
+    remaining: integer("remaining").notNull().default(0),
+    status: text("status").notNull().default("queued"), // queued | running | retrieved | partial | failed | cancelled
+    statusCode: integer("status_code").notNull().default(0),
+    attempts: integer("attempts").notNull().default(0),
+    lastError: text("last_error").notNull().default(""),
+    owner: text("owner").notNull().default(""),
+    lastAttemptAt: timestamp("last_attempt_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("pacs_retrieval_batch_idx").on(t.batchId, t.status)],
 );
 
 export type Study = typeof studies.$inferSelect;

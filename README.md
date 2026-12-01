@@ -102,10 +102,13 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   süzgeçli), ayarlanabilir **hedef TAT** eşiği ve otomatik uyarılar (hedefi aşan
   hafta, %25'ten fazla yavaşlama, bayat taslak).
 - **Erişilebilirlik:** görünür klavye odağı, «İçeriğe geç» bağlantısı, diyaloglarda
-  `role="dialog"`/`aria-modal` + Escape, `aria-live` geri bildirim, **dört gerçek tema**
+  `role="dialog"`/`aria-modal` + Escape, **odak tuzağı** (`src/lib/focusTrap.ts` +
+  `useFocusTrap`: Tab/Shift+Tab döngüsü, kapanışta odağın geri dönmesi, iç içe
+  diyalog ayrımı) ve simge düğmelerinde `aria-label`, `aria-live` geri bildirim, **dört gerçek tema**
   (Koyu · Klinik Mavi · Açık Tema · Yüksek Kontrast — seçim tüm yüzey/kenar renklerine
   uygulanır, `atik-theme` ile saklanır) ve `prefers-reduced-motion` desteği. WCAG kontrast
-  matematiği testlidir (`npm run test:a11y`).
+  matematiği testlidir (`npm run test:a11y`); diyalog semantiği, odak tuzağı kurulumu
+  ve isimsiz simge düğmesi denetimi AST ile sabitlenir (`npm run test:focus-trap`).
 - **Uluslararasılaştırma:** üst çubuktaki **🌐 Dil seç** iki katmanlıdır — (1) **83 dilin
   tam çevirisi** (`tr en es fr de it pt nl pl ru uk cs sv ro hu bg ar he hi zh ja ko id th` …)
   seçimde lazy-import edilir; (2) **ISO 639-3 canlı dillerinin tümü (7.027)** listelenir, çevirisi
@@ -163,9 +166,15 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   eşleştirme:** en yeni iki çalışma tarihi otomatik karşılaştırılır (anatomi +
   lezyon adı imzası); eşleşen lezyonlarda Δ mm / Δ%, yeni ve saptanmayan
   lezyonlar, **lenf nodu kısa eksen tablosu** (normal/takip/patolojik) gösterilir
-  ve CSV'ye eklenir. **Sunucu ölçüm geçmişi:** girilen ölçümler `measurement_history`
-  tablosuna (`/api/measurements`, hasta + tarih + lezyon tekil) yazılır; «☁ Sunucu
-  geçmişi» paneli lezyon bazlı trend grafiği (SVG), Δ mm/% ve HU değişimini gösterir.
+  ve CSV'ye eklenir. **Sunucu ölçüm geçmişi:** ölçümler `measurement_history`
+  tablosuna (`/api/measurements`, hasta + tarih + lezyon tekil) yazılır. Üç yazan
+  arayüz vardır: nodül takibi, **Ölçüm sekmesi → «☁ Ölçümleri geçmişe yaz»**
+  (uzunluk/elipsoid/dikdörtgen anotasyonları mm + ROI ortalaması HU ile, etiket
+  kullanıcıdan; yazılamayan türler ve 0/>500 mm ölçüler yazılmaz) ve **nükleer tıp
+  paneli → «SUV ölçümünü geçmişe yaz»** (çap + SUV, SUVpeak ön dolu ve
+  doğrulanabilir). «☁ Sunucu geçmişi» paneli lezyon bazlı trend grafiği (SVG),
+  Δ mm/% ve HU değişimini gösterir; **ölçüt seçici** ile çap/HU/SUV serisi ayrı
+  çizilir, seçilen ölçütte en az iki kayıt yoksa çizgi çizilmez (nokta uydurulmaz).
 - **Segmentasyon editörü + SEG/RTSTRUCT:** Araç çubuğu → 🧩 Segmentasyon:
   **fırça/silgi** (1–40 px), **eşik dolgusu** (HU aralığı), **tohumdan bölge
   büyütme**, kesit gezinme ve «sonraki kesite kopyala». Maske seri kimliğiyle
@@ -189,11 +198,18 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   Group içinde izleme kimliği, kodlu bulgu/bölge, NUM değer + UCUM birimi ve
   referans görüntü. Standart kodlar DCM/SCT/UCUM; eşleşmeyenler `99ATIKVIEWER`
   (uydurma kod yazılmaz). Dışa aktar ▾ → "Ölçümler → DICOM SR (TID 1500)".
-- **İnme / CTP:** ASPECTS 10 bölge skoru + `ctp.ts` ile cSVD (kesilmiş SVD)
-  dekonvolüsyonu: rölatif CBF/CBV/MTT ve Tmax, **otomatik AIF seçimi**, çoklu
-  bölge özeti (core: rCBF<%30, penumbra: Tmax≥6 sn) ve mismatch oranı. Panelden
-  `ad | zaman | değer` biçiminde eğri yapıştırılır. Değerler **rölatiftir**;
-  mutlak mL/100 g/dk için dansite kalibrasyonu gerekir, klinik karar aracı değildir.
+- **İnme / CTP:** ASPECTS 10 bölge skoru (`aspectsAssessment`: on bölgenin
+  tamamı değerlendirilmedikçe skor **kesinleşmez** — eksik bölge normal sayılmaz)
+  + `ctp.ts` ile cSVD (kesilmiş SVD) dekonvolüsyonu: rölatif CBF/CBV/MTT ve Tmax,
+  **otomatik AIF seçimi**, çoklu bölge özeti (core: rCBF<%30, penumbra: Tmax≥6 sn)
+  ve mismatch oranı. Panelden `ad | zaman | değer | [voksel]` biçiminde eğri
+  yapıştırılır. **4D hattı (`perfusionSeries.ts`):** seriden ROI eğrisi çıkarma,
+  yüksek geçiren SAD ile öteleme hareket düzeltmesi (ilk kare referansı; rotasyon
+  düzeltilmez), voksel rCBF/Tmax haritaları, eşikli voksel sayımı ve piksel aralığı
+  × kesit kalınlığından **geometrik mL**; `POST /api/stroke/{aspects,perfusion}`
+  sonucu denetim kaydına (`stroke.aspects`, `stroke.perfusion`) yazılır. Değerler
+  **rölatiftir**; mutlak mL/100 g/dk için dansite kalibrasyonu gerekir, otomatik
+  kontur segmentasyonu ve klinik validasyon yoktur — klinik karar aracı değildir.
 - **Kritik bulgu bildirimi (çok kanallı):** kritik/yüksek aday bulgu uygulama içi
   bildirime ek olarak **e-posta / SMS / çağrı cihazı / webhook** kanallarına gider.
   Kanallar Yönetim → Entegrasyon'da JSON olarak tanımlanır (kurumun SMTP relay'i,
@@ -277,6 +293,29 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   npm run cstore:bridge -- --enqueue manifest.json   # manifest → kuyruk
   npm run cstore:bridge -- --report report.json b-42  # DIMSE raporunu uygula
   ```
+- **DIMSE C-FIND/C-MOVE köprüsü (w-pacs):** Aynı desenle **geri çekme** tarafı
+  da sözleşmeye bağlandı. `src/lib/dimse.ts` C-FIND/C-MOVE durum kodlarını
+  (0xFF00 sürüyor, 0xA801 hedef AET bilinmiyor, 0x0124 yetki yok, 0xB000 alt işlem
+  hatası…) sınıflandırır; **boş sorgu reddedilir** (hasta kimliği / erişim numarası
+  / UID / tarih aralığından biri zorunlu, tarih aralığı en çok 366 gün),
+  C-FIND yanıtı DICOM JSON'dan normalleştirilir (geçersiz öge gizlenmez, yinelenen
+  çalışma tek sayılır), C-MOVE **alt işlem sayaçları** toplamla karşılaştırılır —
+  tutarsız sayaç başarı üretmez. Sorgu düzeyi (PATIENT/STUDY/SERIES/IMAGE) ve
+  UID hiyerarşisi denetlenir. `/api/pacs/retrieve` işi kuyruğa yazar ve köprü
+  raporunu uygular; kuyrukta **yalnız meta veri** (çalışma UID'leri, hedef AET,
+  sayaçlar) tutulur — hasta kimliği ve görüntü baytı saklanmaz, denetimde sorgu
+  maskelenir (`pacs.retrieve_queue` / `pacs.retrieve_report`). Köprü:
+
+  ```bash
+  npm run dimse:bridge -- --query query.json          # findscu komutunu üret (doğrulanmış)
+  npm run dimse:bridge -- --cfind report.json         # DICOM JSON → normalleştirilmiş özet
+  npm run dimse:bridge -- --plan studies.json         # C-MOVE işini kuyruğa yaz
+  npm run dimse:bridge -- --report b-42 report.json   # sayaç raporunu uygula
+  ```
+
+  SINIR: taşıma dcm4che `movescu` ile ayrı süreçte yapılır (Node içinde DIMSE
+  TCP/PDU yığını yok); DICOMweb yedek yolu değildir ve kurum PACS uyumluluğu
+  ayrıca doğrulanmalıdır.
 - **Üretken taslak + üslup:** Rapor için izlenim taslağı üretilir (LLM varsa
   OpenAI uyumlu uç, yoksa kural tabanlı; yalnızca onaylanmış bulgular, kimlik
   gönderilmez). Hekimin geçmiş onaylı raporlarından kimliksiz üslup örneği
@@ -437,6 +476,10 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   (`src/lib/reportDiff.ts`, `POST /api/reports/[id]/restore`).
 - **Süreli paylaşım:** onaylı rapor için süre seçilebilir (24 saat–30 gün), kapatılabilir,
   filigranlı salt okunur bağlantı (`/paylas/<token>`); her erişim denetimde işlenir.
+  **Alıcı doğrulaması:** bağlantı oluştururken isteğe bağlı **6 haneli erişim kodu**
+  verilebilir; kod sunucuda yalnız scrypt özeti olarak saklanır, sayfa/JSON/görüntü
+  kareleri token'a özgü HttpOnly çerez olmadan **sunulmaz**, 5 yanlış denemede 15 dakika
+  kilit uygulanır (`src/lib/shareAccess.ts`, `POST /api/shares/<token>/unlock`).
 - **Görüntü paylaşımı (f-share):** Dışa aktar ▾ → *Anonim kesit paylaş* ile seçilen kesit
   aralığı pencere/seviye uygulanmış **anonim JPEG** olarak süreli bağlantıya eklenir
   (en fazla 24 kesit, kesit ≤1024 px, paket ≤6 MB; uzun aralıkta eşit aralıklı örnekleme;
@@ -795,8 +838,103 @@ ayarı. S3 istemcisi AWS SigV4 kullanır (AWS/MinIO/R2/Wasabi uyumlu).
 | `TRUST_PROXY` | Hayır | `1` ise istemci IP'si `x-forwarded-for` başlığından okunur (giriş kilidi ve denetim kaydı). Yalnız güvenilir ters vekil arkasında açın |
 | `LLM_API_URL` / `LLM_API_KEY` / `LLM_MODEL` | Hayır | Taslak izlenim LLM'i (yoksa kural tabanlı yedek). Ücretsiz yerel yol: [docs/OLLAMA.md](docs/OLLAMA.md) |
 | `AI_WORKER_URL` | Hayır | Yerel derin AI worker adresi (varsayılan `http://127.0.0.1:8787`) |
+| `NES_GATEWAY_URL` + `NES_API_KEY` | Hayır | NES (nitelikli imza) adaptörü — ikisi **birlikte** tanımlanmalı; yarım yapılandırma kapalıdır (fail-closed) |
+| `NES_RECEIPT_PUBLIC_KEY` veya `NES_RECEIPT_JWKS` | Hayır* | Sağlayıcı makbuzunu (JWS) doğrulayan anahtar (PEM / JWKS JSON). *Nitelikli imza kaydı için anahtar ya da `NES_TRUST_ANCHOR_PEM` zorunlu; yoksa uç **409** verir |
+| `NES_TRUST_ANCHOR_PEM` | Hayır | Makbuzdaki sertifika zincirinin bağlanması gereken güvenilir kök (PEM). Zincir varsa kimlik ancak bu kökle kanıtlanır |
+| `NES_RECEIPT_ISSUER` / `NES_RECEIPT_AUDIENCE` | Hayır | Verilirse makbuzun `iss` / `aud` değerleri birebir eşleşmeli (sağlayıcı karışmasını önler) |
+| `OIDC_ISSUER` + `OIDC_CLIENT_ID` + `OIDC_CLIENT_SECRET` | Hayır | Kurumsal SSO (OIDC) adaptörü; keşif belgesi doğrulanır |
+| `MESSAGING_GATEWAY_URL` | Hayır | SMTP/SMS ağ geçidi adaptörü (tek POST noktası) |
+| `SMTP_HOST` + `SMTP_FROM` | Hayır | Kendi kendine parola sıfırlama için SMTP relay (host + gönderen adres). Tanımsızsa gönderim **kapalı**; yönetici bağlantısı kullanılır |
+| `SMTP_PORT` / `SMTP_SECURE` / `SMTP_STARTTLS` | Hayır | Port (varsayılan 587), doğrudan TLS (465'te varsayılan açık) ve STARTTLS (587'de varsayılan açık). `SECURE`+`STARTTLS` birlikte verilemez |
+| `SMTP_USER` + `SMTP_PASS` | Hayır | Relay kimlik doğrulaması (AUTH LOGIN). Biri boşsa yapılandırma geçersiz sayılır |
+| `SMTP_TIMEOUT_MS` | Hayır | SMTP zaman aşımı (varsayılan 15000, 1000–120000) |
+| `EMAIL_HASH_PEPPER` | Hayır* | Kullanıcı e-posta hash'i için sunucu sırrı (≥16 karakter önerilir). *Yoksa hash zayıftır; kurumda tanımlanmalıdır |
+| `OIDC_REDIRECT_URL` | Hayır | SSO dönüş adresi (tanımsızsa isteğin kökeni + `/api/auth/oidc/callback`) — sağlayıcıda kayıtlı adresle **birebir** aynı olmalı |
+| `CSTORE_BRIDGE_URL` | Hayır | DIMSE C-STORE köprü süreci adresi |
 
 Anahtar üretme: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`
+
+### Kurumsal dış servis adaptörleri (NES · OIDC/SAML · SMTP/SMS · C-STORE)
+
+Kurum dışı bağımlılıklar tek sözleşmeyle bağlanır: `src/lib/integrationAdapters.ts`
+(mod seçimi, sahte servisler) + `src/lib/server/integrationProviders.ts` (gerçek
+servis çağrıları). Uygulama kodu sağlayıcıya bağlı değildir; gerçek servis
+geldiğinde yalnız ortam değişkenleri tanımlanır.
+
+- **Üç mod:** değişken yok → *sahte servis* (ağa çıkmaz); hepsi tanımlı → *gerçek
+  servis*; bir kısmı tanımlı → *yapılandırılmamış* ve **sahte servise düşülmez**
+  (fail-closed), yöneticiye eksik değişken adları gösterilir.
+- **Sahte servisler ne yapmaz:** NES nitelikli imza üretmez, OIDC gerçek bilet
+  vermez, SMTP/SMS mesaj göndermez, C-STORE köprüsü PACS'e nesne yazmaz —
+  makbuzlarında bunu açıkça yazar. Alıcılar maskelenir (`a***@…`).
+- **Açık yönlendirme koruması:** SSO dönüş yolu yalnız göreli (`/rapor/5`);
+  `//evil` ve mutlak URL reddedilir.
+- **Sırlar:** API/denetim yanıtları yalnız değişken **adlarını** taşır; değer
+  yazılmaz. Sınama sonucu `integration.probe` olarak denetim zincirine girer.
+- **Arayüz:** Yönetim → **Sağlayıcılar** (mod, eksik değişkenler, «Bağlantıyı sına»).
+- **SSO (OIDC) oturum devralma:** giriş ekranındaki «Kurumsal SSO» `/api/auth/oidc/start`
+  ile PKCE (S256) başlatır; `/api/auth/oidc/callback` ID token'ı RS256/JWKS ile doğrular
+  (`iss`/`aud`/`exp`/`nonce`; `alg:none` ve HS256 reddedilir) ve **yalnız yerel hesabı
+  bulunan** kullanıcı için oturum açar — otomatik hesap açılmaz. Sahte/yarım
+  yapılandırmada oturum AÇILMAZ; `state`/PKCE yalnız HttpOnly çerezde tutulur.
+- **Tek noktadan takma:** rapor imzasında `nes-nitelikli` yöntemi adaptörü çağırır;
+  sahte servis veya yarım yapılandırma **409** ile reddedilir, yalnız gerçek sağlayıcı
+  makbuzu (`mode=live`) nitelikli imza olarak kayda geçer.
+
+## Rol matrisi, veri sahibi başvurusu ve parola sıfırlama
+
+**Alan düzeyi maskeleme (`src/lib/fieldAccess.ts`).** Satır düzeyi görünürlük zaten vardı; bu katman aynı satırı gören rollerin **farklı alanları** görmesini sağlar. Maskeleme sunucuda, `GET /api/studies` yanıtı üretilirken uygulanır — istemciye tam değer gönderip arayüzde gizlemek maskeleme değildir.
+
+| Alan | yönetici | radyolog | teknisyen | misafir |
+|---|---|---|---|---|
+| Hasta adı | tam | tam | baş harf (`A. K.`) | baş harf |
+| Hasta no / accession | tam | tam | son 4 hane | son 4 hane |
+| Yaş | tam | tam | gizli | gizli |
+| Kurum | tam | tam | tam | tam |
+| Tetkik tarihi | tam | tam | tam | yıl |
+
+Arama (`?q=`) yalnız role **görünür** alanlarda çalışır; aksi hâlde tam adla arama, maskelenmiş kimliği doğrulama kanalına dönüşürdü. Ham DICOMweb metadata uçları (`/api/dicomweb/...`) standart uyumu için tam bırakılmıştır; bunlar yetkili oturum ister.
+
+**Veri sahibi başvurusu (silme/anonimleştirme).** KVKK m.7/m.11 kapsamında personel Yönetim → Güvenlik → *Veri sahibi başvuruları*'ndan gerekçeli başvuru açar; kararı **yalnız yönetici** verir. Onayda eşleşen çalışmaların ve ölçüm geçmişinin ad/hasta no/yaş alanları `ANONIM` / `TR-000000` / `-` ile anonimleştirilir, satırlar **silinmez** (tıbbi saklama yükümlülüğü ve denetim izi). Üç aşama da zincirli denetime yazılır (`privacy.erasure_request`, `privacy.erasure_approved`, `privacy.erasure_rejected`).
+
+> **Sınır:** rapor serbest metni, DICOM pikselleri/PixelData ve yedekler otomatik temizlenmez. Yanıt ve denetim kaydı bunu `manualReviewRequired` ile açıkça bildirir; bu adımlar kurumun elle inceleme ve yedek imha prosedürüne aittir.
+
+**Kimlik taraması (elle incelemeyi nereye yönelteceğini söyler).** Yönetici, karar vermeden önce **veri sahibi başvurusu** satırındaki *🔎 Kimlik tara* düğmesini kullanır (`POST /api/privacy/erasure/scan`, yalnız `yonetici`, denetim `privacy.erasure_scan`). Uç; verilen hasta numarası, isteğe bağlı erişim numarası ve hastanın adıyla (çalışma kayıtlarından okunur) eşleşen çalışmaların raporlarını tarar: `bulgular`, `izlenim`, `öneri`, `teknik` ve şifreli `clinicalInfo` (okurken çözülür). Sonuç **maskelidir** — eşleşen parça `A*** B***` / `***NN` / `AC***`, çevresi ±40 karakter ve içindeki diğer kimlik geçişleri de (ad → `*`, 4+ hane → `#`) kapatılır; açık kimlik hiçbir alanda dönmez. Tarama **hiçbir metni değiştirmez, silmez** (otomatik redaksiyon tıbbi kaydı bozabilir); karar hekim/veri sorumlusunda kalır.
+
+Eşleşme kuralları: Türkçe harfler ASCII'ye katlanır (`İ/ı/ş/ğ/ç/ö/ü`, büyük/küçük ve aksan bağımsız); ad için ad-soyad ve soyad-ad varyantları, kelime sınırı aranır (3 harften kısa token atılır); hasta no rakam dizisi olarak karşılaştırılır (`TR-000123` ≡ `000123` ≡ `123`; noktalı yazım `000.123` da yakalanır), erişim no noktalama atılarak (`ACC-2026/1` ≡ `acc20261`). Rapor başına en çok 40 eşleşme, en çok 100 ayrıntılı rapor ve 500 rapor taranır. Risk: **ad** eşleşmesi → `yuksek`; 3+ rapor ya da 5+ kimlik eşleşmesi → `orta`; 1-4 → `dusuk`; hiç eşleşme yoksa `yok` ve özet bunun **garanti olmadığını** yazar. Kimlik alanları iğne üretmeye yetmiyorsa sonuç `tarama-yapilamadi` + `yuksek` olur — "temiz" denmez. Karar verildiğinde tarama onaydan **önce** kendiliğinden koşar, sayıları denetime (`leak`) ve maskeli özeti karar yanıtına eklenir.
+
+> **Sınır:** tarama sezgiseldir; kısaltma, takma ad, baş harf ve görüntü içindeki (yanmış) yazılar kapsam dışıdır. DICOM PixelData ve yedekler taranmaz; imza meta verisi, paylaşım metni gibi `clinicalInfo` dışındaki serbest metin alanları da bu turda taranmaz.
+
+**Parola sıfırlama.** `password_reset_tokens` tablosunda jetonun yalnız SHA-256 özeti saklanır; jeton tek kullanımlık (`used_at` atomik güncelleme) ve 30 dakika geçerlidir. Kullanımda kullanıcının **tüm oturumları** iptal edilir.
+
+- Yönetici: Yönetim → Kullanıcılar → *Sıfırlama bağlantısı* → `POST /api/admin/users/[id]/reset-link` tek kullanımlık bağlantı üretir (yalnız bir kez gösterilir, güvenli kanaldan iletilir).
+- Kullanıcı: `/sifre-sifirla?token=…` sayfası jetonu önce `/api/auth/password-reset/check` ile doğrular, sonra `/api/auth/password-reset/confirm` ile parolayı belirler.
+- Kendi parolasını değiştirme: `/tercihler` → *Parola değiştir* (`POST /api/profile/password`); mevcut parola doğrulanır, diğer oturumlar kapatılır, isteği yapan oturum açık kalır.
+- Parola politikası tek kaynakta (`src/lib/passwordReset.ts`): en az 12 karakter, üç karakter sınıfı, kullanıcı adını içeremez, yaygın/zayıf parola listesi. Kurulum, kullanıcı oluşturma, yönetici ataması ve sıfırlama aynı kuralı uygular.
+
+**Kendi kendine sıfırlama (e-posta + SMTP).** Kullanıcı `/sifre-sifirla` sayfasında e-postasını girer (`POST /api/auth/password-reset/request`, herkese açık ve oturumsuz). Kurallar:
+
+- **Numaralandırma koruması:** hesap yok, adres yok veya hesap pasif → yanıt **aynıdır** (200 + genel mesaj). Ayrım yalnız denetim kaydında ve adres **maskeli** (`a***z@…`) yazılır.
+- **SMTP yoksa gönderim yok:** `SMTP_HOST` tanımlı değilse 503 + "e-posta gönderimi yapılandırılmadı, yöneticiden bağlantı isteyin". Hiçbir koşulda "gönderildi" denmez; gönderim hatası 502 ve `auth.password_reset_delivery_failed`.
+- **Hız sınırı:** IP başına 10/saat, kullanıcı başına 3/saat (429 + `Retry-After`). IP sayacı **süreç içidir**; çok örnekli kurulumda ters vekil/WAF sınırı ayrıca uygulanmalıdır.
+- **Adres saklama:** `users.email_cipher` (AES-256-GCM) + arama için `users.email_hash` (pepper'lı SHA-256, `EMAIL_HASH_PEPPER`). Tam adres hiçbir uçtan istemciye dönmez; yönetici listesi maskeli gösterir.
+- **SMTP istemcisi kendi yazıldı** (`src/lib/server/smtp.ts`): EHLO → (STARTTLS) → AUTH LOGIN → MAIL/RCPT/DATA. Bağımlılık yok, ek/HTML yok, başlık enjeksiyonu reddedilir, satır başı nokta kaçırılır. Yapılandırma yarım/çelişkiliyse (secure+starttls, eksik parola, geçersiz gönderen) oturum açılmaz.
+- **Jeton yine tek kullanımlık ve 30 dakika**: e-posta yalnız kullanıcı adı + bağlantı + süre taşır; hasta/çalışma bilgisi yazılmaz.
+
+**Veritabanı.** İki yeni tablo vardır (`password_reset_tokens`, `erasure_requests`). Var olan kurulumda şemayı güncelleyin: `npm run db:local:push` (yerel) veya `npx drizzle-kit push` (kurum veritabanı). Şema güncellenmezse parola sıfırlama ve başvuru uçları hata verir; diğer işlevler etkilenmez.
+
+### E-imza (NES) makbuz doğrulama ve uzun dönem delil
+
+Nitelikli imza kaydı **referans metnine** değil, çevrimdışı doğrulanabilir bir makbuza dayanır:
+
+1. Sağlayıcı `/sign` yanıtında kompakt JWS makbuz (`receipt`), sertifika zinciri (`certificates`), varsa `revocation` ve `timestamp` döndürür.
+2. Sunucu doğrular: algoritma beyaz listesi (RS256/PS384/PS256/ES256/ES384 — `alg:none` ve HS* reddi), makbuzdaki içerik özetinin raporun SHA-256'sıyla **birebir** eşleşmesi, `iss`/`aud`/`exp`/`nbf`, imzalayan anahtarın yaprak sertifikayla aynı olması, zincirin `NES_TRUST_ANCHOR_PEM` köküne bağlanması ve sertifikanın **imza anında** geçerli olması.
+3. Doğrulama geçmezse veya anahtar/kök tanımlı değilse istek **409** alır ve nitelikli imza kaydı açılmaz. Sahte NES servisi zaten yalnız "mock" modda çalışır ve nitelikli imza üretmez.
+4. Delil (JWS, zincir, iptal bilgisi, zaman damgası) ve doğrulama sonucu denetim satırında birlikte saklanır. Rapor penceresinde **⟲ Makbuzları yeniden doğrula** (`POST /api/reports/[id]/signature/verify`) yıllar sonra delili bugünkü anahtarla yeniden doğrular ve sonucu `report.esignature_verify` olarak denetim zincirine yazar; **orijinal imza satırı değiştirilmez**.
+
+> **Sınırlar:** İptal durumu (OCSP/CRL) çevrimiçi sorgulanmaz — sağlayıcı bilgi vermediyse kayıt «iptal kontrolü yapılmadı» uyarısı taşır ve «geçerli» denmez. Zaman damgası (TST) sunucuda doğrulanmaz, delil olarak saklanır. Sertifika zincirinde CA bayrağı/uzantı politikası denetlenmez. Gerçek nitelikli imza, akreditasyonlu sağlayıcı sözleşmesine bağlıdır; bu modül yalnız kanıtı doğrular.
+
+Testlerde kullanılan sertifika zinciri `tests/fixtures/esign/` altındadır (yalnız test; sır değildir).
 
 ## Komutlar
 
@@ -816,6 +954,8 @@ Anahtar üretme: `node -e "console.log(require('crypto').randomBytes(32).toStrin
 | `npm run privacy:sweep` | Saklama sweep köprüsü (retention politikası açıksa silme; `HIS_API_KEY` gerekir) |
 | `npm run batch:worker` | Toplu içe aktarma kuyruğu worker'ı (manifest → kuyruk → DICOM doğrulama turu) |
 | `npm run cstore:bridge` | C-STORE (DIMSE) köprü süreci (manifest → kuyruk, DIMSE raporu → uygulanma) |
+| `npm run dimse:bridge` | DIMSE C-FIND/C-MOVE köprü süreci (sorgu → `findscu`, plan → kuyruk, sayaç raporu → uygulanma) |
+| `npm run integrations:check` | Dış servis adaptörlerini (NES/OIDC/SMTP-SMS/C-STORE) uçtan uca sınar — sahte servislerle, ağa çıkmadan |
 | `npx drizzle-kit push --config=drizzle.config.ts` | Şemayı `DATABASE_URL`'deki DB'ye uygula (Docker/üretim) |
 
 ## Testler
@@ -854,6 +994,7 @@ npm run test:pr                     # GSPS/PR dışa aktarma + parse doğrulama
 npm run test:gsps-import            # PR/GSPS ölçüm içe aktarma (kesit eşleşmesi, uçtan uca)
 npm run test:gsps-update           # PR/GSPS güncelleme akışı (eski nesneler korunma, yeni UID)
 npm run test:share-images           # süreli paylaşımda anonim JPEG kesit paketi (doğrulama + uç sözleşmesi)
+npm run test:share-access           # paylaşım erişim kodu: scrypt, çerez imzası, deneme kilidi
 npm run test:feedback               # hekim geri bildirim döngüsü: duyarlılık/özgüllük/FP + eşik önerisi
 npm run test:calibration            # ısotonik kalibrasyon, ECE, eşik önerisi ve "hekim incelesin" kararı
 npm run test:notify                 # masaüstü bildirimi + izin akışı
@@ -871,6 +1012,7 @@ npm run test:dp                     # Douglas–Peucker kontur sadeleştirme
 npm run test:recistfull             # RECIST hedef seçimi + non-hedef + genel yanıt
 npm run test:tracking               # lezyon eşleştirme + nodül takibi köprüsü
 npm run test:measure-history        # sunucu ölçüm geçmişi serileri + trend + CSV
+npm run test:measure-history-bridge # anotasyon → geçmiş köprüsü (mm/HU, etiket, sınırlar)
 npm run test:lungquant              # LAA-950, PD15, kesit profili, örnekleme
 npm run test:model-registry         # model kayıt defteri + A/B ataması
 npm run test:model-evaluate      # toplu model değerlendirme (AUC/eşik tablosu/Brier/ECE)
@@ -878,6 +1020,16 @@ npm run test:access-anomaly      # erişim anomalisi tespiti (KVKK, heuristik ku
 npm run test:privacy               # satır düzeyi rol matrisi + saklama politikası
 npm run test:report-hash             # rapor snapshot ölçüm/SR hash'leri (r-version)
 npm run test:a11y                   # WCAG kontrastı + tema sabitleri
+npm run test:focus-trap              # odak tuzağı çekirdeği + diyalog/ikon adı AST denetimi
+npm run test:integrations            # dış servis adaptörleri: mod seçimi, sahte servisler, fail-closed, sır sızdırmama
+npm run test:oidc-sso                 # SSO: PKCE vektörü, RS256/JWKS doğrulama, state/PKCE, sahte sağlayıcı oturum açmaz
+npm run test:compliance-dossier       # uyum dosyası: amaçlanan kullanım, kanıt izlenebilirliği, açık P0 kalemleri
+npm run test:field-access             # alan düzeyi rol matrisi: maskeleme biçimleri, sunucuda uygulanma değişmezleri
+npm run test:privacy-erasure          # veri sahibi başvurusu: doğrulama, yalnız yönetici kararı, anonimleştirme
+npm run test:password-reset           # parola sıfırlama: tek kullanımlık özetli jeton, politika, oturum iptali
+npm run test:password-reset-email     # e-posta ile kendi kendine sıfırlama: numaralandırma, SMTP protokolü, hız sınırı
+npm run test:identity-leak            # kimlik sızıntısı taraması: Türkçe katlama, maskeleme, risk eşiği, yalnız-okuma
+npm run test:esign-receipt            # NES makbuz doğrulama: JWS imzası, içerik bağı, zincir/çapa, iptal, LTV özeti
 npm run test:nuclear                # MTV/SUV örnekleme + TIC sınıflandırması
 npm run test:patient-letter         # hasta mektubu: TR/EN/DE, okuma düzeyi, taslak kilidi
 npm run test:fusion-rigid           # füzyon katı hizalaması: NCC kestirimi, dönme/ölçek, katman kaydırma

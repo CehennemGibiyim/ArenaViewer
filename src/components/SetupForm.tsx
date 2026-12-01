@@ -90,7 +90,7 @@ export default function SetupForm({ accessEnabled }: { accessEnabled: boolean })
       <input id="setup-username" value={username} onChange={(e) => setUsername(e.target.value)} autoFocus className="w-full rounded-lg border border-[var(--t39)] bg-[var(--t45)] px-3 py-2 text-sm text-[var(--sl100)] outline-none focus:border-cyan-400" placeholder="yonetici" />
       <label htmlFor="setup-name" className="block text-xs font-bold uppercase tracking-widest text-[var(--sl400)]">Ad soyad</label>
       <input id="setup-name" value={fullName} onChange={(e) => setFullName(e.target.value)} className="w-full rounded-lg border border-[var(--t39)] bg-[var(--t45)] px-3 py-2 text-sm text-[var(--sl100)] outline-none focus:border-cyan-400" placeholder="Ayşe Kaya" />
-      <label htmlFor="setup-password" className="block text-xs font-bold uppercase tracking-widest text-[var(--sl400)]">Parola (en az 8, harf+rakam)</label>
+      <label htmlFor="setup-password" className="block text-xs font-bold uppercase tracking-widest text-[var(--sl400)]">Parola (en az 12, üç karakter sınıfı)</label>
       <input id="setup-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full rounded-lg border border-[var(--t39)] bg-[var(--t45)] px-3 py-2 text-sm text-[var(--sl100)] outline-none focus:border-cyan-400" />
 
       {info.requiresTotp && (
@@ -109,7 +109,7 @@ export default function SetupForm({ accessEnabled }: { accessEnabled: boolean })
       )}
 
       {error && <p role="alert" className="text-xs text-[var(--ac-rose300)]">{error}</p>}
-      <button type="submit" disabled={busy || username.trim().length < 3 || fullName.trim().length < 3 || password.length < 8 || (accessEnabled && !token.trim()) || (info.requiresTotp && (!qr || code.length !== 6))} className="w-full rounded-lg bg-cyan-500 px-3 py-2 text-sm font-black text-[var(--sl950)] transition hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-40">
+      <button type="submit" disabled={busy || username.trim().length < 3 || fullName.trim().length < 3 || password.length < 12 || (accessEnabled && !token.trim()) || (info.requiresTotp && (!qr || code.length !== 6))} className="w-full rounded-lg bg-cyan-500 px-3 py-2 text-sm font-black text-[var(--sl950)] transition hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-40">
         {busy ? "Oluşturuluyor…" : "İlk yöneticiyi oluştur"}
       </button>
     </form>
