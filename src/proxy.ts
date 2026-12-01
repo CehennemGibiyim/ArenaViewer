@@ -108,6 +108,8 @@ function isPublic(pathname: string): boolean {
     pathname === "/sifre-sifirla" ||
     pathname === "/api/auth/oidc/start" ||
     pathname === "/api/auth/oidc/callback" ||
+    // Back-channel logout: IdP çağırır, çerez taşımaz; kanıt imzalı logout_token.
+    pathname === "/api/auth/oidc/backchannel-logout" ||
     pathname === "/favicon.ico"
   ) {
     return true;

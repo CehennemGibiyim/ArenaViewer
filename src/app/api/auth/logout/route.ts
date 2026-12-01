@@ -4,6 +4,7 @@ import { audit } from "@/lib/server/audit";
 import { currentUser } from "@/lib/server/auth";
 import { SESSION_COOKIE, sessionFromRequest } from "@/lib/server/session";
 import { revokeSession } from "@/lib/server/sessionStore";
+import { ssoLogoutUrl } from "@/lib/server/oidcSso";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +26,16 @@ export async function POST(req: NextRequest) {
       /* denetim/iptal yazılamasa da çerez silinir */
     }
   }
-  const res = NextResponse.json({ ok: true });
+  // Tek oturum kapatma (OIDC RP-initiated logout): yalnız `OIDC_SLO=1` ve
+  // sağlayıcı `end_session_endpoint` sunuyorsa döner. Ağ hatası yerel çıkışı
+  // engellemez; istemci adresi yoksa normal akış sürer.
+  let ssoLogout = "";
+  try {
+    ssoLogout = await ssoLogoutUrl(`${req.nextUrl.origin}/giris`);
+  } catch {
+    ssoLogout = "";
+  }
+  const res = NextResponse.json({ ok: true, ...(ssoLogout ? { ssoLogoutUrl: ssoLogout } : {}) });
   res.cookies.set(SESSION_COOKIE, "", { httpOnly: true, path: "/", maxAge: 0 });
   res.cookies.set(ACCESS_COOKIE, "", { httpOnly: true, path: "/", maxAge: 0 });
   return res;

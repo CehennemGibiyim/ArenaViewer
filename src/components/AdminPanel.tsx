@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { UserInfo } from "@/lib/types";
 import { AUTH_LABELS, PACS_PRESETS, type PacsAuthType, type PacsConfig } from "@/lib/pacsPresets";
+import { logoutWithSso } from "@/lib/logoutClient";
 import RetrievalQueuePanel from "@/components/RetrievalQueuePanel";
 import {
   backupAge, backupState, formatBytes, formatMetricValue, maskShareToken, shareRemaining, shadowRows,
@@ -588,7 +589,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
         <span className="ml-auto flex items-center gap-3">
           <span className="text-xs text-[var(--sl400)]" title={`Rol: ${user.role}`}>{user.title} {user.fullName} · <span className="font-mono text-[10px] text-[var(--sl500)]">{user.role}</span></span>
           <Link href="/resimlianlatim" prefetch={false} className="rounded-md border border-cyan-400/40 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold text-[var(--ac-cyan300)] hover:bg-cyan-500/20" title="Resimli anlatım: adım adım görsel kullanım kılavuzu">🖼 Kılavuz</Link>
-          <button className={`${btn} border border-rose-400/40 text-[var(--ac-rose300)] hover:bg-rose-400/10`} onClick={() => void apiFetch("/api/auth/logout", { method: "POST" }).finally(() => { window.location.reload(); })}>⎋ Çıkış</button>
+          <button className={`${btn} border border-rose-400/40 text-[var(--ac-rose300)] hover:bg-rose-400/10`} onClick={() => void logoutWithSso()}>⎋ Çıkış</button>
         </span>
       </header>
       <main className="mx-auto max-w-6xl px-5 py-6">

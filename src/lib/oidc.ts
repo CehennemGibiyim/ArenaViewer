@@ -25,6 +25,8 @@ export interface OidcDiscovery {
   authorization_endpoint: string;
   token_endpoint: string;
   jwks_uri: string;
+  /** Tek oturum kapatma (RP-initiated logout) ucu; sağlayıcı sunmuyorsa yok. */
+  end_session_endpoint?: string;
 }
 
 export interface Jwk {
@@ -71,6 +73,12 @@ export interface AuthorizeParams {
   nonce: string;
   challenge: string;
   scope?: string;
+  /** `max_age` (sn): sağlayıcı oturumu bundan eskiyse yeniden doğrular. */
+  maxAgeSec?: number;
+  /** `acr_values`: istenen güvence düzeyleri (boşlukla ayrılır). */
+  acrValues?: string[];
+  /** `prompt` (ör. `login`), isteğe bağlı. */
+  prompt?: string;
 }
 
 /** Yetkilendirme adresini kurar; boş/eksik alan varsa istisna fırlatır. */
@@ -88,6 +96,11 @@ export function buildAuthorizeUrl(d: OidcDiscovery, p: AuthorizeParams): string 
   u.searchParams.set("nonce", p.nonce);
   u.searchParams.set("code_challenge", p.challenge);
   u.searchParams.set("code_challenge_method", PKCE_METHOD);
+  if (typeof p.maxAgeSec === "number" && Number.isFinite(p.maxAgeSec) && p.maxAgeSec >= 0) {
+    u.searchParams.set("max_age", String(Math.floor(p.maxAgeSec)));
+  }
+  if (p.acrValues && p.acrValues.length) u.searchParams.set("acr_values", p.acrValues.join(" "));
+  if (p.prompt) u.searchParams.set("prompt", p.prompt);
   return u.toString();
 }
 
@@ -234,6 +247,15 @@ export function parseDiscovery(body: unknown): { ok: true; discovery: OidcDiscov
       return { ok: false, reason: `${k} geçerli URL değil` };
     }
   }
+  let endSession: string | undefined;
+  if (typeof b.end_session_endpoint === "string" && b.end_session_endpoint.trim()) {
+    try {
+      const u = new URL(b.end_session_endpoint);
+      if (u.protocol === "https:" || u.protocol === "http:") endSession = b.end_session_endpoint.trim();
+    } catch {
+      // Geçersiz logout ucu yok sayılır; giriş akışı buna bağlı değildir.
+    }
+  }
   return {
     ok: true,
     discovery: {
@@ -241,6 +263,7 @@ export function parseDiscovery(body: unknown): { ok: true; discovery: OidcDiscov
       authorization_endpoint: String(b.authorization_endpoint),
       token_endpoint: String(b.token_endpoint),
       jwks_uri: String(b.jwks_uri),
+      ...(endSession ? { end_session_endpoint: endSession } : {}),
     },
   };
 }

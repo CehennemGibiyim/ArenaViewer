@@ -1,9 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, asc, desc, eq, gt, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { loginAttempts, userSessions, users } from "@/db/schema";
 import { describeClient, lockPolicyFromEnv, lockState, type AttemptRow } from "@/lib/sessionPolicy";
 import { dbDownRecently, markDbDown } from "./dbGuard";
+import { ensureSsoSessionColumns } from "./ssoSchema";
 
 /**
  * SUNUCU TARAFLI OTURUM KAYDI.
@@ -50,6 +51,10 @@ export interface CreateSessionInput {
   ttlMs: number;
   ip?: string;
   userAgent?: string;
+  /** SSO girişinde IdP özne kimliği (`sub`) — back-channel logout eşleşmesi. */
+  idpSub?: string;
+  /** SSO girişinde IdP oturum kimliği (`sid`) — varsa. */
+  idpSid?: string;
 }
 
 export interface CreatedSession {
@@ -61,12 +66,17 @@ export async function createSession(input: CreateSessionInput): Promise<CreatedS
   if (!(await sessionsSupported())) return null;
   const id = newSessionId();
   const expiresAt = new Date(Date.now() + input.ttlMs);
+  const idpSub = (input.idpSub ?? "").slice(0, 255);
+  const idpSid = (input.idpSid ?? "").slice(0, 128);
+  if (idpSub || idpSid) await ensureSsoSessionColumns();
   await db.insert(userSessions).values({
     idHash: sha256(id),
     userId: input.userId,
     expiresAt,
     ip: (input.ip ?? "").slice(0, 64),
     userAgent: describeClient({ userAgent: input.userAgent }),
+    ...(idpSub ? { idpSub } : {}),
+    ...(idpSid ? { idpSid } : {}),
   });
   return { id, expiresAt };
 }
@@ -122,6 +132,29 @@ export async function revokeSession(sid: string, userOnly?: number): Promise<boo
 }
 
 /** Kullanıcının tüm açık oturumlarını kapatır; `exceptCurrent` sid korunur. */
+/**
+ * IdP oturumunu düşürür (back-channel logout). `sid` verilirse o IdP oturumuna
+ * bağlı kayıtlar, `sub` verilirse kullanıcının tüm SSO oturumları iptal edilir.
+ * Yerel (SSO dışı) oturumlar etkilenmez: `idp_sub`/`idp_sid` boştur.
+ */
+export async function revokeSessionsBySubject(subject: { sub?: string; sid?: string }): Promise<number> {
+  const sub = (subject.sub ?? "").trim().slice(0, 255);
+  const sid = (subject.sid ?? "").trim().slice(0, 128);
+  if (!sub && !sid) return 0;
+  if (!(await sessionsSupported())) return 0;
+  if (sub || sid) await ensureSsoSessionColumns();
+  const match = [sub ? eq(userSessions.idpSub, sub) : undefined, sid ? eq(userSessions.idpSid, sid) : undefined].filter(
+    (x): x is ReturnType<typeof eq> => !!x
+  );
+  const whereTarget = match.length === 1 ? match[0] : or(...match);
+  const rows = await db
+    .update(userSessions)
+    .set({ revokedAt: new Date() })
+    .where(and(whereTarget, isNull(userSessions.revokedAt)))
+    .returning({ id: userSessions.id });
+  return rows.length;
+}
+
 export async function revokeAllForUser(userId: number, exceptSid?: string): Promise<number> {
   if (!(await sessionsSupported())) return 0;
   const exceptHash = exceptSid ? sha256(exceptSid) : "";

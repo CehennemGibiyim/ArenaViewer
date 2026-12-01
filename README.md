@@ -877,6 +877,21 @@ geldiğinde yalnız ortam değişkenleri tanımlanır.
   (`iss`/`aud`/`exp`/`nonce`; `alg:none` ve HS256 reddedilir) ve **yalnız yerel hesabı
   bulunan** kullanıcı için oturum açar — otomatik hesap açılmaz. Sahte/yarım
   yapılandırmada oturum AÇILMAZ; `state`/PKCE yalnız HttpOnly çerezde tutulur.
+- **SSO yaşam döngüsü (`src/lib/ssoPolicy.ts`):** token doğrulansa bile oturum
+  **koşulsuz açılmaz**. MFA kanıtı (`amr`/`acr`; `OIDC_MFA=optional` ile gevşetilir)
+  ve `auth_time` tazeliği (varsayılan 480 dk; `OIDC_MAX_AUTH_AGE_MIN=0` kapatır)
+  aranır, isteğe bağlı e-posta alan adı listesi uygulanır; sağlanmazsa callback
+  **403** döner. Yetkilendirme isteğine `max_age`/`acr_values` eklenir. **Rol
+  yükseltme yalnız açık listeden:** `OIDC_ADMIN_GROUPS` boşsa IdP hiçbir rol
+  veremez; liste doluysa yalnız **tam** grup eşleşmesi `yonetici` yapar
+  (önek/joker yok, düşürme yok) ve `auth.sso_role_upgrade` denetimine yazılır.
+  SSO oturumu IdP kimliğine bağlanır (`idp_sub`/`idp_sid`); **back-channel
+  logout** (`POST /api/auth/oidc/backchannel-logout`) imzalı `logout_token` ile
+  o kullanıcının SSO oturumlarını düşürür — token doğrulanmadan hiçbir oturum
+  iptal edilmez, `nonce` taşıyan token reddedilir. `OIDC_SLO=1` ile çıkışta
+  sağlayıcının `end_session_endpoint` adresine gidilir (yalnız https/localhost;
+  hata yerel çıkışı engellemez). İdP'ye her istekte sorulmadığı için, kapatma
+  bildirimi gelmezse oturum ömrü (varsayılan 8 saat) kadar pencere kalır.
 - **Tek noktadan takma:** rapor imzasında `nes-nitelikli` yöntemi adaptörü çağırır;
   sahte servis veya yarım yapılandırma **409** ile reddedilir, yalnız gerçek sağlayıcı
   makbuzu (`mode=live`) nitelikli imza olarak kayda geçer.

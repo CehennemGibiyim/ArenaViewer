@@ -48,7 +48,7 @@ kısmi kalır ve demo modu gerçek kullanıcı kimliği doğrulamaz.
 korumalıdır (hesap yok/adres yok/pasif hesap aynı yanıt), SMTP tanımlı değilse
 "gönderildi" denmez (503). SMTP istemcisi bağımlılıksız yazıldı (EHLO/STARTTLS/
 AUTH LOGIN), başlık enjeksiyonu reddedilir; IP/kullanıcı saatlik sınırı vardır.
-Gerçek relay ve kurumsal OIDC/SAML kaydı hâlâ kurum işidir; `w-auth` kısmi kalır.
+**SSO yaşam döngüsü (bu tur):** giriş politikası tek modülde (`src/lib/ssoPolicy.ts`) — MFA kanıtı (`amr`/`acr`) **varsayılan zorunlu** (`OIDC_MFA=optional` ile gevşetilir), `auth_time` tazeliği (varsayılan 480 dk), isteğe bağlı `OIDC_ALLOWED_EMAIL_DOMAINS`. Yetkilendirme isteğine `max_age`/`acr_values` eklenir; sağlanmazsa callback **403** verir. **Rol yükseltme yalnız açık listeden:** `OIDC_ADMIN_GROUPS` boşsa IdP hiçbir rol veremez; liste doluysa yalnız **tam** grup eşleşmesi `yonetici` yapar (önek/joker yok), düşürme yapılmaz; yükseltme `auth.sso_role_upgrade` denetimine yazılır. **Oturum IdP kimliğine bağlanır** (`user_sessions.idp_sub`/`idp_sid`) ve **back-channel logout** (`POST /api/auth/oidc/backchannel-logout`) imzalı `logout_token` ile o kullanıcının SSO oturumlarını düşürür; token doğrulanmadan hiçbir oturum iptal edilmez, `nonce` taşıyan token reddedilir. `OIDC_SLO=1` ile çıkışta IdP `end_session_endpoint` adresine gidilir (yalnız https/localhost). Gerçek OIDC/SAML **kurum kaydı** ve SAML profili hâlâ kurum işidir; `w-auth` kısmi kalır.
 
 ### P0 — veri sahibi başvurusu ve kimlik taraması (t-privacy)
 

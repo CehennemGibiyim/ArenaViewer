@@ -161,6 +161,11 @@ export const MACHINE_ROUTES: readonly { path: string; auth: string; note: string
   { path: "/api/his/fhir", auth: "HIS_API_KEY", note: "FHIR kaynak alımı" },
   { path: "/api/his/mpps", auth: "HIS_API_KEY", note: "MPPS durum güncellemesi" },
   { path: "/api/his/results", auth: "HIS_API_KEY", note: "sonuç çekimi" },
+  {
+    path: "/api/auth/oidc/backchannel-logout",
+    auth: "imzalı logout_token (OIDC)",
+    note: "IdP oturum kapatma bildirimi; token imzası doğrulanmadan hiçbir oturum iptal edilmez",
+  },
 ];
 
 /** Rapor alt kaynaklarında satır düzeyi erişim matrisi zorunludur. */
