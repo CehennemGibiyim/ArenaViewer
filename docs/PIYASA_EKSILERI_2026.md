@@ -65,8 +65,13 @@ bozabileceği için karar hekim/veri sorumlusunda kalır. Risk: hasta adı → `
 3+ rapor veya 5+ eşleşme → `orta`, 1–4 → `dusuk`, eşleşme yok → `yok` (bu bir
 garanti değildir). Kimlik alanları taramaya yetmiyorsa sonuç `tarama-yapilamadi`
 + `yuksek` olur, "temiz" denmez. Onayda tarama kendiliğinden koşar; sayıları
-denetime, maskeli özeti karar yanıtına eklenir. Kısaltma/takma ad/baş harf,
-görüntü içi yazılar, PixelData ve yedekler kapsam dışıdır; `t-privacy` kısmi kalır.
+denetime, maskeli özeti karar yanıtına eklenir. **Yeni — tarama kapsamı genişletildi:** imza meta verisi, rapor ekleri, sürüm geçmişi ve ikinci okuma
+notu da taranır (ek satır sınırı 2000; sınır dolunca `tarama-sinirli`). **Yeni — onay sonrası doğrulama:**
+onaydan hemen sonra tarama **orijinal** kimliklerle yeniden koşar; kalan eşleşme sayısı/riski başvuru
+kaydına (`residual_hits`, `residual_risk`, `verified_at`) ve `privacy.erasure_verify` denetimine yazılır,
+panelde «Kalan kimlik» sütununda üç durumla gösterilir (`eşleşme yok` / `N eşleşme` / `doğrulanamadı`).
+Uçtan uca prosedür (piksel temizliği, yedek imhası, tutanak, kapanış listesi) `docs/VERI_SAHIBI_BASVURUSU.md`'de.
+Kısaltma/takma ad/baş harf, görüntü içi yazılar, PixelData ve yedekler kapsam dışıdır; `t-privacy` kısmi kalır.
 
 ## 0. Nasıl okunur
 

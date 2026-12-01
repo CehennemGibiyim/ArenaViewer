@@ -62,6 +62,14 @@ export const erasureRequests = pgTable("erasure_requests", {
   decidedAt: timestamp("decided_at"),
   decisionNote: text("decision_note").notNull().default(""),
   affected: integer("affected").notNull().default(0),
+  /**
+   * Onay sonrası kalan kimlik doğrulaması (t-privacy). `-1` → doğrulama
+   * koşmadı (talep/red) veya tarama yapılamadı; `0` → eşleşme kalmadı.
+   * Yalnız sayı/risk saklanır, kimlik metni saklanmaz.
+   */
+  residualHits: integer("residual_hits").notNull().default(-1),
+  residualRisk: text("residual_risk").notNull().default(""),
+  verifiedAt: timestamp("verified_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => [
   index("erasure_status_idx").on(t.status),

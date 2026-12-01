@@ -11,6 +11,10 @@ import {
   ANON_AGE, ANON_NAME, ANON_PATIENT_ID, ERASURE_STATUSES, anonymizedStudyFields, canDecideErasure,
   canTransition, erasureStatusLabel, erasureSummary, validateErasureRequest,
 } from "../src/lib/erasurePolicy";
+import {
+  RESIDUAL_UNVERIFIED, noRecordResidual, residualAudit, residualBadge, unverifiedResidual, verifyResidual,
+} from "../src/lib/erasureVerify";
+import type { LeakScanResult } from "../src/lib/identityLeakScan";
 
 let failed = 0;
 const ok = (cond: boolean, msg: string) => {
@@ -95,6 +99,83 @@ ok(patchRoute.includes("decideErasure"), "karar DB katmanına devredilir");
 const approveBlock = repo.slice(repo.indexOf('if (to === "onaylandi")'), repo.indexOf("await db.update(erasureRequests)"));
 ok(approveBlock.includes("db.update(studies)"), "anonimleştirme yalnız onay dalında");
 ok(!/db\s*\.\s*(update|delete)\(studies\)[^\n]*\n[\s\S]{0,200}reddedildi/.test(repo), "red dalında çalışma güncellenmez");
+
+// ── Onay sonrası kalan kimlik doğrulaması ──────────────────────────────────
+const scanOf = (over: Partial<LeakScanResult>): LeakScanResult => ({
+  scannedReports: 1, skippedReports: 0, totalHits: 0,
+  counts: { ad: 0, "hasta-no": 0, "erisim-no": 0 }, risk: "yok",
+  flagged: [], summary: "", manualReviewRequired: true, ...over,
+});
+
+const clean = verifyResidual(scanOf({}));
+eq(clean.state, "kalan-yok", "eşleşme yoksa durum: kalan-yok");
+eq(clean.hits, 0, "eşleşme yoksa sayaç 0");
+ok(clean.text.includes("garanti değildir"), "'kalan-yok' garanti diye sunulmaz");
+ok(clean.text.includes("piksel"), "görüntü içi yazı sınırı yazılır");
+
+const capped = verifyResidual(scanOf({ note: "tarama-sinirli" }));
+eq(capped.state, "kalan-yok", "sınırlı taramada eşleşme yoksa kalan-yok");
+ok(capped.text.includes("sınıra takıldı"), "sınırlı tarama 'temiz' diye sunulmaz");
+
+const dirty = verifyResidual(scanOf({
+  totalHits: 3, risk: "yuksek",
+  counts: { ad: 1, "hasta-no": 2, "erisim-no": 0 },
+  flagged: [{ reportId: 7, studyId: 3, hitCount: 3, counts: { ad: 1, "hasta-no": 2, "erisim-no": 0 }, hits: [] }],
+}));
+eq(dirty.state, "kalan-var", "eşleşme varsa durum: kalan-var");
+eq(dirty.hits, 3, "kalan eşleşme sayısı taşınır");
+ok(dirty.text.includes("3 eşleşme") && dirty.text.includes("elle"), "kalan eşleşme metni elle redaksiyon ister");
+ok(dirty.text.includes("1 hasta adı") && dirty.text.includes("2 hasta numarası"), "kalan eşleşme türleri yazılır");
+ok(!/Ayşe|Mehmet|\b\d{6,}\b/.test(dirty.text), "doğrulama metni açık kimlik taşımaz");
+
+const cannot = verifyResidual(scanOf({ note: "tarama-yapilamadi", scannedReports: 0 }));
+eq(cannot.state, "tarama-yapilamadi", "tarama yapılamadıysa durum ayrı");
+eq(cannot.hits, RESIDUAL_UNVERIFIED, "tarama yapılamadıysa sayaç bilinmiyor (-1)");
+ok(cannot.text.includes("temiz") && cannot.text.includes("elle"), "bilinmezlik 'temiz' sayılmaz");
+
+ok(unverifiedResidual("tarama hatası").text.includes("tarama hatası"), "hata nedeni metne girer");
+eq(unverifiedResidual().hits, RESIDUAL_UNVERIFIED, "hata durumunda sayaç -1");
+const empty = noRecordResidual();
+eq(empty.state, "kalan-yok", "eşleşen çalışma yoksa kalan-yok");
+ok(empty.text.includes("yedek"), "eşleşme yokken yedek kapsamı hatırlatılır");
+
+eq(residualBadge(-1, ""), "doğrulanmadı", "etiket: doğrulanmadı");
+eq(residualBadge(-1, "tarama-yapilamadi", "tarama-yapilamadi"), "doğrulanamadı", "etiket: doğrulanamadı");
+eq(residualBadge(0, "yok"), "kalan kimlik yok", "etiket: kalan kimlik yok");
+eq(residualBadge(2, "orta"), "2 kalan eşleşme (orta)", "etiket: kalan eşleşme + risk");
+
+const ra = residualAudit(cannot);
+eq(ra.verified, true, "tarama yapılamadı kaydı denetimde 'doğrulandı' sayılır (bilinmezlik kayda geçer)");
+eq(residualAudit(clean).verified, true, "temiz sonuç denetimde doğrulanmış");
+eq(residualAudit(dirty).hits, 3, "denetim kaydı kalan sayıyı taşır");
+ok(!JSON.stringify(ra).includes("Ayşe"), "denetim kaydında kimlik yok");
+
+// ── Tarama kapsamı: rapor dışı serbest metinler ────────────────────────────
+const scanRepo = read("src/lib/server/privacyScanRepo.ts");
+ok(scanRepo.includes("reportAddenda") && scanRepo.includes("reportVersions") && scanRepo.includes("peerReviews"),
+  "ek metin, sürüm geçmişi ve ikinci okuma notu da taranır");
+ok(scanRepo.includes("signatureMeta"), "imza meta verisi taranır");
+ok(scanRepo.includes("studyIds"), "onay sonrası tarama onay öncesi çalışma kimlikleriyle koşar");
+ok(scanRepo.includes("MAX_SCAN_EXTRAS"), "ek satır taraması sınırlı");
+ok(scanRepo.includes("safeDecrypt"), "şifreli klinik bilgi çözülerek taranır (yalnız bellekte)");
+
+// ── Kalıcı doğrulama ve denetim ────────────────────────────────────────────
+const verifyCols = read("src/lib/server/erasureSchema.ts");
+ok(verifyCols.includes("ADD COLUMN IF NOT EXISTS") && verifyCols.includes("residual_hits"), "doğrulama sütunları çalışma anında eklenir");
+ok(schema.includes('residualHits: integer("residual_hits")') && schema.includes('residualRisk: text("residual_risk")') && schema.includes('verifiedAt: timestamp("verified_at")'),
+  "şemada doğrulama sütunları tanımlı");
+ok(repo.includes("verifyResidual") && repo.includes("studyIds: ident.ids"), "onay sonrası doğrulama orijinal kimliklerle koşar");
+ok(repo.includes("privacy.erasure_verify"), "doğrulama ayrı denetim olayı olarak yazılır");
+ok(repo.includes("residualAudit(residual)"), "denetime yalnız sayı/risk yazılır");
+ok(repo.includes("residualHits: residual.hits"), "kalan eşleşme sayısı başvuru kaydına işlenir");
+ok(!/residual\w*:\s*[^,]*text/.test(repo), "doğrulama metni değil sayı saklanır");
+ok(repo.includes("noRecordResidual"), "eşleşen çalışma yoksa yedek kapsamı hatırlatılır");
+ok(patchRoute.includes("r.residual"), "karar yanıtı doğrulama sonucunu döndürür");
+
+const panel = read("src/components/ErasurePanel.tsx");
+ok(panel.includes("Kalan kimlik"), "panel kalan kimlik sütununu gösterir");
+ok(panel.includes("doğrulanamadı") && panel.includes("eşleşme yok"), "panel üç durumu ayırır");
+ok(panel.includes("VERI_SAHIBI_BASVURUSU.md"), "panel yedek imha prosedürüne yönlendirir");
 
 if (failed > 0) { console.error(`\n${failed} test başarısız`); process.exit(1); }
 console.log("\nTüm silme/anonimleştirme testleri geçti");

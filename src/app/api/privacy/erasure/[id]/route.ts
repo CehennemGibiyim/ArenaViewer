@@ -25,9 +25,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     affected: r.affected,
     manualReviewRequired: r.status === "onaylandi",
     ...(r.leak ? { leak: r.leak, leakText: r.leakText } : {}),
+    ...(r.residual ? { residual: r.residual } : {}),
     note: r.status === "onaylandi"
       ? `${r.affected} çalışmanın kimlik alanları anonimleştirildi.` +
         (r.leakText ? ` Kimlik taraması: ${r.leakText}` : "") +
+        (r.residual ? ` Onay sonrası doğrulama: ${r.residual.text}` : "") +
         " Rapor metni, DICOM pikselleri ve yedekler için elle inceleme gerekir."
       : "Başvuru reddedildi; hiçbir veri değiştirilmedi.",
   });
