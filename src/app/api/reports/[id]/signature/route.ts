@@ -13,7 +13,7 @@ import { requestSignature } from "@/lib/server/integrationProviders";
 import { providerStatus } from "@/lib/integrationAdapters";
 import {
   acceptableForQualified, certificateFingerprint, normalizeEvidence, receiptKeyConfig, receiptVerificationReady,
-  shortFingerprint, verificationConfigured, verificationSummary, verifyReceipt, verifyStoredEvidence,
+  shortFingerprint, verificationSummary, verifyReceipt, verifyStoredEvidence,
   type ReceiptEvidence, type ReceiptVerification,
 } from "@/lib/esignReceipt";
 

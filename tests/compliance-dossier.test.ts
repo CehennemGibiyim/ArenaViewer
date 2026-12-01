@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  CLASSIFICATION, DOSSIER_DISCLAIMER, DOSSIER_SCHEMA, EVIDENCE, buildDossier, dossierFileName,
+  DOSSIER_DISCLAIMER, DOSSIER_SCHEMA, EVIDENCE, buildDossier, dossierFileName,
   dossierMarkdown, openComplianceItems,
 } from "../src/lib/complianceDossier";
 import { INTENDED_USE } from "../src/lib/intendedUse";
@@ -87,6 +87,10 @@ ok(route.includes("Content-Disposition") && route.includes("no-store"), "indirme
 ok(route.includes("GAP_ITEMS"), "açık kalemler canlı kıyaslama tablosundan türetilir");
 const admin = src("src/components/AdminPanel.tsx");
 ok(admin.includes("/api/admin/compliance/dossier?format=md") && admin.includes("a.download"), "Uyum sekmesinde indirme düğmesi var (API indirmesi)")
+// Markdown hücresi: ters bölü ÖNCE kaçırılmalı; `|` tek başına kaçırılırsa
+// CodeQL "Incomplete string escaping" uyarısı verir ve tablo bozulur.
+const dossierLib = src("src/lib/complianceDossier.ts");
+ok(/s\.replace\(\/\\\\\/g, "\\\\\\\\"\)/.test(dossierLib), "mdCell ters bölüyü önce kaçırır");
 const pkg = JSON.parse(src("package.json")) as { scripts: Record<string, string> };
 ok(!!pkg.scripts["test:compliance-dossier"] && pkg.scripts.test.includes("test:compliance-dossier"), "test komutu kayıtlı ve zincire bağlı");
 for (const cmd of EVIDENCE.filter((e) => e.status !== "kurumsal").map((e) => e.command)) {

@@ -10,7 +10,7 @@
  * kırpılır. `clinical_info` şifreli olduğu için okurken çözülür, sonuç yalnız
  * bellekte tutulur.
  */
-import { and, eq, inArray, or } from "drizzle-orm";
+import { eq, inArray, or } from "drizzle-orm";
 import { db } from "@/db";
 import { reports, studies } from "@/db/schema";
 import { decryptText, isEncrypted } from "@/lib/server/crypto";

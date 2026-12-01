@@ -255,7 +255,7 @@ const asText = (v: unknown): string => {
 };
 const asList = (v: unknown): string[] => {
   if (!v) return [];
-  if (v && typeof v === "object" && !Array.isArray(v) && "Value" in (v as Record<string, unknown>)) {
+  if (typeof v === "object" && !Array.isArray(v) && "Value" in (v as Record<string, unknown>)) {
     return asList((v as Record<string, unknown>).Value);
   }
   if (Array.isArray(v)) return v.map(asText).filter(Boolean);

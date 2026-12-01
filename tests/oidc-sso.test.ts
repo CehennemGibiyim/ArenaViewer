@@ -7,7 +7,7 @@
  * `alg: none`/HS256 reddi, kullanıcı adı eşlemesi, sahte sağlayıcının oturum
  * AÇMAMASI, state/PKCE zorunluluğu ve uç/arayüz değişmezleri.
  */
-import { createPublicKey, generateKeyPairSync, sign as cryptoSign } from "node:crypto";
+import { generateKeyPairSync, sign as cryptoSign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {

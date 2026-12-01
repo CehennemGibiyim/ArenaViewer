@@ -104,7 +104,7 @@ export async function enqueueRetrieval(
   const { createHash } = await import("node:crypto");
   const batchId =
     v.request.batchId ??
-    `move.${createHash("sha1").update(`${v.plan.destinationAet}|${v.plan.studyUids.join(",")}`).digest("hex").slice(0, 10)}`;
+    `move.${createHash("sha256").update(`${v.plan.destinationAet}|${v.plan.studyUids.join(",")}`).digest("hex").slice(0, 12)}`;
   await ensureRetrievalTable();
   const t = await schema();
   const d = await db();

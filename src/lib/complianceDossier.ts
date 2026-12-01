@@ -209,7 +209,7 @@ const STATUS_TR: Record<EvidenceStatus, string> = {
   kurumsal: "kurumsal süreç",
 };
 
-const mdCell = (s: string): string => s.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+const mdCell = (s: string): string => s.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
 
 /** İnsan tarafından okunabilir Markdown çıktısı (dosya adı çağıran tarafta). */
 export function dossierMarkdown(d: Dossier): string {
