@@ -22,6 +22,10 @@ interface Row {
   decidedAt: string | null;
   decisionNote: string;
   affected: number;
+  /** Onay sonrası kalan kimlik doğrulaması: -1 → koşmadı/bilinmiyor. */
+  residualHits: number;
+  residualRisk: string;
+  verifiedAt: string | null;
   createdAt: string;
 }
 
@@ -116,7 +120,9 @@ export default function ErasurePanel() {
         KVKK m.7/m.11 kapsamında veri sahibinin başvurusu buradan açılır; kararı <b>yalnız yönetici</b> verir.
         Onayda eşleşen çalışmaların ad/hasta no/yaş alanları anonimleştirilir (<code>ANONIM</code> / <code>TR-000000</code>).
         <b> Sınır:</b> rapor serbest metni, DICOM pikselleri ve yedekler otomatik temizlenmez; bunlar için elle inceleme ve
-        yedek imha prosedürü gerekir. Kayıtlar silinmez, anonimleştirilir (tıbbi saklama yükümlülüğü).
+        yedek imha prosedürü gerekir (bkz. <code>docs/VERI_SAHIBI_BASVURUSU.md</code>). Kayıtlar silinmez, anonimleştirilir
+        (tıbbi saklama yükümlülüğü). Onaydan hemen sonra tarama <b>yeniden</b> koşar: rapor metni, ekler, sürüm geçmişi,
+        imza meta verisi ve ikinci okuma notunda kimlik kalıp kalmadığı «Kalan kimlik» sütununda görünür.
       </p>
       <div className="mt-3 grid gap-2 sm:grid-cols-3">
         <label className={lab}>Hasta numarası
@@ -141,7 +147,7 @@ export default function ErasurePanel() {
       <div className="mt-3 overflow-x-auto">
         <table className="w-full text-[11px]">
           <thead className="bg-[var(--t06)] text-left text-[var(--sl500)]">
-            <tr>{["#", "Hasta", "Gerekçe", "Açan", "Durum", "Karar", "Etkilenen", "İşlem"].map((h) => <th key={h} className="border-b border-[var(--t25)] px-2 py-1.5 font-semibold">{h}</th>)}</tr>
+            <tr>{["#", "Hasta", "Gerekçe", "Açan", "Durum", "Karar", "Etkilenen", "Kalan kimlik", "İşlem"].map((h) => <th key={h} className="border-b border-[var(--t25)] px-2 py-1.5 font-semibold">{h}</th>)}</tr>
           </thead>
           <tbody>
             {rows.map((x) => (
@@ -156,6 +162,20 @@ export default function ErasurePanel() {
                   {x.decisionNote && <div className="italic text-[var(--sl400)]">{x.decisionNote}</div>}
                 </td>
                 <td className="px-2 py-1.5 text-[var(--sl300)]">{x.status === "talep" ? "—" : x.affected}</td>
+                <td className="px-2 py-1.5">
+                  {x.status !== "onaylandi" ? (
+                    <span className="text-[10px] text-[var(--sl500)]">—</span>
+                  ) : x.residualRisk === "tarama-yapilamadi" ? (
+                    <span className="rounded bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--ac-amber300)]" title="Kimlik iğnesi üretilemedi ya da tarama hata verdi; elle inceleme gerekir.">doğrulanamadı</span>
+                  ) : x.residualHits < 0 ? (
+                    <span className="text-[10px] text-[var(--sl500)]">doğrulanmadı</span>
+                  ) : x.residualHits === 0 ? (
+                    <span className="rounded bg-emerald-400/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--ac-emerald300)]" title="Serbest metinde kimlik eşleşmesi kalmadı; garanti değildir (kısaltma/takma ad/piksel yazısı taranmaz).">eşleşme yok</span>
+                  ) : (
+                    <span className="rounded bg-rose-400/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--ac-rose300)]" title="Metinde kimlik kaldı; elle redaksiyon/ek not gerekir.">{x.residualHits} eşleşme ({x.residualRisk})</span>
+                  )}
+                  {x.verifiedAt && <span className="mt-0.5 block text-[9.5px] text-[var(--sl500)]">{new Date(x.verifiedAt).toLocaleString("tr-TR")}</span>}
+                </td>
                 <td className="px-2 py-1.5">
                   {x.status === "talep" && canDecide ? (
                     <div className="flex flex-col gap-1">
@@ -175,7 +195,7 @@ export default function ErasurePanel() {
                 </td>
               </tr>
             ))}
-            {rows.length === 0 && <tr><td colSpan={8} className="px-2 py-4 text-center text-[var(--sl500)]">Başvuru yok.</td></tr>}
+            {rows.length === 0 && <tr><td colSpan={9} className="px-2 py-4 text-center text-[var(--sl500)]">Başvuru yok.</td></tr>}
           </tbody>
         </table>
       </div>

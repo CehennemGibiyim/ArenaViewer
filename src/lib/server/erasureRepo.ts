@@ -11,6 +11,8 @@ import { db } from "@/db";
 import { erasureRequests, measurementHistory, studies, users } from "@/db/schema";
 import { audit } from "./audit";
 import { leakAuditSummary } from "@/lib/identityLeakScan";
+import { noRecordResidual, residualAudit, unverifiedResidual, verifyResidual, type ResidualVerification } from "@/lib/erasureVerify";
+import { ensureErasureVerifyColumns } from "./erasureSchema";
 import { scanIdentityLeaksForErasure, scanTextForAdmin, studyIdentityForErasure, type ErasureScanOutcome } from "./privacyScanRepo";
 import type { UserInfo } from "@/lib/types";
 import {
@@ -30,10 +32,15 @@ export interface ErasureRow {
   decidedAt: Date | null;
   decisionNote: string;
   affected: number;
+  /** Onay sonrası kalan kimlik doğrulaması: -1 → koşmadı/bilinmiyor. */
+  residualHits: number;
+  residualRisk: string;
+  verifiedAt: Date | null;
   createdAt: Date;
 }
 
 export async function listErasureRequests(limit = 100): Promise<Omit<ErasureRow, "requestedByName" | "decidedByName">[]> {
+  await ensureErasureVerifyColumns();
   return db.select({
     id: erasureRequests.id,
     patientId: erasureRequests.patientId,
@@ -45,6 +52,9 @@ export async function listErasureRequests(limit = 100): Promise<Omit<ErasureRow,
     decidedAt: erasureRequests.decidedAt,
     decisionNote: erasureRequests.decisionNote,
     affected: erasureRequests.affected,
+    residualHits: erasureRequests.residualHits,
+    residualRisk: erasureRequests.residualRisk,
+    verifiedAt: erasureRequests.verifiedAt,
     createdAt: erasureRequests.createdAt,
   }).from(erasureRequests).orderBy(desc(erasureRequests.createdAt)).limit(limit);
 }
@@ -78,9 +88,17 @@ export async function decideErasure(
   decision: unknown,
   note: unknown
 ): Promise<
-  | { ok: true; affected: number; status: ErasureStatus; leak?: ReturnType<typeof leakAuditSummary>; leakText?: string }
+  | {
+      ok: true;
+      affected: number;
+      status: ErasureStatus;
+      leak?: ReturnType<typeof leakAuditSummary>;
+      leakText?: string;
+      residual?: ResidualVerification;
+    }
   | { ok: false; error: string }
 > {
+  await ensureErasureVerifyColumns();
   const to = typeof decision === "string" ? decision : "";
   const rows = await db.select().from(erasureRequests).where(eq(erasureRequests.id, id)).limit(1);
   const req = rows[0];
@@ -90,11 +108,12 @@ export async function decideErasure(
   const noteText = typeof note === "string" ? note.trim().slice(0, 500) : "";
 
   let affected = 0;
+  let residual: ResidualVerification | null = null;
   // Onaydan ÖNCE kimlik taraması: rapor serbest metni otomatik temizlenmez ama
   // nerede kimlik geçtiği görünür olmalı. Tarama yalnız okur; karar hekimin.
   let leakOutcome: ErasureScanOutcome | null = null;
   if (to === "onaylandi") {
-    const ident = await studyIdentityForErasure(req.patientId, req.accession).catch(() => ({ patientName: "", count: 0 }));
+    const ident = await studyIdentityForErasure(req.patientId, req.accession).catch(() => ({ patientName: "", count: 0, ids: [] as number[] }));
     leakOutcome = await scanIdentityLeaksForErasure({
       patientId: req.patientId,
       accession: req.accession,
@@ -120,6 +139,22 @@ export async function decideErasure(
       // Başvuruya özgü ekle çakışmayı kır; satır silinmez, yalnız kimlik maskelenir.
       await anonMh(`${anon.patientId}-${id}`);
     }
+
+    // Onay SONRASI doğrulama: kimlik kolonları artık anonim, ama serbest metin
+    // (rapor, ek, sürüm geçmişi, imza meta, ikinci okuma notu) duruyor. Tarama
+    // **orijinal** iğnelerle ve onay öncesi çalışma kimlikleriyle koşar; aksi
+    // hâlde anonimleşmiş alanlar hiçbir şeyle eşleşmez ve sonuç yanıltıcı olur.
+    if (ident.ids.length) {
+      const post = await scanIdentityLeaksForErasure({
+        patientId: req.patientId,
+        accession: req.accession,
+        patientName: ident.patientName,
+        studyIds: ident.ids,
+      }).catch(() => null);
+      residual = post ? verifyResidual(post.scan) : unverifiedResidual("tarama hatası");
+    } else {
+      residual = noRecordResidual();
+    }
   }
 
   await db.update(erasureRequests).set({
@@ -128,6 +163,13 @@ export async function decideErasure(
     decidedAt: new Date(),
     decisionNote: noteText,
     affected,
+    ...(residual
+      ? {
+          residualHits: residual.hits,
+          residualRisk: residual.state === "tarama-yapilamadi" ? "tarama-yapilamadi" : residual.risk,
+          verifiedAt: new Date(),
+        }
+      : {}),
   }).where(eq(erasureRequests.id, id));
 
   await audit(actor, to === "onaylandi" ? "privacy.erasure_approved" : "privacy.erasure_rejected", "erasure_request", id, {
@@ -137,12 +179,22 @@ export async function decideErasure(
     // Rapor serbest metni ve DICOM pikselleri otomatik temizlenmez — elle inceleme gerekir.
     manualReviewRequired: to === "onaylandi",
     ...(leakOutcome ? { leak: leakAuditSummary(leakOutcome.scan) } : {}),
+    ...(residual ? { residual: residualAudit(residual) } : {}),
   });
+  // Doğrulama ayrı denetim olayı: sayılar denetimde kalır, kimlik metni saklanmaz.
+  if (residual) {
+    await audit(actor, "privacy.erasure_verify", "erasure_request", id, {
+      affected,
+      ...residualAudit(residual),
+      manualReviewRequired: residual.state !== "kalan-yok",
+    });
+  }
   return {
     ok: true,
     affected,
     status: to as ErasureStatus,
     ...(leakOutcome ? { leak: leakAuditSummary(leakOutcome.scan), leakText: scanTextForAdmin(leakOutcome) } : {}),
+    ...(residual ? { residual } : {}),
   };
 }
 

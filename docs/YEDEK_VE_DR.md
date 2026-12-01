@@ -211,3 +211,10 @@ AUDIT_ARCHIVE_BATCH=1000         # koşu başına en çok kayıt (üst sınır 5
   için `POST /api/audit/archive` kullanılmaya devam eder.
 - **Fiziksel silme:** arşiv kopyaladıktan sonra canlı tablodan silme DB tarafında
   (tablo partisyonu + bakım penceresi) yapılır; uygulama "sildim" demez.
+
+## Veri sahibi başvurusunda yedek imhası
+
+Yedekler uygulama tarafından silinemez; başvuru geldiğinde yedek kopyaların
+envanteri, saklama penceresi ve imha kanıtı kurum prosedürüne göre yürütülür.
+Adım adım akış (piksel temizliği ve kapanış kontrol listesiyle birlikte):
+`docs/VERI_SAHIBI_BASVURUSU.md` §6.
