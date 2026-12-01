@@ -1,0 +1,290 @@
+/**
+ * Uyum dosyası (t-mdr) — MDR/ISO 13485/62304/14971 için **makine tarafından
+ * üretilebilen** kanıt özeti.
+ *
+ * Dürüstlük sınırı: bu dosya bir sertifika, beyan veya hukuki görüş değildir.
+ * Ürettiği şey, kurumun kalite dosyasına girecek **izlenebilirlik tablosudur**:
+ * amaçlanan kullanım, sınıflandırma durumu, doğrulama kanıtları (hangi test
+ * hangi gereksinimi kanıtlıyor) ve açık P0 maddeleri.
+ *
+ * Kural: kanıt satırı yalnız gerçekten var olan bir komuta/dosyaya işaret eder;
+ * "kurumsal" etiketli satırlar yazılımın kapatamayacağı süreçlerdir (sertifika,
+ * klinik değerlendirme, hukuki danışmanlık) ve bunu açıkça yazar.
+ */
+import { INTENDED_USE, versionLine } from "./intendedUse";
+
+export const DOSSIER_SCHEMA = "atikviewer.compliance-dossier/1";
+
+export const DOSSIER_DISCLAIMER =
+  "Bu dosya otomatik üretilmiş bir kanıt özetidir; CE/FDA/MDR beyanı veya sertifika DEĞİLDİR, hukuki/regülasyon danışmanlığı yerine geçmez. " +
+  "Sınıflandırma ve klinik değerlendirme üretici/kurum sorumluluğundadır.";
+
+export type EvidenceStatus = "kanitli" | "kismi" | "kurumsal";
+
+export interface EvidenceRow {
+  id: string;
+  /** ISO 13485/62304/14971 ya da MDR ekinde karşılık gelen gereksinim. */
+  requirement: string;
+  /** Kanıt: test paketi, doküman veya rapor. */
+  evidence: string;
+  /** Çalıştırılabilir komut (yoksa "—"). */
+  command: string;
+  status: EvidenceStatus;
+  /** Neden bu durumda olduğunun tek cümlesi (özellikle "kısmi" için). */
+  note: string;
+}
+
+/**
+ * Doğrulama kanıtları. Satırlar projedeki gerçek test komutlarına işaret eder;
+ * testin adı değişirse `tests/compliance-dossier.test.ts` package.json ile
+ * karşılaştırıp kırılır (uydurma kanıt yok).
+ */
+export const EVIDENCE: readonly EvidenceRow[] = [
+  {
+    id: "EV-01",
+    requirement: "Yazılım gereksinimleri ve izlenebilirlik (ISO 13485 §7.3)",
+    evidence: "Kıyaslama tablosu (gapAnalysis) + satır kaynak denetimi",
+    command: "npm run test:gap-sources && npm run test:gap-drift",
+    status: "kanitli",
+    note: "Her kıyaslama satırı bir kaynağa ve dosya yoluna bağlıdır; yama taban metni budayamaz.",
+  },
+  {
+    id: "EV-02",
+    requirement: "Risk yönetimi dosyası (ISO 14971)",
+    evidence: "docs/RISK_YONETIMI.md — tehlikeler, kontroller, kalan risk",
+    command: "—",
+    status: "kismi",
+    note: "Dosya yazılımda tutulur; üretici onayı, izleme planı ve üretim sonrası gözetim kurumdadır.",
+  },
+  {
+    id: "EV-03",
+    requirement: "Klinik değerlendirme / doğrulama planı (MDR Ek XIV)",
+    evidence: "docs/KLINIK_DOGRULAMA_PLANI.md",
+    command: "—",
+    status: "kismi",
+    note: "Plan ve metrikler tanımlı; gerçek klinik veriyle değerlendirme ve etik kurul süreci kurumdadır.",
+  },
+  {
+    id: "EV-04",
+    requirement: "Yazılım doğrulaması: birim + entegrasyon testleri (IEC 62304 §5.5–5.7)",
+    evidence: "Tam test paketi (saf çekirdek + PostgreSQL entegrasyonu)",
+    command: "npm test",
+    status: "kanitli",
+    note: "Testler davranışı sabitler; ancak klinik doğruluk iddiası üretmez.",
+  },
+  {
+    id: "EV-05",
+    requirement: "Veri güvenliği ve erişim kontrolü (MDR Ek I 17.2–17.4, KVKK)",
+    evidence: "AES-256-GCM, TLS zorunluluğu/HSTS, RBAC + oturum iptali testleri",
+    command: "npm run test:webhard && npm run test:privacy",
+    status: "kanitli",
+    note: "Kurumsal anahtar yönetimi (KMS/HSM) ve TLS sonlandırma altyapıdadır.",
+  },
+  {
+    id: "EV-06",
+    requirement: "DICOM SR TID 1500 çıktısının yapısal doğrulaması",
+    evidence: "Ölçüm SR testleri (TID 1500 ağacı + gönderim kapısı)",
+    command: "npm run test:sr1500 && npm run test:sr1500-send",
+    status: "kanitli",
+    note: "PACS uyumluluğu üreticiye göre değişir; kurum PACS'iyle kabul testi gerekir.",
+  },
+  {
+    id: "EV-07",
+    requirement: "Elektronik imza kaydı ve NES adaptörü (r-esign)",
+    evidence: "Kanonik imza kaydı + adaptör hattı (sahte servis nitelikli imza üretmez)",
+    command: "npm run test:esign && npm run test:integrations",
+    status: "kismi",
+    note: "Gerçek NES/mobil imza sağlayıcısı bağlanana dek kayıt nitelikli imza sayılmaz.",
+  },
+  {
+    id: "EV-08",
+    requirement: "Yapılandırma yönetimi ve tedarik zinciri (ISO 13485 §4.1.6)",
+    evidence: "SBOM (CycloneDX) + SLSA kökeni + bağımsız doğrulayıcı",
+    command: "npm run test:supplychain",
+    status: "kanitli",
+    note: "Yayınlanan varlıkların kimliği doğrulanır; imzalama anahtarı kurum deposundadır.",
+  },
+  {
+    id: "EV-09",
+    requirement: "Kullanım hatası ve kullanılabilirlik (IEC 62366)",
+    evidence: "Arayüz uyarıları, amaçlanan kullanım metni, erişilebilirlik testleri",
+    command: "npm run test:a11y && npm run test:intended-use",
+    status: "kismi",
+    note: "Biçimlendirici kullanılabilirlik çalışması ve kullanıcı temsilcisi testi kurumdadır.",
+  },
+  {
+    id: "EV-10",
+    requirement: "Üretim sonrası gözetim / olay bildirimi (MDR Madde 87–89)",
+    evidence: "Denetim zinciri + erişim anomalisi + bildirim kanalları",
+    command: "npm run test:audit-export && npm run test:access-anomaly",
+    status: "kurumsal",
+    note: "Yazılım kanıt üretir; bildirim yükümlülüğü ve takvimi üreticinin sürecidir.",
+  },
+];
+
+export interface ClassificationBlock {
+  euMdr: string;
+  fda: string;
+  iec62304: string;
+  rationale: string[];
+}
+
+export const CLASSIFICATION: ClassificationBlock = {
+  euMdr:
+    "Sınıflandırma YAPILMADI. Ürün şu an tıbbi amaç beyan etmeyen demo/araştırma yazılımıdır. Klinik kullanım iddiası eklendiğinde MDR Ek VIII Rule 11 kapsamında en az **Sınıf IIa** değerlendirmesi gerekir (karar üreticinin).",
+  fda:
+    "510(k)/De Novo YOK. Klinik endikasyon eklenirse yazılım tıbbi cihaz adayı olur; sınıf ve yüklem (predicate) kurum/üretici tarafından belirlenmelidir.",
+  iec62304:
+    "Yazılım güvenlik sınıfı atanmadı. Klinik kullanım hedeflenirse hasar olasılığı nedeniyle en az **Sınıf B** süreçleri (ayrıntılı tasarım, birim doğrulama, problem çözme) önerilir.",
+  rationale: [
+    "Ürün tanı/tedavi iddiası taşımıyor; amaçlanan kullanım metni her ekranda bunu yazıyor.",
+    "Yapay zeka çıktıları yalnız aday gösterir; hekim onayı olmadan rapora giremez.",
+    "Ölçümler kalibrasyona bağlıdır; SUV/SUVlbm/SUVbsa hesaplanmış tahmindir.",
+    "Bu dosya sınıflandırma kararı değildir; karar izlenebilirliği sağlar.",
+  ],
+};
+
+export interface OpenItem {
+  id: string;
+  title: string;
+  status: string;
+  priority: string;
+  action: string;
+}
+
+/** P0 ve henüz "var" olmayan kıyaslama maddeleri — dosyadaki açık kalemler. */
+export function openComplianceItems(
+  items: readonly { id: string; title: string; status: string; priority: string; action: string }[],
+): OpenItem[] {
+  return items
+    .filter((i) => i.priority === "P0" && i.status !== "var")
+    .map((i) => ({ id: i.id, title: i.title, status: i.status, priority: i.priority, action: i.action }));
+}
+
+export interface Dossier {
+  schema: string;
+  generatedAt: string;
+  product: string;
+  version: string;
+  intendedUse: typeof INTENDED_USE;
+  classification: ClassificationBlock;
+  evidence: EvidenceRow[];
+  openItems: OpenItem[];
+  summary: { evidence: number; proven: number; partial: number; institutional: number; open: number };
+  disclaimer: string;
+}
+
+export interface BuildInput {
+  items: readonly { id: string; title: string; status: string; priority: string; action: string }[];
+  /** ISO zaman damgası; verilmezse şimdi. Testlerde sabitlenir. */
+  generatedAt?: string;
+}
+
+export function buildDossier(input: BuildInput): Dossier {
+  const evidence = [...EVIDENCE];
+  const openItems = openComplianceItems(input.items);
+  return {
+    schema: DOSSIER_SCHEMA,
+    generatedAt: input.generatedAt ?? new Date().toISOString(),
+    product: INTENDED_USE.product,
+    version: versionLine(),
+    intendedUse: INTENDED_USE,
+    classification: CLASSIFICATION,
+    evidence,
+    openItems,
+    summary: {
+      evidence: evidence.length,
+      proven: evidence.filter((e) => e.status === "kanitli").length,
+      partial: evidence.filter((e) => e.status === "kismi").length,
+      institutional: evidence.filter((e) => e.status === "kurumsal").length,
+      open: openItems.length,
+    },
+    disclaimer: DOSSIER_DISCLAIMER,
+  };
+}
+
+const STATUS_TR: Record<EvidenceStatus, string> = {
+  kanitli: "kanıtlı (otomatik test)",
+  kismi: "kısmi (kurum onayı gerekir)",
+  kurumsal: "kurumsal süreç",
+};
+
+const mdCell = (s: string): string => s.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+
+/** İnsan tarafından okunabilir Markdown çıktısı (dosya adı çağıran tarafta). */
+export function dossierMarkdown(d: Dossier): string {
+  const lines: string[] = [];
+  lines.push(`# ${d.product} — Uyum Dosyası (${d.version})`);
+  lines.push("");
+  lines.push(`> ${d.disclaimer}`);
+  lines.push("");
+  lines.push(`- Şema: \`${d.schema}\``);
+  lines.push(`- Üretim zamanı: ${d.generatedAt}`);
+  lines.push(`- Kanıt: ${d.summary.evidence} (kanıtlı ${d.summary.proven}, kısmi ${d.summary.partial}, kurumsal ${d.summary.institutional}) · Açık P0: ${d.summary.open}`);
+  lines.push("");
+  lines.push("## 1. Amaçlanan kullanım ve sınırlar");
+  lines.push("");
+  lines.push(d.intendedUse.statement);
+  lines.push("");
+  lines.push("**Kullanıcılar:** " + d.intendedUse.users.join("; "));
+  lines.push("");
+  lines.push("**Amaçlanan kullanım:**");
+  for (const i of d.intendedUse.indications) lines.push(`- ${i}`);
+  lines.push("");
+  lines.push("**Amaçlanmayan kullanım (yasak):**");
+  for (const i of d.intendedUse.contraindications) lines.push(`- ${i}`);
+  lines.push("");
+  lines.push("**Bilinen sınırlar:**");
+  for (const i of d.intendedUse.limits) lines.push(`- ${i}`);
+  lines.push("");
+  lines.push(`**Düzenleyici durum:** ${d.intendedUse.regulatory}`);
+  lines.push("");
+  lines.push("## 2. Sınıflandırma (karar değil, durum)");
+  lines.push("");
+  lines.push(`- **MDR:** ${d.classification.euMdr}`);
+  lines.push(`- **FDA:** ${d.classification.fda}`);
+  lines.push(`- **IEC 62304:** ${d.classification.iec62304}`);
+  lines.push("");
+  lines.push("Gerekçe:");
+  for (const r of d.classification.rationale) lines.push(`- ${r}`);
+  lines.push("");
+  lines.push("## 3. Doğrulama kanıtları");
+  lines.push("");
+  lines.push("| ID | Gereksinim | Kanıt | Komut | Durum | Not |");
+  lines.push("|---|---|---|---|---|---|");
+  for (const e of d.evidence) {
+    lines.push(`| ${e.id} | ${mdCell(e.requirement)} | ${mdCell(e.evidence)} | ${mdCell(e.command)} | ${STATUS_TR[e.status]} | ${mdCell(e.note)} |`);
+  }
+  lines.push("");
+  lines.push("## 4. Açık P0 kalemleri");
+  lines.push("");
+  if (d.openItems.length === 0) lines.push("Açık P0 maddesi yok.");
+  else {
+    lines.push("| ID | Başlık | Durum | Kalan iş |");
+    lines.push("|---|---|---|---|");
+    for (const o of d.openItems) lines.push(`| ${o.id} | ${mdCell(o.title)} | ${o.status} | ${mdCell(o.action)} |`);
+  }
+  lines.push("");
+  lines.push("## 5. Kurumun tamamlaması gerekenler");
+  lines.push("");
+  for (const s of [
+    "Kalite yönetim sistemi (ISO 13485) kapsamına alma ve süreç sahipliği.",
+    "Yazılım güvenlik sınıfı (IEC 62304) ve yaşam döngüsü planının onaylanması.",
+    "Risk yönetimi dosyasının (ISO 14971) üretici imzasıyla kapatılması.",
+    "Klinik değerlendirme / doğrulama çalışması ve etik kurul onayı.",
+    "Gerçek NES sağlayıcısı, LDAP/AD ve PACS üreticisiyle kabul testleri.",
+    "Üretim sonrası gözetim ve olay bildirim süreci (MDR Madde 87–89).",
+  ]) lines.push(`- ${s}`);
+  lines.push("");
+  lines.push("---");
+  lines.push(`_${d.disclaimer}_`);
+  lines.push("");
+  return lines.join("\n");
+}
+
+/** Dosya adı: sürüm ve tarih taşır, kişi verisi içermez. */
+export function dossierFileName(d: Dossier, ext: "md" | "json"): string {
+  const date = d.generatedAt.slice(0, 10);
+  const ver = (d.version.match(/[0-9][0-9A-Za-z.\-]*/) ?? ["surum"])[0];
+  return `uyum-dosyasi-${ver}-${date}.${ext}`;
+}

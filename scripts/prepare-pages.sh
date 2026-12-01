@@ -14,7 +14,9 @@ set -euo pipefail
 # /tercihler KALDIRILMAZ: tercihler cihaz katmanına (localStorage) da yazılır;
 # statik demoda sayfa, /api/profile/preferences'ı StaticApiShim üzerinden
 # karşılayan istemci sürümüyle açılır (sunucu sürümü giriş kapısında durur).
-rm -rf src/app/api src/app/yonetim src/app/giris src/proxy.ts src/app/paylas src/app/ayna
+# /sifre-sifirla jetonu `?token=` ile alır (force-dynamic) — statik dışa aktarımda
+# derlenemez; giriş sayfası da statik demoda olmadığı için bağlantısı da yoktur.
+rm -rf src/app/api src/app/yonetim src/app/giris src/proxy.ts src/app/paylas src/app/ayna src/app/sifre-sifirla
 # API entegrasyon testleri silinen sunucu uçlarını içe aktarabilir. Statik
 # kopyanın TypeScript denetiminden testleri çıkar; gerçek CI testleri korunur.
 node -e 'const fs = require("fs"); const p = JSON.parse(fs.readFileSync("tsconfig.json", "utf8")); p.exclude = [...new Set([...(p.exclude || []), "tests"])]; fs.writeFileSync("tsconfig.json", JSON.stringify(p, null, 2) + "\n");'

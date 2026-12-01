@@ -60,7 +60,7 @@ async function main() {
     await modal.waitFor();
     assert.equal(await modal.locator("#report-paper img").count(), 0, "aday kutusu olmayan ölçüm karesi yazdırılmamalı");
     assert.doesNotMatch(await modal.innerText(), /KARE\/KESİT BAZLI GÖRÜNTÜ ÖLÇÜMLERİ|Kesit 1: ortalama/);
-    await modal.getByRole("button", { name: "✕" }).first().click();
+    await modal.getByRole("button", { name: /Rapor penceresini kapat/ }).first().click();
     await modal.waitFor({ state: "detached" });
     console.log("PASS CR tek kare: görüntü ölçümü panelde mevcut, rapor metnine/yazdırmaya eklenmiyor.");
 

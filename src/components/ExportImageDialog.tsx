@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/csrfClient";
+import { useFocusTrap } from "@/lib/useFocusTrap";
 
 export interface ImageExport {
   dataUrl: string;
@@ -11,6 +12,9 @@ export interface ImageExport {
 
 /** Önizleme, indirme engellense bile görünür kalır; indirme doğrudan kullanıcı tıklamasındadır. */
 export default function ExportImageDialog({ image, onClose }: { image: ImageExport; onClose: () => void }) {
+  const dialogRef = useRef<HTMLElement>(null);
+  useFocusTrap(dialogRef);
+
   const [url, setUrl] = useState("");
   const [requested, setRequested] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -31,7 +35,7 @@ export default function ExportImageDialog({ image, onClose }: { image: ImageExpo
 
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <section role="dialog" aria-modal="true" aria-labelledby="png-export-title" className="flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-[var(--t36)] bg-[var(--t06)] shadow-2xl">
+      <section ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="png-export-title" className="flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-[var(--t36)] bg-[var(--t06)] shadow-2xl">
         <header className="flex items-center justify-between border-b border-[var(--t30)] p-4">
           <div><h2 id="png-export-title" className="text-sm font-bold text-[var(--ac-cyan200)]">PNG görüntü önizlemesi</h2><p className="mt-1 text-xs text-[var(--sl400)]">{image.sliceLabel} · {image.filename}</p></div>
           <button ref={closeRef} type="button" aria-label="PNG önizlemesini kapat" onClick={onClose} className="rounded p-2 text-[var(--sl300)] hover:bg-white/10">✕</button>

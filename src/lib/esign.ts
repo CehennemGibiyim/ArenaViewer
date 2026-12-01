@@ -96,3 +96,29 @@ export function parseSignatureDetails(details: string): (SignatureRecord & { qua
     return null;
   }
 }
+
+/** Makbuz doğrulama durumu (istemciye taşınan görünüm; sunucu tipi `esignReceipt.ts`). */
+export type ReceiptStatusView = "dogrulandi" | "iptal" | "dogrulanmadi" | "dogrulanamadi";
+
+export interface SignatureVerificationView {
+  status: ReceiptStatusView;
+  reasons: string[];
+  warnings: string[];
+  alg: string;
+  /** Kısa parmak izi (AB12 CD34 …). */
+  keyFingerprint: string;
+  signerSubject: string;
+  digestMatches: boolean;
+  evidenceHash: string;
+  checkedAt: string;
+  /** `kayit`: imza anında yapılan doğrulama · `yeniden`: sonradan yeniden doğrulama. */
+  source: "kayit" | "yeniden";
+}
+
+/** Liste ucunun döndürdüğü kayıt: nitelik iddiası doğrulama sonucuna bağlıdır. */
+export interface SignatureRecordView extends SignatureRecord {
+  qualified: boolean;
+  verification?: SignatureVerificationView;
+  /** Delil var ama doğrulanamadı/anahtar yok — arayüzde uyarı olarak gösterilir. */
+  evidencePresent?: boolean;
+}

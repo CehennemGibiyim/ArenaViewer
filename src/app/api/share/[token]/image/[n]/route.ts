@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { audit } from "@/lib/server/audit";
-import { readShareImages } from "@/lib/server/shareRepo";
+import { readShareImages, shareGate } from "@/lib/server/shareRepo";
+import { shareAccessCookieName } from "@/lib/shareAccess";
 import { packageFrame } from "@/lib/shareImage";
 
 export const dynamic = "force-dynamic";
@@ -15,9 +16,15 @@ export const dynamic = "force-dynamic";
  *    (base64 metni tarayıcıda HTML olarak yorumlanamaz).
  *  - Önbellek kapalı (`no-store`) — iptal edilen bağlantı tarayıcı önbelleğinden okunamaz.
  */
-export async function GET(_req: NextRequest, { params }: { params: Promise<{ token: string; n: string }> }) {
+export async function GET(req: NextRequest, { params }: { params: Promise<{ token: string; n: string }> }) {
   const { token, n } = await params;
   if (!/^[0-9a-f]{48}$/.test(token)) return NextResponse.json({ error: "Geçersiz bağlantı" }, { status: 400 });
+
+  // Kodlu bağlantıda kareler çerez olmadan sunulmaz (f-share).
+  const gate = await shareGate(token, req.cookies.get(shareAccessCookieName(token))?.value);
+  if (!gate.ok) {
+    return NextResponse.json({ error: gate.error, needsCode: gate.needsCode ?? false }, { status: gate.status });
+  }
 
   const pkg = await readShareImages(token);
   if (!pkg) {

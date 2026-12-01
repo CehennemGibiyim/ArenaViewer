@@ -9,8 +9,12 @@
  * Klinik karar aracı değildir; her satır “hekim onayına tabidir” notu taşır.
  */
 import { useMemo, useState } from "react";
-import { ASPECTS_LABELS, ASPECTS_REGIONS, aspectsScore } from "@/lib/stroke";
-import { ctpSvdSummary, ctpSvdText, parseCtpCurves } from "@/lib/ctp";
+import {
+  ASPECTS_LABELS, ASPECTS_REGIONS, ASPECTS_TERRITORY, ASPECTS_TERRITORY_LABELS,
+  aspectsAssessment, aspectsScore,
+} from "@/lib/stroke";
+import { ctpSvdSummary, ctpSvdText, parseCtpCurves, parseCtpRegions } from "@/lib/ctp";
+import { apiFetch } from "@/lib/csrfClient";
 import { cxrProjection, cxrQuality, cxrQualityLine, type CxrProjection } from "@/lib/cxr";
 import {
   acrDensity, agatston, biRads, boneDensity, cxrCardiothoracicRatio, lungRads, piRadsV2,
@@ -65,11 +69,17 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
   const [piDce, setPiDce] = useState(false);
   // Yoğunluk
   const [dens, setDens] = useState<"a" | "b" | "c" | "d">("b");
-  // ASPECTS: anormal işaretli bölgeler
+  // ASPECTS: anormal işaretli bölgeler + "tüm bölgeler değerlendirildi" onayı.
+  // Onay kaldırılırsa skor kesinleşmiş sayılmaz (eksik bölge normal sayılmaz).
   const [aspectsSet, setAspectsSet] = useState<string[]>([]);
-  // CTP eğrileri (yapıştırılan; cSVD dekonvolüsyonu)
+  const [aspectsComplete, setAspectsComplete] = useState(true);
+  const [aspectsMsg, setAspectsMsg] = useState("");
+  // CTP eğrileri (yapıştırılan; cSVD dekonvolüsyonu) + voksel geometrisi
   const [ctpText, setCtpText] = useState("");
   const [ctpMsg, setCtpMsg] = useState("");
+  const [ctpSx, setCtpSx] = useState("");
+  const [ctpSy, setCtpSy] = useState("");
+  const [ctpTz, setCtpTz] = useState("");
   // Agatston: damar bazlı (peck HU, alan mm²)
   const [ca, setCa] = useState<Record<string, { hu: string; area: string }>>({
     LM: { hu: "", area: "" }, LAD: { hu: "", area: "" }, LCx: { hu: "", area: "" }, RCA: { hu: "", area: "" },
@@ -113,7 +123,12 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
         dce: piDce,
       });
     }
-    if (system === "aspects") return aspectsToScore(aspectsScore(aspectsSet));
+    if (system === "aspects") {
+      // Tam değerlendirme varsa eski (tam) skor; yoksa kesinleşmemiş skor metni.
+      if (aspectsComplete) return aspectsToScore(aspectsScore(aspectsSet));
+      const a = aspectsAssessment(aspectsSet, []);
+      return aspectsToScore({ score: a.assessedScore, abnormal: a.abnormal, normal: a.normal, note: a.note });
+    }
     if (system === "agatston") {
       const num = (v: string) => Number(v.replace(",", "."));
       return agatston(CALCIUM_VESSELS.map((v) => ({
@@ -135,7 +150,7 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
       );
     }
     return acrDensity(dens);
-  }, [system, lrSolid, lrPartSolid, lrNonsolid, lrCalc, lrSusp, tiComp, tiEcho, tiShape, tiMargin, tiFoci, biCat, piZone, piT2, piDwi, piDce, dens, ca, boneHu, cxrCardiac, cxrThoracic, aspectsSet]);
+  }, [system, lrSolid, lrPartSolid, lrNonsolid, lrCalc, lrSusp, tiComp, tiEcho, tiShape, tiMargin, tiFoci, biCat, piZone, piT2, piDwi, piDce, dens, ca, boneHu, cxrCardiac, cxrThoracic, aspectsSet, aspectsComplete]);
 
   const qc = useMemo(() => {
     const ribs = cxrRibs.trim() ? Number(cxrRibs) : null;
@@ -277,7 +292,49 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
                 );
               })}
             </div>
-            <p className="mt-1 text-[10px] text-[var(--sl500)]">İşaretsiz bölgeler normal sayılır; skor 10 eksi anormal bölge sayısıdır.</p>
+            <label className="mt-1 flex items-center gap-2 text-[11px] text-[var(--sl400)]">
+              <input type="checkbox" checked={aspectsComplete} onChange={(e) => setAspectsComplete(e.target.checked)} />
+              On bölgenin tamamını değerlendirdim (işaretsiz bölgeler normal kabul edilir)
+            </label>
+            {!aspectsComplete && (
+              <p className="mt-1 rounded border border-amber-400/40 bg-amber-400/10 px-2 py-1 text-[10.5px] text-[var(--ac-amber200)]">
+                Skor <b>kesinleşmedi</b>: değerlendirilmemiş bölge normal sayılmaz. Tamamlamadan ASPECTS raporlanmamalıdır.
+              </p>
+            )}
+            {aspectsMsg && <p className="mt-1 whitespace-pre-wrap rounded bg-[var(--t10)] p-2 text-[10px] text-[var(--sl300)]">{aspectsMsg}</p>}
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className="cursor-pointer rounded border border-cyan-400/40 px-2 py-0.5 text-[11px] font-bold text-[var(--ac-cyan200)] hover:bg-cyan-400/10"
+                onClick={() => {
+                  const assessed = aspectsComplete ? ASPECTS_REGIONS : [];
+                  const a = aspectsAssessment(aspectsSet, assessed);
+                  setAspectsMsg(a.text);
+                  onApply(a.text);
+                }}
+              >🧠 ASPECTS metnini ekle</button>
+              <button
+                type="button"
+                className="cursor-pointer rounded border border-emerald-400/40 px-2 py-0.5 text-[11px] font-bold text-[var(--ac-emerald300)] hover:bg-emerald-400/10"
+                onClick={async () => {
+                  setAspectsMsg("Sunucuya gönderiliyor…");
+                  try {
+                    const r = await apiFetch("/api/stroke/aspects", {
+                      method: "POST", headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ abnormal: aspectsSet, assessed: aspectsComplete ? ASPECTS_REGIONS : [] }),
+                    });
+                    const d = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string; assessment?: { text: string; score: number | null } };
+                    if (!r.ok || !d.ok || !d.assessment) { setAspectsMsg(d.error ?? `Sunucu hatası (${r.status})`); return; }
+                    setAspectsMsg(`${d.assessment.text}\n— Denetim zincirine yazıldı (stroke.aspects).`);
+                  } catch { setAspectsMsg("Ağ hatası — değerlendirme kaydedilemedi."); }
+                }}
+              >🗂 Denetime yaz</button>
+              <span className="text-[10px] text-[var(--sl500)]">
+                {(Object.keys(ASPECTS_TERRITORY_LABELS) as (keyof typeof ASPECTS_TERRITORY_LABELS)[])
+                  .map((k) => `${ASPECTS_TERRITORY_LABELS[k]}: ${ASPECTS_REGIONS.filter((r) => ASPECTS_TERRITORY[r] === k && aspectsSet.includes(r)).length}/${ASPECTS_REGIONS.filter((r) => ASPECTS_TERRITORY[r] === k).length}`)
+                  .join(" · ")}
+              </span>
+            </div>
           </div>
         )}
 
@@ -289,9 +346,16 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
               value={ctpText}
               onChange={(e) => setCtpText(e.target.value)}
               rows={3}
-              placeholder={"satır başına bir bölge:  ad | t1,t2,… | HU1,HU2,…\nAIF | 0,1,2,3 | 40,120,300,180"}
+              placeholder={"satır başına bir bölge:  ad | t1,t2,… | HU1,HU2,… | [voksel]\nAIF | 0,1,2,3 | 40,120,300,180\nCore | 0,1,2,3 | 20,45,60,50 | 1200"}
               className="mt-1 w-full rounded border border-[var(--t34)] bg-[var(--t17)] px-2 py-1 font-mono text-[11px] text-[var(--sl200)]"
             />
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-[10.5px] text-[var(--sl400)]">
+              <span>Voksel boyutu (mm, isteğe bağlı):</span>
+              <input aria-label="Piksel aralığı X (mm)" inputMode="decimal" value={ctpSx} onChange={(e) => setCtpSx(e.target.value)} placeholder="x" className="w-12 rounded border border-[var(--t34)] bg-[var(--t17)] px-1 py-0.5 text-[var(--sl200)]" />
+              <input aria-label="Piksel aralığı Y (mm)" inputMode="decimal" value={ctpSy} onChange={(e) => setCtpSy(e.target.value)} placeholder="y" className="w-12 rounded border border-[var(--t34)] bg-[var(--t17)] px-1 py-0.5 text-[var(--sl200)]" />
+              <input aria-label="Kesit kalınlığı (mm)" inputMode="decimal" value={ctpTz} onChange={(e) => setCtpTz(e.target.value)} placeholder="kesit" className="w-16 rounded border border-[var(--t34)] bg-[var(--t17)] px-1 py-0.5 text-[var(--sl200)]" />
+              <span className="text-[10px] text-[var(--sl500)]">Boş bırakılırsa hacim mL hesaplanmaz.</span>
+            </div>
             <div className="mt-1 flex items-center gap-2">
               <button
                 type="button"
@@ -308,6 +372,32 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
                   }
                 }}
               >🧠 CTP çöz (core/penumbra)</button>
+              <button
+                type="button"
+                className="cursor-pointer rounded border border-emerald-400/40 px-2 py-0.5 text-[11px] font-bold text-[var(--ac-emerald300)] hover:bg-emerald-400/10"
+                onClick={async () => {
+                  const regions = parseCtpRegions(ctpText);
+                  if (regions.length < 2) { setCtpMsg("En az iki geçerli bölge gerekir (ad | zaman | HU | voksel)."); return; }
+                  const num = (v: string) => { const n = Number(v.replace(",", ".")); return Number.isFinite(n) && n > 0 ? n : null; };
+                  const sx = num(ctpSx); const sy = num(ctpSy); const tz = num(ctpTz);
+                  setCtpMsg("Sunucuda hesaplanıyor…");
+                  try {
+                    const r = await apiFetch("/api/stroke/perfusion", {
+                      method: "POST", headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        regions: regions.map((x) => ({ label: x.label, voxels: x.voxels, curve: x.curve })),
+                        ...(sx && sy ? { pixelSpacingMm: [sx, sy] } : {}),
+                        ...(tz ? { sliceThicknessMm: tz } : {}),
+                      }),
+                    });
+                    const d = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string; text?: string; aif?: { label: string } };
+                    if (!r.ok || !d.ok || !d.text) { setCtpMsg(d.error ?? `Sunucu hatası (${r.status})`); return; }
+                    const text = `${d.text}\nAIF: ${d.aif?.label ?? "-"} · sunucu hesabı, denetim zincirine yazıldı (stroke.perfusion).`;
+                    setCtpMsg(text);
+                    onApply(text);
+                  } catch { setCtpMsg("Ağ hatası — sunucu hesabı yapılamadı."); }
+                }}
+              >🗂 Sunucuda hesapla + denetime yaz</button>
               <span className="text-[10px] text-[var(--sl500)]">Rölatif CBF/CBV/MTT/Tmax; dekonvolüsyon. Klinik karar aracı değildir.</span>
             </div>
             {ctpMsg && <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded bg-[var(--t10)] p-2 text-[10px] text-[var(--sl300)]">{ctpMsg}</pre>}

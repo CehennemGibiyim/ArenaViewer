@@ -1,7 +1,10 @@
 "use client";
 
+import { useRef } from "react";
+
 import type { GspsImportResult } from "@/lib/gspsImport";
 import { useEscapeKey } from "@/lib/useEscapeKey";
+import { useFocusTrap } from "@/lib/useFocusTrap";
 
 export interface GspsImportOutcome extends GspsImportResult {
   label: string;
@@ -16,11 +19,14 @@ export interface GspsImportOutcome extends GspsImportResult {
  * Sessiz başarı yok: kaç ölçüm alındı, kaçı atlandı ve **neden** atlandı yazılır.
  */
 export default function GspsImportDialog({ outcome, onClose }: { outcome: GspsImportOutcome; onClose: () => void }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef);
+
   useEscapeKey(onClose);
   const { label, added, duplicates, graphics, skipped, texts, notes } = outcome;
   const failed = added === 0;
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-label="PR ölçüm içe aktarma sonucu">
+    <div ref={dialogRef} tabIndex={-1} className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-label="PR ölçüm içe aktarma sonucu">
       <div className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-xl border border-[var(--t30)] bg-[var(--t02)] p-5 shadow-2xl">
         <h2 className="text-sm font-bold text-[var(--sl100)]">
           {failed ? "PR ölçümü alınamadı" : `${added} GSPS ölçümü çalışmaya alındı`}

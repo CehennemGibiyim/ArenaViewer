@@ -85,6 +85,8 @@ export default function SharedImageView({ payload, token }: { payload: SharedIma
                 type="button"
                 onClick={() => setActive((i) => Math.max(0, i - 1))}
                 disabled={active === 0}
+                aria-label={`${t("share.frame")} ${Math.max(1, active)}`}
+                title={`${t("share.frame")} ${Math.max(1, active)}`}
                 className="cursor-pointer rounded border border-[var(--sl500)]/50 px-2.5 py-1 text-xs font-bold text-[var(--sl200)] disabled:cursor-not-allowed disabled:opacity-40"
               >
                 ←
@@ -96,6 +98,8 @@ export default function SharedImageView({ payload, token }: { payload: SharedIma
                 type="button"
                 onClick={() => setActive((i) => Math.min(payload.frames.length - 1, i + 1))}
                 disabled={active === payload.frames.length - 1}
+                aria-label={`${t("share.frame")} ${Math.min(payload.frames.length, active + 2)}`}
+                title={`${t("share.frame")} ${Math.min(payload.frames.length, active + 2)}`}
                 className="cursor-pointer rounded border border-[var(--sl500)]/50 px-2.5 py-1 text-xs font-bold text-[var(--sl200)] disabled:cursor-not-allowed disabled:opacity-40"
               >
                 →

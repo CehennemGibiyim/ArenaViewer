@@ -315,6 +315,39 @@ export function parseCtpCurves(text: string): Curve[] {
   return out;
 }
 
+export interface CtpRegion {
+  label: string;
+  curve: Curve;
+  /** Bölgenin voksel sayısı (hacim için; verilmezse 0). */
+  voxels: number;
+}
+
+/**
+ * `parseCtpCurves`un etiketli/voksel sayılı sürümü:
+ *   `ad | t1,t2,… | v1,v2,… | [voksel sayısı]`
+ * Voksel sayısı verilmezse 0 (hacim hesaplanmaz). Etiket 40 karaktere kırpılır.
+ */
+export function parseCtpRegions(text: string): CtpRegion[] {
+  const out: CtpRegion[] = [];
+  for (const raw of (text ?? "").split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    const parts = line.split("|").map((p) => p.trim());
+    if (parts.length < 3) continue;
+    const label = (parts[0] || `#${out.length + 1}`).slice(0, 40);
+    const tn = parts[1].split(/[\s;,]+/).filter(Boolean).map(Number);
+    const vn = parts[2].split(/[\s;,]+/).filter(Boolean).map(Number);
+    if (tn.length < 3 || tn.length !== vn.length || tn.some((x) => !Number.isFinite(x)) || vn.some((x) => !Number.isFinite(x))) continue;
+    // Zaman ekseni artan olmalı; aksi hâlde satır atlanır.
+    let increasing = true;
+    for (let i = 1; i < tn.length; i++) if (tn[i] <= tn[i - 1]) { increasing = false; break; }
+    if (!increasing) continue;
+    const rawVox = parts[3] ? Number(parts[3].replace(/[^0-9]/g, "")) : 0;
+    out.push({ label, curve: { t: tn, v: vn }, voxels: Number.isFinite(rawVox) ? Math.max(0, Math.round(rawVox)) : 0 });
+  }
+  return out;
+}
+
 /** Paneli/raporu besleyen kısa metin. */
 export function ctpSvdText(s: CtpSvdSummary): string {
   const fmt = (v: number, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : "-");

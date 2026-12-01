@@ -9,7 +9,7 @@
  * **Yırtık tanısı konmaz.** Tıbbi cihaz değildir; radyoloji uzmanı onayı olmadan
  * klinik olarak kullanılamaz.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import type { SeriesData } from "@/lib/types";
 import { useEscapeKey } from "@/lib/useEscapeKey";
 import { buildRtStruct, buildSegDocument, sliceSopMap } from "@/lib/dicomSeg";
@@ -26,6 +26,7 @@ import {
   type KneeVolumeStat,
 } from "@/lib/kneeSeg";
 import type { SegMask } from "@/lib/segmentation";
+import { useFocusTrap } from "@/lib/useFocusTrap";
 
 interface Props {
   series: SeriesData;
@@ -46,6 +47,9 @@ function download(blob: Blob, name: string) {
 }
 
 export default function KneeSegPanel({ series, onClose, onAddToFindings, toast }: Props) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef);
+
   const [busy, setBusy] = useState(true);
   const [err, setErr] = useState("");
   const [stats, setStats] = useState<KneeVolumeStat[] | null>(null);
@@ -136,7 +140,7 @@ export default function KneeSegPanel({ series, onClose, onAddToFindings, toast }
   const totalMl = stats?.reduce((a, s) => a + s.ml, 0) ?? 0;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" data-testid="knee-seg-panel" role="dialog" aria-modal="true" aria-label="Diz MR segmentasyonu">
+    <div ref={dialogRef} tabIndex={-1} className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" data-testid="knee-seg-panel" role="dialog" aria-modal="true" aria-label="Diz MR segmentasyonu">
       <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-amber-400/40 bg-[var(--t05)] text-xs text-[var(--sl200)] shadow-2xl">
         <div className="flex items-center justify-between border-b border-[var(--t25)] px-4 py-2">
           <div>

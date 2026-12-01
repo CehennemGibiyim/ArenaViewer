@@ -6,6 +6,8 @@ import { accessEnabled } from "@/lib/server/access";
 import { authRequired } from "@/lib/server/auth";
 import { hasAnyActiveUser } from "@/lib/server/accounts";
 import { ldapConfig } from "@/lib/server/ldap";
+import { ssoStatus } from "@/lib/server/oidcSso";
+import { providerStatus } from "@/lib/integrationAdapters";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "ATIKVIEWER — Giriş" };
@@ -37,7 +39,16 @@ export default async function GirisPage() {
           {needsSetup ? (
             <SetupForm accessEnabled={accessEnabled()} />
           ) : (
-            <LoginForm mode={{ accessEnabled: accessEnabled(), authRequired: authRequired(), ldapEnabled: !!ldapConfig() }} />
+            <LoginForm
+              mode={{
+                accessEnabled: accessEnabled(),
+                authRequired: authRequired(),
+                ldapEnabled: !!ldapConfig(),
+                // SSO yalnız gerçek sağlayıcı tanımlıysa kullanılabilir; yarım
+                // yapılandırma giriş ekranında açıkça uyarı olarak gösterilir.
+                sso: { ...ssoStatus(), misconfigured: providerStatus("identity").mode === "disabled" },
+              }}
+            />
           )}
         </Suspense>
         {/* Giriş yapmadan da ulaşılabilen yardım: kilitli ekranda "nasıl girerim"
@@ -51,6 +62,11 @@ export default async function GirisPage() {
           </Link>
           <Link href="/paketler" className="rounded border border-[var(--sl500)]/40 px-2 py-1 font-bold text-[var(--sl200)] hover:bg-[var(--sl500)]/10">
             📦 Kurulum
+          </Link>
+          {/* Parola sıfırlama: e-posta alanı olmadığı için kendiliğinden gönderim yok;
+              bağlantıyı yönetici üretir. Sayfa bunu açıkça yazar. */}
+          <Link href="/sifre-sifirla" className="rounded border border-[var(--sl500)]/40 px-2 py-1 font-bold text-[var(--sl200)] hover:bg-[var(--sl500)]/10">
+            🔑 Parola sıfırlama
           </Link>
         </div>
       </div>

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { audit } from "@/lib/server/audit";
-import { openImageShare, openShare } from "@/lib/server/shareRepo";
+import { openImageShare, openShare, shareGate } from "@/lib/server/shareRepo";
+import { shareAccessCookieName } from "@/lib/shareAccess";
 
 export const dynamic = "force-dynamic";
 
@@ -10,6 +11,10 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ token: string }> }) {
   const token = (await params).token;
+  const gate = await shareGate(token, req.cookies.get(shareAccessCookieName(token))?.value);
+  if (!gate.ok) {
+    return NextResponse.json({ error: gate.error, needsCode: gate.needsCode ?? false }, { status: gate.status });
+  }
   // Görüntü paylaşımları ayrı depo/erişim yolundan gelir (anonim JPEG paketi).
   const image = await openImageShare(token);
   if (image.ok) {

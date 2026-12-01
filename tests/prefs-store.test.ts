@@ -117,6 +117,7 @@ ok(doc.documentElement.getAttribute("data-theme") === null, "varsayılan temada 
 // ── 5. Statik demo sözleşmesi ──
 const prep = read("scripts/prepare-pages.sh");
 ok(!/rm -rf[^\n]*src\/app\/tercihler/.test(prep), "prepare-pages.sh `/tercihler` sayfasını SİLMİYOR");
+ok(/rm -rf[^\n]*src\/app\/sifre-sifirla/.test(prep), "prepare-pages.sh force-dynamic parola sıfırlama sayfasını çıkarır (statik export)");
 ok(/cat > src\/app\/tercihler\/page\.tsx/.test(prep), "statik derlemede /tercihler için demo sayfası yazılıyor");
 ok(/StaticApiShim/.test(prep.slice(prep.indexOf("src/app/tercihler/page.tsx"))), "demo sayfası prefs shim'ini yükler");
 const shim = read("src/components/StaticApiShim.tsx");

@@ -20,6 +20,7 @@ import { loadCodeTable, CODE_MAP_KEY } from "@/lib/codeTableClient";
 import { writePreference } from "@/lib/browserPreferences";
 import ShareImageDialog from "@/components/ShareImageDialog";
 import { useI18n } from "@/lib/i18n";
+import { useFocusTrap } from "@/lib/useFocusTrap";
 
 interface QueueItem {
   id: number;
@@ -58,6 +59,9 @@ function download(blob: Blob, name: string) {
 
 /** Dışa aktarma: cine video (WebM), kesit PNG ZIP, anahtar kesit DICOM KO. */
 export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0, flipH = false, flipV = false, keyImages, annotations = [], pxMm = 1, bodyPart = "", toast }: Props) {
+  const queueRef = useRef<HTMLDivElement>(null);
+  const dlgRef = useRef<HTMLDivElement>(null);
+
   const [open, setOpen] = useState(false);
   const [dlg, setDlg] = useState<"video" | "zip" | null>(null);
   const [from, setFrom] = useState(1);
@@ -69,6 +73,9 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
   const [stowDlg, setStowDlg] = useState(false);
   const [queueCount, setQueueCount] = useState<number | null>(null);
   const [queueOpen, setQueueOpen] = useState(false);
+  // Odak tuzağı: yalnız açık olan katman (i-a11y).
+  useFocusTrap(queueRef, queueOpen);
+  useFocusTrap(dlgRef, dlg !== null);
   const [queueItems, setQueueItems] = useState<QueueItem[]>([]);
   const [queueBusy, setQueueBusy] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -411,7 +418,7 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
         <ShareImageDialog series={series} wl={wl} ww={ww} invert={invert} slice={slice} toast={toast} onClose={() => setShareOpen(false)} />
       )}
       {dlg && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
+        <div ref={dlgRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={dlg === "video" ? "Cine video dışa aktarma" : "Kesitleri PNG olarak dışa aktarma"} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
           <div className="w-80 rounded-xl border border-[var(--t39)] bg-[var(--t05)] p-4 text-xs text-[var(--sl200)] shadow-2xl">
             <div className="mb-3 text-sm font-bold text-[var(--ac-cyan300)]">{dlg === "video" ? "Cine video (WebM)" : "Kesitler → PNG (ZIP)"}</div>
             <div className="space-y-2">
@@ -433,7 +440,7 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
       )}
       {queueOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={() => setQueueOpen(false)}>
-          <div role="dialog" aria-modal="true" aria-label="PACS gönderim kuyruğu" className="max-h-[80vh] w-[34rem] overflow-auto rounded-xl border border-[var(--t39)] bg-[var(--t05)] p-4 text-xs text-[var(--sl200)] shadow-2xl" onClick={(e) => e.stopPropagation()}>
+          <div ref={queueRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="PACS gönderim kuyruğu" className="max-h-[80vh] w-[34rem] overflow-auto rounded-xl border border-[var(--t39)] bg-[var(--t05)] p-4 text-xs text-[var(--sl200)] shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="mb-2 flex items-center justify-between">
               <div className="text-sm font-bold text-[var(--ac-cyan300)]">⏳ PACS gönderim kuyruğu</div>
               <button onClick={() => setQueueOpen(false)} aria-label="Kapat" className="cursor-pointer rounded border border-[var(--t39)] px-2 py-0.5">✕</button>

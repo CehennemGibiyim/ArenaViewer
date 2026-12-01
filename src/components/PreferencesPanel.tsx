@@ -32,6 +32,10 @@ export default function PreferencesPanel() {
   const [source, setSource] = useState<PrefSource>("varsayılan");
   const [shortcuts, setShortcuts] = useState<Record<ShortcutAction, string[]>>(DEFAULT_SHORTCUTS);
   const [scMsg, setScMsg] = useState("");
+  // Kendi parolasını değiştirme (w-auth). Dizin hesabında sunucu 409 döner.
+  const [pw, setPw] = useState({ cur: "", next: "", again: "" });
+  const [pwMsg, setPwMsg] = useState("");
+  const [pwBusy, setPwBusy] = useState(false);
 
   const setKeys = (action: ShortcutAction, text: string) =>
     setShortcuts((s) => ({ ...s, [action]: parseKeyList(text) }));
@@ -41,6 +45,27 @@ export default function PreferencesPanel() {
   };
   const resetSc = () => { setShortcuts(resetShortcuts()); setScMsg("Varsayılan kısayollara dönüldü."); };
   const conflicts = shortcutConflicts(shortcuts);
+
+  const changePassword = async () => {
+    setPwMsg("");
+    if (pw.next !== pw.again) { setPwMsg("Yeni parolalar eşleşmiyor."); return; }
+    setPwBusy(true);
+    try {
+      const r = await apiFetch("/api/profile/password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ currentPassword: pw.cur, newPassword: pw.next }),
+      });
+      const d = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string; revokedSessions?: number };
+      if (!r.ok || !d.ok) throw new Error(d.error ?? `Sunucu hatası (${r.status})`);
+      setPw({ cur: "", next: "", again: "" });
+      setPwMsg(`Parola değiştirildi. Bu oturum dışındaki ${d.revokedSessions ?? 0} oturum kapatıldı.`);
+    } catch (e) {
+      setPwMsg(e instanceof Error ? e.message : "Parola değiştirilemedi");
+    } finally {
+      setPwBusy(false);
+    }
+  };
 
   // Sunucu + cihaz katmanını birlikte okur. Sunucu yoksa (statik demo, oturum
   // düşmüş, çevrimdışı) cihaz kopyası kullanılır; ikisi de yoksa varsayılan —
@@ -240,6 +265,36 @@ export default function PreferencesPanel() {
           <button onClick={saveSc} className="cursor-pointer rounded bg-cyan-500 px-3 py-1.5 text-xs font-bold text-[var(--sl950)] hover:bg-cyan-400">Kısayolları kaydet</button>
           <button onClick={resetSc} className="cursor-pointer rounded border border-rose-400/40 px-3 py-1.5 text-xs font-bold text-[var(--ac-rose200)] hover:bg-rose-400/10">Varsayılana döndür</button>
           {scMsg && <span className="text-xs text-[var(--sl400)]">{scMsg}</span>}
+        </div>
+      </div>
+
+      <div className="mt-4 rounded-xl border border-[var(--t30)] bg-[var(--t08)] p-4">
+        <h2 className="text-sm font-black text-[var(--sl100)]">Parola değiştir</h2>
+        <p className="text-[11px] text-[var(--sl400)]">
+          Mevcut parolanızı doğrulayarak kendi parolanızı değiştirebilirsiniz. En az 12 karakter ve üç karakter sınıfı;
+          kullanıcı adınızı içeremez. Değişiklikten sonra <b>diğer açık oturumlar kapatılır</b>.
+          Parolanızı unuttuysanız yöneticinizden tek kullanımlık sıfırlama bağlantısı isteyin.
+        </p>
+        <div className="mt-2 grid gap-2 sm:grid-cols-3">
+          <label className="block text-[11px] font-semibold text-[var(--sl400)]">Mevcut parola
+            <input type="password" autoComplete="current-password" value={pw.cur} onChange={(e) => setPw({ ...pw, cur: e.target.value })}
+              className="mt-1 w-full rounded border border-[var(--t34)] bg-[var(--t17)] px-2 py-1 text-xs text-[var(--sl200)]" />
+          </label>
+          <label className="block text-[11px] font-semibold text-[var(--sl400)]">Yeni parola
+            <input type="password" autoComplete="new-password" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })}
+              className="mt-1 w-full rounded border border-[var(--t34)] bg-[var(--t17)] px-2 py-1 text-xs text-[var(--sl200)]" />
+          </label>
+          <label className="block text-[11px] font-semibold text-[var(--sl400)]">Yeni parola (tekrar)
+            <input type="password" autoComplete="new-password" value={pw.again} onChange={(e) => setPw({ ...pw, again: e.target.value })}
+              className="mt-1 w-full rounded border border-[var(--t34)] bg-[var(--t17)] px-2 py-1 text-xs text-[var(--sl200)]" />
+          </label>
+        </div>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <button onClick={() => void changePassword()} disabled={pwBusy || !pw.cur || !pw.next || !pw.again}
+            className="cursor-pointer rounded bg-cyan-500 px-3 py-1.5 text-xs font-bold text-[var(--sl950)] hover:bg-cyan-400 disabled:opacity-40">
+            {pwBusy ? "Kaydediliyor…" : "Parolayı değiştir"}
+          </button>
+          {pwMsg && <span role="status" className="text-xs text-[var(--sl300)]">{pwMsg}</span>}
         </div>
       </div>
 

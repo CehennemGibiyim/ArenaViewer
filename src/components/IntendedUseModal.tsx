@@ -1,5 +1,7 @@
 "use client";
 
+import { useRef } from "react";
+
 /**
  * "Hakkında & amaçlanan kullanım" paneli (t-disclaimer).
  *
@@ -10,6 +12,7 @@
 import Link from "next/link";
 import { INTENDED_USE, intendedUseText, SHORT_DISCLAIMER, versionLine } from "@/lib/intendedUse";
 import { useEscapeKey } from "@/lib/useEscapeKey";
+import { useFocusTrap } from "@/lib/useFocusTrap";
 
 /** Başlık + madde listesi (bileşen dışında tanımlı: render sırasında oluşturulmaz). */
 function Section({ title, items, tone }: { title: string; items: string[]; tone: string }) {
@@ -24,13 +27,16 @@ function Section({ title, items, tone }: { title: string; items: string[]; tone:
 }
 
 export default function IntendedUseModal({ onClose }: { onClose: () => void }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef);
+
   useEscapeKey(onClose);
   const copy = () => {
     void navigator.clipboard?.writeText(intendedUseText()).catch(() => { /* pano kapalı */ });
   };
 
   return (
-    <div
+    <div ref={dialogRef} tabIndex={-1}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
       data-testid="intended-use"
       role="dialog"

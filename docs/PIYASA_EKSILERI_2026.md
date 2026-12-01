@@ -43,6 +43,31 @@ entegrasyon testi bu durumları ve oturum çerezini denetler. Bu değişiklik he
 kilitleme, oturum iptali veya kurumsal kimlik entegrasyonunu sağlamaz; P0 madde
 kısmi kalır ve demo modu gerçek kullanıcı kimliği doğrulamaz.
 
+**Kendi kendine parola sıfırlama eklendi (e-posta + SMTP):** kullanıcı e-postası
+şifreli (`email_cipher`) + pepper'lı hash ile saklanır; talep ucu numaralandırma
+korumalıdır (hesap yok/adres yok/pasif hesap aynı yanıt), SMTP tanımlı değilse
+"gönderildi" denmez (503). SMTP istemcisi bağımlılıksız yazıldı (EHLO/STARTTLS/
+AUTH LOGIN), başlık enjeksiyonu reddedilir; IP/kullanıcı saatlik sınırı vardır.
+Gerçek relay ve kurumsal OIDC/SAML kaydı hâlâ kurum işidir; `w-auth` kısmi kalır.
+
+### P0 — veri sahibi başvurusu ve kimlik taraması (t-privacy)
+
+KVKK m.7/m.11 başvurusunda onay, eşleşen çalışmaların **kimlik kolonlarını**
+anonimleştirir; rapor serbest metni ve DICOM pikselleri kendiliğinden temizlenmez.
+Bu boşluğu görünür kılmak için yönetici, karar öncesi çalışma satırındaki
+**🔎 Kimlik tara** düğmesiyle raporları tarar (`POST /api/privacy/erasure/scan`,
+denetim `privacy.erasure_scan`). Eşleşme Türkçe katlamalı ve kelime sınırlıdır;
+hasta no sayısal (`TR-000123` ≡ `000123` ≡ `123`, `000.123` biçimi dahil), erişim
+no noktalamasız (`ACC-2026/1` ≡ `acc20261`) karşılaştırılır. Sonuç **maskelidir**
+(`A*** B***`, `***NN`, `AC***`); bağlamdaki diğer kimlik geçişleri de kapatılır ve
+hiçbir metin **değiştirilmez/silinmez** — otomatik redaksiyon tıbbi kaydı
+bozabileceği için karar hekim/veri sorumlusunda kalır. Risk: hasta adı → `yuksek`,
+3+ rapor veya 5+ eşleşme → `orta`, 1–4 → `dusuk`, eşleşme yok → `yok` (bu bir
+garanti değildir). Kimlik alanları taramaya yetmiyorsa sonuç `tarama-yapilamadi`
++ `yuksek` olur, "temiz" denmez. Onayda tarama kendiliğinden koşar; sayıları
+denetime, maskeli özeti karar yanıtına eklenir. Kısaltma/takma ad/baş harf,
+görüntü içi yazılar, PixelData ve yedekler kapsam dışıdır; `t-privacy` kısmi kalır.
+
 ## 0. Nasıl okunur
 
 | Öncelik | Anlamı |
@@ -90,7 +115,7 @@ Notlar:
 | ID | Özellik | P | Çaba | Piyasa örneği | Bizde şu an | Fikir / nasıl yapılır |
 |---|---|---|---|---|---|---|
 | A1 | **Akciğer grafisi/filitrio AI** (pnömotoraks, effüzyon, konsolidasyon, katlak, TB) + ısı haritası | P1 | M | Lunit, Aidoc, Gleamer | **Bu sürümde var:** CTR hesabı + CXR teknik kalite modülü (`src/lib/cxr.ts`: projeksiyon, inspirasyon, rotasyon, penetrasyon → rapora teknik satır) **ve** 14 sınıflı CXR modeli (`src/lib/cxrModel.ts`: sınıf başına eşik, `Finding.source = "ai-model"`, Grad-CAM ısı örtüsü, bulgu onay akışına bağlı, gölge mod desteği). Kalan: model ağırlıklarının kurum içi doğrulanmış sürümü ve bbox düzeyinde lokalizasyon (şu an sınıf + ısı haritası).
-| A2 | **İnme paketi: ASPECTS + CTP perfüzyon** (CBF/CBV/MTT/Tmax, core/penumbra) | P1 | L | Viz.ai, Aidoc | **Bu sürümde kısmen:** ASPECTS 10 bölge skoru panelde işaretlenir; `stroke.ts` basitleştirilmiş CTP özeti (TTP/gecikme, CBF/CBV oranları, core/penumbra adayı). Dekonvolüsyon/AIF seçimi yoktur. | Kalan: model tabanlı AIF + dekonvolüsyon; injeksiyon öncesi/sonrası seri eşleme.
+| A2 | **İnme paketi: ASPECTS + CTP perfüzyon** (CBF/CBV/MTT/Tmax, core/penumbra) | P1 | L | Viz.ai, Aidoc | **Bu sürümde kısmen (4D hattı eklendi):** ASPECTS 10 bölge + `aspectsAssessment` güvenli skor (eksik bölgede skor `null`); `ctp.ts` cSVD + otomatik AIF; `perfusionSeries.ts` 4D seriden ROI eğrisi, yüksek geçiren SAD ile öteleme hareket düzeltmesi, voksel rCBF/Tmax haritaları, eşikli voksel hacmi (mL) ve mismatch; `/api/stroke/{aspects,perfusion}` denetime yazar. Sentetik fantomla doğrulandı. | Kalan: mutlak mL/100 g/dk (ρ kalibrasyonu), gecikme düzeltmeli SVD, eğitimli otomatik kontur segmentasyonu, DICOM/PACS seri okuma, klinik validasyon. |
 | A3 | **MSK/X-ışını kırık ve landmarke AI** | P2 | L | Gleamer | Yok (görüntü ölçümü var) | Öncelikle açık-kinelig/veya bölge sınıflandırma + heatmap; el/omurGAĞI/ayak Landmarke nokta önerisi. |
 | A4 | **Mamografi: BI-RADS yoğunluk + DBT (tomosentez)** | P2 | L | Lunit, iCAD | “MG modu” belgelenmiş; yoğunluk/DBT özel akışı yok (CT/MG pencereleri ve MG görüntüleme var, BI-RADS yoğunluk sınıflandırması ve DBT slab gezinmesi yok). | CC/MLO layout + DBT slab navigasyonu + BI-RADS a/b/c/d yoğunluk önerisi; PI-RADS/RadLex benzeri sözlük. |
 | A5 | **Kalsiyum skoru (Agatston) + kemik yoğunluğu** | P2 | M | Aidoc | **Bu sürümde kısmen uygulandı:** `src/lib/structuredReport.ts` içinde damar bazlı Agatston (HU ağırlıkları, ≥1 mm² alan eşiği, S0–S4 kategori) + oportünist L1–L4 trabeküler HU kategorisi; rapor panelinden hekim ölçü değerleri girer. Otomatik piksel segmentasyonu yok. | Kalan: piksel bazlı otomatik kalsiyum/segmentasyon modeli + DEXA korelasyonu. |
@@ -124,7 +149,7 @@ Notlar:
 | C2 | **Segmentasyon editörü + DICOM SEG/RTSTRUCT dışa aktarma** | P1 | M | Motor aday maskesi salt-okunur | Fırça/eşik/SAM ile düzenleme; hacim; SEG/RTSTRUCT üretimi; rapora aktarım. |
 | C3 | **RECIST tamamlayıcıları:** lenf nodu (kısa eksen), non-hedef lezyon, çalışmalar arası otomatik eşleştirme | P1 | M | **Bu sürümde eklendi:** anatomi+konom eşleştirme (`lesionTracking.ts`; sayı içeren ifadelerde birebir eşleşme), lenf nodu kısa eksen tablosu (<10 normal / 10–<15 takip / ≥15 patolojik), non-hedef lezyon durumu. | Kalan: hedef lezyon seçimi/limitleme arayüzü ve karşılaştırma raporu.
 | C4 | **Key Object / GSPS / SR / SEG / RTSTRUCT’ı PACS’a geri gönderme** | P1 | M | Dışa aktarma var; PACS’a gönderme yok | Bkz. E2. |
-| C5 | **Ölçüm geçmişi ve trend grafikleri** (çap/HU/SUV zaman serisi) | P2 | M | Nodül takibi tarayıcıda; ölçümler rapora | Ölçümleri `study_state`’e yapılandırılmış kayıt olarak yaz; sunucu tarihçesi + grafik. |
+| C5 | **Ölçüm geçmişi ve trend grafikleri** (çap/HU/SUV zaman serisi) | P2 | M | Sunucu `measurement_history` + `/api/measurements`; üç yazan arayüz (nodül takibi, Ölçüm sekmesi anotasyon köprüsü, nükleer panel SUV girişi); trend panelinde çap/HU/SUV ölçüt seçimi, Δ mm/% ve CSV. | Kalan: çokgen/elips gibi yalnız alan veren ROI'lerde eşdeğer çap politikası; otomatik lezyon eşleştirmesinin trendle birleştirilmesi. |
 
 ---
 
@@ -140,7 +165,7 @@ Notlar:
 | D6 | **Hasta dostu sonuç mektubu (çok dilli)** | P3 | S | Hasta özeti var | PDF/e-posta çıktısı; okuma düzeyi seçeneği. |
 | D7 | **Üretken AI’da hekim üslubu öğrenme + alıntı** | P2 | M | LLM taslak var; üslup yok | Hekim düzeltmelerinden stil öğrenimi (opsiyonel, gönüllü); çıktıda kesit referansları. |
 
-| D0 | **Rapor sürümleme + ek (addendum) yönetimi** | P0 | M | PowerScribe, Rad AI | **Bu sürümde tamamlandı:** her kayıt/onay anlık görüntüyle sürümlenir; iki sürüm arasında satır bazlı **metin farkı** ve «bu sürüme dön» (geçmişi değiştirmez, yeni sürüm yazar, raporu taslağa çeker, onaylıda 409). Onaylı rapor **değiştirilemez**; düzeltme **ek** olarak yazılır. Ek politikası tek saf modülde (`src/lib/reportAddendum.ts`): boş/anlamsız ek ve **rapordaki metnin aynısı** reddedilir (sunucu + arayüz + statik demo aynı kararı verir); her ek yazarı/zamanıyla saklanır ve **eke ayrıca imza kaydı** düşülebilir (`report.esignature`, ek kimliğiyle ilişkili). Eklerin imza durumu arayüzde açıkça yazar — imzasız ek sessizce "tamam" sayılmaz. **Dışa aktarımda ekler kaybolmaz:** DICOM SR'ye «Ek rapor N (tarih, yazar)» bölümü, FHIR DiagnosticReport gövdesine `EK N` + `urn:atikviewer:addenda` uzantısı girer. | Kalan: NES sağlayıcısı olmadan nitelikli imza dayanağı; ek metninin PACS'e ayrı nesne olarak gönderimi. |
+| D0 | **Rapor sürümleme + ek (addendum) yönetimi** | P0 | M | PowerScribe, Rad AI | **Bu sürümde tamamlandı:** her kayıt/onay anlık görüntüyle sürümlenir; iki sürüm arasında satır bazlı **metin farkı** ve «bu sürüme dön» (geçmişi değiştirmez, yeni sürüm yazar, raporu taslağa çeker, onaylıda 409). Onaylı rapor **değiştirilemez**; düzeltme **ek** olarak yazılır. Ek politikası tek saf modülde (`src/lib/reportAddendum.ts`): boş/anlamsız ek ve **rapordaki metnin aynısı** reddedilir (sunucu + arayüz + statik demo aynı kararı verir); her ek yazarı/zamanıyla saklanır ve **eke ayrıca imza kaydı** düşülebilir (`report.esignature`, ek kimliğiyle ilişkili). Eklerin imza durumu arayüzde açıkça yazar — imzasız ek sessizce "tamam" sayılmaz. **Dışa aktarımda ekler kaybolmaz:** DICOM SR'ye «Ek rapor N (tarih, yazar)» bölümü, FHIR DiagnosticReport gövdesine `EK N` + `urn:atikviewer:addenda` uzantısı girer. | **E-imza (NES) doğrulaması eklendi:** sağlayıcı makbuzu artık çevrimdışı doğrulanır — JWS imzası (RS256/PS256/ES256/ES384; `alg:none`/HS* reddi), makbuzdaki içerik özetinin rapor SHA-256'sıyla birebir eşleşmesi, sertifika zincirinin `NES_TRUST_ANCHOR_PEM` köküne bağlanması ve imza anındaki sertifika geçerliliği. Doğrulanmamış makbuz nitelikli imza olarak **kaydedilmez** (409). Delil (makbuz, zincir, iptal bilgisi, zaman damgası) ve doğrulama sonucu denetim satırında saklanır; "Makbuzları yeniden doğrula" (`report.esignature_verify`) yıllar sonra yeniden doğrular, orijinal kaydı değiştirmez. İptal (OCSP/CRL) çevrimiçi sorgulanmaz — bilgi yoksa "kontrol edilemedi" yazar, "geçerli" denmez. | Kalan: gerçek NES sözleşmesi ve OCSP/CRL bağlantısı (kurum), ek metninin PACS'e ayrı nesne olarak gönderimi. |
 
 **Hızlı kazanç:** D1 + D2 birlikte “kritik bulgu yönetimi” açısını kapatır; denetim zinciri zaten var.
 
@@ -154,19 +179,24 @@ karışık sonuç veya boş/ayrıştırılamayan yanıt başarılı gösterilmez
 belirsizse nesne PACS'te kaydedilmiş olabilir, yeniden göndermeden önce PACS'te
 kontrol edilmelidir. Uygulama istemcisinin STOW/QIDO/WADO döngüsü Orthanc CI
 testine eklenmiştir; yerel HTTP testleri red ve hatalı yanıtları da sınar.
-Bu, dcm4chee veya hastane PACS uyumluluğunun kanıtı değildir. DIMSE desteği
-açıktır; bu nedenle `w-pacs` kısmi kalır.
+Bu, dcm4chee veya hastane PACS uyumluluğunun kanıtı değildir. **DIMSE C-FIND/C-MOVE
+sözleşmesi eklendi (E7):** sorgu doğrulama (boş sorgu reddi, ≤366 gün tarih aralığı),
+C-FIND yanıtı normalleştirme, C-MOVE alt işlem sayaç denetimi (tutarsız sayaç başarı
+üretmez), kuyruk ve köprü (`npm run dimse:bridge`). Taşıma hâlâ dcm4che `movescu`
+ile ayrı süreçte yapılır; dcm4chee/hastane PACS uyum doğrulaması yapılmadığı için
+`w-pacs` kısmi kalır.
 
 ## E. Entegrasyon (PACS / HIS / IHE)
 
 | ID | Özellik | P | Çaba | Bizde şu an | Fikir |
 |---|---|---|---|---|---|
-| E1 | **DICOMweb STOW-RS / DIMSE C-STORE ile PACS’a gönderme** (SR, KO, anonim DICOM) | P1 | M | **Bu sürümde eklendi:** `/api/pacs/stow` + PACS istemcisinde `stowInstance()` (STOW-RS, onaylı rapor → DICOM SR). | Anahtar nesne (KO) ve anonim seri gönderimi; C-STORE.
+| E1 | **DICOMweb STOW-RS / DIMSE C-STORE ile PACS’a gönderme** (SR, KO, anonim DICOM) | P1 | M | **Bu sürümde eklendi:** `/api/pacs/stow` + PACS istemcisinde `stowInstance()` (STOW-RS, onaylı rapor → DICOM SR). **Bağlantı adaptörü:** C-STORE köprüsü `CSTORE_BRIDGE_URL` ile tek sözleşmeye bağlanır; sahte köprü PACS'e nesne göndermez (fail-closed yarım yapılandırma).| Anahtar nesne (KO) ve anonim seri gönderimi; C-STORE.|
 | E2 | **WADO-RS URI + kare/bulk veri (frame-level) getirme** | P1 | S–M | Instance bazlı WADO var | `accept=multipart/related;type=image/jpeg;transfer-syntax=*`, frame parametresi, `bulkdataURI`. |
 | E3 | **HL7 v2 MLLP alıcısı + Modality Worklist (MWL)** | P1 | L | **Bu sürümde eklendi:** MLLP alıcısı (`npm run hl7:mllp`) + HL7 ayrıştırıcı; ORM^O01 siparişini `/api/his/orders`'a çevirip ACK döner. | ADT/değişiklik mesajları ve MWL SCP (C-FIND).
 | E4 | **FHIR girişi: ServiceRequest/ImagingStudy/P Çekici** | P2 | M | Çıktı FHIR DR var; giriş yok | FHIR client (kimlik/OAuth), sipariş→çalışma, ImagingStudy→WADO URL eşlemesi. |
 | E5 | **IHE profilleri (SWF, AI Results, DICOMweb)** | P2 | L | Yok | Önce SWF (scheduled workflow) + AI Results Storage Profile. |
 | E6 | **Gerçek PACS ile uçtan uca test** (Orthanc/dcm4chee) | P1 | S | **Bu sürümde uygulandı:** `tests/pacs.orthanc.e2e.ts` gerçek Orthanc'ta STOW yükle → QIDO bul → WADO geri al → temizlik; CI `pacs-e2e` işi ve `docker compose --profile pacs`. | Kalan: dcm4chee ile de çalıştırma; CI'da C-FIND/C-MOVE ve anonimleştirilmiş DICOM gönderimi. |
+| E7 | **DIMSE C-FIND / C-MOVE geri çekme** | P1 | M | **Bu sürümde eklendi:** `src/lib/dimse.ts` durum kodu sözleşmesi + boş sorgu reddi + C-FIND normalleştirme + C-MOVE sayaç denetimi; `/api/pacs/retrieve` kuyruğu (yalnız meta veri; denetim `pacs.retrieve_queue`/`pacs.retrieve_report`); `npm run dimse:bridge` (`findscu`/`movescu`); `tests/dimse.test.ts`. Tutarsız sayaç başarı üretmez, hedef AET bilinmiyorsa yeniden denenmez. | Kalan: dcm4chee/kurumsal PACS ile uyum doğrulaması; taşımanın Node içine alınması ya da köprünün servis olarak paketlenmesi. |
 
 ---
 
@@ -174,12 +204,12 @@ açıktır; bu nedenle `w-pacs` kısmi kalır.
 
 | ID | Özellik | P | Çaba | Bizde şu an | Fikir |
 |---|---|---|---|---|---|
-| F1 | **Kimlik:** kullanıcı adı/parola + MFA + oturum zaman aşımı (SSO sırasıyla) | P0 | L | ACCESS_TOKEN tek kapıydı; parola/oturum/MFA yoktu | **Bu sürümde minimum uygulandı:** `AUTH_MODE=hesap` ile scrypt parola, imzalı oturum çerezi (8 saat), TOTP/MFA (`otplib`), `REQUIRE_TOTP_FOR_ROLES`. **Kurumsal dizin (LDAP/AD) eklendi:** `ldapAuth.ts` (arama + DN şablonu modları, boş parola ağa çıkmadan reddedilir, belirsiz kimlik reddi, pasif hesap reddi, yönetici grubu rolü yükseltir; parola saklanmaz). Kalan: OIDC/SAML ve parola sıfırlama. |
-| F2 | **RBAC detayı:** radyolog/teknisyen/arator/yönetici + hekim profilleri | P0 | M | Tek operatör profili; `authorize()` rolleri yok sayıyordu | **Bu sürümde uygulandı:** `yonetici/radyolog/teknisyen` rol denetimi tüm API uçlarında aktif, Yönetim → Kullanıcılar (ekle/rol/pasif/parola sıfırla). Kalan: arator rolü ve hekim profil çoklu üyelikleri. |
+| F1 | **Kimlik:** kullanıcı adı/parola + MFA + oturum zaman aşımı (SSO sırasıyla) | P0 | L | ACCESS_TOKEN tek kapıydı; parola/oturum/MFA yoktu| **Bu sürümde minimum uygulandı:** `AUTH_MODE=hesap` ile scrypt parola, imzalı oturum çerezi (8 saat), TOTP/MFA (`otplib`), `REQUIRE_TOTP_FOR_ROLES`. **Kurumsal dizin (LDAP/AD) eklendi:** `ldapAuth.ts` (arama + DN şablonu modları, boş parola ağa çıkmadan reddedilir, belirsiz kimlik reddi, pasif hesap reddi, yönetici grubu rolü yükseltir; parola saklanmaz). **Parola sıfırlama eklendi:** tek kullanımlık, yalnız SHA-256 özeti saklanan jeton (30 dk) + kullanımda tüm oturumların iptali; e-posta alanı olmadığı için bağlantıyı **yönetici üretir** (`/api/admin/users/[id]/reset-link`), kullanıcı `/sifre-sifirla` sayfasında parolasını belirler; kullanıcı kendi parolasını `/tercihler` → "Parola değiştir" ile değiştirebilir. Parola politikası 12 karakter + üç sınıf. Kalan: OIDC/SAML kurumsal kayıt ve `users.email` + SMTP ile kendi kendine sıfırlama. **Dış servis adaptörü (bu tur):** `integrationAdapters.ts` mod seçimi (sahte/gerçek/yarım→fail-closed) + sahte servisler; Yönetim → Sağlayıcılar sekmesi, `integration.probe` denetimi, `npm run test:integrations`. Sahte OIDC bilet vermez; dönüş yolu açık yönlendirme korumalıdır. **SSO (OIDC) eklendi:** `/api/auth/oidc/start`+`callback`, PKCE S256, RS256/JWKS ID token doğrulaması (`iss`/`aud`/`exp`/`nonce`), yerel hesap eşlemesi (otomatik hesap yok), `auth.sso_login` denetimi; sahte/yarım yapılandırmada oturum açılmaz (`tests/oidc-sso.test.ts`).|
+| F2 | **RBAC detayı:** radyolog/teknisyen/arator/yönetici + hekim profilleri | P0 | M | Tek operatör profili; `authorize()` rolleri yok sayıyordu | **Bu sürümde uygulandı:** `yonetici/radyolog/teknisyen` rol denetimi tüm API uçlarında aktif, Yönetim → Kullanıcılar (ekle/rol/pasif/parola sıfırla). **Alan düzeyi rol matrisi eklendi:** hasta adı teknisyende baş harf, hasta no/accession son 4 hane, yaş gizli; tam ad yalnız radyolog/yöneticide ve maskeleme **sunucuda** (`GET /api/studies`) uygulanır. Kalan: arator rolü, hekim profil çoklu üyelikleri ve ham DICOMweb metadata uçlarında maskeleme kararı. |
 | F3 | **Kullanıcı başına tercihler** (layout, preset, kısayol) sunucuda | P2 | S–M | **Bu sürümde eklendi:** `/tercihler` sayfası + `/api/profile/preferences`; açılış düzeni uygulanır. | Kalanlar arşiv/KMS ve SLSA attestation; log seviyesi ortam değişkenine bağlanacak.
 | F4 | **Turnaround/istatistik panosu** (TAT, bulgu/adet, onay süresi) | P2 | M | **Bu sürümde eklendi:** `/api/reports/stats` + Yönetim > İş akışı (TAT medyan/p90, durum/modalite dağılımı, eski taslak). | Haftalık trend grafikleri ve hedef eşik uyarıları.
 | F5 | **Toplu/arka plan içe aktarma kuyruğu** | P2 | M | Tek seri akışı | Kuyruk tablosu + ilerleme; başarısız yeniden deneme. |
-| F6 | **Paylaşım:** süreli bağlantı + watermark + denetim | P2 | M | **Bu sürümde eklendi:** `/paylas/{token}` filigranlı salt okunur sayfa + `share_links` tablosu; 1–30 gün süreli, kapatılabilir, erişim sayaclı ve denetimli (rapor metni + anahtar kesit). | Ham görüntü/DICOM paylaşımı için imzalı URL ve nesne depolama adaptörü.
+| F6 | **Paylaşım:** süreli bağlantı + watermark + denetim | P2 | M | **Bu sürümde:** `/paylas/{token}` filigranlı salt okunur sayfa + `share_links`; 1–30 gün süreli, kapatılabilir, erişim sayaclı ve denetimli; anonim JPEG kesit paketi şifreli nesne deposunda. **Alıcı doğrulaması eklendi:** isteğe bağlı 6 haneli erişim kodu (yalnız scrypt özeti), token'a özgü HttpOnly çerez, sayfa/JSON/kare uçlarında kapı (`shareGate`), 5 yanlışta 15 dk kilit + `Retry-After`, denetim (`share.unlock*`). | Kalan: QR/kısa bağlantı, görüntü diyaloğunda kod alanı, ölçüm imleci. |
 | F7 | **Hasta CD’si / ISO** (DICOM CD, otomatik görüntüleyici) | P3 | M | ZIP + kurulum var | ISO üretimi + DICOMDIR + autostart viewer. |
 
 ---
@@ -194,7 +224,7 @@ açıktır; bu nedenle `w-pacs` kısmi kalır.
 | G4 | **Yedek/geri yükleme/DR + nesne depolama adaptörü** (S3/MinIO) | P1 | L | **Bu sürümde:** `StorageAdapter` (FS + S3 SigV4), yedek manifest/doğrulama/geri yükleme planı ve DR tatbikatı. `npm run backup:run` PostgreSQL dump’ını doğrular, dosya manifestini ekler ve ikisini bağımsız anahtarla AES-256-GCM şifreler. S3 yedeğinde her iki nesneye `GOVERNANCE`/`COMPLIANCE` Object Lock retain-until başlıkları gider; S3 kilit ayarı eksikse koşu başarısız olur. `npm run backup:decrypt` dump’ı açıp doğrular. | Kalan: üretim bucket’ında Versioning/Object Lock + `s3:PutObjectRetention` izinlerini fiilen doğrula; geri yükleme tatbikatını kurum DR defterine kaydet. |
 | G5 | **KMS/anahtar rotasyonu** (yazılımsal KMS, otomatik rotation) | P1 | M | **Bu sürümde tamamlandı:** anahtar halkası (`DATA_ENCRYPTION_KEYS`, en sağdaki yazar) + anahtar kimlikli biçim (`enc:v2:<kid>:…`); v1 kayıtlar halkadan okunur. **Rotasyon yürütmesi tek yoldan** (`src/lib/server/keyRotationRun.ts`): panel (`/api/admin/keyring`), zamanlanmış uç (`POST /api/admin/keyring/rotate-sweep`, Bearer `CRON_SECRET`; demo modunda oturum yolu kapalı) ve cron betiği (`npm run key-rotate -- --until-done [--direct]`) aynı fonksiyonu çağırır. **Kapsam tamamlandı:** `app_settings.value` de yeniden şifreleniyor (önce rotasyon planına hiç girmiyordu — "eski anahtar atıldı" dendikten sonra bu satırlar okunamaz kalabilirdi). Çözülemeyen tek kayıt rotasyonu **DURDURUR** (anahtar kaybı sinyali); yarım rotasyon veri kaybına yol açmaz. Test: `test:kms` + `test:key-rotate` (gerçek PostgreSQL + iki anahtarlı halka: taşıma, ayar satırı, eski anahtar atıldıktan sonra okuma, çözülemeyen kayıtta durma). | Kalan: harici KMS/Vault'tan imzalı anahtar sarmalama. |
 | G6 | **Gözlem:** Prometheus metrik, yapılandırılabilir log, readiness/liveness ayrımı | P2 | M | **Bu sürümde tamamlandı:** `/api/metrics` (Prometheus metin, opsiyonel Bearer) + liveness/readiness ayrımı (`/api/health/live`, `/api/health/ready`) + Yönetim → Sağlık sekmesi (`/api/admin/health`: ortam denetimleri, metrik tablosu, hız sınırı deposu). **Yapılandırılabilir günlük:** `LOG_LEVEL` (hareketli/bilgi/uyari/hata/sessiz; İngilizce adlar da) + `LOG_FORMAT` (metin/json). Uyarı-hata **stderr**, diğerleri **stdout**; satır sonları/kontrol karakterleri temizlenir (günlük enjeksiyonu), uzun mesaj kırpılır. Tanınmayan seviye sessizce yutulmaz → Sağlık ekranında uyarı. Sunucu kodundaki `console.*` çağrıları günlükçüye taşındı (proxy Edge istisnası). Test: `test:logging`. | Kalan: Grafana panosu örneği; günlük toplayıcı (Loki) örnek yapılandırması. |
-| G7 | **Uyum günlüğü:** MDR/TİTCK/FDA sınıflandırma, ISO 13485/62304/14971 takibi | P0 (kurum) | L | Yönetim → Uyum kontrol listesi var | Dokümantal süreç; kodla kapatılamaz. |
+| G7 | **Uyum günlüğü:** MDR/TİTCK/FDA sınıflandırma, ISO 13485/62304/14971 takibi | P0 (kurum) | L | Yönetim → Uyum kontrol listesi var | Dokümantal süreç; kodla kapatılamaz. **Uyum dosyası:** `/api/admin/compliance/dossier` (md/json) amaçlanan kullanım + sınıflandırma durumu + test→gereksinim izlenebilirliği + açık P0 kalemlerini üretir; indirme `compliance.dossier` denetimine yazılır (`tests/compliance-dossier.test.ts`).|
 
 ---
 
@@ -213,7 +243,7 @@ açıktır; bu nedenle `w-pacs` kısmi kalır.
 | ID | Özellik | P | Çaba | Fikir |
 |---|---|---|---|---|
 | I1 | PWA + çevrimdışı okuma (service worker, cached series) | P2 | M | Viewer bundle statik; API’ler çevrimdışı shim’e benzer yaklaşımla. |
-| I2 | WCAG: klavye taraması, ekran okuyucu etiketleri, yüksek kontrast | P2 | M | Temel aria’lar var; eksik. |
+| I2 | WCAG: klavye taraması, ekran okuyucu etiketleri, yüksek kontrast | P2 | M | **Bu sürümde tamamlandı (kod düzeyi):** `src/lib/focusTrap.ts` + `useFocusTrap` — modal diyaloglarda Tab/Shift+Tab döngüsü, açılışta ilk odak, kapanışta odağın açan öğeye dönmesi; 14 panel + rapor/onay/segment/çalışma listesi/dışa aktarma diyalogları kapsandı. Yalnız simge içeren düğmelerin tamamı `aria-label` taşır; `npm run test:focus-trap` AST ile diyalog semantiğini ve adları denetler. Kalan: NVDA/VoiceOver turu, modal açıkken arka planı `inert` yapmak ve gerçek tarayıcıda odak sırası testi. |
 | I3 | TR/EN (ve diğer) arayüz çevirisi | P2 | M | Şu an tek dil; sabit metinler çevrilebilir. |
 
 ---

@@ -8,9 +8,10 @@
  * Lob/fissür ayrımı yapılmaz; sonuç araştırma/izlem çıktısıdır, DSBG ve klinik
  * bütünlükle değerlendirilir. Tıbbi cihaz değildir.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import type { SeriesData } from "@/lib/types";
 import { useEscapeKey } from "@/lib/useEscapeKey";
+import { useFocusTrap } from "@/lib/useFocusTrap";
 import {
   lungQuant, lungQuantText, profileSummary, sampleLungHistogram,
   type LungProfile, type LungQuantResult,
@@ -31,6 +32,9 @@ const catTone = (category: string) => {
 };
 
 export default function LungQuantPanel({ series, onClose, onAddToFindings }: Props) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef);
+
   const [busy, setBusy] = useState(true);
   const [profile, setProfile] = useState<LungProfile | null>(null);
   const [result, setResult] = useState<LungQuantResult | null>(null);
@@ -82,7 +86,7 @@ export default function LungQuantPanel({ series, onClose, onAddToFindings }: Pro
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" data-testid="lung-quant-panel" role="dialog" aria-modal="true" aria-label="Akciğer kantitasyonu">
+    <div ref={dialogRef} tabIndex={-1} className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" data-testid="lung-quant-panel" role="dialog" aria-modal="true" aria-label="Akciğer kantitasyonu">
       <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-[var(--t39)] bg-[var(--t05)] text-xs text-[var(--sl200)] shadow-2xl">
         <div className="flex items-center justify-between border-b border-[var(--t25)] px-4 py-2">
           <div>

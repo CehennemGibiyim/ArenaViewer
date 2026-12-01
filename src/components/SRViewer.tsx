@@ -20,7 +20,10 @@ function NodeView({ node, depth = 0, onJump }: { node: SRNode; depth?: number; o
         <div className="flex items-center gap-1.5 font-semibold text-[var(--ac-cyan300)]">
           {hasChildren && (
             <button
+              type="button"
               onClick={() => setCollapsed(!collapsed)}
+              aria-label={collapsed ? "SR ayrıntısını aç" : "SR ayrıntısını kapat"}
+              aria-expanded={!collapsed}
               className="cursor-pointer rounded bg-[var(--t51)] px-1 text-[10px] font-bold text-[var(--sl400)] hover:text-white"
             >
               {collapsed ? "▶" : "▼"}

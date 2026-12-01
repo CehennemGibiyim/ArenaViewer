@@ -4,6 +4,8 @@ import { db } from "@/db";
 import { reports, shareLinks, studies } from "@/db/schema";
 import { mapReport } from "@/lib/server/studyRepo";
 import { isUsable, ttlToExpiresAt, type ShareKind, type ShareRow, type SharedImagePayload, type SharedPayload } from "@/lib/share";
+import { registerFailure, remainingAttempts, shareRequiresCode, unlockBlocked } from "@/lib/shareAccess";
+import { verifyAccessCode, verifyShareAccessCookie } from "@/lib/server/shareAccess";
 import { shareImageKey, type ShareImagePackage } from "@/lib/shareImage";
 import { encryptBuffer, decryptBuffer } from "@/lib/server/crypto";
 import { fileStorage } from "@/lib/server/storage";
@@ -18,6 +20,8 @@ export interface CreateShareInput {
   createdBy: number | null;
   createdByName: string;
   ttlHours: number;
+  /** scrypt özeti; verilirse bağlantı erişim kodu ister (f-share). */
+  accessHash?: string | null;
 }
 
 /** Yeni paylaşım bağlantısı oluşturur. */
@@ -32,16 +36,38 @@ export async function createShare(input: CreateShareInput): Promise<ShareRow> {
       createdBy: input.createdBy,
       createdByName: input.createdByName,
       expiresAt: ttlToExpiresAt(input.ttlHours),
+      accessHash: input.accessHash ?? null,
     })
     .returning();
   return row as unknown as ShareRow;
 }
 
-/** Kullanıcının (veya tüm) bağlantıları. */
-export async function listShares(userId: number | "all" = "all"): Promise<ShareRow[]> {
-  const q = db.select().from(shareLinks).orderBy(desc(shareLinks.id));
+/**
+ * Kullanıcının (veya tüm) bağlantıları.
+ * Dönen satırlarda **erişim kodu özeti ve deneme sayaçları yoktur** (sızıntı olmasın);
+ * arayüz yalnız `protected` bilgisini görür.
+ */
+export async function listShares(userId: number | "all" = "all"): Promise<(ShareRow & { protected: boolean })[]> {
+  const q = db
+    .select({
+      id: shareLinks.id,
+      token: shareLinks.token,
+      kind: shareLinks.kind,
+      reportId: shareLinks.reportId,
+      studyId: shareLinks.studyId,
+      createdBy: shareLinks.createdBy,
+      createdByName: shareLinks.createdByName,
+      expiresAt: shareLinks.expiresAt,
+      revokedAt: shareLinks.revokedAt,
+      accessCount: shareLinks.accessCount,
+      lastAccessAt: shareLinks.lastAccessAt,
+      accessHash: shareLinks.accessHash,
+      createdAt: shareLinks.createdAt,
+    })
+    .from(shareLinks)
+    .orderBy(desc(shareLinks.id));
   const rows = userId === "all" ? await q : await q.where(eq(shareLinks.createdBy, userId));
-  return rows as unknown as ShareRow[];
+  return rows.map(({ accessHash, ...row }) => ({ ...row, protected: shareRequiresCode({ accessHash }) })) as unknown as (ShareRow & { protected: boolean })[];
 }
 
 /** Bağlantıyı kapatır; zaten kapalıysa son kaydı döndürür. */
@@ -51,6 +77,101 @@ export async function revokeShare(token: string, actorId: number | null): Promis
   if (cur.revokedAt || (actorId !== null && cur.createdBy !== null && cur.createdBy !== actorId)) return cur as unknown as ShareRow;
   const [row] = await db.update(shareLinks).set({ revokedAt: new Date() }).where(eq(shareLinks.token, token)).returning();
   return row as unknown as ShareRow;
+}
+
+// ───────────── Alıcı doğrulaması (f-share) ─────────────
+
+/** Token ile bağlantı satırı (özet ve deneme sayaçları dâhil). */
+export async function getShareLink(token: string): Promise<ShareRow | null> {
+  if (!/^[0-9a-f]{48}$/.test(token)) return null;
+  const row = (await db.select().from(shareLinks).where(eq(shareLinks.token, token)).limit(1))[0];
+  return (row as unknown as ShareRow | undefined) ?? null;
+}
+
+/** Başarısız denemeyi yazar (sayaç + kilit). */
+export async function recordShareFailure(
+  token: string,
+  failedAttempts: number,
+  lockedUntil: Date | null,
+): Promise<void> {
+  await db.update(shareLinks).set({ failedAttempts, lockedUntil }).where(eq(shareLinks.token, token));
+}
+
+/** Başarılı açılışta deneme sayacını temizler. */
+export async function clearShareFailures(token: string): Promise<void> {
+  await db.update(shareLinks).set({ failedAttempts: 0, lockedUntil: null }).where(eq(shareLinks.token, token));
+}
+
+export type CodeCheck =
+  | { ok: true; link: ShareRow }
+  | { ok: false; status: number; error: string; remaining?: number; retryAfterMs?: number; locked?: boolean };
+
+/**
+ * Erişim kodunu doğrular.
+ *
+ * - Kodsuz bağlantıda kod istenmez (eski davranış korunur).
+ * - Kilitliyken kod **denenmez** (429 + kalan süre); yanlış kod 401 + kalan hak.
+ * - Eşiğe ulaşınca sayaç sıfırlanır, kilit başlar (deneme kilidi bilinçli olarak
+ *   "5 hak / 15 dk" penceresidir).
+ * - Kod hiçbir yere yazılmaz; yalnız scrypt karşılaştırması yapılır.
+ */
+export async function verifyShareCode(
+  token: string,
+  code: string,
+  now = new Date(),
+): Promise<CodeCheck> {
+  const link = await getShareLink(token);
+  if (!link) return { ok: false, status: 404, error: "Bağlantı bulunamadı." };
+  if (link.revokedAt) return { ok: false, status: 410, error: "Bu paylaşım bağlantısı kapatılmış." };
+  if (!isUsable(link, now)) return { ok: false, status: 410, error: "Bu paylaşım bağlantısının süresi dolmuş." };
+  if (!shareRequiresCode(link)) return { ok: true, link };
+
+  const blocked = unlockBlocked(link, now);
+  if (blocked.blocked) {
+    return {
+      ok: false, status: 429, locked: true, retryAfterMs: blocked.retryAfterMs, remaining: 0,
+      error: `Çok fazla yanlış deneme. ${Math.ceil(blocked.retryAfterMs / 60000)} dakika sonra tekrar deneyin.`,
+    };
+  }
+
+  if (!verifyAccessCode(code, link.accessHash)) {
+    const next = registerFailure(link, now);
+    await recordShareFailure(token, next.failedAttempts, next.lockedUntil);
+    const remaining = remainingAttempts({ ...link, ...next }, now);
+    return {
+      ok: false, status: 401, remaining, locked: next.lockedUntil !== null,
+      retryAfterMs: next.lockedUntil ? Math.max(0, next.lockedUntil.getTime() - now.getTime()) : undefined,
+      error: next.lockedUntil
+        ? "Yanlış kod. Deneme hakkı doldu; 15 dakika sonra tekrar deneyin."
+        : `Kod hatalı. Kalan deneme: ${remaining}.`,
+    };
+  }
+
+  await clearShareFailures(token);
+  return { ok: true, link };
+}
+
+export type ShareGate =
+  | { ok: true; link: ShareRow }
+  | { ok: false; status: number; error: string; needsCode?: boolean };
+
+/**
+ * Sayfa/API erişim kapısı: bağlantı geçerli mi ve (kodluysa) çerez geçerli mi?
+ * Kodlu bağlantıda çerez yoksa `needsCode` döner — yük **üretilmez** ve erişim
+ * sayacı artmaz.
+ */
+export async function shareGate(
+  token: string,
+  cookieValue: string | null | undefined,
+  now = new Date(),
+): Promise<ShareGate> {
+  const link = await getShareLink(token);
+  if (!link) return { ok: false, status: 404, error: "Bağlantı bulunamadı." };
+  if (link.revokedAt) return { ok: false, status: 410, error: "Bu paylaşım bağlantısı kapatılmış." };
+  if (!isUsable(link, now)) return { ok: false, status: 410, error: "Bu paylaşım bağlantısının süresi dolmuş." };
+  if (!shareRequiresCode(link)) return { ok: true, link };
+  if (verifyShareAccessCookie(cookieValue, token, link.expiresAt, now)) return { ok: true, link };
+  return { ok: false, status: 401, error: "Bu bağlantı erişim koduyla korunuyor.", needsCode: true };
 }
 
 export type OpenResult =
