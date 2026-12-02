@@ -10,6 +10,7 @@ import { activeOrgForSession, listMemberships } from "./membershipRepo";
 import { effectiveRole } from "@/lib/membership";
 import { dbDownRecently, markDbDown } from "./dbGuard";
 import { can } from "@/lib/rbac";
+import { authPosture } from "@/lib/authPosture";
 
 /**
  * KİMLİK DOĞRULAMA KATMANI.
@@ -36,9 +37,15 @@ const FALLBACK: UserInfo = {
 
 export const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 
-/** AUTH_MODE=hesap ise kimlik her zaman bir oturum gerektirir. */
+/**
+ * Kimlik her zaman oturum gerektiriyor mu?
+ *
+ * `AUTH_MODE=hesap` **veya** `REQUIRE_ACCOUNT_AUTH=1` (w-audit). Değer büyük/
+ * küçük harf duyarsız okunur; tanınmayan değer demo sayılır ama sağlık
+ * ekranında **kritik** görünür (sessiz yapılandırma hatası olmaz).
+ */
 export function authRequired(): boolean {
-  return process.env.AUTH_MODE === "hesap";
+  return authPosture(process.env).requiresSession;
 }
 
 let ensured = false;
