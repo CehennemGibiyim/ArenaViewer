@@ -16,6 +16,8 @@ import { studies } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { audit } from "@/lib/server/audit";
 import { upsertStudy } from "@/lib/server/studyRepo";
+import { adoptStudyOrg } from "@/lib/server/tenantRepo";
+import { ingestOrg, tenantConfig } from "@/lib/tenant";
 import { storeDicomInstance } from "@/lib/server/storeInstance";
 import { parseAllMultipart } from "@/lib/server/pacs";
 import {
@@ -83,6 +85,10 @@ export async function POST(req: NextRequest) {
         },
         "dicomweb"
       );
+      // Kurum: makine→makine alımda `INGEST_ORG` (izolasyon açıkken zorunlu
+      // kılınmaz, boş kalırsa satır "atanmamış" olur ve TENANT_FALLBACK'e uyar).
+      const org = ingestOrg({ envOrg: process.env.INGEST_ORG, cfg: tenantConfig() });
+      if (org) await adoptStudyOrg(studyId, org);
       const out = await storeDicomInstance(studyId, `${v.info.sopUid}.dcm`, part);
       storedBytes += out.bytes;
       results.push({ sopUid: v.info.sopUid, ok: true });

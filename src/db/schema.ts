@@ -215,9 +215,15 @@ export const studies = pgTable("studies", {
   source: text("source").notNull().default("yerel"), // yerel | pacs | his
   accession: text("accession").notNull().default(""),
   hasFiles: boolean("has_files").notNull().default(false),
+  /**
+   * Kurum kodu (çoklu üyelik / tenant izolasyonu). Boş = **atanmamış** eski
+   * satır; `TENANT_ISOLATION=org` iken görünürlüğü `TENANT_FALLBACK` belirler.
+   * Sütun çalışma anında da eklenir (`server/tenantRepo.ts`).
+   */
+  org: text("org").notNull().default(""),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
-});
+}, (t) => [index("studies_org_idx").on(t.org)]);
 
 export const reports = pgTable("reports", {
   id: serial("id").primaryKey(),
