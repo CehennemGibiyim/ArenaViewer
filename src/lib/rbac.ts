@@ -12,7 +12,7 @@
  */
 import type { Role } from "./types";
 
-export const ROLES = ["yonetici", "radyolog", "teknisyen"] as const;
+export const ROLES = ["yonetici", "radyolog", "teknisyen", "arator"] as const;
 
 export type Permission =
   // Çalışma / görüntü
@@ -56,6 +56,9 @@ export const ALL_PERMISSIONS: readonly Permission[] = [
 /**
  * Rol → izinler. Kural: **teknisyen klinik kayda yazmaz ve imzalamaz**;
  * radyolog yönetim izinlerine sahip değildir; yönetici tümüne sahiptir.
+ * **`arator` (araştırmacı/okuyucu) salt okunurdur:** yalnız `study.read` +
+ * `report.read`. Ölçüm/iş listesi/PACS/yönetim izni yoktur ve satır düzeyinde
+ * yalnız **kendisine atanmış** çalışmayı görür.
  */
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   yonetici: ALL_PERMISSIONS,
@@ -70,12 +73,20 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "measurement.write",
     "worklist.read", "worklist.write", "pacs.retrieve", "pacs.send",
   ],
+  arator: ["study.read", "report.read"],
 };
+
+/**
+ * Yazma izni olmayan roller. `server/auth.ts` bu rolleri, rol listesi
+ * belirtilmemiş **yazma** uçlarında reddeder (merkezî salt-okunur kapısı).
+ */
+export const READ_ONLY_ROLES: readonly Role[] = ROLES.filter((r) => !ROLE_PERMISSIONS[r].includes("study.write"));
 
 export const ROLE_LABEL: Record<Role, string> = {
   yonetici: "Yönetici",
   radyolog: "Radyolog",
   teknisyen: "Teknisyen",
+  arator: "Araştırmacı (salt okunur)",
 };
 
 /** Bilinmeyen/bozuk rol değeri (DB'den ya da IdP iddiasından) rol sayılmaz. */

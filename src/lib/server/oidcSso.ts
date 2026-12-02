@@ -144,8 +144,8 @@ export interface SsoCompleteResult {
   subject: string;
   /** IdP oturum kimliği (`sid` iddiası) — varsa. */
   idpSid: string;
-  /** IdP'nin verdiği rol: yalnız açık grup listesinden, aksi hâlde null. */
-  role: "yonetici" | null;
+  /** IdP'nin verdiği rol: yalnız açık grup listelerinden, aksi hâlde null. */
+  role: "yonetici" | "arator" | null;
   /** Denetime yazılacak güvence özeti (kişisel veri yok). */
   assurance: SsoAssessment["assurance"] | null;
 }

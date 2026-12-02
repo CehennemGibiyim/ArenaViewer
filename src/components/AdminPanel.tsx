@@ -766,6 +766,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                   <select value={userForm.role} onChange={(e) => setUserForm({ ...userForm, role: e.target.value })} className={`${input} mt-1 w-full`}>
                     <option value="radyolog">radyolog</option>
                     <option value="teknisyen">teknisyen</option>
+                    <option value="arator">arator (salt okunur)</option>
                     <option value="yonetici">yonetici</option>
                   </select>
                 </label>
@@ -817,7 +818,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                       </td>
                       <td className="px-3 py-2">
                         <select value={u.role} onChange={(e) => void patchUser(u, { role: e.target.value })} className="rounded border border-[var(--t30)] bg-[var(--t10)] px-1.5 py-1 text-[10.5px] text-[var(--sl100)]">
-                          <option value="radyolog">radyolog</option><option value="teknisyen">teknisyen</option><option value="yonetici">yonetici</option>
+                          <option value="radyolog">radyolog</option><option value="teknisyen">teknisyen</option><option value="arator">arator (salt okunur)</option><option value="yonetici">yonetici</option>
                         </select>
                       </td>
                       <td className={`px-3 py-2 ${u.twoFactorEnabled ? "text-[var(--ac-emerald300)]" : "text-[var(--sl500)]"}`}>{u.twoFactorEnabled ? "açık" : "kapalı"}</td>

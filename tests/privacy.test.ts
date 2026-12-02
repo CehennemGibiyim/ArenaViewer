@@ -59,6 +59,11 @@ async function main(): Promise<void> {
 
     const tech = user("teknisyen", 3);
     ok(!canViewReport(tech, report({ createdBy: 3 }), study({ assignedTo: 3 })), "teknisyen hiç rapor görmez");
+
+    const researcher = user("arator", 7);
+    ok(canViewReport(researcher, report({ createdBy: 99 }), study({ assignedTo: 7 })), "araştırmacı kendisine atanmış çalışmayı görür");
+    ok(!canViewReport(researcher, report({ createdBy: 99 }), study()), "araştırmacı atanmamış çalışmayı görmez");
+    ok(!canViewReport(researcher, report({ createdBy: 7 }), study()), "araştırmacı kendi oluşturduğu demez (yazamaz), atama aranır");
   }
 
   // ── 2. reportAccess nedenleri ────────────────────────────────────────────
@@ -68,6 +73,8 @@ async function main(): Promise<void> {
 
     const radiologist = user("radyolog", 10);
     eq(reportAccess(radiologist, report({ createdBy: 10 }), study()).ok, true, "radyolog yazar → ok");
+    eq(reportAccess(user("arator", 7), report({ createdBy: 99 }), study({ assignedTo: 7 })).ok, true, "araştırmacı atanmış → ok");
+    eq(reportAccess(user("arator", 7), report({ createdBy: 7 }), study()).ok, false, "araştırmacı atanmamış → red");
     eq(reportAccess(radiologist, report({ createdBy: 10 }), study()).reason, "raporu oluşturdu", "yazar nedeniyler");
     eq(reportAccess(radiologist, report({ createdBy: 99 }), study({ assignedTo: 10 })).ok, true, "radyolog atanan → ok");
     eq(reportAccess(radiologist, report({ createdBy: 99 }), study({ assignedTo: 55 })).ok, false, "radyolog erişim kısılan");

@@ -1,6 +1,11 @@
 export type Severity = "kritik" | "yuksek" | "orta" | "dusuk" | "normal";
 
-export type Role = "yonetici" | "radyolog" | "teknisyen";
+/**
+ * Roller (f-kimlik-rbac). `arator` (araştırmacı/okuyucu) **salt okunur**:
+ * yalnız kendisine atanmış çalışmaları ve raporlarını görür; hiçbir yazma
+ * izni yoktur (bkz. `rbac.ts` ve `server/auth.ts` salt-okunur kapısı).
+ */
+export type Role = "yonetici" | "radyolog" | "teknisyen" | "arator";
 
 export interface UserInfo {
   id: number;

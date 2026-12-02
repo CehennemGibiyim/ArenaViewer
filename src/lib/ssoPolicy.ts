@@ -10,9 +10,12 @@
  *    tanımlı değerlerden biri olmalı. Kurum MFA sunmuyorsa `OIDC_MFA=optional`.
  *  - **Tazelik**: `auth_time` en çok `OIDC_MAX_AUTH_AGE_MIN` (varsayılan 480 dk)
  *    önce olmalı; `0` ile kapatılabilir.
- *  - **Rol yükseltme yalnız açık listeden**: `OIDC_ADMIN_GROUPS` boşsa IdP hiçbir
- *    rol veremez; liste doluysa yalnız **tam eşleşen** grup `yonetici` yapar.
- *    Alt dize/joker/önek eşleşmesi yoktur (yetki yükseltme yolu kapalıdır).
+ *  - **Rol yalnız açık listeden**: `OIDC_ADMIN_GROUPS` boşsa IdP yönetici rolü
+ *    veremez; liste doluysa yalnız **tam eşleşen** grup `yonetici` yapar.
+ *    `OIDC_VIEWER_GROUPS` ile `arator` (salt okunur) verilebilir. Alt dize/joker/
+ *    önek eşleşmesi yoktur. Varsayılan olarak IdP rolü **yalnız yükseltir**
+ *    (yönetici); `arator` ataması (daraltma) `OIDC_ROLE_SYNC=1` ile açıkça
+ *    istenmelidir — yanlış grup yapılandırması hekimi kilitlemesin.
  *  - **Alan adı listesi** (`OIDC_ALLOWED_EMAIL_DOMAINS`) tanımlıysa e-posta bu
  *    alan adlarından biri olmalı.
  *
@@ -33,6 +36,9 @@ export const DEFAULT_SCOPE = "openid profile email";
 
 export interface SsoConfig {
   adminGroups: string[];
+  viewerGroups: string[];
+  /** IdP rolü kaynak kabul edilsin mi? (varsayılan: yalnız yükseltme) */
+  roleSync: boolean;
   allowedEmailDomains: string[];
   requireMfa: boolean;
   acrValues: string[];
@@ -57,6 +63,8 @@ export function ssoConfig(env: EnvLike = process.env): SsoConfig {
   const mfaRaw = String(env.OIDC_MFA ?? "").trim().toLocaleLowerCase("tr-TR");
   return {
     adminGroups: list(env.OIDC_ADMIN_GROUPS).map(normGroup),
+    viewerGroups: list(env.OIDC_VIEWER_GROUPS).map(normGroup),
+    roleSync: String(env.OIDC_ROLE_SYNC ?? "").trim() === "1",
     allowedEmailDomains: list(env.OIDC_ALLOWED_EMAIL_DOMAINS).map((d) => d.replace(/^@/, "").toLocaleLowerCase("tr-TR")),
     // Varsayılan zorunlu; yalnız açıkça "optional" yazılırsa gevşer.
     requireMfa: mfaRaw !== "optional" && mfaRaw !== "gerekmiyor",
@@ -91,11 +99,17 @@ export function claimAmr(claims: IdTokenClaims | null | undefined): string[] {
 export function roleFromClaims(
   claims: IdTokenClaims | null | undefined,
   cfg: SsoConfig
-): { role: "yonetici"; group: string } | null {
-  if (!cfg.adminGroups.length) return null;
+): { role: "yonetici" | "arator"; group: string } | null {
   const groups = claimGroups(claims);
   for (const g of groups) {
-    if (cfg.adminGroups.includes(normGroup(g))) return { role: "yonetici", group: g.slice(0, 80) };
+    if (cfg.adminGroups.length && cfg.adminGroups.includes(normGroup(g))) {
+      return { role: "yonetici", group: g.slice(0, 80) };
+    }
+  }
+  for (const g of groups) {
+    if (cfg.viewerGroups.length && cfg.viewerGroups.includes(normGroup(g))) {
+      return { role: "arator", group: g.slice(0, 80) };
+    }
   }
   return null;
 }

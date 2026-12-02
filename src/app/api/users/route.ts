@@ -12,7 +12,7 @@ import type { Role } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-const ROLES: Role[] = ["yonetici", "radyolog", "teknisyen"];
+const ROLES: Role[] = ["yonetici", "radyolog", "teknisyen", "arator"];
 
 /** Kimlik bilgilerini asla döndürmez. */
 const safeUser = (u: typeof users.$inferSelect) => ({

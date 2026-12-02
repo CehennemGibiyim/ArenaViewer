@@ -141,6 +141,13 @@ eq(roleFromClaims({ ...baseClaims, groups: ["AV-Yonetici"] } as IdTokenClaims, c
 eq(roleFromClaims({ ...baseClaims, groups: ["av-yonetici-olmayan"] } as IdTokenClaims, cfgGroups), null, "önek/alt dize eşleşmesi rol vermez");
 eq(roleFromClaims({ ...baseClaims, groups: ["av"] } as IdTokenClaims, cfgGroups), null, "kısa grup adı rol vermez");
 eq(roleFromClaims({ ...baseClaims, groups: ["av-yonetici"] } as IdTokenClaims, ssoConfig({})), null, "liste boşsa IdP rol veremez");
+const cfgViewer = ssoConfig({ OIDC_VIEWER_GROUPS: "av-arastirmaci" });
+eq(roleFromClaims({ ...baseClaims, groups: ["av-arastirmaci"] } as IdTokenClaims, cfgViewer)?.role, "arator", "araştırmacı grubu salt okunur rol verir");
+eq(roleFromClaims({ ...baseClaims, groups: ["av-arastirmaci"] } as IdTokenClaims, ssoConfig({})), null, "araştırmacı listesi boşsa rol verilmez");
+const cfgBoth = ssoConfig({ OIDC_ADMIN_GROUPS: "av-yonetici", OIDC_VIEWER_GROUPS: "av-arastirmaci" });
+eq(roleFromClaims({ ...baseClaims, groups: ["av-arastirmaci", "av-yonetici"] } as IdTokenClaims, cfgBoth)?.role, "yonetici", "yönetici grubu araştırmacıdan önce gelir");
+eq(ssoConfig({}).roleSync, false, "IdP rol eşitlemesi varsayılan kapalı (yalnız yükseltme)");
+eq(ssoConfig({ OIDC_ROLE_SYNC: "1" }).roleSync, true, "rol eşitlemesi açıkça açılır");
 eq(claimGroups({ ...baseClaims, groups: "a, b" } as IdTokenClaims), ["a", "b"], "metin grup iddiası ayrıştırılır");
 eq(claimGroups(baseClaims), [], "grup iddiası yoksa boş");
 

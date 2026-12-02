@@ -11,6 +11,7 @@ import {
   SSO_COOKIE_PATH, SSO_NONCE_COOKIE, SSO_STATE_COOKIE, SSO_VERIFIER_COOKIE,
   ssoComplete, ssoConfigured,
 } from "@/lib/server/oidcSso";
+import { ssoConfig } from "@/lib/ssoPolicy";
 import { safeReturnPath } from "@/lib/integrationAdapters";
 
 export const dynamic = "force-dynamic";
@@ -73,13 +74,20 @@ export async function GET(req: NextRequest) {
     return fail("hesap");
   }
 
-  // IdP rolü **yalnız** açık grup listesinden gelir ve yalnız **yükseltme**
-  // yapar; otomatik düşürme yoktur (yerel yönetici IdP'de grup taşımayabilir).
-  // Eşleşme `roleFromClaims` içinde tam (birebir) grup adıyladır.
+  // IdP rolü **yalnız** açık grup listelerinden gelir (tam ad eşleşmesi).
+  // Varsayılan: yalnız **yükseltme** (yönetici); otomatik düşürme yoktur çünkü
+  // yanlış grup yapılandırması hekimi kilitleyebilir. `arator` ataması (daraltma)
+  // yalnız `OIDC_ROLE_SYNC=1` ile yapılır — IdP'nin rol kaynağı olduğu açıkça
+  // kabul edildiğinde.
   let roleUpgraded = false;
-  if (r.role === "yonetici" && acc.role !== "yonetici") {
-    await db.update(users).set({ role: "yonetici" }).where(eq(users.id, acc.id)).catch(() => undefined);
-    roleUpgraded = true;
+  let roleSynced = false;
+  if (r.role && r.role !== acc.role) {
+    const mayApply = r.role === "yonetici" || ssoConfig().roleSync;
+    if (mayApply) {
+      await db.update(users).set({ role: r.role }).where(eq(users.id, acc.id)).catch(() => undefined);
+      roleUpgraded = r.role === "yonetici";
+      roleSynced = r.role === "arator";
+    }
   }
 
   const ttlMs = sessionTtlMs();
@@ -99,11 +107,15 @@ export async function GET(req: NextRequest) {
     provider: "oidc",
     session: record ? "kayitli" : "cerezsiz",
     roleUpgraded,
+    roleSynced,
     // Yalnız sayı/bayrak: iddia içeriği ve kimlik metni denetime yazılmaz.
     assurance: r.assurance ?? null,
   });
   if (roleUpgraded) {
     await safeAudit("auth.sso_role_upgrade", acc.id, { provider: "oidc", to: "yonetici" });
+  }
+  if (roleSynced) {
+    await safeAudit("auth.sso_role_sync", acc.id, { provider: "oidc", to: "arator" });
   }
 
   const next = safeReturnPath(req.cookies.get("av_sso_next")?.value) ?? "/";

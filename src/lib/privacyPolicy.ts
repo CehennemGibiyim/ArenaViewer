@@ -46,13 +46,16 @@ export interface RetentionItem {
  *  - yonetici: tüm raporlar;
  *  - radyolog: kendi oluşturduğu (createdBy) ya da kendisine atanmış çalışma
  *    (study.assignedTo)ın raporu;
- *  - teknisyen: hiçbir rapor (raporlar hekim çalıştırması).
+ *  - teknisyen: hiçbir rapor (raporlar hekim çalıştırması);
+ *  - arator (araştırmacı, salt okunur): yalnız **kendisine atanmış** çalışmanın
+ *    raporu (yazmadığı için `createdBy` ölçütü aranmaz).
  */
 export function canViewReport(user: UserInfo, report: ReportRow, study: StudyRow): boolean {
   if (user.role === "yonetici") return true;
   if (user.role === "radyolog") {
     return report.createdBy === user.id || study.assignedTo === user.id;
   }
+  if (user.role === "arator") return study.assignedTo === user.id;
   return false;
 }
 
@@ -63,6 +66,11 @@ export function reportAccess(user: UserInfo, report: ReportRow, study: StudyRow)
     if (report.createdBy === user.id) return { ok: true, reason: "raporu oluşturdu" };
     if (study.assignedTo === user.id) return { ok: true, reason: "çalışma kendisine atanmış" };
     return { ok: false, reason: "raporlara erişim sınırlı (yazarı/atananı değil)" };
+  }
+  if (user.role === "arator") {
+    return study.assignedTo === user.id
+      ? { ok: true, reason: "araştırmacı: çalışma kendisine atanmış" }
+      : { ok: false, reason: "araştırmacı yalnız kendisine atanmış çalışmayı görür" };
   }
   return { ok: false, reason: "teknisyen rapor erişimine sahip değildir" };
 }

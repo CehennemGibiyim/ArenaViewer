@@ -10,7 +10,11 @@
  * "gizle" demek maskeleme sayılmaz.
  */
 
-export type FieldRole = "yonetici" | "radyolog" | "teknisyen" | "misafir";
+/**
+ * `arator` (araştırmacı) **hiçbir kimlik alanını tam görmez**: klinik kullanıcı
+ * değildir, veri minimizasyonu gereği baş harf/son 4 hane düzeyinde kalır.
+ */
+export type FieldRole = "yonetici" | "radyolog" | "teknisyen" | "arator" | "misafir";
 
 export type PatientField =
   | "patientName"
@@ -48,7 +52,7 @@ export const FIELD_RULES: readonly FieldRule[] = [
     rationale: "Çalışma eşleştirmesi son dört haneyle yapılabilir.",
   },
   {
-    field: "institution", label: "Kurum", fullRoles: ["yonetici", "radyolog", "teknisyen", "misafir"], mask: "gizli",
+    field: "institution", label: "Kurum", fullRoles: ["yonetici", "radyolog", "teknisyen", "arator", "misafir"], mask: "gizli",
     rationale: "Kurum bilgisi hasta kimliği değildir; iş akışı için görünür kalır.",
   },
   {
@@ -59,7 +63,7 @@ export const FIELD_RULES: readonly FieldRule[] = [
 
 export function normalizeRole(role: string | null | undefined): FieldRole {
   const r = String(role ?? "").trim().toLocaleLowerCase("tr-TR");
-  if (r === "yonetici" || r === "radyolog" || r === "teknisyen") return r;
+  if (r === "yonetici" || r === "radyolog" || r === "teknisyen" || r === "arator") return r;
   return "misafir";
 }
 
@@ -134,7 +138,7 @@ export interface MatrixRow {
   rationale: string;
 }
 
-const ROLES: FieldRole[] = ["yonetici", "radyolog", "teknisyen", "misafir"];
+const ROLES: FieldRole[] = ["yonetici", "radyolog", "teknisyen", "arator", "misafir"];
 
 /** Yönetim → Güvenlik sekmesinde gösterilecek insan-okur matris. */
 export function accessMatrixSummary(): MatrixRow[] {

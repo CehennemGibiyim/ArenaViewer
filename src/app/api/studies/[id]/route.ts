@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { storedFiles, studies } from "@/db/schema";
 import { authorize } from "@/lib/server/auth";
+import { can } from "@/lib/rbac";
 import { audit } from "@/lib/server/audit";
 import { DATA_DIR } from "@/lib/server/crypto";
 
@@ -19,7 +20,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const set: Partial<typeof studies.$inferInsert> = { updatedAt: new Date() };
   const changed: string[] = [];
-  const canAssign = a.user.role !== "teknisyen";
+  const canAssign = can(a.user.role, "study.assign");
 
   if (typeof b.workStatus === "string") {
     if (!STATUSES.includes(b.workStatus)) return NextResponse.json({ error: "Geçersiz durum" }, { status: 400 });
