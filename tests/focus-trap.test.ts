@@ -20,6 +20,7 @@ import {
   FOCUSABLE_SELECTOR, getTabbables, installFocusTrap, isTabbable, nextTabIndex, tabbableOrder,
   type FocusableDescriptor,
 } from "../src/lib/focusTrap";
+import { INERT_SKIP_TAGS, openDialogCount, registerDialog } from "../src/lib/useFocusTrap";
 
 let failed = 0;
 const ok = (cond: boolean, msg: string) => {
@@ -195,6 +196,47 @@ try {
 }
 ok(cleaned, "installFocusTrap sahte kökte kurulup temizlenir");
 ok(typeof getTabbables === "function", "getTabbables dışa aktarılır");
+
+// ── 3. Arka plan etkisizleştirme (inert) ─────────────────────────────────────
+// Neden: odak tuzağı yalnız Tab'ı tutar; ekran okuyucunun sanal imleci hâlâ
+// kapalı panelin arkasını okuyabilir. `useFocusTrap` açık diyalog sayısını
+// tutar ve arka planı `inert` yapar. DOM olmadan (bu testte olduğu gibi) kayıt
+// defteri çalışır, DOM erişimi erken çıkar — bu yüzden burada **defter** ve
+// **kaynak kuralları** sınanır; tarayıcıdaki gerçek `inert` etkisi CI'da
+// Playwright ile ayrıca doğrulanır (bkz. gapAnalysis i-a11y notu).
+{
+  ok(INERT_SKIP_TAGS.includes("SCRIPT") && INERT_SKIP_TAGS.includes("STYLE"), "sayfa kaynağı etiketleri etkisizleştirilmez");
+  ok(!(INERT_SKIP_TAGS as readonly string[]).includes("BUTTON"), "düğmeler (arka plandaki) etkisizleştirilir");
+  ok(!(INERT_SKIP_TAGS as readonly string[]).includes("MAIN"), "ana bölge etkisizleştirilebilir (diyalog açıkken)");
+
+  const before = openDialogCount();
+  const fake = {} as HTMLElement;
+  const release = registerDialog(fake);
+  ok(openDialogCount() === before + 1, "diyalog açılınca defter sayısı artar");
+  release();
+  ok(openDialogCount() === before, "diyalog kapanınca defter sayısı döner");
+
+  // İç içe diyalog: iki kayıt bağımsız temizlenir (sıra önemli değil).
+  const a = registerDialog({} as HTMLElement);
+  const b = registerDialog({} as HTMLElement);
+  ok(openDialogCount() === before + 2, "iç içe diyaloglar ayrı ayrı sayılır");
+  b();
+  ok(openDialogCount() === before + 1, "iç diyalog kapanınca dış diyalog kaydı kalır");
+  a();
+  ok(openDialogCount() === before, "tüm diyaloglar kapanınca defter boşalır");
+}
+
+// Kaynak kuralları: kanca inert kurulumunu çağırmalı ve temizliği birlikte yapmalı.
+{
+  const hookSrc = readFileSync(join(process.cwd(), "src/lib/useFocusTrap.ts"), "utf8");
+  ok(hookSrc.includes("registerDialog(element)"), "useFocusTrap arka planı etkisizleştirmeyi kaydeder");
+  ok(/releaseInert\(\);\s*releaseTrap\(\)/.test(hookSrc), "temizlikte hem inert hem tuzak bırakılır (sızıntı yok)");
+  ok(hookSrc.includes('child.inert = true'), "arka plan gerçekten inert yapılır");
+  ok(hookSrc.includes('setAttribute("aria-hidden", "true")'), "inert desteklemeyen tarayıcı için aria-hidden yedeği var");
+  ok(hookSrc.includes('removeAttribute("aria-hidden")'), "kapanışta aria-hidden geri alınır (kalıcı gizleme yok)");
+  ok(hookSrc.includes("protectedChain"), "diyaloğun ata zinciri korunur (yalnız kardeş dallar etkisizleşir)");
+  ok(hookSrc.includes("touched.set(child"), "önceki inert/aria-hidden değeri saklanır (başka katmanın değeri ezilmez)");
+}
 
 if (failed) {
   console.error(`\n${failed} erişilebilirlik kuralı başarısız.`);
