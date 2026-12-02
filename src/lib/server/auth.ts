@@ -6,6 +6,8 @@ import { users } from "@/db/schema";
 import type { Role, UserInfo } from "@/lib/types";
 import { sessionFromRequest } from "./session";
 import { checkSession } from "./sessionStore";
+import { activeOrgForSession, listMemberships } from "./membershipRepo";
+import { effectiveRole } from "@/lib/membership";
 import { dbDownRecently, markDbDown } from "./dbGuard";
 import { can } from "@/lib/rbac";
 
@@ -131,11 +133,19 @@ export async function getCurrentUser(sessionUid?: number | null): Promise<UserIn
 export async function currentUser(req: NextRequest): Promise<UserInfo | null> {
   const payload = sessionFromRequest(req);
   if (!payload) return getCurrentUser(null);
+  let org = "";
   if (payload.sid) {
     const check = await checkSession(payload.sid, payload.uid);
     if (!check.ok) return null;
+    // Çoklu üyelik: etkin kurum oturumda tutulur; rol **üyelikten** gelir.
+    org = await activeOrgForSession(payload.sid);
   }
-  return getCurrentUser(payload.uid);
+  const user = await getCurrentUser(payload.uid);
+  if (!user || !org) return user;
+  const { memberships } = await listMemberships(user.id);
+  const role = effectiveRole(user.role, memberships, org);
+  // Üyelikten çıkarılmışsa taban role dönülür (kilitlenme yok, yetki artmaz).
+  return role === user.role ? { ...user, org } : { ...user, role, org };
 }
 
 /** İsteğin oturum kimliği (iptal etmek / "bu cihaz" işareti için). */

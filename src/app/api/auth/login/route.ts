@@ -4,6 +4,7 @@ import { ACCESS_COOKIE, accessEnabled, checkToken } from "@/lib/server/access";
 import { audit } from "@/lib/server/audit";
 import { authRequired } from "@/lib/server/auth";
 import { authenticate, recordSuccessfulLogin, totpRequiredFor, toUserInfo } from "@/lib/server/accounts";
+import { syncMembershipsFromGroups } from "@/lib/server/membershipRepo";
 import { issueSessionCookie, SESSION_COOKIE } from "@/lib/server/session";
 import { lockMessage, sessionTtlMs } from "@/lib/sessionPolicy";
 import { createSession, loginLocked, recordAttempt } from "@/lib/server/sessionStore";
@@ -142,6 +143,15 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  // ── Çoklu üyelik: dizin gruplarından üyelik ─────────────────────────────
+  // Biçim `<önek>:<kurum>:<rol>` (ör. `atik:trabzon-eah:radyolog`). Eşleşmeyen
+  // gruplar girişi engellemez; yalnız sayı denetime yazılır (grup metni değil).
+  let membershipsApplied = 0;
+  if (viaLdap) {
+    const m = await syncMembershipsFromGroups(acc.id, viaLdap.groups, process.env.SSO_MEMBERSHIP_PREFIX ?? "atik").catch(() => ({ applied: 0, ignored: 0 }));
+    membershipsApplied = m.applied;
+  }
+
   // ── Oturum çerezi ────────────────────────────────────────────────────────
   // Oturum kaydı (user_sessions) varsa çerez sid taşır; böylece liste/iptal çalışır.
   const ttlMs = sessionTtlMs();
@@ -192,7 +202,7 @@ export async function POST(req: NextRequest) {
   try {
     await audit({ id: acc.id, username: acc.username }, "auth.login", "user", acc.id, {
       mfa: acc.twoFactorEnabled,
-      ...(viaLdap ? { source: "ldap", created: viaLdap.created, linked: viaLdap.linked, roleUpgraded: viaLdap.roleUpgraded } : { source: "local" }),
+      ...(viaLdap ? { source: "ldap", created: viaLdap.created, linked: viaLdap.linked, roleUpgraded: viaLdap.roleUpgraded, memberships: membershipsApplied } : { source: "local" }),
     });
   } catch {
     /* denetim yazılamadı diye girişi engelleme */

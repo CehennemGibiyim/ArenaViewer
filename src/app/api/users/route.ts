@@ -7,6 +7,8 @@ import { authorize, requestSessionId } from "@/lib/server/auth";
 import { revokeAllForUser } from "@/lib/server/sessionStore";
 import { checkPasswordStrength, findAccountByUsername, makePasswordHash } from "@/lib/server/accounts";
 import { getUserEmail, setUserEmail } from "@/lib/server/emailIdentityRepo";
+import { listMemberships, removeMembership, setMembership } from "@/lib/server/membershipRepo";
+import { isOrgCode, normalizeOrg } from "@/lib/membership";
 import { maskEmail } from "@/lib/emailIdentity";
 import type { Role } from "@/lib/types";
 
@@ -38,7 +40,13 @@ export async function GET(req: NextRequest) {
   const withEmail = await Promise.all(
     rows.map(async (u) => {
       const email = await getUserEmail(u.id).catch(() => "");
-      return { ...safeUser(u), emailMasked: email ? maskEmail(email) : "" };
+      // Üyelikler: yönetici kimin hangi kurumda hangi rolde olduğunu görsün.
+      const { memberships } = await listMemberships(u.id).catch(() => ({ memberships: [] }));
+      return {
+        ...safeUser(u),
+        emailMasked: email ? maskEmail(email) : "",
+        memberships: memberships.map((m) => ({ org: m.org, role: m.role, source: m.source })),
+      };
     })
   );
   return NextResponse.json({ users: withEmail });
@@ -102,6 +110,10 @@ export async function PATCH(req: NextRequest) {
     unlinkLdap?: boolean;
     /** E-posta ata (`""`/null = kaldır). Adres şifreli saklanır, maskeli görünür. */
     email?: string | null;
+    /** Çoklu üyelik: kurum/rol ata (aynı kurumda rol güncellenir). */
+    membership?: { org?: string; role?: string };
+    /** Çoklu üyelik: kurumdan çıkar. */
+    membershipRemove?: string;
   } | null;
   if (!b?.id) return NextResponse.json({ error: "id gerekli" }, { status: 400 });
   const cur = (await db.select().from(users).where(eq(users.id, b.id)).limit(1))[0];
@@ -126,7 +138,24 @@ export async function PATCH(req: NextRequest) {
   }
   // Dizin bağlantısını çözme: yalnız açık istekle (hesap yerel parolaya döner).
   if (b.unlinkLdap === true && cur.ldapDn) set.ldapDn = "";
-  if (Object.keys(set).length === 0 && !emailOutcome) return NextResponse.json({ error: "Değişiklik yok" }, { status: 400 });
+
+  // ── Çoklu üyelik (f-kimlik-rbac) ────────────────────────────────────────
+  // Üyelik yalnız yönetici tarafından atanır; kullanıcı kendi rolünü yükseltemez.
+  let membershipAction: { kind: "set"; org: string; role: string } | { kind: "remove"; org: string } | null = null;
+  if (b.membership) {
+    const org = normalizeOrg(b.membership.org);
+    const role = String(b.membership.role ?? "");
+    if (!isOrgCode(org)) return NextResponse.json({ error: "Geçersiz kurum kodu (2–32 karakter, küçük harf)." }, { status: 400 });
+    if (!ROLES.includes(role as Role)) return NextResponse.json({ error: "Geçersiz rol" }, { status: 400 });
+    membershipAction = { kind: "set", org, role };
+  } else if (b.membershipRemove !== undefined) {
+    const org = normalizeOrg(b.membershipRemove);
+    if (!isOrgCode(org)) return NextResponse.json({ error: "Geçersiz kurum kodu" }, { status: 400 });
+    membershipAction = { kind: "remove", org };
+  }
+  if (Object.keys(set).length === 0 && !emailOutcome && !membershipAction) {
+    return NextResponse.json({ error: "Değişiklik yok" }, { status: 400 });
+  }
 
   // Son yöneticiyi pasif yapma/kaldırma: hesap modunda kilitlenmeyi önler.
   if ((set.active === false || set.role !== undefined) && cur.role === "yonetici") {
@@ -147,8 +176,18 @@ export async function PATCH(req: NextRequest) {
   if (passwordChanged) {
     revoked = await revokeAllForUser(cur.id, cur.id === a.user.id ? requestSessionId(req) ?? undefined : undefined);
   }
+  // Üyelik yazımı hesap güncellemesinden sonra: ikisi de başarısızsa tutarlı kalır.
+  if (membershipAction?.kind === "set") {
+    const done = await setMembership(cur.id, membershipAction.org, membershipAction.role, "yerel");
+    if (!done) return NextResponse.json({ error: "Üyelik yazılamadı (şema uygulanmamış olabilir)." }, { status: 409 });
+  } else if (membershipAction?.kind === "remove") {
+    const done = await removeMembership(cur.id, membershipAction.org);
+    if (!done) return NextResponse.json({ error: "Üyelik kaldırılamadı." }, { status: 409 });
+  }
+
   const fields = Object.keys(set).map((k) => (k === "passwordHash" ? "password" : k));
   if (emailOutcome) fields.push("email");
+  if (membershipAction) fields.push(membershipAction.kind === "set" ? `membership:${membershipAction.org}` : `membership-:${membershipAction.org}`);
   await audit(a.user, "user.update", "user", cur.id, {
     fields,
     ...(emailOutcome ? { email: emailOutcome.masked || "" } : {}),
