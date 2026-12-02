@@ -207,6 +207,27 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
     const r = await api<{ user: UserInfo }>("/api/profile");
     if (r.ok && r.data.user) setProf({ fullName: r.data.user.fullName, title: r.data.user.title, regNo: r.data.user.regNo });
   }, []);
+  // çoklu üyelik (kurum/rol) — etkin kurum oturumda tutulur
+  type MembershipRow = { org: string; role: string; source: string; label: string; active: boolean };
+  const [memb, setMemb] = useState<{ rows: MembershipRow[]; activeOrg: string; role: string; invalid: string[] } | null>(null);
+  const [membMsg, setMembMsg] = useState("");
+  const [membPick, setMembPick] = useState("");
+  const loadMembership = useCallback(async () => {
+    const r = await api<{ memberships: MembershipRow[]; activeOrg: string; role: string; invalid: string[] }>("/api/profile/membership");
+    if (r.ok) {
+      setMemb({ rows: r.data.memberships ?? [], activeOrg: r.data.activeOrg ?? "", role: r.data.role, invalid: r.data.invalid ?? [] });
+      setMembPick(r.data.activeOrg ?? "");
+    }
+  }, []);
+  const switchOrg = async () => {
+    if (!membPick) return;
+    const r = await api<{ ok?: boolean; error?: string; label?: string }>("/api/profile/membership", json("POST", { org: membPick }));
+    if (!r.ok) { setMembMsg(r.data.error ?? "Kurum değiştirilemedi"); return; }
+    setMembMsg(`Etkin kurum: ${r.data.label ?? membPick} — yetkiler yeni role göre uygulanır.`);
+    // Rol değiştiği için arayüz yeniden yüklenir (izinler sunucuda; önbellek bayat kalmasın).
+    setTimeout(() => window.location.reload(), 600);
+  };
+
   // denetim
   const [audit, setAudit] = useState<AuditRow[]>([]);
   const [aq, setAq] = useState("");
@@ -418,7 +439,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
 
   useEffect(() => {
     void (async () => {
-      if (tab === "profile") { await loadProfile(); await loadMfa(); }
+      if (tab === "profile") { await loadProfile(); await loadMfa(); await loadMembership(); }
       if (tab === "sessions") await loadSessions();
       if (tab === "users") await loadUsers();
       if (tab === "audit") { await loadAudit(); await loadSiem(); await loadArchive(); }
@@ -440,7 +461,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
       if (["security", "integration", "compliance"].includes(tab)) await loadSettings();
       if (tab === "security") { await loadKeyring(); await loadAnomalies(); }
     })();
-  }, [tab, loadProfile, loadAudit, loadSiem, loadStats, loadSettings, loadUsers, loadMfa, loadKeyring, loadSessions, loadRegistry, loadPeer, loadAnomalies, loadHealth, loadDrill, loadShares, loadShadow]);
+  }, [tab, loadProfile, loadAudit, loadSiem, loadStats, loadSettings, loadUsers, loadMfa, loadMembership, loadKeyring, loadSessions, loadRegistry, loadPeer, loadAnomalies, loadHealth, loadDrill, loadShares, loadShadow]);
 
   const saveSettings = async (patch: Record<string, unknown>) => {
     const r = await api<{ error?: string }>("/api/settings", json("PUT", patch));
@@ -659,6 +680,38 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                 </div>
               )}
               <p className="mt-3 text-[11px] text-[var(--sl500)]">Rapor onayı hâlâ kimlik kanıtı değildir; içerik SHA-256 ile mühürlenir, denetim zinciri değişikliği saptar.</p>
+            </div>
+            <div className={`${card} md:col-span-2`}>
+              <h2 className="text-sm font-bold text-[var(--sl100)]">Kurum üyelikleri (çoklu üyelik)</h2>
+              <p className="mt-2 text-xs leading-relaxed text-[var(--sl400)]">
+                Birden çok kurumda farklı rollerle çalışıyorsanız etkin kurumu buradan seçin.
+                Yetki <b>seçilen üyeliğin rolünden</b> gelir ve yalnız <b>üye olduğunuz</b> kuruma
+                geçebilirsiniz; seçim bu cihazın oturumunda saklanır (diğer cihazları etkilemez).
+                Üyelik ataması yönetici ya da IdP grup eşlemesiyle yapılır — kullanıcı kendi rolünü
+                yükseltemez.
+              </p>
+              {!memb && <p className="mt-3 text-xs text-[var(--sl500)]">Yükleniyor…</p>}
+              {memb && memb.rows.length === 0 && (
+                <p className="mt-3 text-xs text-[var(--sl500)]">Tanımlı üyelik yok — hesabınızın taban rolü geçerli.</p>
+              )}
+              {memb && memb.rows.length > 0 && (
+                <div className="mt-3 flex flex-wrap items-end gap-2">
+                  <label className="text-[11px] font-semibold text-[var(--sl400)]">Etkin kurum
+                    <select aria-label="Etkin kurum" value={membPick} onChange={(e) => setMembPick(e.target.value)} className={`${input} mt-1 block`}>
+                      <option value="">(taban rol)</option>
+                      {memb.rows.map((m) => <option key={m.org} value={m.org}>{m.label}{m.active ? " — etkin" : ""}</option>)}
+                    </select>
+                  </label>
+                  <button className={`${btn} bg-cyan-500 text-[var(--sl950)] disabled:opacity-40`} disabled={!membPick || membPick === memb.activeOrg} onClick={() => void switchOrg()}>Kurumu değiştir</button>
+                  <span className="text-[11px] text-[var(--sl500)]">Şu anki rol: <b className="text-[var(--sl200)]">{memb.role}</b></span>
+                </div>
+              )}
+              {memb && memb.invalid.length > 0 && (
+                <div className="mt-2 rounded border border-amber-400/30 bg-amber-400/5 px-2 py-1 text-[10px] text-[var(--ac-amber200)]">
+                  Geçersiz üyelik satırları: {memb.invalid.join(", ")}
+                </div>
+              )}
+              {membMsg && <div className="mt-2 text-[11px] font-semibold text-[var(--ac-cyan200)]">{membMsg}</div>}
             </div>
           </div>
         )}

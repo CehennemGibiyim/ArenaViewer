@@ -11,7 +11,8 @@ import {
   SSO_COOKIE_PATH, SSO_NONCE_COOKIE, SSO_STATE_COOKIE, SSO_VERIFIER_COOKIE,
   ssoComplete, ssoConfigured,
 } from "@/lib/server/oidcSso";
-import { ssoConfig } from "@/lib/ssoPolicy";
+import { claimGroups, ssoConfig } from "@/lib/ssoPolicy";
+import { syncMembershipsFromGroups } from "@/lib/server/membershipRepo";
 import { safeReturnPath } from "@/lib/integrationAdapters";
 
 export const dynamic = "force-dynamic";
@@ -90,6 +91,15 @@ export async function GET(req: NextRequest) {
     }
   }
 
+  // ── Çoklu üyelik: IdP gruplarından üyelik ────────────────────────────────
+  // Biçim `<önek>:<kurum>:<rol>` (ör. `atik:trabzon-eah:radyolog`). Yalnız
+  // ekler/günceller; iddiada görünmeyen yerel üyelik silinmez (kilitlenme yok).
+  const memberships = await syncMembershipsFromGroups(
+    acc.id,
+    claimGroups(r.claims),
+    process.env.SSO_MEMBERSHIP_PREFIX ?? "atik"
+  ).catch(() => ({ applied: 0, ignored: 0 }));
+
   const ttlMs = sessionTtlMs();
   const record = await createSession({
     userId: acc.id, ttlMs,
@@ -108,6 +118,7 @@ export async function GET(req: NextRequest) {
     session: record ? "kayitli" : "cerezsiz",
     roleUpgraded,
     roleSynced,
+    membershipsApplied: memberships.applied,
     // Yalnız sayı/bayrak: iddia içeriği ve kimlik metni denetime yazılmaz.
     assurance: r.assurance ?? null,
   });

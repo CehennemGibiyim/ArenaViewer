@@ -125,8 +125,42 @@ export const userSessions = pgTable(
      */
     idpSub: text("idp_sub").notNull().default(""),
     idpSid: text("idp_sid").notNull().default(""),
+    /**
+     * Çoklu üyelik (f-kimlik-rbac): oturumun **etkin kurum kodu**. Boş = hesabın
+     * taban rolü geçerli. Oturum başına tutulur; aynı hekim iki cihazda iki
+     * kurumda çalışabilir (üyeliği yoksa geçiş reddedilir).
+     */
+    activeOrg: text("active_org").notNull().default(""),
   },
   (t) => [index("user_sessions_user_idx").on(t.userId), index("user_sessions_exp_idx").on(t.expiresAt)]
+);
+
+/**
+ * Çoklu üyelik (f-kimlik-rbac): kullanıcı → kurum → rol.
+ *
+ * `users.role` hesabın **taban** rolüdür (üyeliği olmayan/tek kurumlu
+ * kurulumlarda tek başına yeter). Birden çok kurumda çalışan hekimde yetki,
+ * oturumun etkin kurumunun satırından gelir (`user_sessions.active_org`).
+ * Tablo çalışma anında `CREATE TABLE IF NOT EXISTS` ile de açılır
+ * (`server/membershipRepo.ts`) — yükseltmede ayrı geçiş adımı gerekmez.
+ */
+export const userMemberships = pgTable(
+  "user_memberships",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    org: text("org").notNull(),
+    role: text("role").notNull().default("radyolog"),
+    /** yerel | ldap | oidc — yetki farkı yaratmaz, denetim/arayüz içindir. */
+    source: text("source").notNull().default("yerel"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("user_memberships_user_org_uq").on(t.userId, t.org),
+    index("user_memberships_org_idx").on(t.org),
+  ]
 );
 
 /** Giriş denemeleri — kaba kuvvet kilidi (lockout) ve denetim için. */

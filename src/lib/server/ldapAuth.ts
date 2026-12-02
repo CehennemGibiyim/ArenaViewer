@@ -52,7 +52,7 @@ export interface LdapIdentity {
 }
 
 export type LdapOutcome =
-  | { ok: true; account: AccountRecord; created: boolean; linked: boolean; roleUpgraded: boolean; dn: string }
+  | { ok: true; account: AccountRecord; created: boolean; linked: boolean; roleUpgraded: boolean; dn: string; groups: string[] }
   | { ok: false; reason: "kapali" | "bicim" | "kimlik" | "hesap" | "sunucu"; detail?: string };
 
 const first = (v: string[] | undefined): string => (v && v.length ? v[0] : "");
@@ -244,7 +244,8 @@ export async function ldapLogin(
 
     const ident = identityFrom(cfg, username, dn, attrs, groups);
     const resolved = await resolveFn(ident, { autoProvision: cfg.autoProvision });
-    return { ok: true, ...resolved, dn: ident.dn };
+    // Gruplar üyelik eşlemesi için döner (`<önek>:<kurum>:<rol>`); denetime yazılmaz.
+    return { ok: true, ...resolved, dn: ident.dn, groups: ident.groups.slice(0, 100) };
   } catch (e) {
     const msg = e instanceof Error ? e.message : "bilinmeyen hata";
     if (msg.includes("tanımlı hesap yok") || msg.includes("başka bir dizin") || msg.includes("Hesap pasif") || msg.includes("birden çok")) {

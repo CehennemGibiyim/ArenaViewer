@@ -14,6 +14,11 @@ export interface UserInfo {
   title: string;
   regNo: string;
   role: Role;
+  /**
+   * Etkin kurum kodu (çoklu üyelik). Boş/undefined = hesabın taban rolü geçerli.
+   * Yetki bu alandan **türetilmez**; sunucu rolü zaten etkin üyeliğe göre verir.
+   */
+  org?: string;
 }
 
 /** Kesit piksel verisi. Mümkünse Int16/Uint16 saklanır (Float32'ye göre %50 bellek). */
