@@ -3,6 +3,7 @@ import { audit } from "@/lib/server/audit";
 import { authorize } from "@/lib/server/auth";
 import { fetchBulkdata, isAllowedBulkdataUri, isUid, qidoInstances, qidoStudies, testConnection, wadoFrames, wadoInstance, wadoMetadata } from "@/lib/server/pacs";
 import { loadPacsConfig } from "@/lib/server/pacsConfig";
+import { maskDicomJson, maskQidoStudies, maskSummary } from "@/lib/dicomwebMask";
 
 export const dynamic = "force-dynamic";
 
@@ -18,8 +19,14 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ acti
     if (action === "studies") {
       const q = (sp.get("q") ?? "").slice(0, 64);
       const list = await qidoStudies(cfg, q);
-      await audit(a.user, "pacs.query", "pacs", "", { q, results: list.length, pacs: cfg.name || cfg.kind });
-      return NextResponse.json(list);
+      // Ham QIDO yanıtı hasta adı/no taşır: rol matrisine göre sunucuda maskelenir.
+      const maskedList = maskQidoStudies(list, a.user.role);
+      await audit(a.user, "pacs.query", "pacs", "", {
+        q, results: list.length, pacs: cfg.name || cfg.kind, masked: maskedList.masked,
+      });
+      return NextResponse.json(maskedList.data, {
+        headers: { "Cache-Control": "no-store", "x-atikviewer-masked": String(maskedList.masked.length) },
+      });
     }
     if (action === "test") {
       const result = await testConnection(cfg);
@@ -33,8 +40,15 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ acti
       const studyUid = sp.get("studyUid") ?? "";
       if (!isUid(studyUid) || !isUid(seriesUid) || !isUid(sopUid)) return NextResponse.json({ error: "Geçersiz UID" }, { status: 400 });
       const meta = await wadoMetadata(cfg, studyUid, seriesUid, sopUid);
-      await audit(a.user, "pacs.retrieve_metadata", "pacs", studyUid, { sop: sopUid });
-      return NextResponse.json(meta, { headers: { "Cache-Control": "no-store" } });
+      // WADO-RS metadata ham etiket taşır (ad, doğum tarihi, kurum, hekim):
+      // rol matrisine göre maskelenir; UID'ler görüntüleme zinciri için korunur.
+      const maskedMeta = maskDicomJson(meta, a.user.role);
+      await audit(a.user, "pacs.retrieve_metadata", "pacs", studyUid, {
+        sop: sopUid, masked: maskedMeta.masked, summary: maskSummary(maskedMeta),
+      });
+      return NextResponse.json(maskedMeta.data, {
+        headers: { "Cache-Control": "no-store", "x-atikviewer-masked": String(maskedMeta.masked.length) },
+      });
     }
     if (action === "bulkdata") {
       // SSRF koruması: URI yalnız yapılandırılan PACS host'una işaret edebilir.
