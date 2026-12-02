@@ -114,18 +114,6 @@ export function notificationScopeCondition(scope: TenantScope): SQL | undefined 
   return sql`(${notifications.studyUid} = '' or exists (select 1 from studies s where s.study_uid = ${notifications.studyUid} and ${orgs}))`;
 }
 
-/** Çalışmanın kurumu (id ile) — yoksa/okunamazsa `null`. Erişim kararı için KULLANMA. */
-export async function studyOrgOf(studyId: number): Promise<string | null> {
-  const l = await studyOrgLookupById(studyId);
-  return l.status === "ok" ? l.org : null;
-}
-
-/** Çalışmanın kurumu (UID ile) — yoksa/okunamazsa `null`. Erişim kararı için KULLANMA. */
-export async function studyOrgOfUid(studyUid: string): Promise<string | null> {
-  const l = await studyOrgLookupByUid(studyUid);
-  return l.status === "ok" ? l.org : null;
-}
-
 /**
  * Tek çalışmaya erişim kararı. İzolasyon kapalıyken **her zaman** `true`
  * (ek sorgu yapılmaz — tek kurumlu kurulumda maliyet sıfır).
