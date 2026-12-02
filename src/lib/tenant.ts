@@ -72,6 +72,29 @@ export function canSeeStudyOrg(scope: TenantScope, rowOrg: string | null | undef
   return org === scope.org;
 }
 
+/**
+ * Kurum sorgusunun sonucu. "Satır yok" ile "sorgu hatası" ayrıdır: hata
+ * durumunda **erişim reddedilir** (fail-closed) — DB arızası bir kurumun
+ * verisini diğerine açmamalı.
+ */
+export type OrgLookup =
+  | { status: "ok"; org: string }
+  | { status: "yok" }
+  | { status: "hata" };
+
+/**
+ * Tek kayda erişim kararı (saf). Geçerli kapsamda:
+ *  - satır yoksa `true` (çağıran 404 verir; varlık sızdırmaz),
+ *  - kurum okunamadıysa `false` (**fail-closed**),
+ *  - kurum varsa `canSeeStudyOrg`.
+ */
+export function canAccessStudyLookup(scope: TenantScope, lookup: OrgLookup): boolean {
+  if (scope.mode === "tum") return true;
+  if (lookup.status === "yok") return true;
+  if (lookup.status === "hata") return false;
+  return canSeeStudyOrg(scope, lookup.org);
+}
+
 /** Tek kayda erişim reddi için kullanıcıya gösterilecek metin. */
 export function tenantDeniedMessage(scope: TenantScope): string {
   return scope.mode === "yok"

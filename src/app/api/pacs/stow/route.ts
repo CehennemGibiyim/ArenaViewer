@@ -3,8 +3,8 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { reports, studies, studyState } from "@/db/schema";
 import { audit } from "@/lib/server/audit";
-import { canAccessStudyUid, scopeForUser, studyOrgOfUid } from "@/lib/server/tenantRepo";
-import { canSeeStudyOrg, tenantDeniedMessage } from "@/lib/tenant";
+import { scopeForUser, studyOrgLookupById, studyOrgLookupByUid } from "@/lib/server/tenantRepo";
+import { canAccessStudyLookup, tenantDeniedMessage } from "@/lib/tenant";
 import { authorize } from "@/lib/server/auth";
 import { loadPacsConfig } from "@/lib/server/pacsConfig";
 import { isUid, qidoInstances, stowInstance } from "@/lib/server/pacs";
@@ -47,8 +47,8 @@ async function tenantGuard(body: StowBody, scope: ReturnType<typeof scopeForUser
   if (scope.mode === "tum") return null;
   const uid = (body.studyUid ?? "").trim();
   if (uid) {
-    const org = await studyOrgOfUid(uid);
-    if (org !== null && !canSeeStudyOrg(scope, org)) {
+    // Fail-closed: kurum okunamazsa gönderim de reddedilir.
+    if (!canAccessStudyLookup(scope, await studyOrgLookupByUid(uid))) {
       return NextResponse.json({ error: tenantDeniedMessage(scope) }, { status: 404 });
     }
   }
@@ -56,8 +56,9 @@ async function tenantGuard(body: StowBody, scope: ReturnType<typeof scopeForUser
   if (Number.isInteger(reportId) && reportId > 0) {
     const row = (await db.select({ studyId: reports.studyId }).from(reports).where(eq(reports.id, reportId)).limit(1))[0];
     if (row) {
-      const org = (await db.select({ org: studies.org }).from(studies).where(eq(studies.id, row.studyId)).limit(1))[0]?.org ?? "";
-      if (!canSeeStudyOrg(scope, org)) return NextResponse.json({ error: tenantDeniedMessage(scope) }, { status: 404 });
+      if (!canAccessStudyLookup(scope, await studyOrgLookupById(row.studyId))) {
+        return NextResponse.json({ error: tenantDeniedMessage(scope) }, { status: 404 });
+      }
     }
   }
   return null;

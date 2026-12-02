@@ -13,7 +13,7 @@ process.env.DATA_ENCRYPTION_KEYS ??= randomBytes(32).toString("base64");
 process.env.DATABASE_URL ??= "postgresql://postgres:postgres@127.0.0.1:5432/app_db";
 
 import {
-  TENANT_DISABLED, canSeeStudyOrg, ingestOrg, tenantConfig, tenantDeniedMessage, tenantScope, tenantScopeLabel,
+  TENANT_DISABLED, canAccessStudyLookup, canSeeStudyOrg, ingestOrg, tenantConfig, tenantDeniedMessage, tenantScope, tenantScopeLabel,
   type TenantConfig,
 } from "../src/lib/tenant";
 
@@ -76,6 +76,18 @@ eq(tenantConfig({ TENANT_ISOLATION: "belki" }).enabled, false, "tanınmayan değ
   eq(ingestOrg({ cfg: ON }), "", "kurum bilgisi yoksa boş (atanmamış)");
 }
 
+// ── Tek kayda erişim: "yok" ile "hata" ayrımı (fail-closed) ────────────────
+{
+  const scope = tenantScope({ org: "trabzon-eah" }, ON);
+  ok(canAccessStudyLookup({ mode: "tum" }, { status: "hata" }), "izolasyon kapalıyken hata erişimi engellemez");
+  ok(canAccessStudyLookup(scope, { status: "ok", org: "trabzon-eah" }), "kendi kurumu → erişim var");
+  ok(!canAccessStudyLookup(scope, { status: "ok", org: "ankara-onkoloji" }), "başka kurum → erişim yok");
+  ok(canAccessStudyLookup(scope, { status: "yok" }), "satır yok → çağıran 404 verir (varlık sızdırmaz)");
+  ok(!canAccessStudyLookup(scope, { status: "hata" }), "kurum okunamadı → **fail-closed** (DB arızası veri açmaz)");
+  ok(!canAccessStudyLookup({ mode: "yok", reason: "x" }, { status: "ok", org: "trabzon-eah" }), "kapsam yok → hiçbir kurumlu satır");
+  ok(canAccessStudyLookup({ mode: "yok", reason: "x" }, { status: "yok" }), "kapsam yok + satır yok → yine 404 akışı");
+}
+
 // ── Etiketler ──────────────────────────────────────────────────────────────
 {
   eq(tenantScopeLabel({ mode: "tum" }), "tum", "kapalı kapsam etiketi");
@@ -131,6 +143,11 @@ async function repoSection(): Promise<void> {
     ok(await tenant.canAccessStudyId(ids.a!, { mode: "org", org: "trabzon-eah", includeUnassigned: true }), "kendi kurumundaki çalışmaya erişim");
     ok(!(await tenant.canAccessStudyId(ids.b!, { mode: "org", org: "trabzon-eah", includeUnassigned: false })), "başka kurumun çalışmasına erişim reddedilir");
     ok(await tenant.canAccessStudyId(ids.b!, { mode: "tum" }), "izolasyon kapalıyken erişim serbest");
+    ok(await tenant.canAccessStudyId(999_999_999, { mode: "org", org: "trabzon-eah", includeUnassigned: false }),
+      "olmayan satır → 'yok' (çağıran 404 verir)");
+    eq(await tenant.studyOrgLookupById(ids.b!), { status: "ok", org: "ankara-onkoloji" }, "lookup: kurum durumu 'ok'");
+    eq(await tenant.studyOrgLookupById(999_999_999), { status: "yok" }, "lookup: olmayan satır 'yok'");
+    eq(await tenant.studyOrgLookupByUid(`${prefix}.yok`), { status: "yok" }, "lookup (UID): olmayan satır 'yok'");
     eq(await tenant.studyOrgOf(ids.b!), "ankara-onkoloji", "çalışmanın kurumu okunur");
     eq(await tenant.studyOrgOfUid(`${prefix}.b`), "ankara-onkoloji", "UID ile kurum okunur");
 

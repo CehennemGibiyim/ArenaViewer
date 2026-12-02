@@ -16,7 +16,7 @@ import { studies } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { audit } from "@/lib/server/audit";
 import { upsertStudy } from "@/lib/server/studyRepo";
-import { adoptStudyOrg } from "@/lib/server/tenantRepo";
+import { adoptStudyOrg, studyOrgLookupByUid } from "@/lib/server/tenantRepo";
 import { ingestOrg, tenantConfig } from "@/lib/tenant";
 import { storeDicomInstance } from "@/lib/server/storeInstance";
 import { parseAllMultipart } from "@/lib/server/pacs";
@@ -69,6 +69,15 @@ export async function POST(req: NextRequest) {
       continue;
     }
     try {
+      // Kurum: makine→makine alımda `INGEST_ORG` (boş kalırsa satır "atanmamış"
+      // olur ve TENANT_FALLBACK'e uyar). Başka kurumun kaydına **yazmadan önce**
+      // çakışma denetlenir: aksi hâlde alım, diğer kurumun meta verisini ezerdi.
+      const org = ingestOrg({ envOrg: process.env.INGEST_ORG, cfg: tenantConfig() });
+      if (org) {
+        const look = await studyOrgLookupByUid(v.info.studyUid);
+        if (look.status === "hata") throw new Error("Kurum bilgisi okunamadı (geçici hata)");
+        if (look.status === "ok" && look.org && look.org !== org) throw new Error("StudyInstanceUID başka kuruma kayıtlı");
+      }
       const { id: studyId } = await upsertStudy(
         {
           studyUid: v.info.studyUid,
@@ -85,9 +94,6 @@ export async function POST(req: NextRequest) {
         },
         "dicomweb"
       );
-      // Kurum: makine→makine alımda `INGEST_ORG` (izolasyon açıkken zorunlu
-      // kılınmaz, boş kalırsa satır "atanmamış" olur ve TENANT_FALLBACK'e uyar).
-      const org = ingestOrg({ envOrg: process.env.INGEST_ORG, cfg: tenantConfig() });
       if (org) await adoptStudyOrg(studyId, org);
       const out = await storeDicomInstance(studyId, `${v.info.sopUid}.dcm`, part);
       storedBytes += out.bytes;

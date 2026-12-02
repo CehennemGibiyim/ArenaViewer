@@ -6,6 +6,8 @@ import { db } from "@/db";
 import { storedFiles, studies } from "@/db/schema";
 import { authorize } from "@/lib/server/auth";
 import { audit } from "@/lib/server/audit";
+import { canAccessStudyId, scopeForUser } from "@/lib/server/tenantRepo";
+import { tenantDeniedMessage } from "@/lib/tenant";
 import { encryptBuffer } from "@/lib/server/crypto";
 import { fileStorage } from "@/lib/server/storage";
 
@@ -22,6 +24,11 @@ export async function POST(req: NextRequest) {
   if (!studyId || buf.length === 0 || buf.length > MAX) return NextResponse.json({ error: "Geçersiz dosya" }, { status: 400 });
   const st = await db.select({ id: studies.id }).from(studies).where(eq(studies.id, studyId)).limit(1);
   if (!st[0]) return NextResponse.json({ error: "Çalışma bulunamadı" }, { status: 404 });
+  // Kurum izolasyonu: başka kurumun çalışmasına dosya yüklenemez.
+  const scope = scopeForUser(a.user);
+  if (!(await canAccessStudyId(studyId, scope))) {
+    return NextResponse.json({ error: tenantDeniedMessage(scope) }, { status: 404 });
+  }
 
   const sha = createHash("sha256").update(buf).digest("hex");
   const dup = await db.select({ id: storedFiles.id }).from(storedFiles).where(and(eq(storedFiles.studyId, studyId), eq(storedFiles.sha256, sha))).limit(1);
