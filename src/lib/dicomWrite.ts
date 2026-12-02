@@ -1,5 +1,6 @@
 import { zipSync } from "fflate";
 import type { SeriesData } from "./types";
+import { DEID_MARKERS, anonymizedPatientId, sanitizeDeidMetadata, type DeidMetadata } from "./dicomDeid";
 
 /**
  * Anonimleştirilmiş DICOM üretimi (Explicit VR Little Endian).
@@ -59,7 +60,12 @@ const SOP_CLASS: Record<string, string> = {
   DX: "1.2.840.10008.5.1.4.1.1.1.1",
 };
 
-export function buildAnonymizedDicom(series: SeriesData, anonId = `ANON-${Math.floor(Math.random() * 900000 + 100000)}`): { name: string; bytes: Uint8Array }[] {
+export function buildAnonymizedDicom(
+  series: SeriesData,
+  anonId = anonymizedPatientId(),
+  metadata: DeidMetadata = {}
+): { name: string; bytes: Uint8Array }[] {
+  const deidMeta = sanitizeDeidMetadata(metadata);
   const N = series.slices.length;
   let min = Infinity, max = -Infinity, integral = true;
   for (const s of series.slices) {
@@ -102,10 +108,15 @@ export function buildAnonymizedDicom(series: SeriesData, anonId = `ANON-${Math.f
       uidEl(0x0008, 0x0018, sopUid),
       str(0x0008, 0x0020, "DA", ""),
       str(0x0008, 0x0060, "CS", series.modality.slice(0, 16)),
+      str(0x0008, 0x1030, "LO", deidMeta.studyDescription ?? "ANONIMLESTIRILMIS CALISMA"),
       str(0x0008, 0x103e, "LO", "ANONIMLESTIRILMIS SERI"),
-      str(0x0010, 0x0010, "PN", "ANONYMOUS"),
       str(0x0010, 0x0020, "LO", anonId),
+      // PS3.15 işaretleri: çıktının kendisi "kimlik çıkarıldı" diye beyan eder.
+      str(0x0012, 0x0062, "CS", DEID_MARKERS.patientIdentityRemoved),
+      str(0x0012, 0x0063, "LO", DEID_MARKERS.method),
+      ...(deidMeta.bodyPart ? [str(0x0018, 0x0015, "CS", deidMeta.bodyPart)] : []),
       ...(series.sliceThickness ? [str(0x0018, 0x0050, "DS", ds(series.sliceThickness))] : []),
+      ...(deidMeta.protocolName ? [str(0x0018, 0x1030, "LO", deidMeta.protocolName)] : []),
       uidEl(0x0020, 0x000d, studyUid),
       uidEl(0x0020, 0x000e, seriesUid),
       str(0x0020, 0x0011, "IS", "1"),
@@ -120,6 +131,7 @@ export function buildAnonymizedDicom(series: SeriesData, anonId = `ANON-${Math.f
       us(0x0028, 0x0101, 16),
       us(0x0028, 0x0102, 15),
       us(0x0028, 0x0103, signed ? 1 : 0),
+      str(0x0028, 0x0301, "CS", DEID_MARKERS.burnedInAnnotation),
       str(0x0028, 0x1050, "DS", ds(series.defaultWL)),
       str(0x0028, 0x1051, "DS", ds(series.defaultWW)),
       str(0x0028, 0x1052, "DS", ds(intercept)),
@@ -142,8 +154,8 @@ export function buildAnonymizedDicom(series: SeriesData, anonId = `ANON-${Math.f
   return files;
 }
 
-export function zipAnonymized(series: SeriesData): Uint8Array {
+export function zipAnonymized(series: SeriesData, metadata: DeidMetadata = {}): Uint8Array {
   const entries: Record<string, Uint8Array> = {};
-  for (const f of buildAnonymizedDicom(series)) entries[f.name] = f.bytes;
+  for (const f of buildAnonymizedDicom(series, anonymizedPatientId(), metadata)) entries[f.name] = f.bytes;
   return zipSync(entries, { level: 0 });
 }

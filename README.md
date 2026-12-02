@@ -252,6 +252,22 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   DICOM baytları tarayıcıda sıfırdan üretilir (özel etiket / orijinal UID / ad
   taşınmaz); sunucu örnek sayısı, toplam boyut ve DICM imzasını yeniden denetler.
   Her gönderim denetime yazılır (`/api/pacs/stow` kind=anon).
+- **De-identification profili (w-deid, `src/lib/dicomDeid.ts`):** "temizle" değil
+  **sıfırdan yaz** yaklaşımı — orijinal dosyadan hiçbir etiket kopyalanmaz; profil
+  hangi etiketin **silineceğini/boşaltılacağını/yeniden üretileceğini** tek yerde
+  tanımlar (ad, doğum tarihi, cinsiyet, accession, kurum, hekim adı, orijinal
+  UID'ler). Çıktı kendini beyan eder: `PatientIdentityRemoved=YES`,
+  `DeidentificationMethod` ve `BurnedInAnnotation=NO`. Hasta numarası ihracat
+  başına **kriptografik** rastgele `ANON-XXXXXXXX` üretilir (öngörülebilir
+  `Math.random()` kullanılmaz) ve serideki tüm kesitler aynı kimliği taşır.
+  Dışa aktarma menüsündeki «🧬 Anonim DICOM (ZIP)» diyaloğu **kimlik taşımayan**
+  açıklama alanlarını (çalışma açıklaması, bölge, protokol adı) düzenletir; kimlik
+  alanları bilinçli olarak düzenlenemez. `DEID_CUSTOM_TAGS` kuruma özel "taşınmasın"
+  listesidir ve `verifyDeidTags` çıktıyı denetler (`tests/deid.test.ts` gerçek
+  baytları çözerek işaretleri, UID'leri, etiket sırasını ve kimlik yokluğunu
+  doğrular). **Sınır:** piksele gömülü (burned-in) yazı taranmaz/temizlenmez —
+  görüntü içi kimlik için `docs/VERI_SAHIBI_BASVURUSU.md` §5'teki elle inceleme
+  gerekir.
 - **Seçimli PACS gönderme (STOW):** Dışa aktarma menüsünde «PACS'e gönder (STOW)…»
   diyaloğu nesne türünü (KO / PR / anonim seri) seçtirir; anonim gönderimde ayrıca
   **kesit aralığı** (1 tabanlı, seri parçası) seçilebilir. Dilimler istemde birlikte

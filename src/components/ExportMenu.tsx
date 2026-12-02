@@ -7,7 +7,8 @@ import { buildKeyObjectSelection, buildPresentationState } from "@/lib/dicomSr";
 import { planKeyObject } from "@/lib/pacsSend";
 import { planAnonStow } from "@/lib/stowPayload";
 import { subSeriesForRange, rangeLength } from "@/lib/anonRange";
-import { buildAnonymizedDicom } from "@/lib/dicomWrite";
+import { buildAnonymizedDicom, zipAnonymized } from "@/lib/dicomWrite";
+import { deidSummary, sanitizeDeidMetadata } from "@/lib/dicomDeid";
 import { annotationsToMeasurements, exportCoverage, siteCode } from "@/lib/measurementExport";
 import { buildMeasurementReportSr } from "@/lib/sr1500";
 import { writableAnnotationCount } from "@/lib/gspsGraphics";
@@ -63,11 +64,13 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
   const dlgRef = useRef<HTMLDivElement>(null);
 
   const [open, setOpen] = useState(false);
-  const [dlg, setDlg] = useState<"video" | "zip" | null>(null);
+  const [dlg, setDlg] = useState<"video" | "zip" | "anon" | null>(null);
   const [from, setFrom] = useState(1);
   const [to, setTo] = useState(1);
   const [fps, setFps] = useState(12);
   const [side, setSide] = useState(512);
+  // Etiket düzenleyici (w-deid): yalnız kimlik taşımayan açıklama alanları.
+  const [anonMeta, setAnonMeta] = useState({ studyDescription: "", bodyPart: "", protocolName: "" });
   const [prog, setProg] = useState<{ done: number; total: number } | null>(null);
   const [sending, setSending] = useState<"ko" | "pr" | "anon" | "seg" | "rtstruct" | null>(null);
   const [stowDlg, setStowDlg] = useState(false);
@@ -130,7 +133,7 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
   const n = series?.slices.length ?? 0;
   const imageOk = !!series && (!series.specialType || series.specialType === "image") && n > 0;
 
-  const openDlg = (k: "video" | "zip") => {
+  const openDlg = (k: "video" | "zip" | "anon") => {
     if (series?.lazyPending) { toast("Çalışma yükleniyor — kesitler inmeden bu işlem yapılamaz.", 6000); return; }
     if (!imageOk) { toast("Önce bir görüntü serisi açın."); return; }
     setFrom(1); setTo(n); setDlg(k); setOpen(false);
@@ -398,6 +401,7 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
         <div className="absolute left-0 top-full z-40 mt-1 w-64 rounded-lg border border-[var(--t39)] bg-[var(--t05)] py-1 text-[11px] text-[var(--sl200)] shadow-2xl">
           <button className={item} onClick={() => openDlg("video")}>🎞 Cine video (WebM)…</button>
           <button className={item} onClick={() => openDlg("zip")}>🖼 Kesitler → PNG (ZIP)…</button>
+          <button className={item} onClick={() => openDlg("anon")} title="Sıfırdan yazılmış anonim DICOM serisi; kimlik etiketi, orijinal UID ve kurum bilgisi taşınmaz">🧬 Anonim DICOM (ZIP)…</button>
           <button className={item} onClick={exportKo}>★ Anahtar kesitler → DICOM KO</button>
           <button className={item} onClick={exportPr} title="Pencere, döndürme ve çevirme ayarlarını GSPS belgesi olarak kaydeder">🖼 Görünüm → DICOM PR (sunum durumu)</button>
           <div className="my-1 border-t border-[var(--t30)]" />
@@ -434,6 +438,47 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
             <div className="mt-4 flex justify-end gap-2">
               <button className="cursor-pointer rounded border border-[var(--t39)] px-3 py-1" onClick={() => { abort.current?.abort(); setDlg(null); }}>{prog ? "İptal" : "Kapat"}</button>
               <button data-testid="export-run" disabled={!!prog} className="cursor-pointer rounded bg-cyan-500 px-3 py-1 font-bold text-black disabled:opacity-50" onClick={() => void run()}>{prog ? `${prog.done}/${prog.total}` : "Dışa aktar"}</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {dlg === "anon" && series && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
+          <div ref={dlgRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Anonim DICOM dışa aktarma" className="w-[22rem] rounded-xl border border-[var(--t39)] bg-[var(--t05)] p-4 text-xs text-[var(--sl200)] shadow-2xl">
+            <div className="mb-2 text-sm font-bold text-[var(--ac-cyan300)]">Anonim DICOM (ZIP)</div>
+            <p className="text-[10px] leading-snug text-[var(--sl500)]">
+              Seri <b>sıfırdan</b> yazılır: hasta adı/doğum tarihi/accession/kurum ve orijinal UID&apos;ler taşınmaz,
+              UID&apos;ler yeniden üretilir, PS3.15 işaretleri eklenir. Piksele gömülü yazı <b>taranmaz</b>.
+            </p>
+            <div className="mt-2 space-y-2">
+              <label className="block">Çalışma açıklaması (isteğe bağlı)
+                <input aria-label="Çalışma açıklaması" value={anonMeta.studyDescription} maxLength={64}
+                  onChange={(e) => setAnonMeta({ ...anonMeta, studyDescription: e.target.value })}
+                  placeholder="ANONIMLESTIRILMIS CALISMA" className="mt-0.5 w-full rounded border border-[var(--t30)] bg-[var(--t10)] px-1.5 py-1" />
+              </label>
+              <label className="block">Bölge (isteğe bağlı)
+                <input aria-label="Bölge" value={anonMeta.bodyPart} maxLength={16}
+                  onChange={(e) => setAnonMeta({ ...anonMeta, bodyPart: e.target.value })}
+                  placeholder="CHEST" className="mt-0.5 w-full rounded border border-[var(--t30)] bg-[var(--t10)] px-1.5 py-1" />
+              </label>
+              <label className="block">Protokol adı (isteğe bağlı)
+                <input aria-label="Protokol adı" value={anonMeta.protocolName} maxLength={64}
+                  onChange={(e) => setAnonMeta({ ...anonMeta, protocolName: e.target.value })}
+                  placeholder="—" className="mt-0.5 w-full rounded border border-[var(--t30)] bg-[var(--t10)] px-1.5 py-1" />
+              </label>
+              <div className="text-[10px] text-[var(--sl500)]">Kimlik alanları düzenlenemez; düzenleyici yalnız kimlik taşımayan açıklamalar içindir.</div>
+            </div>
+            <div className="mt-3 flex justify-end gap-2">
+              <button className="cursor-pointer rounded border border-[var(--t39)] px-3 py-1" onClick={() => setDlg(null)}>Kapat</button>
+              <button data-testid="export-anon" className="cursor-pointer rounded bg-cyan-500 px-3 py-1 font-bold text-black"
+                onClick={() => {
+                  try {
+                    const clean = sanitizeDeidMetadata(anonMeta);
+                    download(new Blob([zipAnonymized(series, clean).slice().buffer as ArrayBuffer], { type: "application/zip" }), `anonim-${series.modality}-${series.slices.length}kesit.zip`);
+                    toast(`Anonim DICOM hazır: ${deidSummary(clean)}`, 7000);
+                    setDlg(null);
+                  } catch (e) { toast(`Anonim DICOM oluşturulamadı: ${e instanceof Error ? e.message : "hata"}`, 7000); }
+                }}>Dışa aktar</button>
             </div>
           </div>
         </div>
