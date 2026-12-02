@@ -8,7 +8,7 @@ import { planKeyObject } from "@/lib/pacsSend";
 import { planAnonStow } from "@/lib/stowPayload";
 import { subSeriesForRange, rangeLength } from "@/lib/anonRange";
 import { buildAnonymizedDicom, zipAnonymized } from "@/lib/dicomWrite";
-import { deidSummary, sanitizeDeidMetadata } from "@/lib/dicomDeid";
+import { deidSummary, deidWarnings, sanitizeDeidMetadata } from "@/lib/dicomDeid";
 import { annotationsToMeasurements, exportCoverage, siteCode } from "@/lib/measurementExport";
 import { buildMeasurementReportSr } from "@/lib/sr1500";
 import { writableAnnotationCount } from "@/lib/gspsGraphics";
@@ -467,6 +467,9 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
                   placeholder="—" className="mt-0.5 w-full rounded border border-[var(--t30)] bg-[var(--t10)] px-1.5 py-1" />
               </label>
               <div className="text-[10px] text-[var(--sl500)]">Kimlik alanları düzenlenemez; düzenleyici yalnız kimlik taşımayan açıklamalar içindir.</div>
+              {deidWarnings(anonMeta).map((w) => (
+                <div key={w} className="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-1 text-[10px] text-amber-300">⚠ {w}</div>
+              ))}
             </div>
             <div className="mt-3 flex justify-end gap-2">
               <button className="cursor-pointer rounded border border-[var(--t39)] px-3 py-1" onClick={() => setDlg(null)}>Kapat</button>

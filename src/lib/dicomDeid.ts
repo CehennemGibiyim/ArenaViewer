@@ -203,6 +203,30 @@ export function verifyDeidTags(tags: readonly DeidTagValue[], custom: readonly s
 }
 
 /** Kullanıcıya/denetime gösterilecek, kimlik içermeyen özet. */
+/**
+ * Etiket düzenleyicisine yazılan serbest metinde kimlik işareti arar.
+ *
+ * Neden bloklamıyoruz: "TORAKS 3" gibi meşru metinleri reddetmek kullanıcıyı
+ * kuralları atlatmaya iter. Bu yüzden risk **görünür** kılınır, karar kullanıcıda
+ * kalır; hiçbir durumda "temiz" garantisi verilmez.
+ */
+export function deidWarnings(input: DeidMetadata | null | undefined): string[] {
+  const clean = sanitizeDeidMetadata(input);
+  const fields: [string, string | undefined][] = [
+    ["Çalışma açıklaması", clean.studyDescription],
+    ["Bölge", clean.bodyPart],
+    ["Protokol adı", clean.protocolName],
+  ];
+  const out: string[] = [];
+  for (const [label, v] of fields) {
+    if (!v) continue;
+    if (/\d{1,2}[./-]\d{1,2}[./-]\d{2,4}/.test(v)) out.push(`${label}: tarih kalıbı (doğum/tetkik tarihi olabilir)`);
+    else if (/\d{11}/.test(v)) out.push(`${label}: 11 haneli sayı (TCKN/hasta no olabilir)`);
+    else if (/\d{4,}/.test(v)) out.push(`${label}: uzun sayı dizisi (tarih veya kimlik olabilir)`);
+  }
+  return out;
+}
+
 export function deidSummary(metadata: DeidMetadata = {}): string {
   const parts = ["Kimlik etiketleri yazılmadı", "UID'ler yeniden üretildi", "PatientIdentityRemoved=YES"];
   if (metadata.studyDescription) parts.push("açıklama: kullanıcı girdisi");

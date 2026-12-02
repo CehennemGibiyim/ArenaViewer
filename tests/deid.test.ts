@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  ANON_ID_PATTERN, DEID_MARKERS, DEID_PROFILE, anonymizedPatientId, customDeidTags, deidSummary,
+  ANON_ID_PATTERN, DEID_MARKERS, DEID_PROFILE, anonymizedPatientId, customDeidTags, deidSummary, deidWarnings,
   normalizeTag, sanitizeDeidMetadata, verifyDeidTags, type DeidTagValue,
 } from "../src/lib/dicomDeid";
 import { buildAnonymizedDicom, zipAnonymized } from "../src/lib/dicomWrite";
@@ -179,6 +179,29 @@ ok(menu.includes("sanitizeDeidMetadata") && menu.includes("Kimlik alanları düz
 ok(deidSummary().includes("piksel içi yazı taranmaz"), "özet piksel sınırını yazar");
 const zip = zipAnonymized(series);
 ok(zip.length > 100 && zip[0] === 0x50 && zip[1] === 0x4b, "ZIP (PK) üretilir");
+
+// ── Serbest metin uyarıları: risk görünür, blok yok ─────────────────────────
+{
+  eq(deidWarnings({ studyDescription: "CHEST PORTABLE", bodyPart: "chest", protocolName: "TORAKS 3" }), [],
+    "kimlik işareti taşımayan serbest metinde uyarı yok");
+
+  const date = deidWarnings({ studyDescription: "KONTROL 2024-01-15" });
+  eq(date.length, 1, "tarih kalıbı uyarı üretir");
+  ok(date[0]?.includes("tarih") === true, `tarih uyarısı nedenini söyler (${date[0]})`);
+
+  const tckn = deidWarnings({ protocolName: "HASTA 12345678901" });
+  eq(tckn.length, 1, "11 haneli sayı uyarı üretir");
+  ok(tckn[0]?.includes("11 haneli") === true, `11 hane uyarısı nedenini söyler (${tckn[0]})`);
+
+  eq(deidWarnings({ bodyPart: "TORAKS 1234" }).length, 1, "4+ haneli sayı dizisi uyarı üretir");
+  eq(deidWarnings({ studyDescription: "2024-01-15", protocolName: "12345678901" }).length, 2,
+    "birden çok alan ayrı ayrı uyarılır");
+  eq(deidWarnings(null), [], "boş metadata uyarı üretmez");
+
+  // Uyarı yalnız neden döner: serbest metin geri yansıtılmaz (rapora kimlik sızmaz).
+  const leak = deidWarnings({ studyDescription: "AHMET YILMAZ 2024-01-15" }).join(" ");
+  ok(!leak.includes("AHMET"), "uyarı metni serbest metni geri yansıtmaz");
+}
 
 if (failed > 0) { console.error(`\n${failed} deid testi başarısız`); process.exit(1); }
 console.log("\nTüm de-identification testleri geçti");

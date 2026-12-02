@@ -262,7 +262,9 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   `Math.random()` kullanılmaz) ve serideki tüm kesitler aynı kimliği taşır.
   Dışa aktarma menüsündeki «🧬 Anonim DICOM (ZIP)» diyaloğu **kimlik taşımayan**
   açıklama alanlarını (çalışma açıklaması, bölge, protokol adı) düzenletir; kimlik
-  alanları bilinçli olarak düzenlenemez. `DEID_CUSTOM_TAGS` kuruma özel "taşınmasın"
+  alanları bilinçli olarak düzenlenemez; bu alanlara yazılan tarih kalıbı,
+  11 haneli sayı veya uzun rakam dizisi **uyarı** üretir (bloklanmaz — karar
+  kullanıcıda, "temiz" garantisi verilmez). `DEID_CUSTOM_TAGS` kuruma özel "taşınmasın"
   listesidir ve `verifyDeidTags` çıktıyı denetler (`tests/deid.test.ts` gerçek
   baytları çözerek işaretleri, UID'leri, etiket sırasını ve kimlik yokluğunu
   doğrular). **Sınır:** piksele gömülü (burned-in) yazı taranmaz/temizlenmez —
