@@ -1090,6 +1090,7 @@ npm run test:membership               # çoklu üyelik politikası + depo (DB va
 npm run test:membership-integration   # MEMBERSHIP_INTEGRATION=1 + DATABASE_URL: oturum→rol→authorize uçtan uca
 npm run test:tenant                   # kurum izolasyonu politikası + studies.org filtresi (DB varsa)
 npm run test:auth-posture             # kimlik duruşu: AUTH_MODE normalizasyonu, üretimde demo uyarısı, REQUIRE_ACCOUNT_AUTH
+npm run test:a11y-browser             # gerçek Chromium: modal inert + odak tuzağı (uygulama ayakta olmalı; CI ui-tests)
 npm run test:integrations            # dış servis adaptörleri: mod seçimi, sahte servisler, fail-closed, sır sızdırmama
 npm run test:oidc-sso                 # SSO: PKCE vektörü, RS256/JWKS doğrulama, state/PKCE, sahte sağlayıcı oturum açmaz
 npm run test:compliance-dossier       # uyum dosyası: amaçlanan kullanım, kanıt izlenebilirliği, açık P0 kalemleri
