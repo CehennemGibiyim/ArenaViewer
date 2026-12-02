@@ -53,6 +53,8 @@ export async function visibleReportsFor(
   studyUid = ""
 ): Promise<Array<{ r: typeof import("@/db/schema").reports.$inferSelect; s: typeof import("@/db/schema").studies.$inferSelect }>> {
   const { asc, eq, or, and } = await import("drizzle-orm");
+  const { scopeForUser, studyOrgConditionFor } = await import("./tenantRepo");
+  const { canSeeStudyOrg } = await import("@/lib/tenant");
   const t = await schema();
   const d = await db();
   const base = d.select({ r: t.reports, s: t.studies })
@@ -72,10 +74,15 @@ export async function visibleReportsFor(
   if (studyUid) {
     conditions.push(eq(t.studies.studyUid, studyUid));
   }
+  // Kurum izolasyonu (f-kimlik-rbac): rapor listesi de etkin kurumla sınırlı.
+  const scope = scopeForUser(user);
+  if (scope.mode === "yok") return [];
+  const orgCond = studyOrgConditionFor(scope, t.studies.org);
+  if (orgCond) conditions.push(orgCond);
   const query = conditions.length ? base.where(and(...conditions)) : base;
   const rows = await query.orderBy(asc(t.reports.id));
   // Saf karar çekirdeği ile de ikinci kontrol (DB koruması + tutarlılık).
-  return rows.filter((x) => canViewReport(user, x.r, x.s));
+  return rows.filter((x) => canViewReport(user, x.r, x.s) && canSeeStudyOrg(scope, x.s.org));
 }
 
 /** Belirli bir rapora erişim (uç `/api/reports/[id]`). */
@@ -93,6 +100,12 @@ export async function reportAccessFor(
   if (!row) return { ok: false, reason: "Rapor bulunamadı" };
   if (!canViewReport(user, row.r, row.s)) {
     return { ok: false, reason: "Bu rapora erişiminiz yok" };
+  }
+  // Kurum izolasyonu: raporda olduğu gibi tek kayıt erişiminde de uygulanır.
+  const { scopeForUser, canAccessStudyId } = await import("./tenantRepo");
+  const scope = scopeForUser(user);
+  if (!(await canAccessStudyId(row.s.id, scope))) {
+    return { ok: false, reason: "Bu rapor etkin kurumunuzda değil" };
   }
   return { ok: true, row };
 }

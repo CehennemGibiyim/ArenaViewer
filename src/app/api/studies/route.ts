@@ -6,6 +6,8 @@ import { authorize } from "@/lib/server/auth";
 import { audit } from "@/lib/server/audit";
 import { mapStudyRow, upsertStudy, type StudyMeta } from "@/lib/server/studyRepo";
 import { fieldVisible, maskIdentifiers } from "@/lib/fieldAccess";
+import { adoptStudyOrg, scopeForUser, studyOrgCondition } from "@/lib/server/tenantRepo";
+import { ingestOrg, tenantConfig } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
@@ -16,10 +18,16 @@ export async function GET(req: NextRequest) {
   const status = sp.get("status") ?? "";
   const q = (sp.get("q") ?? "").toLowerCase();
 
-  const rows = await db
+  // Kurum izolasyonu (f-kimlik-rbac): kapsam kapalıysa koşul yok (tek kurumlu
+  // kurulumda davranış aynı). Açıksa yalnız etkin kurumun satırları döner.
+  const scope = scopeForUser(a.user);
+  if (scope.mode === "yok") return NextResponse.json([], { headers: { "Cache-Control": "no-store" } });
+  const orgCond = studyOrgCondition(scope);
+  const base = db
     .select({ s: studies, assignedName: users.fullName })
     .from(studies)
-    .leftJoin(users, eq(users.id, studies.assignedTo))
+    .leftJoin(users, eq(users.id, studies.assignedTo));
+  const rows = await (orgCond ? base.where(orgCond) : base)
     .orderBy(desc(studies.triageScore), desc(studies.updatedAt))
     .limit(500);
   const latest = await db.execute(sql`select distinct on (study_id) study_id, status from reports order by study_id, id desc`);
@@ -49,6 +57,10 @@ export async function POST(req: NextRequest) {
   const b = (await req.json().catch(() => null)) as (StudyMeta & { source?: string }) | null;
   if (!b?.studyUid || !b.modality) return NextResponse.json({ error: "Eksik veri" }, { status: 400 });
   const r = await upsertStudy(b, b.source === "pacs" ? "pacs" : "yerel");
-  if (r.created) await audit(a.user, "study.register", "study", r.id, { modality: b.modality, slices: b.sliceCount ?? 1 });
+  // Kurum: izolasyon açıksa etkin üyelikten (yoksa INGEST_ORG) yazılır; mevcut
+  // kurum asla sessizce değiştirilmez (yalnız boş kurum sahiplenilir).
+  const org = ingestOrg({ userOrg: a.user.org, envOrg: process.env.INGEST_ORG, cfg: tenantConfig() });
+  if (org) await adoptStudyOrg(r.id, org);
+  if (r.created) await audit(a.user, "study.register", "study", r.id, { modality: b.modality, slices: b.sliceCount ?? 1, ...(org ? { org } : {}) });
   return NextResponse.json(r);
 }

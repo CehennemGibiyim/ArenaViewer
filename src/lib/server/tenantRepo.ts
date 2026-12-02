@@ -1,0 +1,139 @@
+/**
+ * Kurum izolasyonu — veri katmanı (f-kimlik-rbac devamı).
+ *
+ * `src/lib/tenant.ts` saf kararı verir; bu modül onu SQL koşuluna çevirir ve
+ * `studies.org` sütununu çalışma anında garanti eder (`membershipRepo.ts`
+ * deseniyle aynı: yükseltmede ayrı `drizzle-kit push` adımı gerekmez).
+ *
+ * Dürüst sınır: buradaki yardımcılar çağrıldıkça koruma sağlar; bir uç bunları
+ * kullanmıyorsa izolasyon o uçta **yoktur**. Kapsanan uçlar README'de listeli.
+ */
+import { eq, sql, type SQL } from "drizzle-orm";
+import { db } from "@/db";
+import { studies } from "@/db/schema";
+import type { UserInfo } from "@/lib/types";
+import { canSeeStudyOrg, tenantConfig, tenantScope, type TenantScope } from "@/lib/tenant";
+import { dbDownRecently, markDbDown } from "./dbGuard";
+
+let schemaReady = false;
+
+/** `studies.org` sütunu + indeksi (yalnız başarı önbelleklenir). */
+export async function ensureTenantSchema(): Promise<boolean> {
+  if (schemaReady) return true;
+  if (dbDownRecently()) return false;
+  try {
+    await db.execute(sql.raw(`ALTER TABLE studies ADD COLUMN IF NOT EXISTS org text NOT NULL DEFAULT ''`));
+    await db.execute(sql.raw(`CREATE INDEX IF NOT EXISTS studies_org_idx ON studies (org)`));
+    schemaReady = true;
+    return true;
+  } catch (e) {
+    markDbDown(e);
+    return false;
+  }
+}
+
+/** Kullanıcının görünürlük kapsamı (oturumdaki etkin kurum + ortam yapılandırması). */
+export function scopeForUser(user: Pick<UserInfo, "org"> | null | undefined): TenantScope {
+  return tenantScope(user, tenantConfig());
+}
+
+/**
+ * `studies` sorgusuna eklenecek kurum koşulu.
+ *  - `undefined` → koşul yok (izolasyon kapalı)
+ *  - `null` → **hiçbir satır** (izolasyon açık, etkin kurum yok)
+ */
+export function studyOrgCondition(scope: TenantScope): SQL | undefined {
+  if (scope.mode === "tum") return undefined;
+  if (scope.mode === "yok") return sql`false`;
+  return scope.includeUnassigned
+    ? // Atanmamış satırlar geçiş döneminde görünür kalır (TENANT_FALLBACK=atanmamis).
+      sql`(${studies.org} = ${scope.org} or ${studies.org} = '')`
+    : eq(studies.org, scope.org);
+}
+
+/** Rapor listeleri gibi JOIN'li sorgular için aynı koşulun `studies` takma adıyla hâli. */
+export function studyOrgConditionFor(scope: TenantScope, orgColumn: SQL | typeof studies.org): SQL | undefined {
+  if (scope.mode === "tum") return undefined;
+  if (scope.mode === "yok") return sql`false`;
+  return scope.includeUnassigned
+    ? sql`(${orgColumn} = ${scope.org} or ${orgColumn} = '')`
+    : sql`${orgColumn} = ${scope.org}`;
+}
+
+/** Çalışmanın kurumu (id ile) — yoksa `null`. */
+export async function studyOrgOf(studyId: number): Promise<string | null> {
+  if (!(await ensureTenantSchema())) return null;
+  try {
+    const rows = await db.select({ org: studies.org }).from(studies).where(eq(studies.id, studyId)).limit(1);
+    return rows[0]?.org ?? null;
+  } catch (e) {
+    markDbDown(e);
+    return null;
+  }
+}
+
+/** Çalışmanın kurumu (UID ile) — yoksa `null`. */
+export async function studyOrgOfUid(studyUid: string): Promise<string | null> {
+  if (!(await ensureTenantSchema())) return null;
+  try {
+    const rows = await db.select({ org: studies.org }).from(studies).where(eq(studies.studyUid, studyUid)).limit(1);
+    return rows[0]?.org ?? null;
+  } catch (e) {
+    markDbDown(e);
+    return null;
+  }
+}
+
+/**
+ * Tek çalışmaya erişim kararı. İzolasyon kapalıyken **her zaman** `true`
+ * (ek sorgu yapılmaz — tek kurumlu kurulumda maliyet sıfır).
+ */
+export async function canAccessStudyId(studyId: number, scope: TenantScope): Promise<boolean> {
+  if (scope.mode === "tum") return true;
+  const org = await studyOrgOf(studyId);
+  // Satır yoksa çağıran 404 verir; burada "görünür" demek bilgi sızdırmaz.
+  return org === null ? true : canSeeStudyOrg(scope, org);
+}
+
+export async function canAccessStudyUid(studyUid: string, scope: TenantScope): Promise<boolean> {
+  if (scope.mode === "tum") return true;
+  const org = await studyOrgOfUid(studyUid);
+  return org === null ? true : canSeeStudyOrg(scope, org);
+}
+
+/**
+ * Çalışmaya kurum yazar. Yalnız **boş** kurumu doldurur (`adopt`): mevcut
+ * kurumu sessizce değiştirmek yanlış kuruma taşımak olurdu. Yeniden atama
+ * gerekirse açık bir yönetici işlemi olmalı (ayrı iş).
+ */
+export async function adoptStudyOrg(studyId: number, org: string): Promise<boolean> {
+  if (!org) return false;
+  if (!(await ensureTenantSchema())) return false;
+  try {
+    await db.execute(sql`update studies set org = ${org} where id = ${studyId} and org = ''`);
+    return true;
+  } catch (e) {
+    markDbDown(e);
+    return false;
+  }
+}
+
+/** Test/kurulum: şema önbelleğini sıfırlar. */
+export function resetTenantSchemaCache(): void {
+  schemaReady = false;
+}
+
+/** Sağlık ekranı için: izolasyon açık mı, kaç atanmamış satır var? */
+export async function tenantIsolationStatus(): Promise<{ enabled: boolean; fallback: string; unassigned: number | null }> {
+  const cfg = tenantConfig();
+  if (!(await ensureTenantSchema())) return { enabled: cfg.enabled, fallback: cfg.fallback, unassigned: null };
+  try {
+    const r = await db.execute<{ n: number }>(sql`select count(*)::int as n from studies where org = ''`);
+    const rows = (Array.isArray(r) ? r : (r as { rows?: unknown[] }).rows ?? []) as { n?: number }[];
+    return { enabled: cfg.enabled, fallback: cfg.fallback, unassigned: rows[0]?.n ?? 0 };
+  } catch (e) {
+    markDbDown(e);
+    return { enabled: cfg.enabled, fallback: cfg.fallback, unassigned: null };
+  }
+}
+

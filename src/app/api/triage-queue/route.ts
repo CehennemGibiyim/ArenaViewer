@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { desc, eq, ne } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
 import { db } from "@/db";
 import { studies, users } from "@/db/schema";
 import { authorize } from "@/lib/server/auth";
 import { mapStudyRow } from "@/lib/server/studyRepo";
 import { sql } from "drizzle-orm";
+import { scopeForUser, studyOrgCondition } from "@/lib/server/tenantRepo";
 
 export const dynamic = "force-dynamic";
 const LIMIT = 500;
@@ -13,10 +14,15 @@ const LIMIT = 500;
 export async function GET(req: NextRequest) {
   const auth = await authorize(req);
   if ("error" in auth) return auth.error;
+  // Kurum izolasyonu: kuyruk da etkin kurumla sınırlı (liste ile tutarlı).
+  const scope = scopeForUser(auth.user);
+  if (scope.mode === "yok") return NextResponse.json({ items: [], truncated: false }, { headers: { "Cache-Control": "no-store" } });
+  const orgCond = studyOrgCondition(scope);
   // Filtre ve sıralama limitten önce uygulanır; onaylı iş durumu kuyruk dışıdır.
+  const notApproved = ne(studies.workStatus, "onayli");
   const rows = await db.select({ s: studies, assignedName: users.fullName })
     .from(studies).leftJoin(users, eq(users.id, studies.assignedTo))
-    .where(ne(studies.workStatus, "onayli"))
+    .where(orgCond ? and(notApproved, orgCond) : notApproved)
     .orderBy(desc(studies.triageScore), desc(studies.updatedAt), desc(studies.id))
     .limit(LIMIT + 1);
   const latest = await db.execute(sql`select distinct on (study_id) study_id, status from reports order by study_id, id desc`);
