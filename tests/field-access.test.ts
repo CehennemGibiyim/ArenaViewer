@@ -39,6 +39,12 @@ ok(!fieldVisible("teknisyen", "patientAge"), "teknisyen yaşı görmez");
 ok(fieldVisible("teknisyen", "institution") && fieldVisible("teknisyen", "studyDate"), "teknisyen kurum/tarihi görür (iş akışı)");
 ok(fieldVisible("misafir", "institution"), "misafir kurumu görür");
 ok(!fieldVisible("misafir", "patientName"), "misafir hasta adını görmez");
+for (const f of ["patientName", "patientId", "patientAge", "accession"] as const) {
+  ok(!fieldVisible("arator", f), `araştırmacı ${f} alanını tam görmez (veri minimizasyonu)`);
+}
+ok(fieldVisible("arator", "institution"), "araştırmacı kurumu görür");
+ok(!fieldVisible("arator", "studyDate"), "araştırmacı tetkik tarihini tam görmez (yalnız yıl)");
+eq(normalizeRole("ARATOR"), "arator", "araştırmacı rolü tanınır (büyük harf duyarsız)");
 
 eq(normalizeRole("RADYOLOG"), "radyolog", "rol normalizasyonu büyük harf duyarsız");
 eq(normalizeRole(""), "misafir", "boş rol misafire düşer");
@@ -58,6 +64,9 @@ eq(maskValue("radyolog", "patientName", "Ayşe Kaya"), "Ayşe Kaya", "radyolog t
 eq(maskValue("teknisyen", "patientName", "Ayşe Kaya"), "A. K.", "teknisyen baş harf görür");
 eq(maskValue("teknisyen", "patientId", "TR-00012345"), "•••••••2345", "teknisyen son 4 haneyi görür");
 eq(maskValue("teknisyen", "patientAge", "45"), "—", "teknisyen yaş için tire görür");
+eq(maskValue("arator", "patientName", "Ayşe Kaya"), "A. K.", "araştırmacı hasta adını baş harf görür");
+eq(maskValue("arator", "patientId", "TR-00012345"), "•••••••2345", "araştırmacı hasta no son 4 haneyi görür");
+eq(maskValue("arator", "studyDate", "2026-05-05"), "2026", "araştırmacı tarihi yıl olarak görür");
 eq(maskValue("misafir", "studyDate", "2026-05-05"), "2026", "misafir yalnız yılı görür");
 eq(maskValue("teknisyen", "studyDate", "2026-05-05"), "2026-05-05", "teknisyen tarihi tam görür");
 eq(maskValue("teknisyen", "institution", "Trabzon EAH"), "Trabzon EAH", "kurum maskelenmez");
@@ -87,7 +96,9 @@ eq(displayIdentifiers("radyolog", row), "Ayşe Kaya · TR-00012345", "radyolog i
 // ── Matris özeti ───────────────────────────────────────────────────────────
 const matrix = accessMatrixSummary();
 eq(matrix.length, 6, "matris altı alanı kapsar");
-eq(Object.keys(matrix[0].roles), ["yonetici", "radyolog", "teknisyen", "misafir"], "matris dört rolü listeler");
+eq(Object.keys(matrix[0].roles), ["yonetici", "radyolog", "teknisyen", "arator", "misafir"], "matris beş rolü listeler");
+ok(matrix.filter((m) => ["patientName", "patientId", "patientAge", "accession"].includes(m.field)).every((m) => m.roles.arator !== "tam"),
+  "araştırmacı hiçbir kimlik alanını tam görmez");
 eq(matrix[0].roles.teknisyen, "maskeli (bas-harf)", "matris teknisyen ad maskesini yazar");
 eq(matrix[0].roles.radyolog, "tam", "matris radyolog için tam der");
 eq(matrix.find((m) => m.field === "patientAge")?.roles.misafir, "maskeli (gizli)", "yaş misafirde gizli");

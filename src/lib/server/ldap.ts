@@ -26,7 +26,7 @@
  */
 import type { Role } from "@/lib/types";
 
-const ROLES = new Set<Role>(["yonetici", "radyolog", "teknisyen"]);
+const ROLES = new Set<Role>(["yonetici", "radyolog", "teknisyen", "arator"]);
 
 export interface LdapConfig {
   url: string;

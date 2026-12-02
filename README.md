@@ -898,17 +898,18 @@ geldiğinde yalnız ortam değişkenleri tanımlanır.
 
 ## Rol matrisi, veri sahibi başvurusu ve parola sıfırlama
 
-**Rol → izin matrisi (`src/lib/rbac.ts`, f-kimlik-rbac).** "Hangi rol ne yapabilir" tek yerde tanımlıdır: `yonetici` tüm izinler; `radyolog` çalışma/rapor yazma-imzalama-paylaşma, AI ve ölçüm, PACS; `teknisyen` yalnız çalışma durumu, ölçüm, iş listesi ve görüntü aktarımı — **hiçbir rapor izni ve hiçbir yönetim izni yok**. Bilinmeyen/bozuk rol (DB ya da IdP iddiası) **boş izin kümesi** alır (kapalı varsayılan). `tests/rbac.test.ts` gerçek uç dosyalarını tarar ve şunları zorunlu kılar: her `/api` ucu ya kimlik doğrulaması taşır ya da gerekçesi yazılmış `public`/`machine` listesindedir; `/api/admin`, `/api/users`, `/api/settings`, `/api/integrations`, `/api/security`, `/api/privacy` önekleri yalnız `["yonetici"]` ile korunur (belgeli tek istisna: personel kendi KVKK başvurusu); teknisyen yalnız `/api/his/mwl` ucunda geçer; rapor alt kaynakları (`/fhir`, `/addenda`, `/restore`, `/signature`, `/signature/verify`) **satır düzeyi matrisi** (`reportAccessFor`) uygular ve yetkisize 404 döner (varlık sızıntısı yok). Oturum çerezinde rol taşınmaz — rol her istekte DB'den okunur, pasif hesap anında reddedilir; bu yüzden rol düşürme/pasifleştirme eski oturumda hayatta kalmaz.
+**Rol → izin matrisi (`src/lib/rbac.ts`, f-kimlik-rbac).** "Hangi rol ne yapabilir" tek yerde tanımlıdır: `yonetici` tüm izinler; `radyolog` çalışma/rapor yazma-imzalama-paylaşma, AI ve ölçüm, PACS; `teknisyen` yalnız çalışma durumu, ölçüm, iş listesi ve görüntü aktarımı — **hiçbir rapor izni ve hiçbir yönetim izni yok**; **`arator` (araştırmacı) salt okunur** — yalnız `study.read` + `report.read`, hiçbir yazma/imzalama/atama/PACS izni yok. Bilinmeyen/bozuk rol (DB ya da IdP iddiası) **boş izin kümesi** alır (kapalı varsayılan).
+**Salt-okunur kapısı:** rol listesi belirtilmemiş bir **yazma** isteği, `study.write` izni olmayan rolde (arator) merkezî olarak 403 alır — yeni bir yazma ucu eklenirken rol listesi unutulsa bile salt-okunur rol korunur; yalnız kendi hesap işlemleri (parola/TOTP/tercih/bildirim/çıkış) istisnadır. Satır düzeyinde `arator` **yalnız kendisine atanmış** çalışmanın raporunu görür (yazmadığı için `createdBy` ölçütü aranmaz); alan düzeyinde hasta adı/no/yaş maskelidir, kurum görünür, tarih yıl olarak gelir. `tests/rbac.test.ts` gerçek uç dosyalarını tarar ve şunları zorunlu kılar: her `/api` ucu ya kimlik doğrulaması taşır ya da gerekçesi yazılmış `public`/`machine` listesindedir; `/api/admin`, `/api/users`, `/api/settings`, `/api/integrations`, `/api/security`, `/api/privacy` önekleri yalnız `["yonetici"]` ile korunur (belgeli tek istisna: personel kendi KVKK başvurusu); teknisyen yalnız `/api/his/mwl` ucunda geçer; rapor alt kaynakları (`/fhir`, `/addenda`, `/restore`, `/signature`, `/signature/verify`) **satır düzeyi matrisi** (`reportAccessFor`) uygular ve yetkisize 404 döner (varlık sızıntısı yok). Oturum çerezinde rol taşınmaz — rol her istekte DB'den okunur, pasif hesap anında reddedilir; bu yüzden rol düşürme/pasifleştirme eski oturumda hayatta kalmaz.
 
 **Alan düzeyi maskeleme (`src/lib/fieldAccess.ts`).** Satır düzeyi görünürlük zaten vardı; bu katman aynı satırı gören rollerin **farklı alanları** görmesini sağlar. Maskeleme sunucuda, `GET /api/studies` yanıtı üretilirken uygulanır — istemciye tam değer gönderip arayüzde gizlemek maskeleme değildir.
 
-| Alan | yönetici | radyolog | teknisyen | misafir |
-|---|---|---|---|---|
-| Hasta adı | tam | tam | baş harf (`A. K.`) | baş harf |
-| Hasta no / accession | tam | tam | son 4 hane | son 4 hane |
-| Yaş | tam | tam | gizli | gizli |
-| Kurum | tam | tam | tam | tam |
-| Tetkik tarihi | tam | tam | tam | yıl |
+| Alan | yönetici | radyolog | teknisyen | arator | misafir |
+|---|---|---|---|---|---|
+| Hasta adı | tam | tam | baş harf (`A. K.`) | baş harf | baş harf |
+| Hasta no / accession | tam | tam | son 4 hane | son 4 hane | son 4 hane |
+| Yaş | tam | tam | gizli | gizli | gizli |
+| Kurum | tam | tam | tam | tam | tam |
+| Tetkik tarihi | tam | tam | tam | yıl | yıl |
 
 Arama (`?q=`) yalnız role **görünür** alanlarda çalışır; aksi hâlde tam adla arama, maskelenmiş kimliği doğrulama kanalına dönüşürdü. Ham DICOMweb metadata uçları (`/api/dicomweb/...`) standart uyumu için tam bırakılmıştır; bunlar yetkili oturum ister.
 

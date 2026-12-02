@@ -62,8 +62,11 @@ export async function visibleReportsFor(
   const conditions = [];
   if (user.role === "radyolog") {
     conditions.push(or(eq(t.reports.createdBy, user.id), eq(t.studies.assignedTo, user.id)));
-  } else if (user.role === "teknisyen") {
-    // Teknisyen hiç rapor görmez → eşleşme sağlayacak koşul yok.
+  } else if (user.role === "arator") {
+    // Araştırmacı (salt okunur): yalnız kendisine atanmış çalışmanın raporu.
+    conditions.push(eq(t.studies.assignedTo, user.id));
+  } else if (user.role !== "yonetici") {
+    // Teknisyen ve tanınmayan roller hiç rapor görmez → eşleşme yok.
     conditions.push(eq(t.reports.id, -1));
   }
   if (studyUid) {

@@ -7,6 +7,7 @@ import type { Role, UserInfo } from "@/lib/types";
 import { sessionFromRequest } from "./session";
 import { checkSession } from "./sessionStore";
 import { dbDownRecently, markDbDown } from "./dbGuard";
+import { can } from "@/lib/rbac";
 
 /**
  * KİMLİK DOĞRULAMA KATMANI.
@@ -152,9 +153,26 @@ export async function updateOperator(p: { fullName?: string; title?: string; reg
   return (await getUserById(OPERATOR_ID)) ?? FALLBACK;
 }
 
+/** Okuma yöntemleri: salt-okunur rol kısıtı bunlara uygulanmaz. */
+const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/**
+ * Salt-okunur rolün (arator) kendi hesabına dokunan yazma uçları. Bunlar klinik
+ * kayıt üretmez: kendi parolası, TOTP'si, tercihleri, bildirim işaretleri ve
+ * oturum kapatma.
+ */
+const SELF_SERVICE_PREFIXES = ["/api/profile", "/api/auth/", "/api/notifications", "/api/preferences"];
+
+const selfServicePath = (pathname: string): boolean => SELF_SERVICE_PREFIXES.some((p) => pathname.startsWith(p));
+
 /**
  * Rol denetimi. `roles` boşsa yalnız oturum/sistem varlığı aranır (demo'da operatör).
  * "yonetici" her isteğe yetişir; diğer rollerden biri seçili olmalı.
+ *
+ * **Salt-okunur kapısı:** rol listesi belirtilmemiş bir **yazma** isteğinde
+ * `study.write` izni olmayan rol (arator, tanınmayan rol) 403 alır. Böylece
+ * yeni bir yazma ucu eklenirken rol listesi unutulsa bile salt-okunur rol
+ * kendiliğinden korunur; kendi hesap işlemleri (SELF_SERVICE_PREFIXES) hariçtir.
  */
 export async function authorize(
   req: NextRequest,
@@ -162,6 +180,18 @@ export async function authorize(
 ): Promise<{ user: UserInfo } | { error: NextResponse }> {
   const user = await currentUser(req);
   if (!user) return { error: NextResponse.json({ error: "Oturum gerekli" }, { status: 401 }) };
+  const explicitRoles = !!(roles && roles.length > 0);
+  if (!explicitRoles && !READ_METHODS.has(req.method) && !can(user.role, "study.write")) {
+    const pathname = req.nextUrl?.pathname ?? "";
+    if (!selfServicePath(pathname)) {
+      return {
+        error: NextResponse.json(
+          { error: "Salt okunur rol bu işlemi yapamaz (yazma izni yok)." },
+          { status: 403 }
+        ),
+      };
+    }
+  }
   if (roles && roles.length > 0) {
     if (user.role !== "yonetici" && !roles.includes(user.role)) {
       return { error: NextResponse.json({ error: "Bu işlem için yetkiniz yok" }, { status: 403 }) };

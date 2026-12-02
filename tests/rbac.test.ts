@@ -15,7 +15,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import {
   ADMIN_ONLY_EXCEPTIONS, ADMIN_ONLY_PERMISSIONS, ADMIN_ONLY_PREFIXES, ALL_PERMISSIONS, MACHINE_ROUTES, PUBLIC_ROUTES,
-  REPORT_ROW_LEVEL_EXCEPTIONS, REPORT_ROW_LEVEL_ROUTES, ROLES, ROLE_LABEL, ROLE_PERMISSIONS,
+  READ_ONLY_ROLES, REPORT_ROW_LEVEL_EXCEPTIONS, REPORT_ROW_LEVEL_ROUTES, ROLES, ROLE_LABEL, ROLE_PERMISSIONS,
   TECH_ALLOWED_ROUTES, can, canAll, isRole, permissionsFor, rolesWith, type Permission,
 } from "../src/lib/rbac";
 
@@ -31,7 +31,14 @@ const root = join(__dirname, "..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
 
 // ── matris ────────────────────────────────────────────────────────────────
-eq([...ROLES], ["yonetici", "radyolog", "teknisyen"], "üç rol tanımlı");
+eq([...ROLES], ["yonetici", "radyolog", "teknisyen", "arator"], "dört rol tanımlı");
+eq([...READ_ONLY_ROLES], ["arator"], "salt okunur roller: yalnız arator");
+eq([...permissionsFor("arator")], ["study.read", "report.read"], "arator yalnız okuma izinlerine sahip");
+ok(!can("arator", "study.write") && !can("arator", "report.write") && !can("arator", "report.sign"), "arator yazamaz/imzalayamaz");
+ok(!can("arator", "study.assign") && !can("arator", "measurement.write") && !can("arator", "pacs.send"), "arator atama/ölçüm/PACS yapamaz");
+eq(permissionsFor("arator").filter((p) => p.startsWith("admin.")), [], "arator yönetim izni taşımaz");
+eq(rolesWith("study.read"), ["yonetici", "radyolog", "teknisyen", "arator"], "okuma izni dört rolde");
+eq(rolesWith("report.read"), ["yonetici", "radyolog", "arator"], "rapor okuma teknisyende yok");
 eq(permissionsFor("yonetici").length, ALL_PERMISSIONS.length, "yönetici tüm izinlere sahip");
 ok(ALL_PERMISSIONS.every((p) => can("yonetici", p)), "yönetici her izni kapsar");
 eq(permissionsFor("teknisyen").filter((p) => p.startsWith("report.")), [], "teknisyen hiçbir rapor izni taşımaz");
@@ -118,6 +125,24 @@ for (const { file, path } of routeFiles) {
     if (mac) ok(MACHINE_MARKERS.some((m) => src.includes(m)), `${path}: makine anahtarı/jetonu denetleniyor`);
   }
 }
+
+// Salt-okunur rol yazma ucunda görünmemeli: rol listesi "arator" içeren bir
+// dosyada POST/PATCH/PUT/DELETE ihraç edilmişse bu bir hatadır (kapı yalnız
+// okuma içindir). Merkezî kapı `server/auth.ts` ayrıca denetlenir.
+const WRITE_EXPORT = /export async function (POST|PATCH|PUT|DELETE)\b/;
+for (const r of routeFiles) {
+  const src = read(r.file);
+  const lists = authorizeCalls(src);
+  if (!lists.some((l) => l.some((x) => (READ_ONLY_ROLES as readonly string[]).includes(x)))) continue;
+  for (const ro of READ_ONLY_ROLES) {
+    if (!lists.some((l) => l.includes(ro))) continue;
+    ok(!WRITE_EXPORT.test(src), `${r.path}: salt-okunur rol (${ro}) yalnız okuma ucunda`);
+  }
+}
+const authSrc = read("src/lib/server/auth.ts");
+ok(authSrc.includes("Salt okunur rol") && authSrc.includes('can(user.role, "study.write")'),
+  "merkezî salt-okunur kapısı: rol listesiz yazma uçlarında study.write aranır");
+ok(authSrc.includes("SELF_SERVICE_PREFIXES"), "kendi hesap işlemleri (parola/TOTP/tercih) istisna tutulur");
 
 // Belgelenmiş listelerde bayat kayıt olmamalı.
 const allPaths = new Set(routeFiles.map((r) => r.path));
