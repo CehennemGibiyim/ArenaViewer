@@ -87,6 +87,18 @@ export async function studyOrgLookupByUid(studyUid: string): Promise<OrgLookup> 
   }
 }
 
+/** Çalışmanın kurumu (id ile) — yoksa/okunamazsa `null`. Erişim kararı için KULLANMA. */
+export async function studyOrgOf(studyId: number): Promise<string | null> {
+  const l = await studyOrgLookupById(studyId);
+  return l.status === "ok" ? l.org : null;
+}
+
+/** Çalışmanın kurumu (UID ile) — yoksa/okunamazsa `null`. Erişim kararı için KULLANMA. */
+export async function studyOrgOfUid(studyUid: string): Promise<string | null> {
+  const l = await studyOrgLookupByUid(studyUid);
+  return l.status === "ok" ? l.org : null;
+}
+
 /**
  * `notifications` sorgusu için kapsam koşulu.
  *
