@@ -9,6 +9,8 @@
 
 // ───────────────────────── Ortam (env) denetimi ─────────────────────────
 
+import { authPosture } from "@/lib/authPosture";
+
 export type CheckLevel = "ok" | "uyari" | "kritik" | "bilgi";
 
 export interface EnvCheck {
@@ -26,6 +28,8 @@ export interface EnvCheck {
 /** Yönetim ekranının gördüğü ortam özeti (sunucuda `process.env`ten üretilir). */
 export interface EnvSnapshot {
   authMode: string;
+  /** `REQUIRE_ACCOUNT_AUTH` (w-audit): anonim oturumu kapatır. */
+  requireAccountAuth?: string;
   requireTls: string;
   hstsMaxAge: string;
   keySource: string;
@@ -53,19 +57,26 @@ const yes = (v: boolean) => (v ? "tanımlı" : "tanımsız");
  */
 export function evaluateEnv(env: EnvSnapshot): EnvCheck[] {
   const prod = env.nodeEnv === "production";
-  const authAccount = env.authMode.trim().toLowerCase() === "hesap";
   const tls = env.requireTls.trim().toLowerCase();
   const tlsOn = tls === "1" || tls === "true" || tls === "forward" || tls === "direct";
   const out: EnvCheck[] = [];
 
+  // Kimlik duruşu tek kaynaktan (w-audit): mod, zorlama ve yazım hatası birlikte.
+  const posture = authPosture({
+    NODE_ENV: env.nodeEnv, AUTH_MODE: env.authMode, REQUIRE_ACCOUNT_AUTH: env.requireAccountAuth,
+  });
   out.push({
     id: "auth-mode",
     label: "Kimlik modu (AUTH_MODE)",
-    level: authAccount ? "ok" : prod ? "kritik" : "uyari",
-    value: authAccount ? "hesap (oturum zorunlu)" : `${env.authMode || "demo"} (kimlik sorulmaz)`,
-    hint: authAccount
-      ? "Her istek imzalı oturum çerezi ve etkin hesap ister; roller sunucuda denetlenir."
-      : "Demo modunda erişimi olan herkes yönetici işlemi yapabilir. Üretimde AUTH_MODE=hesap verin.",
+    level: posture.level,
+    value: posture.configError
+      ? `${env.authMode || "demo"} (tanınmayan değer)`
+      : posture.mode === "hesap"
+        ? "hesap (oturum zorunlu)"
+        : posture.enforced
+          ? "demo + anonim oturum kapalı (REQUIRE_ACCOUNT_AUTH=1)"
+          : `${env.authMode || "demo"} (kimlik sorulmaz)`,
+    hint: posture.summary + " " + posture.hint,
     doc: "docs/KURULUM_VE_KULLANIM.md",
   });
 

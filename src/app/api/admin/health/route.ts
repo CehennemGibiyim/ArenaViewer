@@ -34,6 +34,7 @@ export async function GET(req: NextRequest) {
 
   const env: EnvSnapshot = {
     authMode: process.env.AUTH_MODE ?? "",
+    requireAccountAuth: process.env.REQUIRE_ACCOUNT_AUTH ?? "",
     requireTls: process.env.REQUIRE_TLS ?? "0",
     hstsMaxAge: process.env.HSTS_MAX_AGE ?? "",
     keySource: keySource(),

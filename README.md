@@ -928,6 +928,13 @@ geldiğinde yalnız ortam değişkenleri tanımlanır.
 
 **Çoklu üyelik (`src/lib/membership.ts`, f-kimlik-rbac).** Bir hekim birden çok kurumda farklı rollerle çalışabilir: üyelik `user_memberships` (kurum → rol) tablosunda tutulur, **etkin kurum** oturum kaydında (`user_sessions.active_org`) saklanır ve `authorize()` yetkiyi etkin üyeliğin rolünden alır. Bu yüzden `users.role` artık hesabın **taban** rolüdür (tek kurumlu kurulumda tek başına yeter). Kurallar: kullanıcı yalnız **üye olduğu** kuruma geçebilir (aksi 403 ve denetime `membership.switch_denied`); üyelikten çıkarılırsa taban role dönülür — kilitlenme yok, **yetki artmaz**. Yönetici ataması `/api/users` PATCH ile; IdP eşlemesi `SSO_MEMBERSHIP_PREFIX` (varsayılan `atik`) ve `<önek>:<kurum>:<rol>` grup biçimiyle (OIDC + LDAP), eşleşmeyen gruplar girişi engellemez. Arayüz: Yönetim → Profil → «Kurum üyelikleri». Şema çalışma anında açılır (`CREATE TABLE IF NOT EXISTS`), kısıtlı DB'de üyelik kapalı sayılır.
 
+**Kimlik duruşu / üretimde hesap modu (`src/lib/authPosture.ts`, w-audit).** `AUTH_MODE` tanımsızken uygulama **demo** modundadır: oturumsuz istekler yönetici yetkisiyle çalışır. Bu artık sessizce kabul edilmez:
+
+- `AUTH_MODE` **büyük/küçük harf ve boşluk duyarsız** okunur (`Hesap`/` HESAP ` = hesap). Daha önce `AUTH_MODE=Hesap` sessizce demo'ya düşüyordu — yapılandırma hatası sanılıp atlanabiliyordu. Tanınmayan değer (`hesapp`) **kritik** olarak raporlanır.
+- **Üretimde demo modu** davranışı kendiliğinden değiştirmez (kurulum kilitlenmesin) ama görünür olur: `/api/health` → `auth.mode`, `auth.level=kritik`, `degraded:true`; Yönetim → Sistem sağlığı «Kimlik modu» satırı kritik; açılışta günlüğe uyarı yazılır.
+- **`REQUIRE_ACCOUNT_AUTH=1`** anonim oturumu tamamen kapatır: girişsiz istekler 401, ad/parola (veya SSO) zorunlu — `AUTH_MODE`'a dokunmadan sertleştirme.
+- `/api/health` readiness'i **bozmaz** (`ok:true` kalır); risk `degraded` ve `auth.level` ile bildirilir. Test: `test:auth-posture`.
+
 **Kurum (tenant) izolasyonu** (`src/lib/tenant.ts` + `src/lib/server/tenantRepo.ts`, `TENANT_ISOLATION=org`). Varsayılan **kapalıdır**; açıldığında satırlar kuruma bağlanır ve okuma/yazma kurumla sınırlanır:
 
 - `studies.org` sütunu (çalışma anında `ADD COLUMN IF NOT EXISTS`, indeksli). Boş = *atanmamış* eski satır; görünürlüğü `TENANT_FALLBACK` belirler — `atanmamis` (varsayılan; geçişte kimse kilitlenmez) veya `hicbiri` (backfill sonrası sıkı mod).
@@ -1082,6 +1089,7 @@ npm run test:focus-trap              # odak tuzağı çekirdeği + diyalog/ikon 
 npm run test:membership               # çoklu üyelik politikası + depo (DB varsa)
 npm run test:membership-integration   # MEMBERSHIP_INTEGRATION=1 + DATABASE_URL: oturum→rol→authorize uçtan uca
 npm run test:tenant                   # kurum izolasyonu politikası + studies.org filtresi (DB varsa)
+npm run test:auth-posture             # kimlik duruşu: AUTH_MODE normalizasyonu, üretimde demo uyarısı, REQUIRE_ACCOUNT_AUTH
 npm run test:integrations            # dış servis adaptörleri: mod seçimi, sahte servisler, fail-closed, sır sızdırmama
 npm run test:oidc-sso                 # SSO: PKCE vektörü, RS256/JWKS doğrulama, state/PKCE, sahte sağlayıcı oturum açmaz
 npm run test:compliance-dossier       # uyum dosyası: amaçlanan kullanım, kanıt izlenebilirliği, açık P0 kalemleri
