@@ -2,6 +2,8 @@ import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { audit } from "@/lib/server/audit";
 import { upsertStudy } from "@/lib/server/studyRepo";
+import { adoptStudyOrg, studyOrgLookupByUid } from "@/lib/server/tenantRepo";
+import { ingestOrg, tenantConfig } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
@@ -20,10 +22,20 @@ export async function POST(req: NextRequest) {
   const b = (await req.json().catch(() => null)) as Record<string, string> | null;
   if (!b?.patientId || !b.modality || !b.accessionNumber) return NextResponse.json({ error: "patientId, modality ve accessionNumber gerekli" }, { status: 400 });
   const studyUid = b.studyUid || `his.${b.accessionNumber}`;
+  // Kurum: makine→makine istemde `INGEST_ORG`; başka kurumun kaydı ezilmez.
+  const org = ingestOrg({ envOrg: process.env.INGEST_ORG, cfg: tenantConfig() });
+  if (org) {
+    const look = await studyOrgLookupByUid(studyUid);
+    if (look.status === "hata") return NextResponse.json({ error: "Kurum bilgisi okunamadı (geçici hata)" }, { status: 503 });
+    if (look.status === "ok" && look.org && look.org !== org) {
+      return NextResponse.json({ error: "Bu StudyInstanceUID başka kuruma kayıtlı" }, { status: 409 });
+    }
+  }
   const r = await upsertStudy(
     { studyUid, patientName: b.patientName, patientId: b.patientId, patientAge: b.patientAge, patientSex: b.patientSex, accession: b.accessionNumber, modality: b.modality, bodyPart: b.bodyPart ?? "", seriesDescription: b.description ?? "HBYS istemi", sliceCount: 0 },
     "his"
   );
-  await audit(null, "his.order", "study", r.id, { accession: b.accessionNumber, modality: b.modality, created: r.created });
+  if (org) await adoptStudyOrg(r.id, org);
+  await audit(null, "his.order", "study", r.id, { accession: b.accessionNumber, modality: b.modality, created: r.created, ...(org ? { org } : {}) });
   return NextResponse.json({ ok: true, ...r });
 }

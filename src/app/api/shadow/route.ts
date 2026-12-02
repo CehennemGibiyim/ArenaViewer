@@ -3,6 +3,8 @@ import { db } from "@/db";
 import { shadowFindings } from "@/db/schema";
 import { audit } from "@/lib/server/audit";
 import { authorize } from "@/lib/server/auth";
+import { canAccessStudyUid, scopeForUser } from "@/lib/server/tenantRepo";
+import { tenantDeniedMessage } from "@/lib/tenant";
 import type { ShadowRecord } from "@/lib/shadowMode";
 
 export const dynamic = "force-dynamic";
@@ -25,6 +27,16 @@ export async function POST(req: NextRequest) {
   }
   if (!Array.isArray(body.findings)) {
     return NextResponse.json({ error: "findings dizisi gerekli" }, { status: 400 });
+  }
+  // Kurum izolasyonu: gölge kaydı başka kurumun çalışmasına yazılamaz.
+  {
+    const uid = String(body.studyUid ?? "").trim();
+    if (uid) {
+      const scope = scopeForUser(a.user);
+      if (!(await canAccessStudyUid(uid, scope))) {
+        return NextResponse.json({ error: tenantDeniedMessage(scope) }, { status: 404 });
+      }
+    }
   }
   const record: ShadowRecord = {
     engine: body.engine.trim().slice(0, 64),
