@@ -6,6 +6,8 @@ import { authorize } from "@/lib/server/auth";
 import { audit } from "@/lib/server/audit";
 import { buildAnalysis, type AnalyzeBody } from "@/lib/analyze";
 import type { Finding } from "@/lib/types";
+import { canAccessStudyUid, scopeForUser } from "@/lib/server/tenantRepo";
+import { tenantDeniedMessage } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
@@ -61,6 +63,14 @@ export async function POST(req: NextRequest) {
 
   if (!Array.isArray(body.series) || body.series.length === 0) {
     return NextResponse.json({ error: "En az bir seri gerekli" }, { status: 400 });
+  }
+
+  // Kurum izolasyonu: çoklu analiz de yalnız etkin kurumun çalışmasına yazar.
+  if (body.studyUid) {
+    const scope = scopeForUser(user);
+    if (!(await canAccessStudyUid(body.studyUid, scope))) {
+      return NextResponse.json({ error: tenantDeniedMessage(scope) }, { status: 404 });
+    }
   }
 
   const url = process.env.LLM_API_URL;

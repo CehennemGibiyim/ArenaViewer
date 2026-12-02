@@ -6,7 +6,7 @@ import { authorize } from "@/lib/server/auth";
 import { audit } from "@/lib/server/audit";
 import { mapStudyRow, upsertStudy, type StudyMeta } from "@/lib/server/studyRepo";
 import { fieldVisible, maskIdentifiers } from "@/lib/fieldAccess";
-import { adoptStudyOrg, scopeForUser, studyOrgCondition } from "@/lib/server/tenantRepo";
+import { adoptStudyOrg, canAccessStudyUid, scopeForUser, studyOrgCondition } from "@/lib/server/tenantRepo";
 import { ingestOrg, tenantConfig } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
@@ -56,10 +56,17 @@ export async function POST(req: NextRequest) {
   if ("error" in a) return a.error;
   const b = (await req.json().catch(() => null)) as (StudyMeta & { source?: string }) | null;
   if (!b?.studyUid || !b.modality) return NextResponse.json({ error: "Eksik veri" }, { status: 400 });
-  const r = await upsertStudy(b, b.source === "pacs" ? "pacs" : "yerel");
-  // Kurum: izolasyon açıksa etkin üyelikten (yoksa INGEST_ORG) yazılır; mevcut
-  // kurum asla sessizce değiştirilmez (yalnız boş kurum sahiplenilir).
+  // Kurum: izolasyon açıksa etkin üyelikten (yoksa INGEST_ORG) yazılır.
   const org = ingestOrg({ userOrg: a.user.org, envOrg: process.env.INGEST_ORG, cfg: tenantConfig() });
+  if (org) {
+    // Aynı UID başka kurumda kayıtlıysa kayıt **güncellenmez**: aksi hâlde
+    // bir kurum diğerinin hasta/modality/seri bilgisini ezebilirdi.
+    if (!(await canAccessStudyUid(b.studyUid, scopeForUser(a.user)))) {
+      return NextResponse.json({ error: "Bu StudyInstanceUID başka kuruma kayıtlı" }, { status: 409 });
+    }
+  }
+  const r = await upsertStudy(b, b.source === "pacs" ? "pacs" : "yerel");
+  // Mevcut kurum asla sessizce değiştirilmez (yalnız boş kurum sahiplenilir).
   if (org) await adoptStudyOrg(r.id, org);
   if (r.created) await audit(a.user, "study.register", "study", r.id, { modality: b.modality, slices: b.sliceCount ?? 1, ...(org ? { org } : {}) });
   return NextResponse.json(r);

@@ -10,6 +10,8 @@ import { and, asc, eq, gt } from "drizzle-orm";
 import { db } from "@/db";
 import { storedFiles, studies } from "@/db/schema";
 import { authorize } from "@/lib/server/auth";
+import { canAccessStudyUid, scopeForUser } from "@/lib/server/tenantRepo";
+import { tenantDeniedMessage } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +26,11 @@ export async function GET(req: NextRequest) {
 
   const st = await db.select({ id: studies.id }).from(studies).where(eq(studies.studyUid, studyUid)).limit(1);
   if (!st[0]) return NextResponse.json({ files: [], hasMore: false });
+  // Kurum izolasyonu: canlı akış yalnız etkin kurumun çalışmasını besler.
+  const scope = scopeForUser(a.user);
+  if (!(await canAccessStudyUid(studyUid, scope))) {
+    return NextResponse.json({ error: tenantDeniedMessage(scope) }, { status: 404 });
+  }
 
   const files = await db
     .select({ id: storedFiles.id, name: storedFiles.name, size: storedFiles.size })

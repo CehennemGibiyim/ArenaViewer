@@ -6,6 +6,8 @@ import { authorize } from "@/lib/server/auth";
 import { audit } from "@/lib/server/audit";
 import { loadNotifyChannels, sendToChannels, summarizeSend } from "@/lib/server/notifyDispatch";
 import { buildAnalysis, type AnalyzeBody } from "@/lib/analyze";
+import { canAccessStudyUid, scopeForUser } from "@/lib/server/tenantRepo";
+import { tenantDeniedMessage } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +21,14 @@ export async function POST(req: NextRequest) {
     body = (await req.json()) as AnalyzeBody;
   } catch {
     return NextResponse.json({ error: "Geçersiz istek" }, { status: 400 });
+  }
+  // Kurum izolasyonu: başka kurumun çalışmasına triyaj/uyarı yazılamaz.
+  // (studyUid yoksa yalnız istemci verisi analiz edilir — DB'ye dokunulmaz.)
+  if (body.studyUid) {
+    const scope = scopeForUser(user);
+    if (!(await canAccessStudyUid(body.studyUid, scope))) {
+      return NextResponse.json({ error: tenantDeniedMessage(scope) }, { status: 404 });
+    }
   }
   const out = buildAnalysis(body);
   if (!out.ok) return NextResponse.json({ error: out.error }, { status: 400 });

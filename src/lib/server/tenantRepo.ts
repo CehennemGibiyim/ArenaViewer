@@ -12,7 +12,7 @@ import { eq, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { studies } from "@/db/schema";
 import type { UserInfo } from "@/lib/types";
-import { canSeeStudyOrg, tenantConfig, tenantScope, type TenantScope } from "@/lib/tenant";
+import { canAccessStudyLookup, canSeeStudyOrg, tenantConfig, tenantScope, type OrgLookup, type TenantScope } from "@/lib/tenant";
 import { dbDownRecently, markDbDown } from "./dbGuard";
 
 let schemaReady = false;
@@ -60,28 +60,43 @@ export function studyOrgConditionFor(scope: TenantScope, orgColumn: SQL | typeof
     : sql`${orgColumn} = ${scope.org}`;
 }
 
-/** Çalışmanın kurumu (id ile) — yoksa `null`. */
-export async function studyOrgOf(studyId: number): Promise<string | null> {
-  if (!(await ensureTenantSchema())) return null;
+/**
+ * Çalışmanın kurumu — **durum ayrımlı**: `yok` (satır yok) ile `hata` (şema
+ * açılamadı / sorgu düştü) karıştırılmaz. Erişim kararı `hata` durumunda
+ * **fail-closed** (bkz. `canAccessStudyLookup`).
+ */
+export async function studyOrgLookupById(studyId: number): Promise<OrgLookup> {
+  if (!(await ensureTenantSchema())) return { status: "hata" };
   try {
     const rows = await db.select({ org: studies.org }).from(studies).where(eq(studies.id, studyId)).limit(1);
-    return rows[0]?.org ?? null;
+    return rows[0] ? { status: "ok", org: rows[0].org } : { status: "yok" };
   } catch (e) {
     markDbDown(e);
-    return null;
+    return { status: "hata" };
   }
 }
 
-/** Çalışmanın kurumu (UID ile) — yoksa `null`. */
-export async function studyOrgOfUid(studyUid: string): Promise<string | null> {
-  if (!(await ensureTenantSchema())) return null;
+export async function studyOrgLookupByUid(studyUid: string): Promise<OrgLookup> {
+  if (!(await ensureTenantSchema())) return { status: "hata" };
   try {
     const rows = await db.select({ org: studies.org }).from(studies).where(eq(studies.studyUid, studyUid)).limit(1);
-    return rows[0]?.org ?? null;
+    return rows[0] ? { status: "ok", org: rows[0].org } : { status: "yok" };
   } catch (e) {
     markDbDown(e);
-    return null;
+    return { status: "hata" };
   }
+}
+
+/** Çalışmanın kurumu (id ile) — yoksa/okunamazsa `null`. Erişim kararı için KULLANMA. */
+export async function studyOrgOf(studyId: number): Promise<string | null> {
+  const l = await studyOrgLookupById(studyId);
+  return l.status === "ok" ? l.org : null;
+}
+
+/** Çalışmanın kurumu (UID ile) — yoksa/okunamazsa `null`. Erişim kararı için KULLANMA. */
+export async function studyOrgOfUid(studyUid: string): Promise<string | null> {
+  const l = await studyOrgLookupByUid(studyUid);
+  return l.status === "ok" ? l.org : null;
 }
 
 /**
@@ -90,15 +105,12 @@ export async function studyOrgOfUid(studyUid: string): Promise<string | null> {
  */
 export async function canAccessStudyId(studyId: number, scope: TenantScope): Promise<boolean> {
   if (scope.mode === "tum") return true;
-  const org = await studyOrgOf(studyId);
-  // Satır yoksa çağıran 404 verir; burada "görünür" demek bilgi sızdırmaz.
-  return org === null ? true : canSeeStudyOrg(scope, org);
+  return canAccessStudyLookup(scope, await studyOrgLookupById(studyId));
 }
 
 export async function canAccessStudyUid(studyUid: string, scope: TenantScope): Promise<boolean> {
   if (scope.mode === "tum") return true;
-  const org = await studyOrgOfUid(studyUid);
-  return org === null ? true : canSeeStudyOrg(scope, org);
+  return canAccessStudyLookup(scope, await studyOrgLookupByUid(studyUid));
 }
 
 /**
