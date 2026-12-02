@@ -17,8 +17,8 @@ import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 
 async function main() {
-  if (process.env.MEMBERSHIP_INTEGRATION_TEST !== "1" || !process.env.DATABASE_URL) {
-    throw new Error("Yalnız ayrılmış test veritabanı için MEMBERSHIP_INTEGRATION_TEST=1 ve DATABASE_URL gerekli.");
+  if (process.env.MEMBERSHIP_INTEGRATION !== "1" || !process.env.DATABASE_URL) {
+    throw new Error("Yalnız ayrılmış test veritabanı için MEMBERSHIP_INTEGRATION=1 ve DATABASE_URL gerekli.");
   }
   process.env.AUTH_MODE = "hesap";
   process.env.SESSION_SECRET = "ci-only-membership-signing-secret";
