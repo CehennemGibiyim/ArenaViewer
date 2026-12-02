@@ -249,6 +249,15 @@ jobs:
             exit 1
           }
 
+      - name: Erişilebilirlik — modal inert + odak tuzağı (gerçek tarayıcı)
+        run: |
+          set -o pipefail
+          npm run test:a11y-browser 2>&1 | tee /tmp/a11y-browser.log || {
+            message=$(tail -40 /tmp/a11y-browser.log | sed -e 's/%/%25/g' -e ':a;N;$!ba;s/\n/%0A/g' -e 's/\r/%0D/g')
+            echo "::error title=a11y tarayıcı testi::$message"
+            exit 1
+          }
+
       - name: Klasör içe aktarma testleri (3 kontrol)
         run: |
           set -o pipefail

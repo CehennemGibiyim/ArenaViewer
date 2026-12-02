@@ -16,6 +16,7 @@
     "test:recist": "node --experimental-strip-types tests/recist.test.mjs",
     "test:close-loop": "tsx tests/close-loop.test.ts",
     "test:menu": "node tests/menu-interactions.cjs",
+    "test:a11y-browser": "node tests/a11y-modal.cjs",
     "test:folder": "node tests/folder-import.cjs",
     "test:review": "node tests/image-review-browser.cjs",
     "test:report-flow": "node tests/report-flow.cjs",
