@@ -172,6 +172,35 @@ async function repoSection(): Promise<void> {
     eq(await notifFor({ mode: "yok", reason: "x" }), [], "bildirim: kapsam yoksa hiçbiri");
     await db.delete(notifications).where(inArray(notifications.id, nIds));
 
+    // Kapanış defteri (closure ledger) kurumla sınırlanır.
+    const { closureLedger } = await import("../src/lib/server/closeLoopSweep");
+    const nIds2: number[] = [];
+    for (const [uid, msg] of [[`${prefix}.a`, "A defter"], [`${prefix}.b`, "B defter"], ["", "sistem defter"]] as const) {
+      const ins = await db.insert(notifications).values({ kind: "finding", severity: "yuksek", studyUid: uid, message: msg }).returning({ id: notifications.id });
+      nIds2.push(ins[0]!.id);
+    }
+    const ledA = await closureLedger(Date.now(), { mode: "org", org: "trabzon-eah", includeUnassigned: true });
+    eq(ledA.rows.length, 2, "defter: kendi kurumu + sistem bildirimi (2 satır), diğer kurum yok");
+    const ledAll = await closureLedger(Date.now());
+    ok(ledAll.rows.length >= 3, "defter: kapsam verilmezse sistem defteri tümünü kapsar");
+    await db.delete(notifications).where(inArray(notifications.id, nIds2));
+
+    // MPPS köprüsü: izolasyon açıkken INGEST_ORG zorunlu, yabancı kurum reddedilir.
+    const { applyMppsEvent } = await import("../src/lib/server/mppsRepo");
+    const ev = (uid: string) => ({ status: "IN PROGRESS" as const, mppsUid: "1.2.3", accession: "", studyUid: uid, warnings: [] });
+    process.env.TENANT_ISOLATION = "org";
+    delete process.env.INGEST_ORG;
+    const noOrg = await applyMppsEvent(ev(`${prefix}.a`), "test");
+    ok(!noOrg.applied && noOrg.reason.includes("INGEST_ORG"), "MPPS: INGEST_ORG yoksa olay uygulanmaz (fail-closed)");
+    process.env.INGEST_ORG = "ankara-onkoloji";
+    const wrongOrg = await applyMppsEvent(ev(`${prefix}.a`), "test");
+    ok(!wrongOrg.applied && wrongOrg.reason.includes("başka kurum"), "MPPS: başka kurumun çalışmasına yazılmaz");
+    process.env.INGEST_ORG = "trabzon-eah";
+    const goodOrg = await applyMppsEvent(ev(`${prefix}.a`), "test");
+    ok(goodOrg.applied && goodOrg.workStatus === "okunuyor", "MPPS: kendi kurumunda olay uygulanır (IN PROGRESS → okunuyor)");
+    delete process.env.TENANT_ISOLATION;
+    delete process.env.INGEST_ORG;
+
     // "Yalnız boş kurumu sahiplen": dolu kurum sessizce değişmez.
     ok(await tenant.adoptStudyOrg(ids.u!, "trabzon-eah"), "boş kurum sahiplenilir");
     eq(await tenant.studyOrgOf(ids.u!), "trabzon-eah", "atanmamış satır kuruma bağlandı");

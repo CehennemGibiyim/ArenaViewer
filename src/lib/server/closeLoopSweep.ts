@@ -1,4 +1,6 @@
 import { desc, eq } from "drizzle-orm";
+import type { TenantScope } from "@/lib/tenant";
+import { notificationScopeCondition } from "@/lib/server/tenantRepo";
 import { db } from "@/db";
 import { audit } from "@/lib/server/audit";
 import {
@@ -215,13 +217,17 @@ export async function confirmFollowupOutcome(p: {
  * Kapanış zinciri dışa aktarımı (denetim/akreditasyon için): açık veya geçmiş
  * tüm bildirimlerin "kim, ne zaman" satırları. Hasta kimliği içermez.
  */
-export async function closureLedger(now = Date.now()): Promise<{
+export async function closureLedger(now = Date.now(), scope?: TenantScope): Promise<{
   generatedAt: string;
   open: number;
   overdueUnacked: number;
   rows: string[];
 }> {
-  const rows = await db.select().from(notifications).orderBy(desc(notifications.id)).limit(2000);
+  // Kurum izolasyonu: kullanıcı defteri indirdiğinde yalnız erişilebilir
+  // bildirimler listelenir. `scope` verilmezse (zamanlanmış sistem defteri)
+  // tüm kurumlar kapsanır — bu bilinçli bir sistem işidir, uç değildir.
+  const cond = scope ? notificationScopeCondition(scope) : undefined;
+  const rows = await db.select().from(notifications).where(cond).orderBy(desc(notifications.id)).limit(2000);
   const lines: string[] = [];
   let openCount = 0;
   let overdueUnacked = 0;

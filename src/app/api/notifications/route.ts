@@ -79,7 +79,7 @@ export async function GET(req: NextRequest) {
   // Kapanış defteri: "kim, ne zaman aldı/iletti/eskale etti" zinciri — dış
   // denetim ve akreditasyon için indirilebilir metin. Hasta kimliği içermez.
   if (sp.get("ledger") === "1") {
-    const led = await closureLedger();
+    const led = await closureLedger(Date.now(), scope);
     await audit(a.user, "notify.ledger_export", "notification", 0, { rows: led.rows.length });
     if (sp.get("format") === "txt") {
       return new NextResponse(

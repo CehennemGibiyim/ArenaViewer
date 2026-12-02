@@ -15,6 +15,8 @@ import { db } from "@/db";
 import { studies } from "@/db/schema";
 import { audit } from "@/lib/server/audit";
 import { decideMppsEffect, type MppsReadResult } from "@/lib/mpps";
+import { canSeeStudyOrg, ingestOrg, tenantConfig } from "@/lib/tenant";
+import { studyOrgLookupById, studyOrgLookupByUid } from "./tenantRepo";
 
 export interface MppsApplyResult {
   applied: boolean;
@@ -24,14 +26,40 @@ export interface MppsApplyResult {
   reason: string;
 }
 
+/** MPPS köprüsünün kurum bağlamı: izolasyon açıkken `INGEST_ORG` **zorunludur**. */
+export function mppsTenantOrg(): { enabled: boolean; org: string } {
+  const cfg = tenantConfig();
+  return { enabled: cfg.enabled, org: ingestOrg({ envOrg: process.env.INGEST_ORG, cfg }) };
+}
+
 export async function applyMppsEvent(ev: MppsReadResult, actor = "mpps-bridge"): Promise<MppsApplyResult> {
   // Eşleşecek çalışma yoksa karar verilemez; UID/erişim numarası zorunlu.
-  let row: { id: number; workStatus: string } | undefined;
+  let row: { id: number; workStatus: string; org?: string } | undefined;
   if (ev.studyUid) {
-    row = (await db.select({ id: studies.id, workStatus: studies.workStatus }).from(studies).where(eq(studies.studyUid, ev.studyUid)).limit(1))[0];
+    row = (await db.select({ id: studies.id, workStatus: studies.workStatus, org: studies.org }).from(studies).where(eq(studies.studyUid, ev.studyUid)).limit(1))[0];
   }
   if (!row && ev.accession) {
-    row = (await db.select({ id: studies.id, workStatus: studies.workStatus }).from(studies).where(eq(studies.accession, ev.accession)).limit(1))[0];
+    row = (await db.select({ id: studies.id, workStatus: studies.workStatus, org: studies.org }).from(studies).where(eq(studies.accession, ev.accession)).limit(1))[0];
+  }
+  // Kurum izolasyonu: oturumsuz makine köprüsü kurumu `INGEST_ORG`'dan alır.
+  // Tanımsızsa olay **uygulanmaz** (fail-closed) — yanlış kurumun çalışma
+  // durumunu değiştirmektense olayı reddetmek doğrudur.
+  if (row) {
+    const t = mppsTenantOrg();
+    if (t.enabled) {
+      if (!t.org) {
+        await audit(null, "mpps.ignored", "study", row.id, { reason: "INGEST_ORG tanımsız", actor });
+        return { applied: false, studyId: row.id, workStatus: row.workStatus, reason: "Kurum izolasyonu açık ama INGEST_ORG tanımsız — olay uygulanmadı" };
+      }
+      const look = ev.studyUid ? await studyOrgLookupByUid(ev.studyUid) : await studyOrgLookupById(row.id);
+      if (look.status === "hata") {
+        return { applied: false, studyId: row.id, workStatus: row.workStatus, reason: "Kurum bilgisi okunamadı (geçici hata) — olay uygulanmadı" };
+      }
+      if (look.status === "ok" && !canSeeStudyOrg({ mode: "org", org: t.org, includeUnassigned: true }, look.org)) {
+        await audit(null, "mpps.ignored", "study", row.id, { reason: "başka kurum", actor });
+        return { applied: false, studyId: row.id, workStatus: row.workStatus, reason: "Çalışma başka kurumda — olay uygulanmadı" };
+      }
+    }
   }
   if (!row) {
     if (ev.status === "DISCONTINUED") {
