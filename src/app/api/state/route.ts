@@ -4,6 +4,8 @@ import { db } from "@/db";
 import { studyState } from "@/db/schema";
 import { authorize } from "@/lib/server/auth";
 import { decryptText, encryptText } from "@/lib/server/crypto";
+import { canAccessStudyUid, scopeForUser } from "@/lib/server/tenantRepo";
+import { tenantDeniedMessage } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +15,13 @@ export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
   const studyUid = sp.get("studyUid") ?? "";
   const seriesKey = sp.get("seriesKey") ?? "";
+  // Kurum izolasyonu: ek açıklama/anahtar görüntü başka kuruma okutulmaz.
+  if (studyUid) {
+    const scope = scopeForUser(a.user);
+    if (!(await canAccessStudyUid(studyUid, scope))) {
+      return NextResponse.json({ error: tenantDeniedMessage(scope) }, { status: 404 });
+    }
+  }
   const r = (await db.select().from(studyState).where(and(eq(studyState.studyUid, studyUid), eq(studyState.seriesKey, seriesKey))).limit(1))[0];
   const parse = (s: string) => { try { return s ? JSON.parse(s) : []; } catch { return []; } };
   return NextResponse.json({ annotations: parse(r?.annotations ?? ""), keyImages: parse(decryptText(r?.keyImages ?? "")) });
@@ -26,6 +35,13 @@ export async function PUT(req: NextRequest) {
   const ann = JSON.stringify(b.annotations);
   const ki = JSON.stringify(b.keyImages);
   if (ann.length > 1_000_000 || ki.length > 4_000_000) return NextResponse.json({ error: "Veri çok büyük" }, { status: 413 });
+  // Kurum izolasyonu: başka kurumun çalışmasına ek açıklama yazılamaz.
+  {
+    const scope = scopeForUser(a.user);
+    if (!(await canAccessStudyUid(b.studyUid, scope))) {
+      return NextResponse.json({ error: tenantDeniedMessage(scope) }, { status: 404 });
+    }
+  }
   const values = { studyUid: b.studyUid, seriesKey: b.seriesKey, annotations: ann, keyImages: encryptText(ki), updatedBy: a.user.id, updatedAt: new Date() };
   await db.insert(studyState).values(values).onConflictDoUpdate({ target: [studyState.studyUid, studyState.seriesKey], set: values });
   return NextResponse.json({ ok: true });

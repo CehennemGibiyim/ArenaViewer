@@ -102,7 +102,7 @@ eq(tenantConfig({ TENANT_ISOLATION: "belki" }).enabled, false, "tanınmayan değ
 async function repoSection(): Promise<void> {
   const { db } = await import("../src/db");
   const { studies } = await import("../src/db/schema");
-  const { sql } = await import("drizzle-orm");
+  const { and, inArray, sql } = await import("drizzle-orm");
   const tenant = await import("../src/lib/server/tenantRepo");
 
   const ready = await tenant.ensureTenantSchema();
@@ -150,6 +150,27 @@ async function repoSection(): Promise<void> {
     eq(await tenant.studyOrgLookupByUid(`${prefix}.yok`), { status: "yok" }, "lookup (UID): olmayan satır 'yok'");
     eq(await tenant.studyOrgOf(ids.b!), "ankara-onkoloji", "çalışmanın kurumu okunur");
     eq(await tenant.studyOrgOfUid(`${prefix}.b`), "ankara-onkoloji", "UID ile kurum okunur");
+
+    // Bildirimler `study_uid` üzerinden kuruma bağlanır; boş UID = sistem bildirimi.
+    const { notifications } = await import("../src/db/schema");
+    const nIds: number[] = [];
+    for (const [uid, msg] of [[`${prefix}.a`, "A bulgusu"], [`${prefix}.b`, "B bulgusu"], ["", "kanal hatası"]] as const) {
+      const ins = await db.insert(notifications).values({ kind: "finding", severity: "orta", studyUid: uid, message: msg }).returning({ id: notifications.id });
+      nIds.push(ins[0]!.id);
+    }
+    const notifFor = async (scope: Parameters<typeof tenant.notificationScopeCondition>[0]) => {
+      const cond = tenant.notificationScopeCondition(scope);
+      const rows = await db.select({ id: notifications.id, msg: notifications.message }).from(notifications)
+        .where(cond ? and(inArray(notifications.id, nIds), cond) : inArray(notifications.id, nIds));
+      return rows.map((r) => r.msg).sort();
+    };
+    eq(await notifFor({ mode: "tum" }), ["A bulgusu", "B bulgusu", "kanal hatası"], "bildirim: izolasyon kapalıyken hepsi");
+    eq(await notifFor({ mode: "org", org: "trabzon-eah", includeUnassigned: true }), ["A bulgusu", "kanal hatası"],
+      "bildirim: kendi kurumu + sistem bildirimi (boş UID) görünür, diğer kurum görünmez");
+    eq(await notifFor({ mode: "org", org: "trabzon-eah", includeUnassigned: false }), ["A bulgusu", "kanal hatası"],
+      "bildirim: sıkı kapsamda da sistem bildirimi görünür");
+    eq(await notifFor({ mode: "yok", reason: "x" }), [], "bildirim: kapsam yoksa hiçbiri");
+    await db.delete(notifications).where(inArray(notifications.id, nIds));
 
     // "Yalnız boş kurumu sahiplen": dolu kurum sessizce değişmez.
     ok(await tenant.adoptStudyOrg(ids.u!, "trabzon-eah"), "boş kurum sahiplenilir");

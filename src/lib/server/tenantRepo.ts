@@ -10,7 +10,7 @@
  */
 import { eq, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { studies } from "@/db/schema";
+import { notifications, studies } from "@/db/schema";
 import type { UserInfo } from "@/lib/types";
 import { canAccessStudyLookup, canSeeStudyOrg, tenantConfig, tenantScope, type OrgLookup, type TenantScope } from "@/lib/tenant";
 import { dbDownRecently, markDbDown } from "./dbGuard";
@@ -97,6 +97,21 @@ export async function studyOrgOf(studyId: number): Promise<string | null> {
 export async function studyOrgOfUid(studyUid: string): Promise<string | null> {
   const l = await studyOrgLookupByUid(studyUid);
   return l.status === "ok" ? l.org : null;
+}
+
+/**
+ * `notifications` sorgusu için kapsam koşulu.
+ *
+ * Bildirimler kurum sütunu taşımaz; bağları `study_uid` üzerindendir. İzolasyon
+ * açıkken yalnız erişilebilir çalışmaların bildirimleri döner. `study_uid` boş
+ * olanlar sistem/genel bildirim sayılır (ör. "kanal gönderilemedi") ve görünür
+ * kalır — içlerinde hasta kimliği yoktur.
+ */
+export function notificationScopeCondition(scope: TenantScope): SQL | undefined {
+  if (scope.mode === "tum") return undefined;
+  if (scope.mode === "yok") return sql`false`;
+  const orgs = scope.includeUnassigned ? sql`(s.org = ${scope.org} or s.org = '')` : sql`s.org = ${scope.org}`;
+  return sql`(${notifications.studyUid} = '' or exists (select 1 from studies s where s.study_uid = ${notifications.studyUid} and ${orgs}))`;
 }
 
 /**

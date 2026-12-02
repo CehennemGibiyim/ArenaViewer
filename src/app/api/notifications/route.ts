@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { notifications } from "@/db/schema";
 import { audit } from "@/lib/server/audit";
 import { authorize } from "@/lib/server/auth";
+import { canAccessStudyUid, notificationScopeCondition, scopeForUser } from "@/lib/server/tenantRepo";
+import { tenantDeniedMessage } from "@/lib/tenant";
 import { closeLoopUpdate, setFollowupStatus } from "@/lib/server/closeLoop";
 import { closureLedger, confirmFollowupOutcome, parseEscalationTarget, runCloseLoopSweep } from "@/lib/server/closeLoopSweep";
 import { ESCALATION_ROLES, loopStatus } from "@/lib/closeLoopRules";
@@ -52,8 +54,13 @@ export async function GET(req: NextRequest) {
   const a = await authorize(req);
   if ("error" in a) return a.error;
   const sp = req.nextUrl.searchParams;
+  // Kurum izolasyonu: bildirimler `study_uid` üzerinden kuruma bağlanır; boş
+  // UID'li sistem bildirimleri görünür kalır (hasta kimliği taşımaz).
+  const scope = scopeForUser(a.user);
+  const orgCond = notificationScopeCondition(scope);
+  const scoped = (cond?: SQL): SQL | undefined => (orgCond ? (cond ? and(cond, orgCond) : orgCond) : cond);
   if (sp.get("followup") === "summary" || sp.get("followup") === "csv") {
-    const rowsF = (await db.select().from(notifications).where(eq(notifications.kind, "followup")).orderBy(desc(notifications.id)).limit(500));
+    const rowsF = (await db.select().from(notifications).where(scoped(eq(notifications.kind, "followup"))).orderBy(desc(notifications.id)).limit(500));
     const tasks: FollowupTask[] = rowsF.map((r) => ({
       id: r.id, kind: r.kind ?? "followup", status: (r.status ?? "acik") as FollowupTask["status"],
       dueDate: r.dueDate ?? "", severity: r.severity, message: r.message,
@@ -83,7 +90,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(led);
   }
   if (sp.get("escalation") === "1") {
-    const rowsAll = await db.select().from(notifications).orderBy(desc(notifications.id)).limit(500);
+    const rowsAll = await db.select().from(notifications).where(scoped()).orderBy(desc(notifications.id)).limit(500);
     const st = rowsAll
       .filter((r) => r.status === "acik")
       .map((r) => ({ row: r, st: loopStatus({ id: r.id, severity: r.severity, createdAt: r.createdAt, ackAt: r.ackAt, relayedAt: r.relayedAt, escalated: r.escalated, escalatedAt: r.escalatedAt }) }))
@@ -95,7 +102,7 @@ export async function GET(req: NextRequest) {
     });
   }
   const limit = Math.min(Number(sp.get("limit") ?? "50") || 50, 200);
-  const rows = await db.select().from(notifications).orderBy(desc(notifications.id)).limit(limit);
+  const rows = await db.select().from(notifications).where(scoped()).orderBy(desc(notifications.id)).limit(limit);
   const out = sp.get("kind") === "followup" ? rows.filter((r) => r.kind === "followup") : rows;
   return NextResponse.json(out.map(map));
 }
@@ -120,6 +127,13 @@ export async function PATCH(req: NextRequest) {
   if (!b.id) return NextResponse.json({ error: "id gerekli" }, { status: 400 });
   const cur = (await db.select().from(notifications).where(eq(notifications.id, b.id)).limit(1))[0];
   if (!cur) return NextResponse.json({ error: "Bulunamadı" }, { status: 404 });
+  // Kurum izolasyonu: başka kurumun bildirimi üzerinde işlem yapılamaz.
+  if (cur.studyUid) {
+    const scope = scopeForUser(a.user);
+    if (!(await canAccessStudyUid(cur.studyUid, scope))) {
+      return NextResponse.json({ error: tenantDeniedMessage(scope) }, { status: 404 });
+    }
+  }
 
   // Toplu tarama: süresi dolan bildirimleri eskale et (id gerekmez).
   if (b.action === "sweep") {
@@ -193,6 +207,13 @@ export async function POST(req: NextRequest) {
   };
   const msg = (b.message ?? "").trim();
   if (msg.length < 3 || msg.length > 2000) return NextResponse.json({ error: "Mesaj 3–2000 karakter olmalı" }, { status: 400 });
+  // Kurum izolasyonu: başka kurumun çalışmasına takip görevi eklenemez.
+  if (b.studyUid) {
+    const scope = scopeForUser(a.user);
+    if (!(await canAccessStudyUid(b.studyUid, scope))) {
+      return NextResponse.json({ error: tenantDeniedMessage(scope) }, { status: 404 });
+    }
+  }
   const days = b.recommendedIntervalDays;
   const sev: string = SEVERITIES.includes(b.severity ?? "") ? (b.severity as string) : "bilgi";
   const ins = await db
