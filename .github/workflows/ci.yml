@@ -64,6 +64,13 @@ jobs:
           CLOSE_LOOP_INTEGRATION: "1"
         run: npm run test:close-loop-integration
 
+      # Çoklu üyelik: oturumdaki etkin kurum → rol çözümü ve salt-okunur kapısı
+      # gerçek çerez + gerçek oturum kaydıyla sınanır (politika testi yetmez).
+      - name: PostgreSQL çoklu üyelik entegrasyon testi
+        env:
+          MEMBERSHIP_INTEGRATION: "1"
+        run: npm run test:membership-integration
+
       - name: PostgreSQL ek rapor (addendum) entegrasyon testi
         env:
           ADDENDUM_INTEGRATION: "1"

@@ -109,6 +109,12 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   uygulanır, `atik-theme` ile saklanır) ve `prefers-reduced-motion` desteği. WCAG kontrast
   matematiği testlidir (`npm run test:a11y`); diyalog semantiği, odak tuzağı kurulumu
   ve isimsiz simge düğmesi denetimi AST ile sabitlenir (`npm run test:focus-trap`).
+  Diyalog açıkken **arka plan `inert`** yapılır (`useFocusTrap`): ekran okuyucunun sanal
+  imleci kapalı panelin arkasını okuyamaz; diyaloğun ata zinciri korunur, iç içe
+  diyaloglar küme tabanlı sayılır, kapanışta önceki `inert`/`aria-hidden` değerleri
+  **aynen** geri yazılır (başka katmanın gizlemesi ezilmez). **Sınır:** `inert`
+  etkisinin gerçek tarayıcıda ve NVDA/VoiceOver ile uçtan uca doğrulanması henüz
+  yapılmadı — kaynak kuralları ve açık-diyalog defteri testlidir.
 - **Uluslararasılaştırma:** üst çubuktaki **🌐 Dil seç** iki katmanlıdır — (1) **83 dilin
   tam çevirisi** (`tr en es fr de it pt nl pl ru uk cs sv ro hu bg ar he hi zh ja ko id th` …)
   seçimde lazy-import edilir; (2) **ISO 639-3 canlı dillerinin tümü (7.027)** listelenir, çevirisi
@@ -1063,6 +1069,8 @@ npm run test:privacy               # satır düzeyi rol matrisi + saklama politi
 npm run test:report-hash             # rapor snapshot ölçüm/SR hash'leri (r-version)
 npm run test:a11y                   # WCAG kontrastı + tema sabitleri
 npm run test:focus-trap              # odak tuzağı çekirdeği + diyalog/ikon adı AST denetimi
+npm run test:membership               # çoklu üyelik politikası + depo (DB varsa)
+npm run test:membership-integration   # MEMBERSHIP_INTEGRATION=1 + DATABASE_URL: oturum→rol→authorize uçtan uca
 npm run test:integrations            # dış servis adaptörleri: mod seçimi, sahte servisler, fail-closed, sır sızdırmama
 npm run test:oidc-sso                 # SSO: PKCE vektörü, RS256/JWKS doğrulama, state/PKCE, sahte sağlayıcı oturum açmaz
 npm run test:compliance-dossier       # uyum dosyası: amaçlanan kullanım, kanıt izlenebilirliği, açık P0 kalemleri
