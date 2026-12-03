@@ -93,14 +93,59 @@ Canlı `next dev` sunucusunda `current_setting('app.org')` boş dönüyordu.
 her istekte kapsamı yazıp `current_setting('app.org')` ile geri okuyor;
 okunamazsa satır "sonda başarısız" der, "kurulu" demez.
 
-**Kalan adımlar (RLS'i açmak için):**
+**Yapıldı (3. adım) — RLS politikası (`src/lib/server/tenantRls.ts`):**
+- Politika (`arena_tenant_scope`, `studies` + `reports`):
+  `app.mode='tum'` → tüm satırlar; `app.mode='org'` → `org = app.org`
+  (veya `include_unassigned='on'` ise `org = ''`); **kapsam yazılmadıysa hiçbir
+  satır görünmez**. `WITH CHECK` aynı koşuldur → başka kurum adına yazma da
+  reddedilir (`42501`).
+- Bayrak: `TENANT_RLS` — boş/kapalı (varsayılan) · `on` (politika) · `force`
+  (politika + `FORCE ROW LEVEL SECURITY`). Kapalıyken **hiçbir şey yapılmaz**;
+  var olan politika da silinmez (yarı yolda geri almak veriyi görünmez kılar).
+- Açılışta kurulur (`src/instrumentation.ts`), panelde «Satır düzeyi güvenlik
+  (RLS)» satırı olarak görünür. Satır **politika yokken "ok" demez**: "kapalı —
+  garanti uygulama katmanında" der. Politika var ama bağlantı rolü atlıyorsa
+  (süper kullanıcı / FORCE'suz tablo sahibi) bunu da açıkça **uyarı** yazar.
+- Kanıt: `tests/tenant-rls.test.ts` — gerçek PostgreSQL, **sahip olmayan** bir
+  rolle, tek işlemde (sonunda `ROLLBACK`): kapsamsız sorgu boş, `org=A` yalnız
+  A, atanmamış bayrağı çalışıyor, `mode=tum` sistem geneli, A kapsamında B'ye
+  yazma `42501`. Test politikayı kalıcı açmaz.
+
+**Canlı kanıt (aynı veritabanı, iki bağlantı):**
+
+| Bağlantı | `/api/studies` | Panel «RLS» satırı |
+|---|---|---|
+| `postgres` (süper kullanıcı) | 2 satır (RLS-A + RLS-B) | **uyarı**: "politika var ama bağlantı rolü atlıyor (postgres, süper kullanıcı)" |
+| `arena_app_rls` (sahip değil) + FORCE | **`[]`** — A/B satırları görünmedi | **ok**: "etkin (FORCE, rol: arena_app_rls)" |
+
+Aynı koşuda kapsam sayacı `unscopedTenant: 0` kaldı: yani uygulama yolları
+kapsamı bildirmeye devam ediyor, politika da bunu veritabanında zorluyor.
+
+**Dürüst sınır (canlı ölçümde görüldü):** uygulama rolu tablo sahibi olmadığı
+için açılışta şema/RLS DDL'i çalışmaz — günlük `yetersiz yetki (42501)` yazar.
+Kurulum (DDL) **sahip rolle bir kez** yapılmalı, uygulama sonra ayrı rolle
+bağlanmalı. Bu iki rol ayrımı belgelenmeden `TENANT_RLS=force` açılmamalı.
+
+**Üretimde açma tarifi:**
+```sql
+-- 1) Sahip rolle bir kez: TENANT_RLS=force ile uygulamayı başlatın (DDL yazılır).
+-- 2) Uygulama rolü (sahip DEĞİL):
+CREATE ROLE arena_app LOGIN PASSWORD '...';
+GRANT USAGE ON SCHEMA public TO arena_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO arena_app;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO arena_app;
+-- 3) DATABASE_URL=postgresql://arena_app:... ve TENANT_RLS=force
+-- 4) Panelde «Satır düzeyi güvenlik (RLS)» satırı "ok" olmalı.
+```
+
+**Kalan adım (üretimde açmak için):**
 1. ✅ bağlantı başına kapsam GUC'u + kapsamsız sorgu sayacı,
 2. ✅ kalan uçların kapsamı bağlama bildirmesi (`unscopedTenant` sıfır),
-3. `ALTER TABLE ... FORCE ROW LEVEL SECURITY` + `USING/WITH CHECK` politikaları
-   (`app.mode = 'tum'` → izin, `'org'` → `org = current_setting('app.org')`
-   veya `include_unassigned` ise `org = ''`),
-4. politika açıldıktan sonra kapsamsız sorgunun **boş** döndüğünü doğrulayan
-   test (fail-closed kanıtı).
+3. ✅ politika + `WITH CHECK` + FORCE seçeneği (yukarıda),
+4. uygulamayı **tablo sahibi olmayan** rolle bağlama: `DATABASE_URL` ayrı rol
+   (`GRANT SELECT/INSERT/UPDATE/DELETE`), `TENANT_RLS=force`, ardından panelde
+   satırın "ok" olduğunu doğrulama. Bu, `postgres` süper kullanıcısıyla
+   **yapılamaz** (RLS'i atlar) — sınır panelde yazılır, gizlenmez.
 
 ## Bilinen diğer sınırlar
 
