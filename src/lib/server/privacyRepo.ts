@@ -16,6 +16,7 @@ import {
   retentionSummary,
 } from "@/lib/privacyPolicy";
 import type { UserInfo } from "@/lib/types";
+import type { TenantScope } from "@/lib/tenant";
 
 let indexReady = false;
 let dbRef: typeof import("@/db")["db"] | null = null;
@@ -117,9 +118,13 @@ export async function reportAccessFor(
  */
 export async function retentionSweep(
   actor: UserInfo,
-  policy: ReturnType<typeof retentionPolicyFromEnv> = retentionPolicyFromEnv()
+  policy: ReturnType<typeof retentionPolicyFromEnv> = retentionPolicyFromEnv(),
+  /** Kurum kapsamı (verilmezse sistem geneli — eski davranış). */
+  scope?: TenantScope,
 ) {
-  const { desc, eq } = await import("drizzle-orm");
+  const { desc, eq, and, sql } = await import("drizzle-orm");
+  const { reportsScopeCondition } = await import("./adminMaintenance");
+  const { notificationScopeCondition } = await import("./tenantRepo");
   const t = await schema();
   const d = await db();
   const a = await audit();
@@ -139,6 +144,7 @@ export async function retentionSweep(
   // Report sweep: imzalı olanlar korunaklı.
   if (retentionDaysFor(policy, "report") > 0) {
     const cutoff = Date.now() - policy.reportDays * 86_400_000;
+    const rScope = scope ? reportsScopeCondition(scope) : undefined;
     const rows = await d.select({
       id: t.reports.id,
       status: t.reports.status,
@@ -146,6 +152,7 @@ export async function retentionSweep(
       createdAt: t.reports.createdAt,
     })
       .from(t.reports)
+      .where(rScope)
       .orderBy(desc(t.reports.createdAt))
       .limit(2000);
     const candidates = rows
@@ -166,8 +173,17 @@ export async function retentionSweep(
   // Share sweep.
   if (retentionDaysFor(policy, "share") > 0) {
     const cutoff = Date.now() - policy.shareDays * 86_400_000;
+    // Bağlantı çalışmaya (study_id) ya da rapora (report_id) bağlı olabilir;
+    // kapsam her iki yol üzerinden de denetlenir. Sahipsiz bağlantı (ikisi de
+    // null) kapsam dışıdır: yanlış kurumun bağlantısını silmemek için.
+    const { studyOrgConditionFor } = await import("./tenantRepo");
+    const shareOrg = scope ? studyOrgConditionFor(scope, sql`s.org`) : undefined;
+    const shareScope = scope
+      ? sql`(${t.shareLinks.studyId} in (select s.id from studies s where ${shareOrg}) or ${t.shareLinks.reportId} in (select r.id from reports r join studies s on s.id = r.study_id where ${shareOrg}))`
+      : undefined;
     const rows = await d.select({ id: t.shareLinks.id, createdAt: t.shareLinks.createdAt })
       .from(t.shareLinks)
+      .where(shareScope)
       .orderBy(desc(t.shareLinks.createdAt))
       .limit(2000);
     const candidates = rows
@@ -188,8 +204,10 @@ export async function retentionSweep(
   // Notification sweep.
   if (retentionDaysFor(policy, "notification") > 0) {
     const cutoff = Date.now() - policy.notificationDays * 86_400_000;
+    const nScope = scope ? notificationScopeCondition(scope) : undefined;
     const rows = await d.select({ id: t.notifications.id, createdAt: t.notifications.createdAt })
       .from(t.notifications)
+      .where(nScope)
       .orderBy(desc(t.notifications.createdAt))
       .limit(2000);
     const candidates = rows
