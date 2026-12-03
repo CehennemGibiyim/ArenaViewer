@@ -1,0 +1,147 @@
+/**
+ * RLS kurulumu ve denetimi (üretim tarifinin betiği).
+ *
+ * Neden ayrı betik: politika DDL'i **tablo sahibi** (ya da süper kullanıcı)
+ * ister; uygulama ise RLS'i gerçekten uygulayan **sahip olmayan** rolle
+ * bağlanmalıdır. Bu iki rol ayrımı belgelenmeli ve ölçülmelidir — "kurdum"
+ * demek yetmez, "uygulama rolü politikayı atlıyor mu" sorusu yanıtlanmalıdır.
+ *
+ * Politika SQL'i `src/lib/tenantRlsSql.ts` içinden gelir: testler, sunucu
+ * modülü ve bu betik **aynı** metni kullanır.
+ *
+ * Kullanım:
+ *   npm run db:rls            # politikayı kur (TENANT_RLS=force|on)
+ *   npm run db:rls:check      # yalnız denetle (kurulum yapmaz)
+ *   npm run db:rls:drop       # politikayı kaldır (geri dönüş)
+ *
+ * Ortam:
+ *   DATABASE_URL_OWNER  DDL için sahip/süper kullanıcı bağlantısı (yoksa DATABASE_URL)
+ *   TENANT_RLS          force (önerilen) | on | kapalı
+ *   TENANT_APP_ROLE     uygulama rolü (varsayılan: DATABASE_URL içindeki kullanıcı)
+ *
+ * Çıkış kodları: 0 = etkin, 1 = etkin DEĞİL (uygulama rolü atlıyor / politika eksik),
+ * 2 = yapılandırma ya da yetki hatası. Sessizce "tamam" denmez.
+ */
+import pg from "pg";
+import { RLS_POLICY_NAME, RLS_TABLES, rlsDdl, tenantRlsMode, type TenantRlsMode } from "../src/lib/tenantRlsSql";
+
+const args = new Set(process.argv.slice(2));
+const CHECK = args.has("--check");
+const DROP = args.has("--drop");
+
+const ownUrl = process.env.DATABASE_URL_OWNER || process.env.DATABASE_URL;
+const appUrl = process.env.DATABASE_URL || "";
+if (!ownUrl) {
+  console.error("DATABASE_URL_OWNER (ya da DATABASE_URL) gerekli.");
+  process.exit(2);
+}
+
+function roleOf(conn: string): string {
+  try {
+    return decodeURIComponent(new URL(conn).username || "");
+  } catch {
+    return "";
+  }
+}
+const appRole = process.env.TENANT_APP_ROLE || roleOf(appUrl) || roleOf(ownUrl);
+
+interface Row { [k: string]: unknown }
+const client = new pg.Client({ connectionString: ownUrl });
+
+async function state() {
+  const who = (await client.query(
+    "select current_user as u, (select rolsuper from pg_roles where rolname = current_user) as s",
+  )).rows[0] as { u: string; s: boolean };
+  const tables = ((await client.query(`
+    select c.relname as table_name, c.relrowsecurity as enabled, c.relforcerowsecurity as forced,
+           pg_get_userbyid(c.relowner) as owner,
+           exists (select 1 from pg_policies p where p.schemaname='public' and p.tablename=c.relname
+                    and p.policyname=$1) as policy
+      from pg_class c join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname='public' and c.relname = any($2)
+     order by c.relname`, [RLS_POLICY_NAME, [...RLS_TABLES]])).rows as Row[]).map((r) => ({
+    table: String(r.table_name),
+    enabled: r.enabled === true,
+    forced: r.forced === true,
+    owner: String(r.owner),
+    policy: r.policy === true,
+  }));
+  const role = (await client.query(
+    "select rolname, rolsuper from pg_roles where rolname = $1", [appRole],
+  )).rows[0] as { rolname: string; rolsuper: boolean } | undefined;
+  return { who, tables, role };
+}
+
+function verdict(s: Awaited<ReturnType<typeof state>>): string[] {
+  const problems: string[] = [];
+  for (const t of s.tables) {
+    if (!t.policy) problems.push(`${t.table}: politika yok`);
+    else if (!t.enabled) problems.push(`${t.table}: RLS kapalı`);
+  }
+  if (!s.role) problems.push(`uygulama rolü '${appRole}' yok`);
+  else if (s.role.rolsuper) problems.push(`uygulama rolü '${appRole}' SÜPER kullanıcı — RLS'i atlar`);
+  else {
+    for (const t of s.tables) {
+      if (t.owner === appRole && !t.forced) problems.push(`${t.table}: uygulama rolü tablo sahibi ve FORCE yok — RLS'i atlar`);
+    }
+  }
+  return problems;
+}
+
+function summarize(s: Awaited<ReturnType<typeof state>>): void {
+  console.log(`DDL bağlantısı: ${s.who.u}${s.who.s ? " (süper kullanıcı)" : ""}`);
+  for (const t of s.tables) {
+    console.log(`  ${t.table}: politika=${t.policy ? "var" : "YOK"} etkin=${t.enabled ? "evet" : "hayır"} ` +
+      `force=${t.forced ? "evet" : "hayır"} sahip=${t.owner}`);
+  }
+  console.log(`Uygulama rolü: ${s.role ? `${s.role.rolname}${s.role.rolsuper ? " (süper: atlar)" : ""}` : "yok"}`);
+}
+
+async function main(): Promise<number> {
+  await client.connect();
+  const mode: TenantRlsMode = tenantRlsMode(process.env);
+
+  if (DROP) {
+    for (const t of RLS_TABLES) {
+      await client.query(`ALTER TABLE ${t} NO FORCE ROW LEVEL SECURITY`);
+      await client.query(`DROP POLICY IF EXISTS ${RLS_POLICY_NAME} ON ${t}`);
+      await client.query(`ALTER TABLE ${t} DISABLE ROW LEVEL SECURITY`);
+    }
+    console.log("RLS politikası kaldırıldı (garanti yeniden uygulama katmanında).");
+    return 0;
+  }
+
+  if (!CHECK) {
+    if (mode === "kapali") {
+      console.error("TENANT_RLS boş/geçersiz — kurmak için TENANT_RLS=force (ya da on) verin.");
+      return 2;
+    }
+    for (const t of RLS_TABLES) {
+      for (const stmt of rlsDdl(t, mode)) await client.query(stmt);
+      // `rlsDdl` zorla modunda FORCE ekler; politika modunda açıkça kaldırılır.
+      if (mode !== "zorla") await client.query(`ALTER TABLE ${t} NO FORCE ROW LEVEL SECURITY`);
+    }
+    console.log(`Politika kuruldu (${mode === "zorla" ? "FORCE" : "politika"}).\n`);
+  }
+
+  const s = await state();
+  summarize(s);
+  const problems = verdict(s);
+  if (problems.length) {
+    console.error(`\nRLS ETKİN DEĞİL:\n- ${problems.join("\n- ")}`);
+    console.error("\nNot: süper kullanıcı RLS'i her zaman atlar. Uygulama, tablo sahibi olmayan " +
+      "ayrı bir rolle bağlanmalı (TENANT_RLS=force ya da FORCE'suz sadece politika).");
+    return 1;
+  }
+  console.log("\nRLS etkin: kapsam yazılmadığında kurum tabloları boş döner.");
+  return 0;
+}
+
+main()
+  .then((code) => process.exit(code))
+  .catch((e: { code?: string; message?: string }) => {
+    console.error(`RLS betiği başarısız${e?.code ? ` (${e.code})` : ""}: ${e?.message ?? String(e)}`);
+    if (e?.code === "42501") console.error("Yetki yok: DDL'i tablo sahibi rolle çalıştırın (DATABASE_URL_OWNER).");
+    process.exit(2);
+  })
+  .finally(() => { void client.end().catch(() => undefined); });

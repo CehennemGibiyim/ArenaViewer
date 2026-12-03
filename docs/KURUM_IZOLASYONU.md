@@ -121,10 +121,38 @@ okunamazsa satır "sonda başarısız" der, "kurulu" demez.
 Aynı koşuda kapsam sayacı `unscopedTenant: 0` kaldı: yani uygulama yolları
 kapsamı bildirmeye devam ediyor, politika da bunu veritabanında zorluyor.
 
+**Uçtan uca kanıt — `tests/tenant-rls-e2e.test.ts`:** gerçek rota işleyicisi
+(`GET /api/studies`) + gerçek oturum çerezi + **sahip olmayan** uygulama rolü +
+`TENANT_RLS=force`. Kurulum sahip rolle yapılır; sonunda politika/rol/satırlar
+temizlenir. Sonuç:
+- A hekiminin yanıtı yalnız **kendi** kurumunun çalışmasını içerir, B'nin ki
+  yalnız kendininkini (uygulama filtresi **ve** RLS birlikte),
+- hiç istek yapılmadan önceki kapsamsız doğrudan sorgu **boş** (fail-closed),
+- politika o an kapatılınca aynı bağlantı 3 satır görür → farkı **gerçekten RLS**
+  yaratıyor (ölçüm yanılsaması değil),
+- `unscopedTenant: 0` — uçlar kapsamı bildirmeye devam ediyor.
+
+**Bu ölçümde bulunan gerçek hata:** `ensureMembershipSchema()` her çağrıda
+`CREATE TABLE IF NOT EXISTS` / `ALTER TABLE ... IF NOT EXISTS` deniyordu; tablo
+sahibi olmayan rolde bunlar **yine de** `42501` veriyor ve üyelik şeması "yok"
+sayılıyordu. Sonuç: etkin kurum boşalıyor, sıkı modda **herkes hiçbir şey
+göremiyordu** (fail-closed ama yanlış nedenle). Düzeltme: önce `to_regclass`
++ `information_schema` ile ölçülür, şema zaten kuruluysa DDL hiç denenmez.
+
 **Dürüst sınır (canlı ölçümde görüldü):** uygulama rolu tablo sahibi olmadığı
 için açılışta şema/RLS DDL'i çalışmaz — günlük `yetersiz yetki (42501)` yazar.
 Kurulum (DDL) **sahip rolle bir kez** yapılmalı, uygulama sonra ayrı rolle
 bağlanmalı. Bu iki rol ayrımı belgelenmeden `TENANT_RLS=force` açılmamalı.
+
+**Otomatikleştirildi — `npm run db:rls` (`scripts/rls-setup.ts`):**
+- Politikayı **sahip/süper kullanıcı** bağlantısıyla kurar (`DATABASE_URL_OWNER`),
+  ardından **uygulama rolünü** (`TENANT_APP_ROLE` ya da `DATABASE_URL`den) denetler.
+- `db:rls:check` yalnız denetler, `db:rls:drop` politikayı kaldırır.
+- Çıkış kodu dürüst: `0` etkin, `1` **etkin değil** (politika eksik ya da uygulama
+  rolü süper/sahip olduğu için atlıyor), `2` yetki/yapılandırma hatası.
+  "Kurdum" demek için süper kullanıcıyla çalıştırmak yetmez; betik bunu söyler.
+- SQL tek kaynaktan gelir: `src/lib/tenantRlsSql.ts` (saf; sunucu modülü, betik ve
+  testler **aynı** metni kullanır — ayrışma sessizce olmaz).
 
 **Üretimde açma tarifi:**
 ```sql
@@ -142,10 +170,11 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO arena_app;
 1. ✅ bağlantı başına kapsam GUC'u + kapsamsız sorgu sayacı,
 2. ✅ kalan uçların kapsamı bağlama bildirmesi (`unscopedTenant` sıfır),
 3. ✅ politika + `WITH CHECK` + FORCE seçeneği (yukarıda),
-4. uygulamayı **tablo sahibi olmayan** rolle bağlama: `DATABASE_URL` ayrı rol
-   (`GRANT SELECT/INSERT/UPDATE/DELETE`), `TENANT_RLS=force`, ardından panelde
-   satırın "ok" olduğunu doğrulama. Bu, `postgres` süper kullanıcısıyla
-   **yapılamaz** (RLS'i atlar) — sınır panelde yazılır, gizlenmez.
+4. ✅ uygulamayı **tablo sahibi olmayan** rolle bağlama + uçtan uca kanıt
+   (`db:rls` betiği, `tenant-rls-e2e` testi). Üretimde son adım: `DATABASE_URL`
+   ayrı rol, `TENANT_RLS=force`, panelde «Satır düzeyi güvenlik (RLS)» = **ok**.
+   `postgres` süper kullanıcısıyla bu **yapılamaz** (RLS'i atlar) — panel bunu
+   uyarı olarak yazar, gizlemez.
 
 ## Bilinen diğer sınırlar
 
