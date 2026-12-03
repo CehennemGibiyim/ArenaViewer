@@ -32,6 +32,16 @@ export interface EnvCheck {
  * `null` = okunamadı (DB yok/erişilemiyor). Uydurma değer yazılmaz: panelde
  * "okunamadı" görünür, "kurulu" denmez.
  */
+/** RLS teşhisi (canlı katalogdan; `tenantRls.ts` doldurur). */
+export interface TenantRlsSnapshot {
+  mode: "kapali" | "politika" | "zorla";
+  currentUser: string;
+  superuser: boolean;
+  tables: { table: string; enabled: boolean; forced: boolean; policy: boolean; owner: string }[];
+  /** Bağlantı rolü politikayı fiilen atlıyor (süper kullanıcı ya da sahip+FORCE yok). */
+  bypassed: boolean;
+}
+
 export interface TenantIntegritySnapshot {
   column: boolean;
   foreignKey: boolean;
@@ -91,6 +101,66 @@ export function tenantGucCheck(s: TenantGucSnapshot | null, probe?: TenantGucPro
   return {
     id, label, level: "ok", value: `${s.scoped} kapsamlı sorgu — kurum tablolarında kapsamsız yok`,
     hint: "Tüm kurum tablosu sorguları bağlantı kapsamıyla çalıştı; RLS politikaları açılabilir (kalan adımlar belgede).",
+    doc,
+  };
+}
+
+/**
+ * Yönetim → Sistem sağlığı satırı: satır düzeyi güvenlik (RLS).
+ *
+ * Dürüstlük kuralı: politika **yoksa** "ok" denmez — "kapalı" denir ve garanti
+ * hâlâ uygulama katmanında olduğu yazılır. Politika varsa ama bağlantı rolü
+ * onu atlıyorsa (süper kullanıcı / FORCE'suz sahip) bu da açıkça uyarıdır.
+ */
+export function tenantRlsCheck(s: TenantRlsSnapshot | null): EnvCheck {
+  const doc = "docs/KURUM_IZOLASYONU.md";
+  const id = "tenant-rls";
+  const label = "Satır düzeyi güvenlik (RLS)";
+  if (!s) {
+    return {
+      id, label, level: "uyari", value: "okunamadı",
+      hint: "Veritabanına erişilemedi; politika ve zorlama durumu doğrulanamadı.",
+      doc,
+    };
+  }
+  const anyOpen = s.tables.some((t) => t.policy || t.enabled);
+  if (s.mode === "kapali") {
+    if (anyOpen) {
+      return {
+        id, label, level: "uyari",
+        value: `TENANT_RLS kapalı ama tabloda politika açık (${s.tables.filter((t) => t.enabled || t.policy).map((t) => t.table).join(", ")})`,
+        hint: "Politika dışarıdan açılmış. Kapsamı bildirmeyen yollar bu durumda boş döner; bayrağı açın ya da politikayı bilinçli kaldırın.",
+        doc,
+      };
+    }
+    return {
+      id, label, level: "bilgi", value: "kapalı — garanti uygulama katmanında",
+      hint: "Kapsam tüm uçlarda bağlantıya bildiriliyor ama zorlayan politika yok — garanti uygulama katmanında. Açmak için TENANT_RLS=on (önce birkaç gün gözlem), zorlamak için TENANT_RLS=force.",
+      doc,
+    };
+  }
+  const missing = s.tables.filter((t) => !t.policy).map((t) => `${t.table} politikası`);
+  const notEnabled = s.tables.filter((t) => t.policy && !t.enabled).map((t) => `${t.table} RLS kapalı`);
+  if (missing.length || notEnabled.length) {
+    return {
+      id, label, level: "kritik",
+      value: `eksik: ${[...missing, ...notEnabled].join(", ")}`,
+      hint: "Açılışta otomatik kurulur; kalıcıysa veritabanı yetkilerini denetleyin (tablo sahibi olmayan rol gerekir).",
+      doc,
+    };
+  }
+  if (s.bypassed) {
+    return {
+      id, label, level: "uyari",
+      value: `politika var ama bağlantı rolü atlıyor (${s.currentUser}${s.superuser ? ", süper kullanıcı" : ""})`,
+      hint: "Süper kullanıcı RLS'i her zaman atlar; tablo sahibi de FORCE olmadan atlar. Uygulama, tablo sahibi olmayan ayrı bir rolle bağlanmalı ya da TENANT_RLS=force kullanılmalı.",
+      doc,
+    };
+  }
+  return {
+    id, label, level: "ok",
+    value: `etkin (${s.mode === "zorla" ? "FORCE" : "politika"}, rol: ${s.currentUser})`,
+    hint: "Kapsam yazılmadığında kurum tabloları boş döner; başka kurum adına yazma da reddedilir. Eşleşmeyen her sorgu 4. adımdaki fail-closed testiyle kanıtlanır.",
     doc,
   };
 }

@@ -21,7 +21,15 @@ export async function register() {
       const okSchema = await ensureTenantSchema();
       log().info("tenant", okSchema
         ? "kurum şeması hazır (reports.org + bileşik FK + trigger)"
-        : "kurum şeması kurulamadı (veritabanı erişilemiyor?)");
+        : "kurum şeması kurulamadı (erişim ya da yetki?)");
+
+      // RLS (3. adım): TENANT_RLS kapalıysa hiçbir şey yapılmaz — varsayılan
+      // bilinçli olarak kapalı, çünkü kapsamı bildirmeyen yollar boş döner.
+      const { ensureTenantRls } = await import("./lib/server/tenantRls");
+      const rls = await ensureTenantRls();
+      if (rls.applied) log().info("tenant", `RLS politikası kuruldu (${rls.mode}: studies, reports)`);
+      else if (rls.error) log().warn("tenant", `RLS politikası kurulamadı: ${rls.error}`);
+      else log().info("tenant", "RLS kapalı (TENANT_RLS boş) — garanti uygulama katmanında");
     } catch (e) {
       log().warn("tenant", `kurum şeması kurulumu atlandı: ${e instanceof Error ? e.message : String(e)}`);
     }

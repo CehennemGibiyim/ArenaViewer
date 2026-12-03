@@ -3,7 +3,7 @@ import { authorize } from "@/lib/server/auth";
 import { keySource, getKeyring } from "@/lib/server/crypto";
 import { fileStorage } from "@/lib/server/storage";
 import { APP_VERSION } from "@/lib/version";
-import { evaluateEnv, parsePrometheus, summarizeChecks, tenantGucCheck, tenantIntegrityCheck, type EnvSnapshot, type TenantGucSnapshot, type TenantIntegritySnapshot } from "@/lib/adminHealth";
+import { evaluateEnv, parsePrometheus, summarizeChecks, tenantGucCheck, tenantIntegrityCheck, tenantRlsCheck, type EnvSnapshot, type TenantGucSnapshot, type TenantIntegritySnapshot, type TenantRlsSnapshot } from "@/lib/adminHealth";
 import { loggingInfo } from "@/lib/server/log";
 import { rateStorePlan } from "@/lib/webSecurity";
 import { describeRetention, retentionConfig } from "@/lib/auditArchivePlan";
@@ -131,6 +131,19 @@ export async function GET(req: NextRequest) {
   }
   checks.push(tenantGucCheck(tenantScopeStats, gucProbe));
 
+  // Satır düzeyi güvenlik (RLS): politika gerçekten var mı ve bağlantı rolüne
+  // uygulanıyor mu. Panel "yok" ise "yok" der; varlık uydurulmaz.
+  let tenantRls: TenantRlsSnapshot | null = null;
+  if (process.env.DATABASE_URL) {
+    try {
+      const { tenantRlsState } = await import("@/lib/server/tenantRls");
+      tenantRls = await tenantRlsState();
+    } catch {
+      tenantRls = null;
+    }
+  }
+  checks.push(tenantRlsCheck(tenantRls));
+
   if (plan.warning) {
     checks.push({
       id: "rate-store",
@@ -194,6 +207,7 @@ export async function GET(req: NextRequest) {
     metrics,
     rateStore,
     tenantScope: tenantScopeStats ? { ...tenantScopeStats, probe: gucProbe } : { probe: gucProbe },
+    tenantRls,
     logging,
     archive,
     /** Panelin gösterdiği uyarı: veri yoksa \"sağlıklı\" denmez. */
