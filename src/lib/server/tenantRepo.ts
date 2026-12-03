@@ -14,6 +14,7 @@ import { notifications, studies } from "@/db/schema";
 import type { UserInfo } from "@/lib/types";
 import { canAccessStudyLookup, canSeeStudyOrg, tenantConfig, tenantScope, type OrgLookup, type TenantScope } from "@/lib/tenant";
 import { dbDownRecently, markDbDown } from "./dbGuard";
+import { ensureReportsTenantIntegrity } from "./tenantIntegrity";
 
 let schemaReady = false;
 
@@ -24,6 +25,8 @@ export async function ensureTenantSchema(): Promise<boolean> {
   try {
     await db.execute(sql.raw(`ALTER TABLE studies ADD COLUMN IF NOT EXISTS org text NOT NULL DEFAULT ''`));
     await db.execute(sql.raw(`CREATE INDEX IF NOT EXISTS studies_org_idx ON studies (org)`));
+    // Raporların kurumu çalışmadan türetilir ve bileşik FK ile sabitlenir.
+    await ensureReportsTenantIntegrity();
     schemaReady = true;
     return true;
   } catch (e) {

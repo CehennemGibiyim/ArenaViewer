@@ -3,7 +3,7 @@ import { authorize } from "@/lib/server/auth";
 import { keySource, getKeyring } from "@/lib/server/crypto";
 import { fileStorage } from "@/lib/server/storage";
 import { APP_VERSION } from "@/lib/version";
-import { evaluateEnv, parsePrometheus, summarizeChecks, type EnvSnapshot } from "@/lib/adminHealth";
+import { evaluateEnv, parsePrometheus, summarizeChecks, tenantIntegrityCheck, type EnvSnapshot, type TenantIntegritySnapshot } from "@/lib/adminHealth";
 import { loggingInfo } from "@/lib/server/log";
 import { rateStorePlan } from "@/lib/webSecurity";
 import { describeRetention, retentionConfig } from "@/lib/auditArchivePlan";
@@ -95,6 +95,19 @@ export async function GET(req: NextRequest) {
       doc: "docs/YEDEK_VE_DR.md",
     });
   }
+
+  // Kurum bütünlüğü şema durumu (reports.org + bileşik FK + trigger).
+  // Değer canlı veritabanından okunur; okunamazsa "okunamadı" (uydurma yok).
+  let tenantIntegrity: TenantIntegritySnapshot | null = null;
+  if (process.env.DATABASE_URL) {
+    try {
+      const { tenantIntegrityState } = await import("@/lib/server/tenantIntegrity");
+      tenantIntegrity = await tenantIntegrityState();
+    } catch {
+      tenantIntegrity = null;
+    }
+  }
+  checks.push(tenantIntegrityCheck(tenantIntegrity));
 
   if (plan.warning) {
     checks.push({
