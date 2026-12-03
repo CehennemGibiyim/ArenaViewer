@@ -1,13 +1,14 @@
-# Test amaçlı e-imza malzemesi
+# E-imza test malzemesi
 
-Bu dizin **yalnız testlerde** kullanılan, üretimde hiçbir işe yaramayan bir
-sertifika zinciri içerir:
+Bu dizinde **PEM dosyası tutulmaz.** Testler için gereken sertifika zinciri
+(`root.pem`, `leaf.pem`, yaprak özel anahtarı) her koşuda `tests/esignChain.ts`
+tarafından `openssl` ile geçici bir dizinde üretilir ve koşu sonunda silinir.
 
-- `root.pem` — kendinden imzalı test kök sertifikası (CA).
-- `leaf.pem` — test kökü tarafından imzalanmış "Test NES Signer" sertifikası.
-- `leaf.key.pem` — leaf sertifikasının **özel anahtarı** (yalnız test imzası üretir).
+Neden: depoya özel anahtar koymuyoruz — test anahtarı bile olsa sızıntı
+tarayıcılarını meşgul eder ve "depoda anahtar var" alışkanlığını normalleştirir.
 
-Sır değildir: bu anahtar kurumun hiçbir sisteminde kullanılmaz, yalnız
-`tests/esign-receipt.test.ts` içinde JWS makbuz imzası üretip doğrulama
-yolunu sınamak için vardır. Gerçek NES anahtarları **asla** depoya konmaz;
+`openssl` kurulu değilse `tests/esign-receipt.test.ts` içindeki sertifika
+zinciri/iptal bölümü **ATLANDI** olarak yazılır; sessizce geçmiş sayılmaz.
+
+Gerçek NES anahtarları **asla** depoya konmaz;
 `NES_RECEIPT_PUBLIC_KEY` / `NES_TRUST_ANCHOR_PEM` ortam değişkenleriyle verilir.

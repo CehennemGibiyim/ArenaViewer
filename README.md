@@ -1000,7 +1000,7 @@ Nitelikli imza kaydı **referans metnine** değil, çevrimdışı doğrulanabili
 
 > **Sınırlar:** İptal durumu (OCSP/CRL) çevrimiçi sorgulanmaz — sağlayıcı bilgi vermediyse kayıt «iptal kontrolü yapılmadı» uyarısı taşır ve «geçerli» denmez. Zaman damgası (TST) sunucuda doğrulanmaz, delil olarak saklanır. Sertifika zincirinde CA bayrağı/uzantı politikası denetlenmez. Gerçek nitelikli imza, akreditasyonlu sağlayıcı sözleşmesine bağlıdır; bu modül yalnız kanıtı doğrular.
 
-Testlerde kullanılan sertifika zinciri `tests/fixtures/esign/` altındadır (yalnız test; sır değildir).
+Testlerde kullanılan sertifika zinciri her koşuda `tests/esignChain.ts` ile `openssl` üzerinden geçici dizinde üretilir; depoda özel anahtar **tutulmaz**, `openssl` yoksa ilgili bölüm ATLANDI olarak raporlanır.
 
 ## Komutlar
 
