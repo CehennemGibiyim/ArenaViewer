@@ -13,6 +13,22 @@ export async function register() {
   if (result.warning) log().warn("rate-store", result.warning);
   log().info("rate-store", `${result.kind}: ${result.detail}`);
 
+  // Kurum bütünlüğü (reports.org + bileşik FK + trigger): `drizzle-kit push`
+  // şemada tanımlı olmayan kısıtları düşürebildiği için açılışta geri kurulur.
+  if (process.env.DATABASE_URL) {
+    try {
+      const { ensureTenantSchema } = await import("./lib/server/tenantRepo");
+      const okSchema = await ensureTenantSchema();
+      log().info("tenant", okSchema
+        ? "kurum şeması hazır (reports.org + bileşik FK + trigger)"
+        : "kurum şeması kurulamadı (veritabanı erişilemiyor?)");
+    } catch (e) {
+      log().warn("tenant", `kurum şeması kurulumu atlandı: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  } else {
+    log().info("tenant", "DATABASE_URL yok — kurum şeması kurulumu atlandı");
+  }
+
   // w-audit: üretimde demo modu sessiz kalmamalı. Davranış değişmez, uyarı yazılır.
   const { authPosture } = await import("./lib/authPosture");
   const posture = authPosture(process.env);

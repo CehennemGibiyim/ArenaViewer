@@ -26,6 +26,61 @@ export interface EnvCheck {
 }
 
 /** Yönetim ekranının gördüğü ortam özeti (sunucuda `process.env`ten üretilir). */
+/**
+ * Kurum bütünlüğünün **şema** durumu (canlı veritabanından okunur).
+ *
+ * `null` = okunamadı (DB yok/erişilemiyor). Uydurma değer yazılmaz: panelde
+ * "okunamadı" görünür, "kurulu" denmez.
+ */
+export interface TenantIntegritySnapshot {
+  column: boolean;
+  foreignKey: boolean;
+  trigger: boolean;
+  uniqueStudyIdx: boolean;
+  /** `org` çalışmasıyla uyuşmayan rapor satırı sayısı (0 olmalı). */
+  mismatched: number;
+}
+
+/** Yönetim → Sistem sağlığı satırı: kurum bütünlüğü (saf, test edilebilir). */
+export function tenantIntegrityCheck(t: TenantIntegritySnapshot | null): EnvCheck {
+  const doc = "docs/KURUM_IZOLASYONU.md";
+  if (!t) {
+    return {
+      id: "tenant-integrity", label: "Kurum bütünlüğü (şema)", level: "uyari", value: "okunamadı",
+      hint: "Veritabanına erişilemedi; bileşik yabancı anahtar ve trigger doğrulanamadı.",
+      doc,
+    };
+  }
+  const missing = [
+    !t.column && "reports.org sütunu",
+    !t.foreignKey && "bileşik FK (org, study_id)",
+    !t.trigger && "org trigger",
+    !t.uniqueStudyIdx && "studies(org, id) benzersiz indeksi",
+  ].filter(Boolean) as string[];
+  if (missing.length) {
+    return {
+      id: "tenant-integrity", label: "Kurum bütünlüğü (şema)", level: "kritik",
+      value: `eksik: ${missing.join(", ")}`,
+      hint: "Açılışta otomatik kurulur; kalıcıysa veritabanı yetkilerini denetleyin (`drizzle-kit push` sonrası açılış gerekir).",
+      doc,
+    };
+  }
+  if (t.mismatched > 0) {
+    return {
+      id: "tenant-integrity", label: "Kurum bütünlüğü (şema)", level: "kritik",
+      value: `${t.mismatched} rapor kurumuyla uyuşmuyor`,
+      hint: "Backfill çalıştırılmalı (`ensureReportsTenantIntegrity`); veri bütünlüğü riski.",
+      doc,
+    };
+  }
+  return {
+    id: "tenant-integrity", label: "Kurum bütünlüğü (şema)", level: "ok",
+    value: "kurulu (org + bileşik FK + trigger)",
+    hint: "Rapor kurumu çalışmadan türetilir, başka kurumun çalışmasına bağlanamaz. Satır düzeyi RLS yok: okuma filtreleri uygulama katmanında.",
+    doc,
+  };
+}
+
 export interface EnvSnapshot {
   authMode: string;
   /** `REQUIRE_ACCOUNT_AUTH` (w-audit): anonim oturumu kapatır. */

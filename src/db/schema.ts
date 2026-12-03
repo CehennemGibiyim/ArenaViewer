@@ -256,9 +256,16 @@ export const reports = pgTable("reports", {
   signatureMeta: text("signature_meta").notNull().default(""),
   keyImageDataUrl: text("key_image_data_url").notNull().default(""), // şifreli
   createdBy: integer("created_by"),
+  /**
+   * Raporun kurumu — **çalışmasından türetilir**, istemciden yazılmaz.
+   * `reports_org_sync_trg` her INSERT/UPDATE'te doldurur; `reports_org_study_fk`
+   * `(org, study_id) → studies(org, id)` bileşik anahtarıyla başka kurumun
+   * çalışmasına bağlanmayı veritabanında engeller (`tenantIntegrity.ts`).
+   */
+  org: text("org").notNull().default(""),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
-});
+}, (t) => [index("reports_org_idx").on(t.org)]);
 
 /**
  * Gölge mod (shadow mode) kaydı: henüz doğrulanmamış model çıktılarının rapora
