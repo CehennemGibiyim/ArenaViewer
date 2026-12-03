@@ -20,7 +20,7 @@ import {
   type NesReceipt, type ReceiptKeyConfig,
 } from "../src/lib/esignReceipt";
 import { X509Certificate } from "node:crypto";
-import { readdirSync, statSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { createTestChain } from "./esignChain";
 
 let failed = 0;
@@ -253,16 +253,16 @@ ok(read("src/app/api/reports/[id]/signature/route.ts").includes("receiptVerifica
 // ── depoda özel anahtar yok ────────────────────────────────────────────────
 // Test malzemesi çalışma anında üretilir; depoda PEM özel anahtar bulunmamalı.
 function scanForPrivateKeys(dir: string, hits: string[]): void {
-  for (const entry of readdirSync(dir)) {
-    if (entry === "node_modules" || entry === ".git" || entry === ".next" || entry === ".pgdata") continue;
-    const full = join(dir, entry);
-    const st = statSync(full);
-    if (st.isDirectory()) scanForPrivateKeys(full, hits);
-    else if (st.size < 200_000) {
-      let text = "";
-      try { text = readFileSync(full, "utf8"); } catch { continue; }
-      if (/-----BEGIN (?:RSA |EC |ENCRYPTED )?PRIVATE KEY-----/.test(text)) hits.push(full.slice(root.length + 1));
-    }
+  // `statSync` + `readFileSync` sırası TOCTOU sayılır (CodeQL); yalnız
+  // `withFileTypes` bilgisiyle gezinilir, okuma tek denemede yapılır.
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (["node_modules", ".git", ".next", ".pgdata"].includes(entry.name)) continue;
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) { scanForPrivateKeys(full, hits); continue; }
+    if (!entry.isFile()) continue; // sembolik bağlar atlanır
+    let text = "";
+    try { text = readFileSync(full, "utf8"); } catch { continue; }
+    if (/-----BEGIN (?:RSA |EC |ENCRYPTED )?PRIVATE KEY-----/.test(text)) hits.push(full.slice(root.length + 1));
   }
 }
 const keyHits: string[] = [];
