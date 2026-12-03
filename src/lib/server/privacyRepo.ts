@@ -122,7 +122,7 @@ export async function retentionSweep(
   /** Kurum kapsamı (verilmezse sistem geneli — eski davranış). */
   scope?: TenantScope,
 ) {
-  const { desc, eq, and, sql } = await import("drizzle-orm");
+  const { desc, eq, sql } = await import("drizzle-orm");
   const { reportsScopeCondition } = await import("./adminMaintenance");
   const { notificationScopeCondition } = await import("./tenantRepo");
   const t = await schema();
