@@ -9,12 +9,13 @@ import { authRequired } from "@/lib/server/auth";
 import { visibleReportsFor } from "@/lib/server/privacyRepo";
 import { encryptText } from "@/lib/server/crypto";
 import { missingReviewReasons, sanitizeReviewReasons } from "@/lib/findingReview";
-import { mapReport, upsertStudy, type StudyMeta } from "@/lib/server/studyRepo";
+import { mapReport, StudyUidTakenError, upsertStudy, type StudyMeta } from "@/lib/server/studyRepo";
 import { reportHistoryQueryLimit, selectReportHistory } from "@/lib/reportHistory";
 import { measurementHash, srHashOf, type ReportHashInput } from "@/lib/reportHash";
 import type { Finding, FindingApprovalStatus } from "@/lib/types";
 import { log } from "@/lib/server/log";
-import { scopeForUser } from "@/lib/server/tenantRepo";
+import { scopeForUser, studyOrgLookupByUid } from "@/lib/server/tenantRepo";
+import { canAccessStudyLookup, ingestOrg, tenantConfig } from "@/lib/tenant";
 import { enterTenantScope } from "@/lib/server/tenantContext";
 
 export const dynamic = "force-dynamic";
@@ -67,7 +68,25 @@ export async function POST(req: NextRequest) {
   const reasons = sanitizeReviewReasons(r.findingsReason, approvals);
   const approve = body.action === "approve";
 
-  const { id: studyId } = await upsertStudy(body.study, "yerel");
+  // Rapor yazan kullanıcının kurumu: satır baştan o kurumla doğar (RLS WITH CHECK).
+  const reportOrg = ingestOrg({ userOrg: user.org, envOrg: process.env.INGEST_ORG, cfg: tenantConfig() });
+  // Başka kurumun çalışmasına yazma: `studies.study_uid` **global** benzersiz
+  // olduğu için bu durum aksi hâlde 500 (unique ihlali) olarak patlıyordu.
+  // Karar, çalışma ucundaki ile aynı: okunamazsa fail-closed, başka kurumsa 409.
+  if (reportOrg) {
+    const look = await studyOrgLookupByUid(body.study.studyUid);
+    if (look.status === "hata") return err("Kurum bilgisi okunamadı (geçici hata)", 503);
+    if (!canAccessStudyLookup(scopeForUser(user), look)) {
+      return err("Bu StudyInstanceUID başka kuruma kayıtlı", 409);
+    }
+  }
+  let studyId: number;
+  try {
+    ({ id: studyId } = await upsertStudy(body.study, "yerel", reportOrg));
+  } catch (e) {
+    if (e instanceof StudyUidTakenError) return err("Bu StudyInstanceUID başka kuruma kayıtlı", 409);
+    throw e;
+  }
 
   let current: typeof reports.$inferSelect | undefined;
   if (body.reportId) {

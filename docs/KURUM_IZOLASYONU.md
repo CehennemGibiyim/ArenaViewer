@@ -132,6 +132,39 @@ temizlenir. Sonuç:
   yaratıyor (ölçüm yanılsaması değil),
 - `unscopedTenant: 0` — uçlar kapsamı bildirmeye devam ediyor.
 
+**Yazma yolu — `tests/tenant-rls-write-e2e.test.ts`:** `TENANT_RLS=force` +
+`TENANT_FALLBACK=hicbiri` (en zor durum: `org=''` satır yazmak bile serbest
+değil), sahip olmayan uygulama rolu, gerçek `POST /api/studies` ve
+`POST /api/reports` işleyicileri:
+- A hekimi çalışma oluşturur → satır **doğrudan A kurumuyla** doğar,
+- A hekimi o rapor taslağını yazar → raporun kurumu tetikleyiciyle A,
+- B hekimi A'nın çalışmasına yazamaz (**409**, satır oluşmaz),
+- A kapsamında başka kurum adına `INSERT` → **42501**,
+- yazma sonrası okuma hâlâ yalnız kendi kurumunu gösterir.
+
+Bu test üç gerçek hata ortaya çıkardı (hepsi düzeltildi):
+1. **"Boş yaz, sonra sahiplen" akışı RLS'e takılıyordu.** `upsertStudy` artık
+   kurumu **doğrudan** yazar (`upsertStudy(meta, source, org)`); var olan satırın
+   kurumu değişmez, yalnız boşsa doldurulur.
+2. **İstek yolunda DDL.** `ensureTenantSchema`, `ensureMembershipSchema`,
+   `audit` trigger'ı ve gizlilik indeksleri her istekte `CREATE ... IF NOT
+   EXISTS` deniyordu; sahip olmayan rolde bu **yine** `42501` veriyor ve modüller
+   "şema yok" sanıyordu (çalışma yazımı 409 → sonraki istek 401; etkin kurum
+   boşalması). Artık önce ölçülür (`information_schema` / `to_regclass`) ya da
+   yetki sorulur (`canRunDdl()`, `src/lib/server/schemaDdl.ts`). **DDL migration/
+   sahip rolün işidir**, istek yolunun değil.
+3. **Global `study_uid` benzersizliği RLS altında 500'e dönüşüyordu.** RLS
+   başka kurumun satırını gizlediği için çakışma okumayla saptanamaz; tek sinyal
+   unique ihlalidir → `StudyUidTakenError` → rota **409** döner (ham 500 değil).
+
+**Bilinen borç (görünür):** `tests/schema-ddl-guard.test.ts`, istek yolunda DDL
+çalıştıran her modülün ya ölçüm/guard içermesini ya da açık `BILINEN_BORC`
+listesinde olmasını zorunlu kılar. Bugün listede 11 modül var (ADT, DIMSE,
+cstore, toplu alım, stow kuyruğu, sonuç, LDAP/SSO/parola e-postası şemaları,
+denetim teslimi) — **`TENANT_RLS=force` üretimde açılmadan önce bunlar da
+kapsama alınmalı.** Liste test tarafından korunur: yeni bir modül sessizce
+eklenemez.
+
 **Bu ölçümde bulunan gerçek hata:** `ensureMembershipSchema()` her çağrıda
 `CREATE TABLE IF NOT EXISTS` / `ALTER TABLE ... IF NOT EXISTS` deniyordu; tablo
 sahibi olmayan rolde bunlar **yine de** `42501` veriyor ve üyelik şeması "yok"

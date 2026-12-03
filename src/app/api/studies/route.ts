@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { studies, users } from "@/db/schema";
 import { authorize } from "@/lib/server/auth";
 import { audit } from "@/lib/server/audit";
-import { mapStudyRow, upsertStudy, type StudyMeta } from "@/lib/server/studyRepo";
+import { mapStudyRow, StudyUidTakenError, upsertStudy, type StudyMeta } from "@/lib/server/studyRepo";
 import { fieldVisible, maskIdentifiers } from "@/lib/fieldAccess";
 import { adoptStudyOrg, canAccessStudyUid, scopeForUser, studyOrgCondition } from "@/lib/server/tenantRepo";
 import { enterTenantScope } from "@/lib/server/tenantContext";
@@ -69,7 +69,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Bu StudyInstanceUID başka kuruma kayıtlı" }, { status: 409 });
     }
   }
-  const r = await upsertStudy(b, b.source === "pacs" ? "pacs" : "yerel");
+  // Kurum **doğrudan** yazılır: RLS açıkken "boş yaz + sonra sahiplen" akışı
+  // `WITH CHECK`e takılır (ölçüldü, tenant-rls-write-e2e).
+  let r: { id: number; created: boolean };
+  try {
+    r = await upsertStudy(b, b.source === "pacs" ? "pacs" : "yerel", org);
+  } catch (e) {
+    // RLS açıkken başka kurumun satırı görünmez; çakışmayı unique ihlali söyler.
+    if (e instanceof StudyUidTakenError) return NextResponse.json({ error: "Bu StudyInstanceUID başka kuruma kayıtlı" }, { status: 409 });
+    throw e;
+  }
   // Mevcut kurum asla sessizce değiştirilmez (yalnız boş kurum sahiplenilir).
   if (org) await adoptStudyOrg(r.id, org);
   if (r.created) await audit(a.user, "study.register", "study", r.id, { modality: b.modality, slices: b.sliceCount ?? 1, ...(org ? { org } : {}) });
