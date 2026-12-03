@@ -7,6 +7,7 @@ import { audit } from "@/lib/server/audit";
 import { loadNotifyChannels, sendToChannels, summarizeSend } from "@/lib/server/notifyDispatch";
 import { buildAnalysis, type AnalyzeBody } from "@/lib/analyze";
 import { canAccessStudyUid, scopeForUser } from "@/lib/server/tenantRepo";
+import { enterTenantScope } from "@/lib/server/tenantContext";
 import { tenantDeniedMessage } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
@@ -26,6 +27,7 @@ export async function POST(req: NextRequest) {
   // (studyUid yoksa yalnız istemci verisi analiz edilir — DB'ye dokunulmaz.)
   if (body.studyUid) {
     const scope = scopeForUser(user);
+    enterTenantScope(scope); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
     if (!(await canAccessStudyUid(body.studyUid, scope))) {
       return NextResponse.json({ error: tenantDeniedMessage(scope) }, { status: 404 });
     }

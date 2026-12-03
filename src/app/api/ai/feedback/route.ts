@@ -33,6 +33,9 @@ import {
 } from "@/lib/calibration";
 import { calibrationBins, expectedCalibrationError } from "@/lib/modelOps";
 import type { Finding, FindingApprovalStatus } from "@/lib/types";
+import { reportsScopeCondition } from "@/lib/server/adminMaintenance";
+import { scopeForUser } from "@/lib/server/tenantRepo";
+import { enterTenantScope } from "@/lib/server/tenantContext";
 
 export const dynamic = "force-dynamic";
 
@@ -121,8 +124,14 @@ export async function GET(req: NextRequest) {
   const a = await authorize(req, ["radyolog", "yonetici"]);
   if ("error" in a) return a.error;
 
+  // Kurum kapsamı: başka kurumun raporları AI geri bildirim istatistiğine girmez.
+  const scope = scopeForUser(a.user);
+  enterTenantScope(scope);
+  const orgCond = reportsScopeCondition(scope);
+  if (scope.mode === "yok") return NextResponse.json({ findings: [], clean: [], calib: {}, scope: { empty: true } });
+
   const limit = Math.max(50, Math.min(20_000, Number(req.nextUrl.searchParams.get("limit") ?? 5000) || 5000));
-  const rs = await db
+  const base = db
     .select({
       id: reports.id,
       findings: reports.findingsJson,
@@ -134,8 +143,8 @@ export async function GET(req: NextRequest) {
       status: reports.status,
       triageLevel: reports.triageLevel,
     })
-    .from(reports)
-    .limit(limit);
+    .from(reports);
+  const rs = await (orgCond ? base.where(orgCond) : base).limit(limit);
 
   // Yalnız onaylı raporlar "karar verilmiş" sayılır; taslaklar duyarlılık/özgüllüğe girmez.
   const decidedRows = rs.filter((r) => r.status === "onaylandi");

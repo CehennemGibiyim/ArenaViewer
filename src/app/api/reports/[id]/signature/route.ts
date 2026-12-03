@@ -12,6 +12,8 @@ import {
 } from "@/lib/esign";
 import { requestSignature } from "@/lib/server/integrationProviders";
 import { providerStatus } from "@/lib/integrationAdapters";
+import { scopeForUser } from "@/lib/server/tenantRepo";
+import { enterTenantScope } from "@/lib/server/tenantContext";
 import {
   acceptableForQualified, certificateFingerprint, normalizeEvidence, receiptKeyConfig, receiptVerificationReady,
   shortFingerprint, verificationSummary, verifyReceipt, verifyStoredEvidence,
@@ -38,6 +40,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!Number.isFinite(id)) return NextResponse.json({ error: "Geçersiz rapor" }, { status: 400 });
 
   // Satır düzeyi erişim matrisi (f-kimlik-rbac): raporu göremeyen kullanıcı 404 alır.
+  enterTenantScope(scopeForUser(a.user)); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
   const acc = await reportAccessFor(a.user, id);
   if (!acc.ok) return NextResponse.json({ error: "Rapor bulunamadı" }, { status: 404 });
   const rows = await db.select().from(auditLogs)

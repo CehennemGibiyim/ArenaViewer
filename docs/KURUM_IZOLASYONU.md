@@ -48,10 +48,40 @@ tehlikelidir.
 - Kapsam içinde/dışında çalışan sorgular **sayılır**; sayı Yönetim → Sistem
   sağlığı «Kurum kapsamı (bağlantı GUC'u)» satırında görünür. Kapsamsız sorgu
   varsa satır **uyarı**dır: RLS açılmadan önce bu sayı sıfıra inmeli.
-- Bugün kapsam içinde çalışan yollar: `GET /api/studies` listesi,
-  `purge-drafts` / `encrypt-legacy`, `privacy/retention` süpürmesi.
+- Kapsam içinde çalışan yollar: `studies`, `reports` (+ alt uçları), `analyze`,
+  `multi-analyze`, `ingest/feed`, `shadow`, `pacs/stow`, `storage/*`, `state`,
+  `notifications`, `triage-queue`, `ai/feedback`, `ai/performance`, `shares`
+  (paylaşım öncesi satır düzeyi erişim), bakım uçları (`purge-drafts` /
+  `encrypt-legacy`, `privacy/retention`).
 - Ölçüm testi: `tests/tenant-guc.test.ts` (gerçek PostgreSQL; GUC değeri,
   temizlik, eşzamanlı isteklerde sızma olmaması, sayaçlar).
+- Disiplin testi: `tests/tenant-scope-routes.test.ts` — kurum koşulu kullanan
+  **her** `route.ts` kapsamı bağlama bildirmek zorunda (tek istisna
+  `api/admin/[action]`, gerekçeli).
+
+**Yapıldı (2. adım) — kapsamı bağlantıya bildirme:**
+- Her uçta `authorize()` sonrası `enterTenantScope(scopeForUser(user))` çağrılır;
+  `withTenantScope` yalnız **daraltmak** (ör. sistem metriği `mode: "tum"`) için.
+- `authorize()` içine konmadı: oturum/üyelik sorguları da kapsam içine girip
+  ölçümü şişiriyordu; kapsam iş sorgularından hemen önce bildirilir.
+- **Sayacın ölçütü `unscopedTenant`:** yalnız `studies`/`reports` tablolarına
+  kapsamsız dokunan sorgular. Genel `unscoped` sayısı yanıltıcıydı (oturum
+  açılışı `users`/`user_sessions`/`user_memberships` kapsam dışıdır).
+- **Bulunan gerçek hata (canlı ölçüm):** `withTenantScope(scope, () => db.execute(…))`
+  biçimi sessizce **kapsamsız** koşuyordu — drizzle'ın sorgu nesnesi tembeldir,
+  gerçek `pool.query` çağrısı `await`in kaydettiği `.then` içinde, yani kapsamın
+  dışında başlıyordu. `withTenantScope` artık `await`i kapsamın **içinde** yapar;
+  regresyon testi `tests/tenant-guc.test.ts` içinde.
+- **Bulunan gerçek sızıntı:** `GET /api/ai/feedback` ve `GET /api/ai/performance`
+  tüm kurumların raporlarını okuyordu (radyolog/yönetici rolüyle) → ikisi de
+  `reportsScopeCondition(scope)` ile süzülür. `POST /api/shares` ise **herhangi**
+  bir rapor kimliği için bağlantı üretebiliyordu → paylaşım öncesi
+  `reportAccessFor` (satır düzeyi + kurum) denetimi; erişilemeyen rapor 404.
+- Sistem geneli okumalar (metrik sayımları, şema bütünlüğü) kapsamsız değil,
+  **açıkça** `mode: "tum"` ile çalışır.
+- Canlı ölçüm (`next dev`, 5 uç × 5 tur + `metrics` + `ai/*`): sonuç
+  `unscopedTenant: 0`, panel satırı **ok**: "kurum tablolarında kapsamsız yok".
+  Teşhis için `TENANT_GUC_DEBUG=1` kapsamsız kalan sorgunun metnini günlüğe yazar.
 
 **Bulunan tuzak (canlı sunucuda ölçüldü):** Next.js/Turbopack modülleri rota
 demeti başına ayrı örnekleyebiliyor. `AsyncLocalStorage`, havuz kancası ve
@@ -65,7 +95,7 @@ okunamazsa satır "sonda başarısız" der, "kurulu" demez.
 
 **Kalan adımlar (RLS'i açmak için):**
 1. ✅ bağlantı başına kapsam GUC'u + kapsamsız sorgu sayacı,
-2. kalan uçların `withTenantScope` içine alınması (sayaç sıfıra inene kadar),
+2. ✅ kalan uçların kapsamı bağlama bildirmesi (`unscopedTenant` sıfır),
 3. `ALTER TABLE ... FORCE ROW LEVEL SECURITY` + `USING/WITH CHECK` politikaları
    (`app.mode = 'tum'` → izin, `'org'` → `org = current_setting('app.org')`
    veya `include_unassigned` ise `org = ''`),

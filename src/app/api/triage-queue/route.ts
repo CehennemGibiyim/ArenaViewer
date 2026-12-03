@@ -6,6 +6,7 @@ import { authorize } from "@/lib/server/auth";
 import { mapStudyRow } from "@/lib/server/studyRepo";
 import { sql } from "drizzle-orm";
 import { scopeForUser, studyOrgCondition } from "@/lib/server/tenantRepo";
+import { enterTenantScope } from "@/lib/server/tenantContext";
 
 export const dynamic = "force-dynamic";
 const LIMIT = 500;
@@ -16,6 +17,7 @@ export async function GET(req: NextRequest) {
   if ("error" in auth) return auth.error;
   // Kurum izolasyonu: kuyruk da etkin kurumla sınırlı (liste ile tutarlı).
   const scope = scopeForUser(auth.user);
+  enterTenantScope(scope); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
   if (scope.mode === "yok") return NextResponse.json({ items: [], truncated: false }, { headers: { "Cache-Control": "no-store" } });
   const orgCond = studyOrgCondition(scope);
   // Filtre ve sıralama limitten önce uygulanır; onaylı iş durumu kuyruk dışıdır.

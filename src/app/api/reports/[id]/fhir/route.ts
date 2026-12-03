@@ -7,6 +7,8 @@ import { authorize } from "@/lib/server/auth";
 import { reportAccessFor } from "@/lib/server/privacyRepo";
 import { mapReport } from "@/lib/server/studyRepo";
 import { buildFhirReport } from "@/lib/fhir";
+import { scopeForUser } from "@/lib/server/tenantRepo";
+import { enterTenantScope } from "@/lib/server/tenantContext";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +19,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const id = Number((await params).id);
 
   // Satır düzeyi erişim matrisi (f-kimlik-rbac): raporu göremeyen kullanıcı 404 alır.
+  enterTenantScope(scopeForUser(a.user)); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
   const acc = await reportAccessFor(a.user, id);
   if (!acc.ok) return NextResponse.json({ error: "Rapor bulunamadı" }, { status: 404 });
   const rr = (await db.select({ r: reports, s: studies }).from(reports).innerJoin(studies, eq(reports.studyId, studies.id)).where(eq(reports.id, id)).limit(1))[0];

@@ -7,6 +7,7 @@ import { audit } from "@/lib/server/audit";
 import { buildAnalysis, type AnalyzeBody } from "@/lib/analyze";
 import type { Finding } from "@/lib/types";
 import { canAccessStudyUid, scopeForUser } from "@/lib/server/tenantRepo";
+import { enterTenantScope } from "@/lib/server/tenantContext";
 import { tenantDeniedMessage } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
@@ -68,6 +69,7 @@ export async function POST(req: NextRequest) {
   // Kurum izolasyonu: çoklu analiz de yalnız etkin kurumun çalışmasına yazar.
   if (body.studyUid) {
     const scope = scopeForUser(user);
+    enterTenantScope(scope); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
     if (!(await canAccessStudyUid(body.studyUid, scope))) {
       return NextResponse.json({ error: tenantDeniedMessage(scope) }, { status: 404 });
     }

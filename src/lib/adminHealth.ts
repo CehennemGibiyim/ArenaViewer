@@ -51,9 +51,12 @@ export interface TenantIntegritySnapshot {
 export interface TenantGucSnapshot {
   scoped: number;
   unscoped: number;
+  /** Kapsamsız **kurum tablosu** (`studies`/`reports`) sorgusu — RLS için asıl ölçüt. */
+  unscopedTenant: number;
   gucSets: number;
 }
 
+/** Canlı sonda sonucu: kapsam yazıldı mı ve bağlantıdan geri okunabildi mi. */
 export interface TenantGucProbe {
   ok: boolean;
   value?: string;
@@ -62,37 +65,32 @@ export interface TenantGucProbe {
 
 export function tenantGucCheck(s: TenantGucSnapshot | null, probe?: TenantGucProbe): EnvCheck {
   const doc = "docs/KURUM_IZOLASYONU.md";
+  const id = "tenant-scope";
+  const label = "Kurum kapsamı (bağlantı GUC'u)";
   if (probe && !probe.ok) {
     return {
-      id: "tenant-scope", label: "Kurum kapsamı (bağlantı GUC'u)", level: "uyari", value: "sonda başarısız",
+      id, label, level: "uyari", value: "sonda başarısız",
       hint: `Kapsam yazıldı ama bağlantıdan geri okunamadı (${probe.error ?? `gelen: ${probe.value ?? "boş"}`}). Kanca kurulu değil ya da modül örnekleri paylaşmıyor.`,
       doc,
     };
   }
   if (!s) {
-    return {
-      id: "tenant-scope", label: "Kurum kapsamı (bağlantı GUC'u)", level: "bilgi", value: "ölçüm yok",
-      hint: "Bağlantı kancası kurulmadı; kapsam ölçülemiyor.", doc,
-    };
+    return { id, label, level: "bilgi", value: "ölçüm yok", hint: "Bağlantı kancası kurulmadı; kapsam ölçülemiyor.", doc };
   }
-  const total = s.scoped + s.unscoped;
-  if (total === 0) {
-    return {
-      id: "tenant-scope", label: "Kurum kapsamı (bağlantı GUC'u)", level: "bilgi", value: "henüz sorgu yok",
-      hint: "Bu süreçte ölçülecek sorgu çalışmadı; sayı süreç ömrü boyunca birikir.", doc,
-    };
+  if (s.scoped + s.unscoped === 0) {
+    return { id, label, level: "bilgi", value: "henüz sorgu yok", hint: "Bu süreçte ölçülecek sorgu çalışmadı; sayı süreç ömrü boyunca birikir.", doc };
   }
-  if (s.unscoped === 0) {
+  if (s.unscopedTenant > 0) {
     return {
-      id: "tenant-scope", label: "Kurum kapsamı (bağlantı GUC'u)", level: "ok",
-      value: `${s.scoped} sorgu kapsam içi`,
-      hint: "Bu süreçteki tüm sorgular kapsam bildirdi; RLS hazırlığı için engel yok.", doc,
+      id, label, level: "uyari",
+      value: `${s.unscopedTenant} kurum tablosu sorgusu kapsamsız`,
+      hint: `Toplam ${s.scoped} kapsamlı / ${s.unscoped} kapsamsız sorgu. Oturum açılışı (users/oturum/üyelik) kapsamdan önce çalışır ve kurumla sınırlanmaz; kurum tablolarına kapsamsız dokunan yol kaldıysa RLS açıldığında boş döner.`,
+      doc,
     };
   }
   return {
-    id: "tenant-scope", label: "Kurum kapsamı (bağlantı GUC'u)", level: "uyari",
-    value: `${s.unscoped}/${total} sorgu kapsamsız`,
-    hint: "RLS açılmadan önce bu yollar kapsam içine alınmalı (kapsamsız sorgu RLS sonrası boş döner). Sayı süreç ömrü boyuncadır.",
+    id, label, level: "ok", value: `${s.scoped} kapsamlı sorgu — kurum tablolarında kapsamsız yok`,
+    hint: "Tüm kurum tablosu sorguları bağlantı kapsamıyla çalıştı; RLS politikaları açılabilir (kalan adımlar belgede).",
     doc,
   };
 }

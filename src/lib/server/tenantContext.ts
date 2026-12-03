@@ -57,14 +57,32 @@ interface TenantCtxGlobal {
 
 const G = globalThis as typeof globalThis & { __avTenantCtx?: TenantCtxGlobal };
 if (!G.__avTenantCtx) {
-  G.__avTenantCtx = { als: new AsyncLocalStorage<TenantGuc>(), stats: { scoped: 0, unscoped: 0, gucSets: 0, gucErrors: 0 }, installed: new WeakSet<Pool>() };
+  G.__avTenantCtx = { als: new AsyncLocalStorage<TenantGuc>(), stats: { scoped: 0, unscoped: 0, unscopedTenant: 0, gucSets: 0, gucErrors: 0 }, installed: new WeakSet<Pool>() };
 }
 const ctx = G.__avTenantCtx;
 const als = ctx.als;
 
 /** Verilen kapsamı bu asenkron çağrı ağacı için etkinleştirir (iç içe geçebilir). */
 export function withTenantScope<T>(scope: TenantScope, fn: () => Promise<T>): Promise<T> {
-  return als.run(tenantGuc(scope), fn);
+  // `als.run(scope, fn)` **yetmez**: drizzle'ın sorgu nesnesi tembeldir, gerçek
+  // `pool.query` çağrısı `await`in kaydettiği `.then` içinde (kapsam dışında)
+  // başlar ve GUC yazılmadan sorgu çalışır. Ölçümde görüldü: `() => db.execute(…)`
+  // biçimi sessizce kapsamsız koşuyordu. Bu yüzden `await` kapsamın **içinde**
+  // yapılır; böylece kısa ok biçimi de doğru çalışır.
+  return als.run(tenantGuc(scope), async () => await fn());
+}
+
+/**
+ * İsteğin kapsamını **mevcut asenkron bağlama** yazar (çıkış yok).
+ *
+ * Neden gerekli: her handler'ı `withTenantScope` ile sarmalamak yerine kapsamı
+ * bir kez `authorize()` içinde bildiriyoruz; handler'ın geri kalanı (ve ondan
+ * doğan alt işler) kapsamlı çalışır. İstek başına ayrı asenkron bağlam olduğu
+ * için başka isteğe sızmaz. Kapsamı **daraltmak** isteyen kod `withTenantScope`
+ * ile açıkça sarmalar (iç içe geçer).
+ */
+export function enterTenantScope(scope: TenantScope): void {
+  als.enterWith(tenantGuc(scope));
 }
 
 /** Şu anki kapsam; kapsam dışında `undefined` (RLS sonrası bu "hiç satır" demek olacak). */
@@ -77,6 +95,15 @@ export interface TenantGucStats {
   scoped: number;
   /** Kapsam bildirilmeden çalışan sorgu sayısı (RLS sonrası bunlar boş dönerdi). */
   unscoped: number;
+  /**
+   * Kapsamsız **kurum tablosu** sorgusu (`studies`/`reports`).
+   *
+   * RLS için asıl ölçüt budur: oturum açılışında (`users`, `user_sessions`,
+   * `user_memberships`) kapsam henüz bilinmez ve bu tablolar kurumla
+   * sınırlanmaz. Kurum tablolarına kapsamsız dokunmak ise RLS açıldığında
+   * doğrudan boş sonuç demektir.
+   */
+  unscopedTenant: number;
   /** Bağlantıya yazılan kapsam sayısı (havuzdan alım). */
   gucSets: number;
   /** Kapsam yazılamayan bağlantı sayısı (bağlantı düşmüş olabilir). */
@@ -93,6 +120,7 @@ export function tenantGucStats(): Readonly<TenantGucStats> {
 export function resetTenantGucStats(): void {
   stats.scoped = 0;
   stats.unscoped = 0;
+  stats.unscopedTenant = 0;
   stats.gucSets = 0;
   stats.gucErrors = 0;
 }
@@ -142,10 +170,28 @@ export function installTenantGucHooks(pool: Pool): void {
     };
   });
 
+  const TENANT_TABLE = /\b(from|into|update|join)\s+"?(studies|reports)"?\b/i;
+  const queryText = (arg: unknown): string => {
+    if (typeof arg === "string") return arg;
+    const q = arg as { text?: unknown; sql?: unknown } | null;
+    if (q && typeof q.text === "string") return q.text;
+    if (q && typeof q.sql === "string") return q.sql;
+    return "";
+  };
+
   const originalPoolQuery = pool.query.bind(pool) as (...args: unknown[]) => unknown;
   (pool as unknown as { query: (...args: unknown[]) => unknown }).query = (...args: unknown[]) => {
     if (als.getStore()) stats.scoped++;
-    else stats.unscoped++;
+    else {
+      stats.unscoped++;
+      if (TENANT_TABLE.test(queryText(args[0]))) {
+        stats.unscopedTenant++;
+        // Teşhis: hangi sorgu kapsamsız kaldı (yalnız TENANT_GUC_DEBUG=1 iken).
+        if (process.env.TENANT_GUC_DEBUG === "1" && stats.unscopedTenant <= 20) {
+          console.warn("[tenant-guc] kapsamsız kurum sorgusu:", queryText(args[0]).replace(/\s+/g, " ").slice(0, 160));
+        }
+      }
+    }
     return originalPoolQuery(...args);
   };
 }

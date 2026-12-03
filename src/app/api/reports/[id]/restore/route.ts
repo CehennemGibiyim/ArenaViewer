@@ -7,6 +7,8 @@ import { authorize, sha256 } from "@/lib/server/auth";
 import { reportAccessFor } from "@/lib/server/privacyRepo";
 import { parseReportSnapshot } from "@/lib/reportDiff";
 import type { Finding, FindingApprovalStatus } from "@/lib/types";
+import { scopeForUser } from "@/lib/server/tenantRepo";
+import { enterTenantScope } from "@/lib/server/tenantContext";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +33,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!Number.isFinite(id)) return NextResponse.json({ error: "Geçersiz rapor" }, { status: 400 });
 
   // Satır düzeyi erişim matrisi (f-kimlik-rbac): raporu göremeyen kullanıcı 404 alır.
+  enterTenantScope(scopeForUser(a.user)); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
   const acc = await reportAccessFor(a.user, id);
   if (!acc.ok) return NextResponse.json({ error: "Rapor bulunamadı" }, { status: 404 });
   const body = (await req.json().catch(() => null)) as { versionNo?: unknown } | null;
