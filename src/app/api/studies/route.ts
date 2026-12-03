@@ -7,6 +7,7 @@ import { audit } from "@/lib/server/audit";
 import { mapStudyRow, upsertStudy, type StudyMeta } from "@/lib/server/studyRepo";
 import { fieldVisible, maskIdentifiers } from "@/lib/fieldAccess";
 import { adoptStudyOrg, canAccessStudyUid, scopeForUser, studyOrgCondition } from "@/lib/server/tenantRepo";
+import { withTenantScope } from "@/lib/server/tenantContext";
 import { ingestOrg, tenantConfig } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
@@ -23,14 +24,19 @@ export async function GET(req: NextRequest) {
   const scope = scopeForUser(a.user);
   if (scope.mode === "yok") return NextResponse.json([], { headers: { "Cache-Control": "no-store" } });
   const orgCond = studyOrgCondition(scope);
-  const base = db
-    .select({ s: studies, assignedName: users.fullName })
-    .from(studies)
-    .leftJoin(users, eq(users.id, studies.assignedTo));
-  const rows = await (orgCond ? base.where(orgCond) : base)
-    .orderBy(desc(studies.triageScore), desc(studies.updatedAt))
-    .limit(500);
-  const latest = await db.execute(sql`select distinct on (study_id) study_id, status from reports order by study_id, id desc`);
+  // Liste sorguları bağlantı düzeyinde kapsamla çalışır (RLS hazırlığı):
+  // RLS açıldığında bu yol kapsamsız kalmaz.
+  const { rows, latest } = await withTenantScope(scope, async () => {
+    const base = db
+      .select({ s: studies, assignedName: users.fullName })
+      .from(studies)
+      .leftJoin(users, eq(users.id, studies.assignedTo));
+    const list = await (orgCond ? base.where(orgCond) : base)
+      .orderBy(desc(studies.triageScore), desc(studies.updatedAt))
+      .limit(500);
+    const st = await db.execute(sql`select distinct on (study_id) study_id, status from reports order by study_id, id desc`);
+    return { rows: list, latest: st };
+  });
   const rs = new Map((latest.rows as { study_id: number; status: string }[]).map((r) => [r.study_id, r.status]));
 
   let out = rows.map((r) => mapStudyRow(r.s, r.assignedName, rs.get(r.s.id) ?? null));

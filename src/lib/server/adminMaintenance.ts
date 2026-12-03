@@ -12,6 +12,7 @@ import { reports, studies } from "@/db/schema";
 import type { TenantScope } from "@/lib/tenant";
 import { encryptText, isEncrypted } from "./crypto";
 import { studyOrgCondition, studyOrgConditionFor } from "./tenantRepo";
+import { withTenantScope } from "./tenantContext";
 
 /** `reports` satırlarını kurum kapsamına bağlayan alt sorgu koşulu. */
 export function reportsScopeCondition(scope: TenantScope): ReturnType<typeof sql> | undefined {
@@ -26,6 +27,11 @@ export function reportsScopeCondition(scope: TenantScope): ReturnType<typeof sql
  */
 export async function purgeExpiredDrafts(scope: TenantScope, days: number): Promise<number> {
   if (days <= 0) return 0;
+  // Sorgular bağlantı düzeyinde kapsamla çalışır (RLS hazırlığı).
+  return withTenantScope(scope, () => purgeExpiredDraftsInner(scope, days));
+}
+
+async function purgeExpiredDraftsInner(scope: TenantScope, days: number): Promise<number> {
   const cutoff = new Date(Date.now() - days * 86_400_000);
   const base = and(eq(reports.status, "taslak"), lt(reports.updatedAt, cutoff));
   if (scope.mode === "yok") return 0;
@@ -48,6 +54,10 @@ export interface EncryptLegacyResult {
  */
 export async function encryptLegacyInScope(scope: TenantScope): Promise<EncryptLegacyResult> {
   if (scope.mode === "yok") return { studies: 0, reports: 0 };
+  return withTenantScope(scope, () => encryptLegacyInScopeInner(scope));
+}
+
+async function encryptLegacyInScopeInner(scope: TenantScope): Promise<EncryptLegacyResult> {
   let ns = 0;
   let nr = 0;
   const stCond = studyOrgCondition(scope);

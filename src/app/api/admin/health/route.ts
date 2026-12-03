@@ -3,7 +3,7 @@ import { authorize } from "@/lib/server/auth";
 import { keySource, getKeyring } from "@/lib/server/crypto";
 import { fileStorage } from "@/lib/server/storage";
 import { APP_VERSION } from "@/lib/version";
-import { evaluateEnv, parsePrometheus, summarizeChecks, tenantIntegrityCheck, type EnvSnapshot, type TenantIntegritySnapshot } from "@/lib/adminHealth";
+import { evaluateEnv, parsePrometheus, summarizeChecks, tenantGucCheck, tenantIntegrityCheck, type EnvSnapshot, type TenantGucSnapshot, type TenantIntegritySnapshot } from "@/lib/adminHealth";
 import { loggingInfo } from "@/lib/server/log";
 import { rateStorePlan } from "@/lib/webSecurity";
 import { describeRetention, retentionConfig } from "@/lib/auditArchivePlan";
@@ -109,6 +109,28 @@ export async function GET(req: NextRequest) {
   }
   checks.push(tenantIntegrityCheck(tenantIntegrity));
 
+  // Bağlantı düzeyi kapsam ölçümü (RLS hazırlığı): kaç sorgu kapsam bildirdi.
+  let tenantScopeStats: TenantGucSnapshot | null = null;
+  try {
+    const { tenantGucStats } = await import("@/lib/server/tenantContext");
+    const st = tenantGucStats();
+    tenantScopeStats = { scoped: st.scoped, unscoped: st.unscoped, gucSets: st.gucSets };
+  } catch {
+    tenantScopeStats = null;
+  }
+  // Canlı sonda: kapsam gerçekten bağlantıya yazılıyor mu (uydurma "kurulu" yok).
+  let gucProbe: { ok: boolean; value?: string; error?: string } = { ok: false };
+  try {
+    const { withTenantScope } = await import("@/lib/server/tenantContext");
+    const { pool } = await import("@/db");
+    const v = await withTenantScope({ mode: "org", org: "sonda-kurum", includeUnassigned: false }, async () =>
+      (await pool.query("select current_setting('app.org', true) as v")).rows[0]?.v as string | undefined);
+    gucProbe = v === "sonda-kurum" ? { ok: true, value: v } : { ok: false, value: String(v ?? "") };
+  } catch (e) {
+    gucProbe = { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+  checks.push(tenantGucCheck(tenantScopeStats, gucProbe));
+
   if (plan.warning) {
     checks.push({
       id: "rate-store",
@@ -171,6 +193,7 @@ export async function GET(req: NextRequest) {
     health,
     metrics,
     rateStore,
+    tenantScope: tenantScopeStats ? { ...tenantScopeStats, probe: gucProbe } : { probe: gucProbe },
     logging,
     archive,
     /** Panelin gösterdiği uyarı: veri yoksa \"sağlıklı\" denmez. */
