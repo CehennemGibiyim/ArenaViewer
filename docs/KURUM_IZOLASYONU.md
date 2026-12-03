@@ -32,20 +32,45 @@ sıra: **push/deploy → uygulamayı başlat → kontrol et**. Durum Yönetim �
 sağlığı «Kurum bütünlüğü (şema)» satırında görünür; eksik ya da tutarsız satır
 varsa **kritik** olarak işaretlenir, "okunamadı" ise uydurma değer yazılmaz.
 
-## 3) Satır düzeyi güvenlik (RLS) — **yok**
+## 3) Satır düzeyi güvenlik (RLS) — **yok**, ama altyapı hazır
 
-Postgres RLS bilinçli olarak **uygulanmadı**. Sebep: RLS, her sorgunun
-`SET LOCAL app.org` ile kapsamda çalışmasını gerektirir; bağlantı havuzu (pg
-`Pool`) ve Next.js istek bağlamı bunu bugün taşımıyor, ayrıca tüm depolama
-katmanı (onlarca modül, arka plan işleri) kapsam içine alınmadan açılırsa uygulama
-**sessizce boş veri** döndürmeye başlar. Yarısı yapılmış RLS, RLS'sizlikten daha
-tehlikelidir; bu yüzden açıkça yapılmadı.
+Postgres RLS bilinçli olarak henüz **açılmadı**. Sebep: RLS, her sorgunun
+kapsamı bildiği bir bağlantıda çalışmasını gerektirir; tüm depolama katmanı
+(onlarca modül, arka plan işleri) kapsam içine alınmadan açılırsa uygulama
+**sessizce boş veri** döndürmeye başlar. Yarısı açılmış RLS, RLS'sizlikten daha
+tehlikelidir.
 
-RLS'ye geçiş için gereken iş (tahmini sıra):
-1. `pool.on("acquire")` + `AsyncLocalStorage` ile her bağlantıda kapsam GUC'u,
-2. tüm `studies`/`reports` sorgularının kapsam içinde çalıştığını doğrulayan test,
-3. `FORCE ROW LEVEL SECURITY` + `USING/WITH CHECK` politikaları,
-4. açılışta "kapsamsız sorgu" sayacı (fail-closed doğrulama).
+**Yapıldı (1. adım) — `src/lib/server/tenantContext.ts`:**
+- Kapsam `AsyncLocalStorage` ile taşınır (`withTenantScope`).
+- Havuzdan alınan her bağlantıya `app.org`, `app.mode`, `app.include_unassigned`
+  yazılır; kapsam bir önceki sorguyla aynıysa tekrar yazılmaz, kapsam bitince
+  **boş** yazılır → havuza dönen bağlantı bayat kurum taşımaz.
+- Kapsam içinde/dışında çalışan sorgular **sayılır**; sayı Yönetim → Sistem
+  sağlığı «Kurum kapsamı (bağlantı GUC'u)» satırında görünür. Kapsamsız sorgu
+  varsa satır **uyarı**dır: RLS açılmadan önce bu sayı sıfıra inmeli.
+- Bugün kapsam içinde çalışan yollar: `GET /api/studies` listesi,
+  `purge-drafts` / `encrypt-legacy`, `privacy/retention` süpürmesi.
+- Ölçüm testi: `tests/tenant-guc.test.ts` (gerçek PostgreSQL; GUC değeri,
+  temizlik, eşzamanlı isteklerde sızma olmaması, sayaçlar).
+
+**Bulunan tuzak (canlı sunucuda ölçüldü):** Next.js/Turbopack modülleri rota
+demeti başına ayrı örnekleyebiliyor. `AsyncLocalStorage`, havuz kancası ve
+sayaçlar modül kapsamında tutulduğunda kapsam **bir demette yazılıp başka
+demette okunamıyor** (birim testleri bunu görmez: tek modül örneği vardır).
+Canlı `next dev` sunucusunda `current_setting('app.org')` boş dönüyordu.
+Çözüm: paylaşılan durum `globalThis.__avTenantCtx` üzerinde (havuzun
+`globalForDb` deseniyle aynı) ve panelde **canlı sonda** var — sistem sağlığı
+her istekte kapsamı yazıp `current_setting('app.org')` ile geri okuyor;
+okunamazsa satır "sonda başarısız" der, "kurulu" demez.
+
+**Kalan adımlar (RLS'i açmak için):**
+1. ✅ bağlantı başına kapsam GUC'u + kapsamsız sorgu sayacı,
+2. kalan uçların `withTenantScope` içine alınması (sayaç sıfıra inene kadar),
+3. `ALTER TABLE ... FORCE ROW LEVEL SECURITY` + `USING/WITH CHECK` politikaları
+   (`app.mode = 'tum'` → izin, `'org'` → `org = current_setting('app.org')`
+   veya `include_unassigned` ise `org = ''`),
+4. politika açıldıktan sonra kapsamsız sorgunun **boş** döndüğünü doğrulayan
+   test (fail-closed kanıtı).
 
 ## Bilinen diğer sınırlar
 

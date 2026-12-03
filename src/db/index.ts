@@ -1,6 +1,7 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { log } from "@/lib/server/log";
+import { installTenantGucHooks } from "@/lib/server/tenantContext";
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -57,6 +58,10 @@ export const dbPoolErrorHandlerInstalled = (() => {
   });
   return true;
 })();
+
+// Kurum kapsamı bağlantı düzeyinde taşınır (RLS hazırlığı): havuzdan alınan
+// bağlantıya `app.org`/`app.mode` yazılır, dönerken temizlenir.
+installTenantGucHooks(pool);
 
 if (process.env.NODE_ENV !== "production") {
   globalForDb.__arenaNextJsPostgresqlPool = pool;

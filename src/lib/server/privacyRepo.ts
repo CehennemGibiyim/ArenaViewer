@@ -9,6 +9,7 @@
  * korunaklı (imzalı) raporlar silinmez, her silme denetim kaydına yazılır.
  * Tablo çalışma anında `CREATE INDEX IF NOT EXISTS` ile hazırlanır.
  */
+import { withTenantScope } from "./tenantContext";
 import {
   canViewReport,
   planRetentionSweep,
@@ -120,6 +121,16 @@ export async function retentionSweep(
   actor: UserInfo,
   policy: ReturnType<typeof retentionPolicyFromEnv> = retentionPolicyFromEnv(),
   /** Kurum kapsamı (verilmezse sistem geneli — eski davranış). */
+  scope?: TenantScope,
+) {
+  // Sorgular bağlantı düzeyinde kapsamla çalışır (RLS hazırlığı); kapsam
+  // verilmezse "global" olarak işaretlenir (eski davranış korunur).
+  return withTenantScope(scope ?? { mode: "tum" }, () => retentionSweepInner(actor, policy, scope));
+}
+
+async function retentionSweepInner(
+  actor: UserInfo,
+  policy: ReturnType<typeof retentionPolicyFromEnv>,
   scope?: TenantScope,
 ) {
   const { desc, eq, sql } = await import("drizzle-orm");

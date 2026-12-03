@@ -41,6 +41,62 @@ export interface TenantIntegritySnapshot {
   mismatched: number;
 }
 
+/**
+ * Bağlantı düzeyinde kurum kapsamı ölçümü (RLS hazırlığı).
+ *
+ * `scoped`: kapsam bildirilerek çalışan sorgular, `unscoped`: kapsamsız
+ * çalışanlar. RLS açıldığında kapsamsız sorgular **boş sonuç** döndürür; bu
+ * yüzden sayı sıfıra inmeden RLS açılmamalı. Sayaçlar süreç ömrü boyuncadır.
+ */
+export interface TenantGucSnapshot {
+  scoped: number;
+  unscoped: number;
+  gucSets: number;
+}
+
+export interface TenantGucProbe {
+  ok: boolean;
+  value?: string;
+  error?: string;
+}
+
+export function tenantGucCheck(s: TenantGucSnapshot | null, probe?: TenantGucProbe): EnvCheck {
+  const doc = "docs/KURUM_IZOLASYONU.md";
+  if (probe && !probe.ok) {
+    return {
+      id: "tenant-scope", label: "Kurum kapsamı (bağlantı GUC'u)", level: "uyari", value: "sonda başarısız",
+      hint: `Kapsam yazıldı ama bağlantıdan geri okunamadı (${probe.error ?? `gelen: ${probe.value ?? "boş"}`}). Kanca kurulu değil ya da modül örnekleri paylaşmıyor.`,
+      doc,
+    };
+  }
+  if (!s) {
+    return {
+      id: "tenant-scope", label: "Kurum kapsamı (bağlantı GUC'u)", level: "bilgi", value: "ölçüm yok",
+      hint: "Bağlantı kancası kurulmadı; kapsam ölçülemiyor.", doc,
+    };
+  }
+  const total = s.scoped + s.unscoped;
+  if (total === 0) {
+    return {
+      id: "tenant-scope", label: "Kurum kapsamı (bağlantı GUC'u)", level: "bilgi", value: "henüz sorgu yok",
+      hint: "Bu süreçte ölçülecek sorgu çalışmadı; sayı süreç ömrü boyunca birikir.", doc,
+    };
+  }
+  if (s.unscoped === 0) {
+    return {
+      id: "tenant-scope", label: "Kurum kapsamı (bağlantı GUC'u)", level: "ok",
+      value: `${s.scoped} sorgu kapsam içi`,
+      hint: "Bu süreçteki tüm sorgular kapsam bildirdi; RLS hazırlığı için engel yok.", doc,
+    };
+  }
+  return {
+    id: "tenant-scope", label: "Kurum kapsamı (bağlantı GUC'u)", level: "uyari",
+    value: `${s.unscoped}/${total} sorgu kapsamsız`,
+    hint: "RLS açılmadan önce bu yollar kapsam içine alınmalı (kapsamsız sorgu RLS sonrası boş döner). Sayı süreç ömrü boyuncadır.",
+    doc,
+  };
+}
+
 /** Yönetim → Sistem sağlığı satırı: kurum bütünlüğü (saf, test edilebilir). */
 export function tenantIntegrityCheck(t: TenantIntegritySnapshot | null): EnvCheck {
   const doc = "docs/KURUM_IZOLASYONU.md";
