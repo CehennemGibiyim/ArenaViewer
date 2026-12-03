@@ -14,6 +14,8 @@ import { reportHistoryQueryLimit, selectReportHistory } from "@/lib/reportHistor
 import { measurementHash, srHashOf, type ReportHashInput } from "@/lib/reportHash";
 import type { Finding, FindingApprovalStatus } from "@/lib/types";
 import { log } from "@/lib/server/log";
+import { scopeForUser } from "@/lib/server/tenantRepo";
+import { enterTenantScope } from "@/lib/server/tenantContext";
 
 export const dynamic = "force-dynamic";
 const err = (m: string, s = 400) => NextResponse.json({ error: m }, { status: s });
@@ -21,6 +23,7 @@ const err = (m: string, s = 400) => NextResponse.json({ error: m }, { status: s 
 export async function GET(req: NextRequest) {
   const a = await authorize(req);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
   const sp = req.nextUrl.searchParams;
   const pid = sp.get("patientId");
   const uid = sp.get("studyUid");
@@ -53,6 +56,7 @@ interface SaveBody {
 export async function POST(req: NextRequest) {
   const a = await authorize(req, ["radyolog", "yonetici"]);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
   const { user } = a;
   const body = (await req.json().catch(() => null)) as SaveBody | null;
   if (!body?.study?.studyUid || !body.report) return err("Eksik veri");

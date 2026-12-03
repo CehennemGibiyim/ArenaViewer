@@ -49,16 +49,18 @@ async function pureSection(): Promise<void> {
 
   // Panel satırı (saf): uydurma "kurulu" yok.
   eq(tenantGucCheck(null).value, "ölçüm yok", "sağlık: kanca yoksa 'ölçüm yok'");
-  eq(tenantGucCheck({ scoped: 0, unscoped: 0, gucSets: 0 }).level, "bilgi", "sağlık: sorgu yoksa bilgi");
-  eq(tenantGucCheck({ scoped: 12, unscoped: 0, gucSets: 9 }).level, "ok", "sağlık: kapsamsız yoksa ok");
-  const warn = tenantGucCheck({ scoped: 7, unscoped: 3, gucSets: 4 });
-  eq(warn.level, "uyari", "sağlık: kapsamsız sorgu uyarı");
-  ok(warn.value.includes("3/10"), "sağlık: kapsamsız oranı yazılır");
+  eq(tenantGucCheck({ scoped: 0, unscoped: 0, unscopedTenant: 0, gucSets: 0 }).level, "bilgi", "sağlık: sorgu yoksa bilgi");
+  eq(tenantGucCheck({ scoped: 12, unscoped: 8, unscopedTenant: 0, gucSets: 9 }).level, "ok",
+    "sağlık: kurum tablosunda kapsamsız yoksa ok (oturum açılışı sorguları sayılmaz)");
+  const warn = tenantGucCheck({ scoped: 7, unscoped: 3, unscopedTenant: 2, gucSets: 4 });
+  eq(warn.level, "uyari", "sağlık: kurum tablosuna kapsamsız sorgu uyarı");
+  ok(warn.value.includes("2"), "sağlık: kapsamsız kurum sorgusu sayısı yazılır");
   ok(warn.hint.includes("RLS"), "sağlık: uyarı RLS ile ilişkilendirilir");
-  const probeBad = tenantGucCheck({ scoped: 5, unscoped: 0, gucSets: 5 }, { ok: false, value: "" });
+  ok(warn.hint.includes("users"), "sağlık: oturum açılışının kapsam dışı olduğu yazılı (gizlenmez)");
+  const probeBad = tenantGucCheck({ scoped: 5, unscoped: 0, unscopedTenant: 0, gucSets: 5 }, { ok: false, value: "" });
   eq(probeBad.level, "uyari", "sağlık: sonda başarısızsa 'ok' denmez");
   eq(probeBad.value, "sonda başarısız", "sağlık: sonda başarısızlığı açıkça yazılır");
-  eq(tenantGucCheck({ scoped: 5, unscoped: 0, gucSets: 5 }, { ok: true, value: "x" }).level, "ok", "sağlık: sonda geçerse ok");
+  eq(tenantGucCheck({ scoped: 5, unscoped: 0, unscopedTenant: 0, gucSets: 5 }, { ok: true, value: "x" }).level, "ok", "sağlık: sonda geçerse ok");
 }
 
 async function dbSection(): Promise<void> {
@@ -120,6 +122,24 @@ async function dbSection(): Promise<void> {
   await read();
   const st = tenantGucStats();
   eq({ scoped: st.scoped, unscoped: st.unscoped }, { scoped: 1, unscoped: 1 }, "sayaç: 1 kapsamlı + 1 kapsamsız sorgu");
+  eq(st.unscopedTenant, 0, "sayaç: kapsamsız sorgular kurum tablosuna dokunmadı (current_setting)");
+
+  // Kapsamsız kurum tablosu sorgusu ayrı sayılır (RLS'in asıl ölçütü).
+  resetTenantGucStats();
+  await db.execute(sql`select count(*) from studies`);
+  const st2 = tenantGucStats();
+  eq({ unscoped: st2.unscoped, unscopedTenant: st2.unscopedTenant }, { unscoped: 1, unscopedTenant: 1 },
+    "sayaç: kapsamsız studies sorgusu 'kurum tablosu' olarak sayıldı");
+  // Regresyon: kısa ok biçimi (`() => db.execute(…)`) de kapsamlı koşmalı.
+  // Drizzle sorgusu tembel olduğu için `als.run(scope, fn)` yetmiyordu; ölçümde
+  // bu biçim sessizce kapsamsız çalışıyordu.
+  const lazy = await withTenantScope({ mode: "tum" }, () => db.execute(sql`select current_setting('app.mode', true) as m`));
+  eq((lazy.rows[0] as { m: string }).m, "tum", "withTenantScope: kısa ok biçiminde de GUC bağlantıda okunur");
+
+  await withTenantScope({ mode: "tum" }, async () => { await db.execute(sql`select count(*) from studies`); });
+  const st3 = tenantGucStats();
+  eq({ scoped: st3.scoped, unscopedTenant: st3.unscopedTenant }, { scoped: 2, unscopedTenant: 1 },
+    "sayaç: kapsam içindeki studies sorgusu kapsamsız sayılmaz (scoped: GUC okuma + studies)");
   ok(st.gucSets >= 2, `sayaç: kapsam yazımları sayıldı (${st.gucSets})`);
 
   // Kanca iki kez kurulmaya çalışılsa da sorgular bir kez sayılır.

@@ -6,6 +6,8 @@ import { audit } from "@/lib/server/audit";
 import { authorize } from "@/lib/server/auth";
 import { reportAccessFor } from "@/lib/server/privacyRepo";
 import { parseSignatureDetails } from "@/lib/esign";
+import { scopeForUser } from "@/lib/server/tenantRepo";
+import { enterTenantScope } from "@/lib/server/tenantContext";
 import {
   acceptableForQualified, normalizeEvidence, receiptKeyConfig, receiptVerificationReady, shortFingerprint,
   verificationSummary, verifyStoredEvidence, type ReceiptEvidence,
@@ -32,6 +34,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!Number.isFinite(id)) return NextResponse.json({ error: "Geçersiz rapor" }, { status: 400 });
 
   // Satır düzeyi erişim matrisi (f-kimlik-rbac): raporu göremeyen kullanıcı 404 alır.
+  enterTenantScope(scopeForUser(a.user)); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
   const acc = await reportAccessFor(a.user, id);
   if (!acc.ok) return NextResponse.json({ error: "Rapor bulunamadı" }, { status: 404 });
 

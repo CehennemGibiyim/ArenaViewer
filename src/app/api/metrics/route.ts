@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { prometheusText, type MetricSeries } from "@/lib/server/metrics";
 import { APP_VERSION } from "@/lib/version";
+import { withTenantScope } from "@/lib/server/tenantContext";
 
 export const dynamic = "force-dynamic";
 
@@ -32,8 +33,12 @@ export async function GET(req: NextRequest) {
     { name: "atik_build_info", help: "Derleme bilgisi (sürüm etiketli)", type: "gauge", points: [{ labels: { version: APP_VERSION }, value: 1 }] },
   ];
 
+  // Sistem metriği: kurum tablolarına **bilerek** global kapsamda dokunur
+  // (izolasyon açıkken "kapsamsız" sayılmasın; mutabakat gerektirir: sayımlar
+  // tüm kurumları kapsar, panel bunu bilir).
   try {
-    const studies = await db.execute(sql`select work_status as label, count(*)::int as v from studies group by work_status`);
+    const studies = await withTenantScope({ mode: "tum" }, () =>
+      db.execute(sql`select work_status as label, count(*)::int as v from studies group by work_status`));
     series.push({
       name: "atik_studies_total",
       help: "Çalışma sayısı (iş durumuna göre)",
@@ -43,7 +48,8 @@ export async function GET(req: NextRequest) {
   } catch { /* tablolar henüz yok */ }
 
   try {
-    const reports = await db.execute(sql`select status as label, count(*)::int as v from reports group by status`);
+    const reports = await withTenantScope({ mode: "tum" }, () =>
+      db.execute(sql`select status as label, count(*)::int as v from reports group by status`));
     series.push({
       name: "atik_reports_total",
       help: "Rapor sayısı (duruma göre)",

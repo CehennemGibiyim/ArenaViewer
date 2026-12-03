@@ -4,6 +4,7 @@ import { shadowFindings } from "@/db/schema";
 import { audit } from "@/lib/server/audit";
 import { authorize } from "@/lib/server/auth";
 import { canAccessStudyUid, scopeForUser } from "@/lib/server/tenantRepo";
+import { enterTenantScope } from "@/lib/server/tenantContext";
 import { tenantDeniedMessage } from "@/lib/tenant";
 import type { ShadowRecord } from "@/lib/shadowMode";
 
@@ -33,6 +34,7 @@ export async function POST(req: NextRequest) {
     const uid = String(body.studyUid ?? "").trim();
     if (uid) {
       const scope = scopeForUser(a.user);
+      enterTenantScope(scope); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
       if (!(await canAccessStudyUid(uid, scope))) {
         return NextResponse.json({ error: tenantDeniedMessage(scope) }, { status: 404 });
       }

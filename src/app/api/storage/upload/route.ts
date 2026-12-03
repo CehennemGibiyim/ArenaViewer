@@ -7,6 +7,7 @@ import { storedFiles, studies } from "@/db/schema";
 import { authorize } from "@/lib/server/auth";
 import { audit } from "@/lib/server/audit";
 import { canAccessStudyId, scopeForUser } from "@/lib/server/tenantRepo";
+import { enterTenantScope } from "@/lib/server/tenantContext";
 import { tenantDeniedMessage } from "@/lib/tenant";
 import { encryptBuffer } from "@/lib/server/crypto";
 import { fileStorage } from "@/lib/server/storage";
@@ -26,6 +27,7 @@ export async function POST(req: NextRequest) {
   if (!st[0]) return NextResponse.json({ error: "Çalışma bulunamadı" }, { status: 404 });
   // Kurum izolasyonu: başka kurumun çalışmasına dosya yüklenemez.
   const scope = scopeForUser(a.user);
+  enterTenantScope(scope); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
   if (!(await canAccessStudyId(studyId, scope))) {
     return NextResponse.json({ error: tenantDeniedMessage(scope) }, { status: 404 });
   }

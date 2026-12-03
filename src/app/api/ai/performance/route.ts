@@ -6,6 +6,9 @@ import { calibrationBins, expectedCalibrationError, type CalibrationBin } from "
 import { disagreementByCategory, disagreementTally, reasonDigest } from "@/lib/aiDisagreement";
 import { checkAndAlertDisagreement } from "@/lib/server/disagreementAlert";
 import type { Finding, FindingApprovalStatus } from "@/lib/types";
+import { reportsScopeCondition } from "@/lib/server/adminMaintenance";
+import { scopeForUser } from "@/lib/server/tenantRepo";
+import { enterTenantScope } from "@/lib/server/tenantContext";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +28,13 @@ interface Row {
 export async function GET(req: NextRequest) {
   const a = await authorize(req, ["radyolog", "yonetici"]);
   if ("error" in a) return a.error;
-  const rs = await db.select({ f: reports.findingsJson, ap: reports.findingsApproval, rs: reports.findingsReason, e: reports.engine, st: reports.status }).from(reports);
+  // Kurum kapsamı: performans istatistiği yalnız erişilebilir kurumun raporlarından.
+  const scope = scopeForUser(a.user);
+  enterTenantScope(scope);
+  if (scope.mode === "yok") return NextResponse.json({ rows: [], note: "Etkin kurum seçili değil." });
+  const orgCond = reportsScopeCondition(scope);
+  const base = db.select({ f: reports.findingsJson, ap: reports.findingsApproval, rs: reports.findingsReason, e: reports.engine, st: reports.status }).from(reports);
+  const rs = await (orgCond ? base.where(orgCond) : base);
   const map = new Map<string, Row>();
   for (const r of rs) {
     const findings = (r.f as Finding[]) ?? [];

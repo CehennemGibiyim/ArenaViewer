@@ -5,6 +5,7 @@ import { notifications } from "@/db/schema";
 import { audit } from "@/lib/server/audit";
 import { authorize } from "@/lib/server/auth";
 import { canAccessStudyUid, notificationScopeCondition, scopeForUser } from "@/lib/server/tenantRepo";
+import { enterTenantScope } from "@/lib/server/tenantContext";
 import { tenantDeniedMessage } from "@/lib/tenant";
 import { closeLoopUpdate, setFollowupStatus } from "@/lib/server/closeLoop";
 import { closureLedger, confirmFollowupOutcome, parseEscalationTarget, runCloseLoopSweep } from "@/lib/server/closeLoopSweep";
@@ -57,6 +58,7 @@ export async function GET(req: NextRequest) {
   // Kurum izolasyonu: bildirimler `study_uid` üzerinden kuruma bağlanır; boş
   // UID'li sistem bildirimleri görünür kalır (hasta kimliği taşımaz).
   const scope = scopeForUser(a.user);
+  enterTenantScope(scope); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
   const orgCond = notificationScopeCondition(scope);
   const scoped = (cond?: SQL): SQL | undefined => (orgCond ? (cond ? and(cond, orgCond) : orgCond) : cond);
   if (sp.get("followup") === "summary" || sp.get("followup") === "csv") {
@@ -130,6 +132,7 @@ export async function PATCH(req: NextRequest) {
   // Kurum izolasyonu: başka kurumun bildirimi üzerinde işlem yapılamaz.
   if (cur.studyUid) {
     const scope = scopeForUser(a.user);
+    enterTenantScope(scope); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
     if (!(await canAccessStudyUid(cur.studyUid, scope))) {
       return NextResponse.json({ error: tenantDeniedMessage(scope) }, { status: 404 });
     }
@@ -210,6 +213,7 @@ export async function POST(req: NextRequest) {
   // Kurum izolasyonu: başka kurumun çalışmasına takip görevi eklenemez.
   if (b.studyUid) {
     const scope = scopeForUser(a.user);
+    enterTenantScope(scope); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
     if (!(await canAccessStudyUid(b.studyUid, scope))) {
       return NextResponse.json({ error: tenantDeniedMessage(scope) }, { status: 404 });
     }

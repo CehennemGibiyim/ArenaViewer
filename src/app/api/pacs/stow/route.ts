@@ -16,6 +16,7 @@ import { validateDerivedDicomBytes, type DerivedKind } from "@/lib/derivedStow";
 import { buildKeyObjectSelection, buildPresentationState, buildReportSr } from "@/lib/dicomSr";
 import { parseAnonSelection, selectionInstanceCountError, summarizeAnonResult, validateAnonStowBody } from "@/lib/stowPayload";
 import { decryptText } from "@/lib/server/crypto";
+import { enterTenantScope } from "@/lib/server/tenantContext";
 
 export const dynamic = "force-dynamic";
 
@@ -68,7 +69,9 @@ export async function POST(req: NextRequest) {
   const a = await authorize(req, ["radyolog", "yonetici"]);
   if ("error" in a) return a.error;
   const body = ((await req.json().catch(() => ({}))) ?? {}) as StowBody;
-  const denied = await tenantGuard(body, scopeForUser(a.user));
+  const scope = scopeForUser(a.user);
+  enterTenantScope(scope); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
+  const denied = await tenantGuard(body, scope);
   if (denied) return denied;
   if (body.kind === "anon") return stowAnon(body, a.user);
   if (body.kind === "sr1500") return stowMeasurementSr(body, a.user);

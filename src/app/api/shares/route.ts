@@ -9,6 +9,9 @@ import { accessCodeError, normalizeAccessCode } from "@/lib/shareAccess";
 import { hashAccessCode } from "@/lib/server/shareAccess";
 import { createShare, listShares, putShareImages } from "@/lib/server/shareRepo";
 import { MAX_SHARE_IMAGES, buildShareImagePackage, formatBytes } from "@/lib/shareImage";
+import { reportAccessFor } from "@/lib/server/privacyRepo";
+import { scopeForUser } from "@/lib/server/tenantRepo";
+import { enterTenantScope } from "@/lib/server/tenantContext";
 
 export const dynamic = "force-dynamic";
 
@@ -45,8 +48,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: `Süre şunlardan biri olmalı: ${SHARE_TTL_HOURS.join(", ")} saat` }, { status: 400 });
   }
 
-  const r = (await db.select({ id: reports.id, status: reports.status }).from(reports).where(eq(reports.id, reportId)).limit(1))[0];
-  if (!r) return NextResponse.json({ error: "Rapor bulunamadı" }, { status: 404 });
+  // Satır düzeyi erişim + kurum kapsamı: başka kurumun/erişilemeyen raporun
+  // kimliği bilinse bile paylaşım bağlantısı üretilmez (varlık sızdırmaz → 404).
+  enterTenantScope(scopeForUser(a.user));
+  const acc = await reportAccessFor(a.user, reportId);
+  if (!acc.ok) return NextResponse.json({ error: "Rapor bulunamadı" }, { status: 404 });
+  const r = { id: acc.row.r.id, status: acc.row.r.status };
   if (r.status !== "onaylandi") return NextResponse.json({ error: "Yalnızca onaylı rapor paylaşılabilir" }, { status: 409 });
 
   const link = await createShare({

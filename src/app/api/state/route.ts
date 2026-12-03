@@ -5,6 +5,7 @@ import { studyState } from "@/db/schema";
 import { authorize } from "@/lib/server/auth";
 import { decryptText, encryptText } from "@/lib/server/crypto";
 import { canAccessStudyUid, scopeForUser } from "@/lib/server/tenantRepo";
+import { enterTenantScope } from "@/lib/server/tenantContext";
 import { tenantDeniedMessage } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
@@ -18,6 +19,7 @@ export async function GET(req: NextRequest) {
   // Kurum izolasyonu: ek açıklama/anahtar görüntü başka kuruma okutulmaz.
   if (studyUid) {
     const scope = scopeForUser(a.user);
+    enterTenantScope(scope); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
     if (!(await canAccessStudyUid(studyUid, scope))) {
       return NextResponse.json({ error: tenantDeniedMessage(scope) }, { status: 404 });
     }
@@ -38,6 +40,7 @@ export async function PUT(req: NextRequest) {
   // Kurum izolasyonu: başka kurumun çalışmasına ek açıklama yazılamaz.
   {
     const scope = scopeForUser(a.user);
+    enterTenantScope(scope); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
     if (!(await canAccessStudyUid(b.studyUid, scope))) {
       return NextResponse.json({ error: tenantDeniedMessage(scope) }, { status: 404 });
     }

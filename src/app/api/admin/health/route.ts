@@ -114,7 +114,7 @@ export async function GET(req: NextRequest) {
   try {
     const { tenantGucStats } = await import("@/lib/server/tenantContext");
     const st = tenantGucStats();
-    tenantScopeStats = { scoped: st.scoped, unscoped: st.unscoped, gucSets: st.gucSets };
+    tenantScopeStats = { scoped: st.scoped, unscoped: st.unscoped, unscopedTenant: st.unscopedTenant, gucSets: st.gucSets };
   } catch {
     tenantScopeStats = null;
   }

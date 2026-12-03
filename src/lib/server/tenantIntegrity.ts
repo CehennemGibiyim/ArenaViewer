@@ -22,6 +22,7 @@
  */
 import { sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
+import { withTenantScope } from "./tenantContext";
 
 let ready = false;
 
@@ -76,6 +77,12 @@ export async function backfillReportOrgs(exec?: { execute: (q: SQL) => Promise<u
  */
 export async function ensureReportsTenantIntegrity(): Promise<boolean> {
   if (ready) return true;
+  // Şema bakımı sistem geneli bir iştir: bağlantıya **açıkça** global kapsam
+  // yazılır (kapsamsız değil). Aksi hâlde RLS açıldığında backfill boş dönerdi.
+  return withTenantScope({ mode: "tum" }, () => ensureReportsTenantIntegrityInner());
+}
+
+async function ensureReportsTenantIntegrityInner(): Promise<boolean> {
   await db.execute(sql.raw(`ALTER TABLE reports ADD COLUMN IF NOT EXISTS org text NOT NULL DEFAULT ''`));
   await backfillReportOrgs();
   await db.execute(sql.raw(`CREATE UNIQUE INDEX IF NOT EXISTS studies_org_id_uq ON studies (org, id)`));
@@ -102,6 +109,11 @@ export interface TenantIntegrityState {
 
 /** Teşhis: kurulumda bütünlük gerçekten var mı (doküman değil, katalog sorgusu). */
 export async function tenantIntegrityState(): Promise<TenantIntegrityState> {
+  // Katalog/teşhis sorgusu sistem geneli: açıkça global kapsam.
+  return withTenantScope({ mode: "tum" }, () => tenantIntegrityStateInner());
+}
+
+async function tenantIntegrityStateInner(): Promise<TenantIntegrityState> {
   const res = await db.execute(sql.raw(`
     SELECT
       (SELECT count(*) FROM information_schema.columns WHERE table_name = 'reports' AND column_name = 'org') > 0 AS column_ok,
