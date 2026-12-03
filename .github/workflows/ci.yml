@@ -25,7 +25,7 @@ jobs:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/app_db
       NEXT_TELEMETRY_DISABLED: 1
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
         with:
@@ -92,7 +92,7 @@ jobs:
       NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}
       NEXT_TELEMETRY_DISABLED: 1
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -126,7 +126,7 @@ jobs:
       ORTHANC_USER: orthanc
       ORTHANC_PASS: orthanc
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
         with:
@@ -173,7 +173,7 @@ jobs:
       contents: read
       pull-requests: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       # Dependency Graph kapalıysa başarısız olmalı; yeşil sonuç denetim yapıldığını göstermeli.
       - name: Bağımlılık denetimi
@@ -211,7 +211,7 @@ jobs:
       # Hız sınırı test:webhard içinde ayrıca doğrulanır; üretimde kapatılmaz.
       AV_RATE_LIMIT: "off"
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
         with:
