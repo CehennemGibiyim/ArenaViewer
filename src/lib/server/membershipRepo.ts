@@ -35,6 +35,21 @@ export async function ensureMembershipSchema(): Promise<boolean> {
   if (schemaState === true) return true;
   if (dbDownRecently()) return false;
   try {
+    // ÖNCE ÖLÇ, SONRA DDL. Bulunan hata (RLS 3. adım ölçümü): uygulama tablo
+    // sahibi olmayan rolle bağlanınca `CREATE TABLE IF NOT EXISTS` ve
+    // `ALTER TABLE ... IF NOT EXISTS` **yine de** yetki hatası veriyor; bu da
+    // üyelik şemasını "yok" saydırıp etkin kurumu boşaltıyordu (herkes kendi
+    // kurumunu kaybediyordu). Zaten kurulu şemada DDL hiç denenmemeli.
+    const probe = await db.execute(sql`
+      select to_regclass('public.user_memberships') is not null as table_ok,
+             exists (select 1 from information_schema.columns
+                      where table_name = 'user_sessions' and column_name = 'active_org') as column_ok`);
+    const row = ((probe as unknown as { rows?: { table_ok?: boolean; column_ok?: boolean }[] }).rows ?? [])[0] ?? {};
+    if (row.table_ok && row.column_ok) {
+      schemaState = true;
+      return true;
+    }
+
     await db.execute(sql.raw(`
       CREATE TABLE IF NOT EXISTS user_memberships (
         id serial PRIMARY KEY,

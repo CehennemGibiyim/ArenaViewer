@@ -32,7 +32,7 @@ const atlandi = (what: string) => console.log(`ATLANDI ${what}`);
 const ROLE = "arena_rls_probe";
 
 async function pureSection(): Promise<void> {
-  const { tenantRlsMode, rlsPredicate, rlsDdl, RLS_TABLES } = await import("../src/lib/server/tenantRls");
+  const { tenantRlsMode, rlsPredicate, rlsDdl, RLS_TABLES } = await import("../src/lib/tenantRlsSql");
   const { tenantRlsCheck } = await import("../src/lib/adminHealth");
 
   const env = (v?: string) => ({ TENANT_RLS: v }) as unknown as NodeJS.ProcessEnv;
@@ -124,7 +124,7 @@ async function dbSection(): Promise<void> {
     }
     await c.query(`insert into reports (study_id, org) select id, org from studies where study_uid like $1`, [`RLS-TEST-${tag}-%`]);
 
-    const { rlsDdl } = await import("../src/lib/server/tenantRls");
+    const { rlsDdl } = await import("../src/lib/tenantRlsSql");
     for (const t of ["studies", "reports"] as const) {
       for (const stmt of rlsDdl(t, "politika")) await c.query(stmt);
     }
