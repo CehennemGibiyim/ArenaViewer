@@ -8,6 +8,7 @@ import { asc, desc, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { enqueueDelivery } from "@/lib/server/auditDeliveryRepo";
 import { auditLogs } from "@/db/schema";
+import { canRunDdl } from "./schemaDdl";
 
 /**
  * Hash zincirli denetim kaydı: her satır, bir önceki satırın hash'ini içerir.
@@ -18,6 +19,12 @@ let triggerReady = false;
 
 async function ensureTrigger() {
   if (triggerReady) return;
+  // Append-only trigger'ı **sahip rol** kurar (migration). Uygulama rolü DDL
+  // yapamıyorsa denemeyiz: `42501` isteği kilitleyip "şema yok" dedirtiyordu.
+  if (!(await canRunDdl())) {
+    triggerReady = true;
+    return;
+  }
   await db.execute(
     sql.raw(`CREATE OR REPLACE FUNCTION audit_logs_immutable() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'audit_logs yalnızca eklemeye açıktır'; END; $$ LANGUAGE plpgsql`)
   );

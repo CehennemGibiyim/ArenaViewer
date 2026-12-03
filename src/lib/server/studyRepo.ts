@@ -19,9 +19,19 @@ export interface StudyMeta {
   accession?: string;
 }
 
-export async function upsertStudy(m: StudyMeta, source: string): Promise<{ id: number; created: boolean }> {
-  const ex = await db.select({ id: studies.id }).from(studies).where(eq(studies.studyUid, m.studyUid)).limit(1);
+/**
+ * Çalışmayı ekler/günceller.
+ *
+ * `org` verilirse satır **doğrudan o kurumla** yazılır. Neden önemli: RLS
+ * açıkken (`WITH CHECK`) ve `TENANT_FALLBACK=hicbiri` iken `org=''` satır
+ * yazmak yasaktır; "önce boş yaz, sonra sahiplen" akışı bu yüzden kırılıyordu
+ * (ölçüldü: `tenant-rls-write-e2e`). Var olan satırın kurumu **değiştirilmez**;
+ * yalnız boşsa doldurulur (sessiz taşıma olmaz).
+ */
+export async function upsertStudy(m: StudyMeta, source: string, org = ""): Promise<{ id: number; created: boolean }> {
+  const ex = await db.select({ id: studies.id, org: studies.org }).from(studies).where(eq(studies.studyUid, m.studyUid)).limit(1);
   if (ex[0]) {
+    const adopt = org && !ex[0].org ? { org } : {};
     await db
       .update(studies)
       .set({
@@ -30,30 +40,49 @@ export async function upsertStudy(m: StudyMeta, source: string): Promise<{ id: n
         seriesDescription: m.seriesDescription,
         ...(m.sliceCount ? { sliceCount: m.sliceCount } : {}),
         ...(m.institution ? { institution: m.institution } : {}),
+        ...adopt,
         updatedAt: new Date(),
       })
       .where(eq(studies.id, ex[0].id));
     return { id: ex[0].id, created: false };
   }
-  const ins = await db
-    .insert(studies)
-    .values({
-      studyUid: m.studyUid,
-      patientName: encryptText(m.patientName || "ANONİM"),
-      patientId: encryptText(m.patientId || "-"),
-      patientAge: m.patientAge || "-",
-      patientSex: m.patientSex || "-",
-      studyDate: m.studyDate || "",
-      institution: m.institution || "",
-      modality: m.modality,
-      bodyPart: m.bodyPart,
-      seriesDescription: m.seriesDescription,
-      sliceCount: m.sliceCount ?? 1,
-      accession: m.accession ?? "",
-      source,
-    })
-    .returning({ id: studies.id });
-  return { id: ins[0].id, created: true };
+  try {
+    const ins = await db
+      .insert(studies)
+      .values({
+        studyUid: m.studyUid,
+        patientName: encryptText(m.patientName || "ANONİM"),
+        patientId: encryptText(m.patientId || "-"),
+        patientAge: m.patientAge || "-",
+        patientSex: m.patientSex || "-",
+        studyDate: m.studyDate || "",
+        institution: m.institution || "",
+        modality: m.modality,
+        bodyPart: m.bodyPart,
+        seriesDescription: m.seriesDescription,
+        sliceCount: m.sliceCount ?? 1,
+        accession: m.accession ?? "",
+        source,
+        ...(org ? { org } : {}),
+      })
+      .returning({ id: studies.id });
+    return { id: ins[0].id, created: true };
+  } catch (e) {
+    // `studies.study_uid` **global** benzersizdir. RLS açıkken başka kurumun
+    // satırı görünmediği için çakışma okuma ile saptanamaz; tek sinyal unique
+    // ihlalidir. Ham 500 yerine anlaşılır bir hata verilir (rota 409 döner).
+    const code = (e as { cause?: { code?: string }; code?: string }).cause?.code ?? (e as { code?: string }).code;
+    if (code === "23505") throw new StudyUidTakenError(m.studyUid);
+    throw e;
+  }
+}
+
+/** Aynı `studyUid` başka bir kayıtta (muhtemelen başka kurumda) kullanılıyor. */
+export class StudyUidTakenError extends Error {
+  constructor(readonly studyUid: string) {
+    super(`StudyInstanceUID zaten kayıtlı: ${studyUid}`);
+    this.name = "StudyUidTakenError";
+  }
 }
 
 export function mapStudyRow(s: Study, assignedName: string | null, reportStatus: string | null): StudyRow {

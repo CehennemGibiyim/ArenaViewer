@@ -23,6 +23,15 @@ export async function ensureTenantSchema(): Promise<boolean> {
   if (schemaReady) return true;
   if (dbDownRecently()) return false;
   try {
+    // ÖNCE ÖLÇ, SONRA DDL. Bulunan hata (RLS yazma ölçümü): uygulama tablo
+    // sahibi olmayan rolle bağlanınca `ALTER TABLE ... IF NOT EXISTS` **yine de**
+    // `42501` veriyor; bu da `ensureTenantSchema`yı "şema yok" saydırıp
+    // `canAccessStudyUid`ı fail-closed 409'a, ardından gelen istekleri 401'e
+    // düşürüyordu (markDbDown). Zaten kurulu şemada DDL hiç denenmemeli.
+    if (await tenantSchemaPresent()) {
+      schemaReady = true;
+      return true;
+    }
     await db.execute(sql.raw(`ALTER TABLE studies ADD COLUMN IF NOT EXISTS org text NOT NULL DEFAULT ''`));
     await db.execute(sql.raw(`CREATE INDEX IF NOT EXISTS studies_org_idx ON studies (org)`));
     // Raporların kurumu çalışmadan türetilir ve bileşik FK ile sabitlenir.
@@ -33,6 +42,29 @@ export async function ensureTenantSchema(): Promise<boolean> {
     markDbDown(e);
     return false;
   }
+}
+
+/**
+ * Şema gerçekten kurulu mu — **tek** katalog sorgusu (DDL denemeden).
+ *
+ * Uygulama rolü tablo sahibi olmadığında DDL `42501` verir; bu yüzden önce
+ * "zaten var mı" sorusu yanıtlanır. Eksikse DDL sahibi rolle (açılış/migration)
+ * yapılmalıdır; uygulama rolü şema kurmaz.
+ */
+async function tenantSchemaPresent(): Promise<boolean> {
+  const res = await db.execute(sql`
+    select
+      exists (select 1 from information_schema.columns
+               where table_name = 'studies' and column_name = 'org') as studies_org,
+      exists (select 1 from pg_indexes where indexname = 'studies_org_idx') as studies_org_idx,
+      exists (select 1 from information_schema.columns
+               where table_name = 'reports' and column_name = 'org') as reports_org,
+      exists (select 1 from pg_constraint where conname = 'reports_org_study_fk') as reports_fk,
+      exists (select 1 from pg_trigger where tgname = 'reports_org_sync_trg' and not tgisinternal) as reports_trg,
+      exists (select 1 from pg_indexes where indexname = 'studies_org_id_uq') as studies_uq`);
+  const row = ((res as unknown as { rows?: Record<string, boolean>[] }).rows ?? [])[0] ?? {};
+  return row.studies_org === true && row.studies_org_idx === true && row.reports_org === true
+    && row.reports_fk === true && row.reports_trg === true && row.studies_uq === true;
 }
 
 /** Kullanıcının görünürlük kapsamı (oturumdaki etkin kurum + ortam yapılandırması). */

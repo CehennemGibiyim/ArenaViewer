@@ -37,6 +37,13 @@ async function audit() {
 
 export async function ensurePrivacyIndexes(): Promise<void> {
   if (indexReady) return;
+  // İndeksler performans içindir; uygulama rolü DDL yapamıyorsa (sahip değil)
+  // denemeyiz — `42501` isteği kilitlememeli.
+  const { canRunDdl } = await import("./schemaDdl");
+  if (!(await canRunDdl())) {
+    indexReady = true;
+    return;
+  }
   const { sql } = await import("drizzle-orm");
   const d = await db();
   await d.execute(sql.raw(`CREATE INDEX IF NOT EXISTS reports_created_by_idx ON reports (created_by)`));
