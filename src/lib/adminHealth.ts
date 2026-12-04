@@ -37,6 +37,8 @@ export interface TenantRlsSnapshot {
   mode: "kapali" | "politika" | "zorla";
   currentUser: string;
   superuser: boolean;
+  /** Rol düzeyinde `BYPASSRLS` (politika her zaman atlanır). */
+  bypassRls?: boolean;
   tables: { table: string; enabled: boolean; forced: boolean; policy: boolean; owner: string }[];
   /** Bağlantı rolü politikayı fiilen atlıyor (süper kullanıcı ya da sahip+FORCE yok). */
   bypassed: boolean;
@@ -154,7 +156,7 @@ export function tenantRlsCheck(s: TenantRlsSnapshot | null): EnvCheck {
     // kuruldu sanılır ama Postgres onu atlar (süper kullanıcı / BYPASSRLS).
     return {
       id, label, level: s.mode === "zorla" ? "kritik" : "uyari",
-      value: `politika var ama bağlantı rolü atlıyor (${s.currentUser}${s.superuser ? ", süper kullanıcı" : ""})`,
+      value: `politika var ama bağlantı rolü atlıyor (${s.currentUser}${s.superuser ? ", süper kullanıcı" : s.bypassRls ? ", BYPASSRLS" : ""})`,
       hint: "Süper kullanıcı ve BYPASSRLS RLS'i her zaman atlar. Uygulama, tablo sahibi olmayan ayrı bir rolle bağlanmalı. Zorunlu kılmak için RLS_STRICT_START=1 (bu durumda açılış reddedilir).",
       doc,
     };
