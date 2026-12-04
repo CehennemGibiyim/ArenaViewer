@@ -369,6 +369,17 @@ Postgres + sahip olmayan rolde doğrular:
 | aynı defter, kullanıcı kapsamı A | yalnız A'nın bildirimi |
 | anahtar rotasyonu taraması (sistem işi) | iki kurumun çalışmaları da taranır |
 
+**Canlı duman (2026-12, `next start`, arena_app + `TENANT_RLS=force`, iki kurum `fs-a`/`fs-b`,
+her kurumda 1 çalışma + 1 rapor + 1 üç günlük açık bildirim):**
+
+| Cron ucu (Bearer `CRON_SECRET`) | Yanıt | Anlamı |
+|---|---|---|
+| `POST /api/notifications/sweep` | `scanned: 2, overdue: 2, escalated: 2` | iki kurumun bildirimi de görüldü ve eskale edildi (kapsamsız olsa `scanned: 0`) |
+| `POST /api/audit/archive/sweep` | `enabled: true, archived: 6`, manifest + HMAC imza, `purge: "istendi-ama-engellendi"` | 30 günden eski denetim satırları şifreli arşive yazıldı, canlı tablodan silme reddedildi |
+| `POST /api/admin/keyring/rotate-sweep` | `written: 8, remaining: 0, percent: 100, currentKid: 1690bca2` | iki kurumun 4'er şifreli alanı yeni anahtara taşındı; DB'de her iki kurumun `patient_name` değeri `enc:v2:1690bca2:` ile başlıyor |
+| açılış günlüğü | `[db-role] arena_app: RLS zorlanıyor (FORCE, atlayan yetki yok)` | rol denetimi canlıda çalıştı |
+| sağlık paneli | `tenant-scope: ok (kapsamsız yok)`, `tenant-rls: ok — etkin (FORCE, rol: arena_app)` | sistem işleri kapsamsız sorgu bırakmadı |
+
 **Yedek betiği** de aynı tuzağa karşı korumalıdır: `scripts/backup-run.mjs`
 `assertBackupRole()` ile rolü ölçer; RLS açıkken süper kullanıcı/BYPASSRLS olmayan
 rolle döküm alırsa **durur** (döküm eksik olurdu). Bilinçli istisna:
