@@ -329,8 +329,57 @@ DATABASE_URL=postgresql://arena_app:… TENANT_RLS=force TENANT_ISOLATION=org TE
 > çalıştırdıysanız `TENANT_RLS=force npm run db:rls` ile politikayı yeniden
 > kurun; `db:rls:check` çıkış kodu bunu yakalar.
 
+## 7) Açılış rol denetimi ve sistem işlerinin kapsamı
+
+RLS'in sessizce kaybolduğu iki yol vardır; ikisi de kod tarafında kapatıldı.
+
+**(a) Yanlış rolle bağlanmak.** `TENANT_RLS=force` tek başına yetmez: bağlantı
+rolü süper kullanıcı ya da `BYPASSRLS` ise Postgres politikayı **her zaman
+atlar** — uygulama çalışır, izolasyon yoktur. Açılışta `startupGuard` rolü ölçer
+(`current_user`, `rolsuper`, `rolbypassrls`, tablo sahipliği, `relforcerowsecurity`)
+ve karar verir:
+
+| Durum | Önem | Not |
+|---|---|---|
+| `force` + sahip olmayan, ayrıcalıksız rol | **ok** | üretim hedefi |
+| `force` + süper kullanıcı | **kritik** | "RLS her zaman atlanır" |
+| `force` + `BYPASSRLS` | **kritik** | aynı sonuç |
+| `force` + `rls_forced=false` | **kritik** | politika var ama FORCE yok |
+| `TENANT_RLS` kapalı | bilgi | `bypassed:true` ile bildirilir |
+| `on` + sahip rol | uyarı | sahip FORCE'suz satırları görür |
+| rol okunamaz | uyarı | denetim yapılamadı |
+
+Karar `/api/admin/health` içinde `tenant-rls` satırına yansır. **`RLS_STRICT_START=1`**
+verilirse `ok` dışındaki her durum sürecin açılışını reddeder (rol okunamazsa da):
+koru korumasız çalışmak yerine açık hata tercih edilir.
+
+**(b) Zamanlanmış işlerin körleşmesi.** `closeLoopSweep` (kapanış döngüsü),
+`closureLedger` (kapanış defteri), `keyRotationRun` (anahtar rotasyonu taraması ve
+yazması) ve `auditArchive` gibi istek dışı işler `studies`/`reports`/`study_state`
+okur. Kapsam bildirmezlerse FORCE altında **0 satır** görürler: hata yok, iş de yok
+(sessiz kayıp). Bu işler açıkça `systemTenantScope()` (`{mode:"tum"}`) ile
+`withTenantScope` içinde çalışır — kapsam **istekten türetilmez**, HTTP rotaları
+kapsamı yalnız oturumdan alır. `tests/tenant-system-jobs.test.ts` bunu gerçek
+Postgres + sahip olmayan rolde doğrular:
+
+| Kontrol | Beklenen |
+|---|---|
+| kapsamsız ham `select count(*) from studies` | **0** (RLS etkin) |
+| kapanış defteri (sistem işi) | iki kurumun bildirimi de görünür |
+| aynı defter, kullanıcı kapsamı A | yalnız A'nın bildirimi |
+| anahtar rotasyonu taraması (sistem işi) | iki kurumun çalışmaları da taranır |
+
+**Yedek betiği** de aynı tuzağa karşı korumalıdır: `scripts/backup-run.mjs`
+`assertBackupRole()` ile rolü ölçer; RLS açıkken süper kullanıcı/BYPASSRLS olmayan
+rolle döküm alırsa **durur** (döküm eksik olurdu). Bilinçli istisna:
+`BACKUP_ALLOW_RLS_DUMP=1`. Ayrıntı: `docs/YEDEK_VE_DR.md`.
+
 ## Bilinen diğer sınırlar
 
-- Zamanlanmış sistem defteri/e-posta işleri sistem geneli çalışır (yönetici işi).
+- Zamanlanmış sistem defteri/e-posta işleri sistem geneli çalışır (yönetici işi);
+  RLS altında bu işler `systemTenantScope()` ile açıkça kapsam açtığından körleşmez
+  (§7b). Kapsam açmayı unutan yeni bir arka plan işi eklenirse FORCE altında sessizce
+  0 satır görür — bu yüzden yeni işler `tests/tenant-system-jobs.test.ts` desenine göre
+  test edilmelidir.
 - Yedekler ve dosya deposu tek kurum alanı içindedir; yedekten tek kurum geri
   yükleme prosedürü kurumun işidir.

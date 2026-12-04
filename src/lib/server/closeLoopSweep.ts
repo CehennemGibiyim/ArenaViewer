@@ -9,6 +9,8 @@ import {
 import { notifications } from "@/db/schema";
 import { followupAlert, type FollowupTask } from "@/lib/followupQueue";
 import { loadNotifyChannels, sendToChannels, summarizeSend } from "@/lib/server/notifyDispatch";
+import { withTenantScope } from "./tenantContext";
+import { systemTenantScope } from "@/lib/tenant";
 
 /**
  * Kapanış döngüsü süpürmesi (d-close-loop) — tek giriş noktası.
@@ -67,6 +69,18 @@ export async function runCloseLoopSweep(p: {
   actor: { id: number; username: string; fullName: string } | null;
   now?: number;
   /** Kanal gönderimi yapılsın mı (testte kapatılabilir). */
+  dispatch?: boolean;
+}): Promise<SweepResult> {
+  // Zamanlanmış sistem işi: tüm kurumları gezer. RLS açıkken kapsam
+  // bildirilmezse bildirim↔çalışma alt sorguları boş döner ve tarama sessizce
+  // hiçbir şey yapmaz (ölçüldü) — bu yüzden kapsam açıkça sistem kapsamıdır.
+  return withTenantScope(systemTenantScope(), () => runCloseLoopSweepInner(p));
+}
+
+async function runCloseLoopSweepInner(p: {
+  target?: { role: string; contact: string };
+  actor: { id: number; username: string; fullName: string } | null;
+  now?: number;
   dispatch?: boolean;
 }): Promise<SweepResult> {
   const now = p.now ?? Date.now();
@@ -227,7 +241,10 @@ export async function closureLedger(now = Date.now(), scope?: TenantScope): Prom
   // bildirimler listelenir. `scope` verilmezse (zamanlanmış sistem defteri)
   // tüm kurumlar kapsanır — bu bilinçli bir sistem işidir, uç değildir.
   const cond = scope ? notificationScopeCondition(scope) : undefined;
-  const rows = await db.select().from(notifications).where(cond).orderBy(desc(notifications.id)).limit(2000);
+  // Kapsam verilmediyse **sistem defteri**dir: RLS açıkken de tüm kurumlar
+  // görülsün diye kapsam açıkça yazılır (aksi hâlde alt sorgu boş döner).
+  const rows = await withTenantScope(scope ?? systemTenantScope(), () =>
+    db.select().from(notifications).where(cond).orderBy(desc(notifications.id)).limit(2000));
   const lines: string[] = [];
   let openCount = 0;
   let overdueUnacked = 0;

@@ -22,6 +22,8 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings, reports, studies } from "@/db/schema";
+import { withTenantScope } from "./tenantContext";
+import { systemTenantScope } from "@/lib/tenant";
 import {
   decryptText, encryptText, encryptionKeyId, getKeyring, isEncrypted, keyringInfo,
 } from "./crypto";
@@ -49,6 +51,13 @@ export function rotationScope(): string[] {
  * şifreli olmayanlar planda "açık" olarak görünür (rapor bilgilendirir).
  */
 export async function collectRotationRows(): Promise<RotationRow[]> {
+  // Sistem işi: **tüm kurumların** şifreli alanları döndürülür. Kapsam
+  // bildirilmezse RLS altında yalnız görünür satırlar taranır ve rotasyon
+  // sessizce eksik kalırdı (ölçüldü).
+  return withTenantScope(systemTenantScope(), () => collectRotationRowsInner());
+}
+
+async function collectRotationRowsInner(): Promise<RotationRow[]> {
   const rows: RotationRow[] = [];
   for (const s of await db.select({ id: studies.id, n: studies.patientName, p: studies.patientId }).from(studies)) {
     rows.push({ target: "studies", id: s.id, field: "patientName", value: s.n });
@@ -84,6 +93,12 @@ export interface RotationRunResult {
  * çağıran dilerse kalan bitene kadar tekrar çağırır (zamanlanmış uç tamamlar).
  */
 export async function runKeyRotation(opts: { limit?: number; strict?: boolean } = {}): Promise<RotationRunResult> {
+  // Okuma **ve** yazma sistem kapsamında: RLS altında kapsamsız UPDATE 0 satır
+  // eşler ve rotasyon "yazdım" sanıp sessizce eksik kalırdı.
+  return withTenantScope(systemTenantScope(), () => runKeyRotationInner(opts));
+}
+
+async function runKeyRotationInner(opts: { limit?: number; strict?: boolean } = {}): Promise<RotationRunResult> {
   const limit = Math.max(1, Math.min(500, opts.limit ?? 200));
   const info = keyringInfo();
   const rows = await collectRotationRows();

@@ -150,10 +150,12 @@ export function tenantRlsCheck(s: TenantRlsSnapshot | null): EnvCheck {
     };
   }
   if (s.bypassed) {
+    // `FORCE` açıkken atlayan bir rol varsa bu bir **kritik** bulgudur: politika
+    // kuruldu sanılır ama Postgres onu atlar (süper kullanıcı / BYPASSRLS).
     return {
-      id, label, level: "uyari",
+      id, label, level: s.mode === "zorla" ? "kritik" : "uyari",
       value: `politika var ama bağlantı rolü atlıyor (${s.currentUser}${s.superuser ? ", süper kullanıcı" : ""})`,
-      hint: "Süper kullanıcı RLS'i her zaman atlar; tablo sahibi de FORCE olmadan atlar. Uygulama, tablo sahibi olmayan ayrı bir rolle bağlanmalı ya da TENANT_RLS=force kullanılmalı.",
+      hint: "Süper kullanıcı ve BYPASSRLS RLS'i her zaman atlar. Uygulama, tablo sahibi olmayan ayrı bir rolle bağlanmalı. Zorunlu kılmak için RLS_STRICT_START=1 (bu durumda açılış reddedilir).",
       doc,
     };
   }

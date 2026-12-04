@@ -65,6 +65,23 @@ bellek tüketimini sınırlar; gerçek DB boyutuna ve sunucu belleğine göre ko
 artırılabilir. Geçici açık döküm yalnızca izinleri `0700/0600` olan dizinde tutulur
 ve işlem sonunda kaldırılır (SSD/COW üzerinde adli güvenli silme garantisi verilmez).
 
+**RLS ile yedek (kritik):** `TENANT_RLS=force` kuruluysa dökümü alan rol RLS'i
+atlamıyorsa `pg_dump` **eksik döküm** üretir (yalnız kapsam içi satırlar). Bu yüzden
+`scripts/backup-run.mjs` dökümden önce rolü ölçer: RLS açık + rol süper kullanıcı ve
+`BYPASSRLS` değilse betik açık hatayla **durur**. Yedek için ayrı bir `backup` rolu
+tanımlayın:
+
+```sql
+CREATE ROLE arena_backup LOGIN PASSWORD '…' BYPASSRLS;
+GRANT USAGE ON SCHEMA public TO arena_backup;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO arena_backup;
+```
+
+`BYPASSRLS` yalnız yedek rolünde olmalı, **uygulama rolünde asla**. Bilinçli istisna
+(test/teşhis): `BACKUP_ALLOW_RLS_DUMP=1` — eksik döküm riskini kabul etmiş olursunuz.
+Geri yükleme sonrası `TENANT_RLS=force npm run db:rls` ve `db:rls:check` ile
+politikaların hâlâ yerinde olduğunu doğrulayın (döküm politikaları taşımaz).
+
 Saklama: en az 7 günlük, tercihen 30 günlük döngü ve **haftalık offsite** kopya
 (3-2-1 kuralı). S3 yedekleri için bucket'ı oluştururken **Versioning + Object Lock**
 etkinleştirin; ayrıca `S3_BACKUP_OBJECT_LOCK_DAYS` (1..36500) ve
