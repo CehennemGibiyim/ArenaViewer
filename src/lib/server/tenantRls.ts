@@ -88,6 +88,8 @@ export interface TenantRlsState {
   mode: TenantRlsMode;
   currentUser: string;
   superuser: boolean;
+  /** Rol düzeyinde `BYPASSRLS` yetkisi (politikayı her zaman atlar). */
+  bypassRls: boolean;
   tables: TenantRlsTableState[];
   /** Bağlantı rolü politikayı fiilen atlıyor mu (süper kullanıcı ya da sahip+FORCE yok). */
   bypassed: boolean;
@@ -97,8 +99,11 @@ export interface TenantRlsState {
 export async function tenantRlsState(env: NodeJS.ProcessEnv = process.env): Promise<TenantRlsState> {
   return withTenantScope({ mode: "tum" }, async () => {
     const who = await db.execute(sql.raw(
-      `SELECT current_user AS u, (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS s`));
-    const me = ((who as unknown as { rows?: { u: string; s: boolean }[] }).rows ?? [])[0] ?? { u: "?", s: false };
+      `SELECT current_user AS u,
+              (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS s,
+              (SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user) AS b`));
+    const me = ((who as unknown as { rows?: { u: string; s: boolean; b: boolean }[] }).rows ?? [])[0]
+      ?? { u: "?", s: false, b: false };
     const res = await db.execute(sql.raw(`
       SELECT c.relname AS table_name,
              c.relrowsecurity AS enabled,
@@ -118,7 +123,12 @@ export async function tenantRlsState(env: NodeJS.ProcessEnv = process.env): Prom
       policy: r.policy === true,
       owner: String(r.owner),
     }));
-    const bypassed = me.s || rows.some((t) => t.policy && t.enabled && t.owner === me.u && !t.forced);
-    return { mode: tenantRlsMode(env), currentUser: me.u, superuser: me.s === true, tables: rows, bypassed };
+    // Rol düzeyi `BYPASSRLS` de politikayı her zaman atlar — panelde görünmeli.
+    const bypassed = me.s || me.b === true
+      || rows.some((t) => t.policy && t.enabled && t.owner === me.u && !t.forced);
+    return {
+      mode: tenantRlsMode(env), currentUser: me.u, superuser: me.s === true,
+      bypassRls: me.b === true, tables: rows, bypassed,
+    };
   });
 }
