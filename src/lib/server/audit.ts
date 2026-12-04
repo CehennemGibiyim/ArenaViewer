@@ -19,20 +19,41 @@ let triggerReady = false;
 
 async function ensureTrigger() {
   if (triggerReady) return;
-  // Append-only trigger'ı **sahip rol** kurar (migration). Uygulama rolü DDL
-  // yapamıyorsa denemeyiz: `42501` isteği kilitleyip "şema yok" dedirtiyordu.
-  if (!(await canRunDdl())) {
-    triggerReady = true;
-    return;
-  }
-  await db.execute(
-    sql.raw(`CREATE OR REPLACE FUNCTION audit_logs_immutable() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'audit_logs yalnızca eklemeye açıktır'; END; $$ LANGUAGE plpgsql`)
-  );
-  await db.execute(sql.raw(`DROP TRIGGER IF EXISTS audit_logs_guard ON audit_logs`));
-  await db.execute(
-    sql.raw(`CREATE TRIGGER audit_logs_guard BEFORE UPDATE OR DELETE ON audit_logs FOR EACH ROW EXECUTE FUNCTION audit_logs_immutable()`)
-  );
+  // Bir kez denenir; başarısızlık istek yolunu kilitlemez (audit yazımı
+  // sürer, zincir kurcalamayı yine ortaya çıkarır).
   triggerReady = true;
+
+  // 1) ÖLÇ: trigger zaten kurulu mu? Kuruluysa hiç DDL denenmez.
+  //    (Ölçüldü: gereksiz `CREATE OR REPLACE` her istekte DDL deniyordu;
+  //    yerel/dev PostgreSQL'de `plpgsql` paylaşımlı kütüphanesi eksikse
+  //    istek `58P01` ile düşüyordu.)
+  try {
+    const probe = await db.execute(
+      sql`select 1 from pg_trigger where tgname = 'audit_logs_guard' and tgrelid = to_regclass('public.audit_logs') limit 1`
+    );
+    const rows = (probe as unknown as { rows?: unknown[] }).rows ?? [];
+    if (rows.length > 0) return;
+  } catch {
+    return; // ölçemiyorsak DDL denemeyiz
+  }
+
+  // 2) YETKİ: append-only trigger'ı **sahip rol** kurar (migration).
+  if (!(await canRunDdl())) return;
+
+  // 3) KUR: başarısızlık günlüğe yazılır, istek düşmez.
+  try {
+    await db.execute(
+      sql.raw(`CREATE OR REPLACE FUNCTION audit_logs_immutable() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'audit_logs yalnızca eklemeye açıktır'; END; $$ LANGUAGE plpgsql`)
+    );
+    await db.execute(sql.raw(`DROP TRIGGER IF EXISTS audit_logs_guard ON audit_logs`));
+    await db.execute(
+      sql.raw(`CREATE TRIGGER audit_logs_guard BEFORE UPDATE OR DELETE ON audit_logs FOR EACH ROW EXECUTE FUNCTION audit_logs_immutable()`)
+    );
+  } catch (e) {
+    log().warn("audit", "append-only trigger kurulamadı (audit yazımı sürüyor)", {
+      error: e instanceof Error ? e.message.slice(0, 200) : String(e),
+    });
+  }
 }
 
 function computeHash(prev: string, ts: Date, userId: number | null, username: string, action: string, entityType: string, entityId: string, details: string) {
