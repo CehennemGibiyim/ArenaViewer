@@ -10,6 +10,7 @@
  * (`npm run dimse:bridge`) gerçeği dcm4che `findscu`/`movescu` ile konuşur;
  * API sonucu `applyCMoveReport` ile sınıflandırır.
  */
+import { canRunDdl } from "./schemaDdl";
 import {
   applyCMoveReport,
   buildCFindQuery,
@@ -39,6 +40,12 @@ async function audit() {
 
 export async function ensureRetrievalTable(): Promise<void> {
   if (tableReady) return;
+  // DDL **sahip rolün** işidir (migration). Uygulama rolü şema kuramıyorsa
+  // denemeyiz: `42501` istek yolunu kilitliyordu (RLS yazma ölçümünde görüldü).
+  if (!(await canRunDdl())) {
+    tableReady = true;
+    return;
+  }
   const { sql } = await import("drizzle-orm");
   const d = await db();
   await d.execute(sql.raw(`CREATE TABLE IF NOT EXISTS pacs_retrieval_jobs (\n    id serial PRIMARY KEY,\n    batch_id text NOT NULL,\n    destination_aet text NOT NULL,\n    query_text text NOT NULL DEFAULT '',\n    level text NOT NULL DEFAULT 'STUDY',\n    study_uids text NOT NULL DEFAULT '[]',\n    total integer NOT NULL DEFAULT 0,\n    completed integer NOT NULL DEFAULT 0,\n    failed integer NOT NULL DEFAULT 0,\n    warning integer NOT NULL DEFAULT 0,\n    remaining integer NOT NULL DEFAULT 0,\n    status text NOT NULL DEFAULT 'queued',\n    status_code integer NOT NULL DEFAULT 0,\n    attempts integer NOT NULL DEFAULT 0,\n    last_error text NOT NULL DEFAULT '',\n    owner text NOT NULL DEFAULT '',\n    last_attempt_at timestamp,\n    created_at timestamp NOT NULL DEFAULT now()\n  )`));

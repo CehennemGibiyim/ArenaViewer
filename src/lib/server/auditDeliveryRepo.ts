@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { auditDelivery } from "@/db/schema";
 import { cefLine } from "@/lib/server/cef";
 import { afterAttempt, DELIVERY_BATCH, dueForDelivery, MAX_DELIVERY_ATTEMPTS, siemEvent, signatureHeader, type DeliveryStatus } from "@/lib/server/auditDelivery";
+import { canRunDdl } from "./schemaDdl";
 
 /**
  * Denetim → SIEM teslimat deposu (w-audit).
@@ -15,6 +16,12 @@ let tableReady = false;
 
 export async function ensureDeliveryTable() {
   if (tableReady) return;
+  // DDL **sahip rolün** işidir (migration). Uygulama rolü şema kuramıyorsa
+  // denemeyiz: `42501` istek yolunu kilitliyordu (RLS yazma ölçümünde görüldü).
+  if (!(await canRunDdl())) {
+    tableReady = true;
+    return;
+  }
   await db.execute(sql.raw(`CREATE TABLE IF NOT EXISTS audit_delivery (
     id serial PRIMARY KEY,
     audit_id integer,

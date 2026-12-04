@@ -10,6 +10,7 @@
  * gerçeği C-STORE'i konuşur; API sonucu `applyCstoreReport` ile sınıflandırır.
  */
 import { decryptText, encryptText } from "@/lib/server/crypto";
+import { canRunDdl } from "./schemaDdl";
 import {
   applyCstoreOutcome,
   cstoreProgressSummary,
@@ -40,6 +41,12 @@ async function audit() {
 
 export async function ensureCstoreTable(): Promise<void> {
   if (tableReady) return;
+  // DDL **sahip rolün** işidir (migration). Uygulama rolü şema kuramıyorsa
+  // denemeyiz: `42501` istek yolunu kilitliyordu (RLS yazma ölçümünde görüldü).
+  if (!(await canRunDdl())) {
+    tableReady = true;
+    return;
+  }
   const { sql } = await import("drizzle-orm");
   const d = await db();
   await d.execute(sql.raw(`CREATE TABLE IF NOT EXISTS cstore_queue (\n    id serial PRIMARY KEY,\n    batch_id text NOT NULL,\n    aet text NOT NULL DEFAULT '',\n    name text NOT NULL,\n    sop_class text NOT NULL DEFAULT '',\n    sop_uid text NOT NULL DEFAULT '',\n    study_uid text NOT NULL,\n    series_uid text NOT NULL DEFAULT '',\n    size integer NOT NULL DEFAULT 0,\n    sha256 text NOT NULL DEFAULT '',\n    payload_cipher text,\n    status text NOT NULL DEFAULT 'pending',\n    status_code integer NOT NULL DEFAULT 0,\n    attempts integer NOT NULL DEFAULT 0,\n    last_error text NOT NULL DEFAULT '',\n    owner text NOT NULL DEFAULT '',\n    last_attempt_at timestamp,\n    created_at timestamp NOT NULL DEFAULT now()\n  )`));

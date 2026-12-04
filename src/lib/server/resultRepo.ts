@@ -21,6 +21,7 @@ import {
   type ResultRecordInput,
 } from "@/lib/resultPull";
 import type { FollowupTask } from "@/lib/followupQueue";
+import { canRunDdl } from "./schemaDdl";
 
 let tableReady = false;
 let dbRef: typeof import("@/db")["db"] | null = null;
@@ -40,6 +41,12 @@ async function audit() {
 
 export async function ensureResultTable(): Promise<void> {
   if (tableReady) return;
+  // DDL **sahip rolün** işidir (migration). Uygulama rolü şema kuramıyorsa
+  // denemeyiz: `42501` istek yolunu kilitliyordu (RLS yazma ölçümünde görüldü).
+  if (!(await canRunDdl())) {
+    tableReady = true;
+    return;
+  }
   const { sql } = await import("drizzle-orm");
   const d = await db();
   await d.execute(sql.raw(`CREATE TABLE IF NOT EXISTS his_results (

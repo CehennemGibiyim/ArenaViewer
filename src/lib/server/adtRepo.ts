@@ -18,6 +18,7 @@ import { studies } from "@/db/schema";
 import { decryptText, encryptText } from "@/lib/server/crypto";
 import { audit } from "@/lib/server/audit";
 import { patientPatch, type AdtMerge, type AdtPatientUpdate } from "@/lib/hl7Adt";
+import { canRunDdl } from "./schemaDdl";
 
 export interface AdtApplyResult {
   updated: number;
@@ -105,6 +106,9 @@ export async function applyMerge(m: AdtMerge, actor = "hl7-adt"): Promise<AdtApp
   }
   // Eski kimlikler "emekli" olarak işaretlenir (yeni kayıt bağlanmasın).
   try {
+    // DDL sahip rolün işidir; yetki yoksa emekliye ayırma atlanır (birleştirme
+    // yine uygulanır — sessiz veri kaybı değil, aşağıda açıkça bildirilir).
+    if (!(await canRunDdl())) throw new Error("ddl-yetkisi-yok");
     await db.execute(sql.raw(`CREATE TABLE IF NOT EXISTS legacy_patient_ids (
       id serial PRIMARY KEY,
       old_id text NOT NULL,
@@ -131,6 +135,9 @@ export async function applyMerge(m: AdtMerge, actor = "hl7-adt"): Promise<AdtApp
 /** Emekli (birleştirilmiş) kimlikleri listeler — çalışma listesi süzgeci için. */
 export async function legacyIds(limit = 200): Promise<{ oldId: string; newId: string; event: string }[]> {
   try {
+    // DDL sahip rolün işidir; yetki yoksa emekliye ayırma atlanır (birleştirme
+    // yine uygulanır — sessiz veri kaybı değil, aşağıda açıkça bildirilir).
+    if (!(await canRunDdl())) throw new Error("ddl-yetkisi-yok");
     await db.execute(sql.raw(`CREATE TABLE IF NOT EXISTS legacy_patient_ids (
       id serial PRIMARY KEY,
       old_id text NOT NULL,
