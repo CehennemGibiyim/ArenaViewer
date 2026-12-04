@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, or } from "drizzle-orm";
 import { db } from "@/db";
 import { reports, studies, studyState } from "@/db/schema";
 import { audit } from "@/lib/server/audit";
@@ -76,7 +76,7 @@ export async function POST(req: NextRequest) {
   if (body.kind === "anon") return stowAnon(body, a.user);
   if (body.kind === "sr1500") return stowMeasurementSr(body, a.user);
   if (body.kind === "seg" || body.kind === "rtstruct") return stowDerived(body, a.user);
-  if (body.kind === "ko" || body.kind === "pr") return stowFromSeries(body, a.user);
+  if (body.kind === "ko" || body.kind === "pr") return stowFromSeries(body, a.user, scope);
   const id = Number(body.reportId);
   if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: "Geçersiz rapor kimliği" }, { status: 400 });
 
@@ -219,14 +219,22 @@ async function stowDerived(b: StowBody, user: Parameters<typeof audit>[0]) {
 }
 
 /** Seri durumundaki anahtar kesitler + pencere → KO/PR nesnesi → STOW. */
-async function stowFromSeries(b: StowBody, user: Parameters<typeof audit>[0]) {
+async function stowFromSeries(b: StowBody, user: Parameters<typeof audit>[0], scope: ReturnType<typeof scopeForUser>) {
+  // Seri durumu **kurum kapsamlıdır** (`(org, study_uid, series_key)`): aynı
+  // UID iki kurumdaysa yalnız etkin kurumun anahtar kesitleri/pencere ayarları
+  // gönderilir.
   const studyUid = (b.studyUid ?? "").trim();
   const seriesKey = (b.seriesKey ?? "").trim();
   if (!studyUid || !seriesKey) return NextResponse.json({ error: "Eksik veri (studyUid, seriesKey)" }, { status: 400 });
 
   const row = (await db.select({ s: studies }).from(studies).where(eq(studies.studyUid, studyUid)).limit(1))[0];
   if (!row) return NextResponse.json({ error: "Çalışma kayıtlı değil" }, { status: 404 });
-  const st = (await db.select().from(studyState).where(and(eq(studyState.studyUid, studyUid), eq(studyState.seriesKey, seriesKey))).limit(1))[0];
+  const stateOrg = scope.mode === "org"
+    ? (scope.includeUnassigned ? or(eq(studyState.org, scope.org), eq(studyState.org, "")) : eq(studyState.org, scope.org))
+    : undefined;
+  const st = (await db.select().from(studyState)
+    .where(and(eq(studyState.studyUid, studyUid), eq(studyState.seriesKey, seriesKey), stateOrg))
+    .limit(1))[0];
   if (!st) return NextResponse.json({ error: "Bu seri için kayıtlı anahtar kesit/görünüm yok" }, { status: 404 });
 
   const parse = <T,>(raw: string, fallback: T): T => { try { return raw ? (JSON.parse(raw) as T) : fallback; } catch { return fallback; } };

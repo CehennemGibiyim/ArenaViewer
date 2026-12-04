@@ -367,10 +367,15 @@ export const studyState = pgTable(
     seriesKey: text("series_key").notNull(),
     annotations: text("annotations").notNull().default("[]"),
     keyImages: text("key_images").notNull().default(""),
+    /**
+     * Kurum kodu. Aynı `study_uid` iki kurumda meşru olduğu için anahtar
+     * **kurum kapsamlıdır**: `(org, study_uid, series_key)`. Boş = eski/atanmamış.
+     */
+    org: text("org").notNull().default(""),
     updatedBy: integer("updated_by"),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("study_state_uq").on(t.studyUid, t.seriesKey)]
+  (t) => [uniqueIndex("study_state_org_uq").on(t.org, t.studyUid, t.seriesKey)]
 );
 
 /**

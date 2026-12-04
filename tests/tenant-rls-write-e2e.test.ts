@@ -80,8 +80,8 @@ async function main(): Promise<void> {
     await owner.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${ROLE}`);
     await owner.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${ROLE}`);
 
-    const { rlsDdl } = await import("../src/lib/tenantRlsSql");
-    for (const t of ["studies", "reports"] as const) {
+    const { rlsDdl, RLS_TABLES } = await import("../src/lib/tenantRlsSql");
+    for (const t of RLS_TABLES) {
       for (const stmt of rlsDdl(t, "zorla")) await owner.query(stmt);
     }
 
@@ -116,6 +116,7 @@ async function main(): Promise<void> {
     const { NextRequest } = await import("next/server");
     const studiesRoute = await import("../src/app/api/studies/route");
     const reportsRoute = await import("../src/app/api/reports/route");
+    const stateRoute = await import("../src/app/api/state/route");
     const { pool } = await import("../src/db");
     appPool = pool;
 
@@ -179,6 +180,32 @@ async function main(): Promise<void> {
     const aOrgAfter = (await owner.query("select org from studies where id = $1", [aStudyId])).rows[0].org;
     eq(aOrgAfter, orgA, "A'nın çalışmasının kurumu değişmedi (sessiz taşıma yok)");
 
+    // ── study_state: aynı UID + seri, iki kurumda **ayrı** ek açıklama ──────
+    const seriesKey = "1.2.3.4.5";
+    const putState = async (cookie: string, ann: string) => {
+      const res = await stateRoute.PUT(new NextRequest("http://localhost/api/state", {
+        method: "PUT",
+        headers: { cookie: `${SESSION_COOKIE}=${cookie}`, "content-type": "application/json" },
+        body: JSON.stringify({ studyUid: uidA, seriesKey, annotations: [{ note: ann }], keyImages: [] }),
+      }));
+      return res.status;
+    };
+    const getState = async (cookie: string) => {
+      const res = await stateRoute.GET(new NextRequest(`http://localhost/api/state?studyUid=${encodeURIComponent(uidA)}&seriesKey=${encodeURIComponent(seriesKey)}`, {
+        headers: { cookie: `${SESSION_COOKIE}=${cookie}` },
+      }));
+      return { status: res.status, body: (await res.json().catch(() => null)) as { annotations?: { note?: string }[] } | null };
+    };
+    eq(await putState(cookieA, "A-notu"), 200, "A hekimi seri durumunu yazdı (200)");
+    eq(await putState(cookieB, "B-notu"), 200, "B hekimi aynı UID+seri için kendi durumunu yazdı (200)");
+    const stateRows = (await owner.query(
+      "select org, annotations from study_state where study_uid = $1 and series_key = $2 order by org", [uidA, seriesKey])).rows as { org: string; annotations: string }[];
+    eq(stateRows.map((r) => r.org), [orgA, orgB].sort(), "study_state satırı iki kurumda AYRI");
+    const gotA = await getState(cookieA);
+    const gotB = await getState(cookieB);
+    eq(gotA.body?.annotations?.[0]?.note, "A-notu", "A kendi ek açıklamasını okur");
+    eq(gotB.body?.annotations?.[0]?.note, "B-notu", "B kendi ek açıklamasını okur (A'nınkini değil)");
+
     // Doğrudan SQL: kapsamı A iken B adına yazma reddedilir
     await pool.query("select set_config('app.mode','org',false), set_config('app.org',$1,false), set_config('app.include_unassigned','',false)", [orgA]);
     let denied = false;
@@ -202,7 +229,7 @@ async function main(): Promise<void> {
     try {
       await cleanup.connect();
       await appPool?.end().catch(() => undefined);
-      for (const t of ["studies", "reports"]) {
+      for (const t of ["studies", "reports", "study_state"]) {
         await cleanup.query(`ALTER TABLE ${t} NO FORCE ROW LEVEL SECURITY`);
         await cleanup.query(`DROP POLICY IF EXISTS arena_tenant_scope ON ${t}`);
         await cleanup.query(`ALTER TABLE ${t} DISABLE ROW LEVEL SECURITY`);

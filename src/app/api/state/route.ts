@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, or } from "drizzle-orm";
 import { db } from "@/db";
 import { studyState } from "@/db/schema";
 import { authorize } from "@/lib/server/auth";
 import { decryptText, encryptText } from "@/lib/server/crypto";
 import { canAccessStudyUid, scopeForUser } from "@/lib/server/tenantRepo";
 import { enterTenantScope } from "@/lib/server/tenantContext";
-import { tenantDeniedMessage } from "@/lib/tenant";
+import { ingestOrg, tenantConfig, tenantDeniedMessage } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
@@ -17,14 +17,24 @@ export async function GET(req: NextRequest) {
   const studyUid = sp.get("studyUid") ?? "";
   const seriesKey = sp.get("seriesKey") ?? "";
   // Kurum izolasyonu: ek açıklama/anahtar görüntü başka kuruma okutulmaz.
+  let scope: ReturnType<typeof scopeForUser> | null = null;
   if (studyUid) {
-    const scope = scopeForUser(a.user);
+    scope = scopeForUser(a.user);
     enterTenantScope(scope); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
     if (!(await canAccessStudyUid(studyUid, scope))) {
       return NextResponse.json({ error: tenantDeniedMessage(scope) }, { status: 404 });
     }
   }
-  const r = (await db.select().from(studyState).where(and(eq(studyState.studyUid, studyUid), eq(studyState.seriesKey, seriesKey))).limit(1))[0];
+  // Satır **kurum kapsamlıdır** (`(org, study_uid, series_key)`): aynı UID iki
+  // kurumda iki ayrı ek açıklama kümesi taşır. RLS kapalıyken de süzülür.
+  const orgCond = scope && scope.mode === "org"
+    ? scope.includeUnassigned
+      ? or(eq(studyState.org, scope.org), eq(studyState.org, ""))
+      : eq(studyState.org, scope.org)
+    : undefined;
+  const r = (await db.select().from(studyState)
+    .where(and(eq(studyState.studyUid, studyUid), eq(studyState.seriesKey, seriesKey), orgCond))
+    .limit(1))[0];
   const parse = (s: string) => { try { return s ? JSON.parse(s) : []; } catch { return []; } };
   return NextResponse.json({ annotations: parse(r?.annotations ?? ""), keyImages: parse(decryptText(r?.keyImages ?? "")) });
 }
@@ -38,14 +48,15 @@ export async function PUT(req: NextRequest) {
   const ki = JSON.stringify(b.keyImages);
   if (ann.length > 1_000_000 || ki.length > 4_000_000) return NextResponse.json({ error: "Veri çok büyük" }, { status: 413 });
   // Kurum izolasyonu: başka kurumun çalışmasına ek açıklama yazılamaz.
-  {
-    const scope = scopeForUser(a.user);
-    enterTenantScope(scope); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
-    if (!(await canAccessStudyUid(b.studyUid, scope))) {
-      return NextResponse.json({ error: tenantDeniedMessage(scope) }, { status: 404 });
-    }
+  const scope = scopeForUser(a.user);
+  enterTenantScope(scope); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
+  if (!(await canAccessStudyUid(b.studyUid, scope))) {
+    return NextResponse.json({ error: tenantDeniedMessage(scope) }, { status: 404 });
   }
-  const values = { studyUid: b.studyUid, seriesKey: b.seriesKey, annotations: ann, keyImages: encryptText(ki), updatedBy: a.user.id, updatedAt: new Date() };
-  await db.insert(studyState).values(values).onConflictDoUpdate({ target: [studyState.studyUid, studyState.seriesKey], set: values });
+  // Satır kurumu **baştan** yazılır (RLS `WITH CHECK`): eski `org=''` satır
+  // sahiplenilmez, kendi kurumunun satırı açılır/güncellenir.
+  const org = ingestOrg({ userOrg: a.user.org, envOrg: process.env.INGEST_ORG, cfg: tenantConfig() });
+  const values = { studyUid: b.studyUid, seriesKey: b.seriesKey, annotations: ann, keyImages: encryptText(ki), org, updatedBy: a.user.id, updatedAt: new Date() };
+  await db.insert(studyState).values(values).onConflictDoUpdate({ target: [studyState.org, studyState.studyUid, studyState.seriesKey], set: values });
   return NextResponse.json({ ok: true });
 }

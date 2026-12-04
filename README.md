@@ -824,11 +824,14 @@ test zinciriyle yapılır. Bugünkü durum (2026-12):
   (üretim imajına girmez). Kritik `cross-spawn` açığı `npm audit fix` ile kapatıldı.
 - **Kullanılmayan bağımlılık** (`dotenv`) kaldırıldı; `.env` dosyalarını Next kendisi okur.
 
-**Kurum bazlı UID benzersizliği.** `studies` artık `(org, study_uid)` ile
-benzersizdir: aynı StudyInstanceUID iki kurumda meşru olarak bulunabilir
-(ortak PACS, ikinci görüş). Var olan kurulumda bir kez
+**Kurum bazlı anahtarlar.** `studies` `(org, study_uid)`, `study_state`
+(ek açıklama/anahtar kesit) `(org, study_uid, series_key)` ile benzersizdir: aynı
+StudyInstanceUID iki kurumda meşru olarak bulunabilir (ortak PACS, ikinci görüş)
+ve her kurum kendi ölçüm/anahtar kesit kümesini taşır. `study_state` da RLS
+politikasına dahildir. Var olan kurulumda bir kez
 `npm run db:migrate:org-uid` (sahip rol, idempotent; çakışma varsa hiçbir şey
-değiştirmez ve çakışanları listeler). Ayrıntı: `docs/KURUM_IZOLASYONU.md` §4.
+değiştirmez ve çakışanları listeler; eski `study_state` satırlarını yalnız tek
+anlamlı eşleşmede doldurur). Ayrıntı: `docs/KURUM_IZOLASYONU.md` §4–5.
 
 ### Yerel geliştirme veritabanı bir tuzak taşır — artık kendini onarıyor
 
