@@ -27,7 +27,10 @@ async function pureSection(): Promise<void> {
   const full = { column: true, foreignKey: true, trigger: true, uniqueStudyIdx: true, mismatched: 0 };
   const c1 = tenantIntegrityCheck(full);
   eq({ level: c1.level, value: c1.value }, { level: "ok", value: "kurulu (org + bileşik FK + trigger)" }, "sağlık: tam kurulum 'ok' ve dürüst sınır metni");
-  ok(c1.hint.includes("RLS yok"), "sağlık: satır düzeyi RLS'in olmadığı yazılı (abartı yok)");
+  // Şema satırı RLS iddiasında bulunmaz: satır düzeyi güvenlik ayrı satırda
+  // raporlanır (etkinse FORCE + rol adı yazılır). Abartı yok.
+  ok(!c1.hint.includes("RLS yok") && c1.hint.includes("Satır düzeyi güvenlik"),
+    "sağlık: satır düzeyi RLS ayrı satıra bırakılır (abartı yok)");
 
   const c2 = tenantIntegrityCheck({ ...full, foreignKey: false, trigger: false });
   eq(c2.level, "kritik", "sağlık: eksik kısıt kritik");

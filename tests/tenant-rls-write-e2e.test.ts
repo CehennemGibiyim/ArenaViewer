@@ -206,6 +206,18 @@ async function main(): Promise<void> {
     eq(gotA.body?.annotations?.[0]?.note, "A-notu", "A kendi ek açıklamasını okur");
     eq(gotB.body?.annotations?.[0]?.note, "B-notu", "B kendi ek açıklamasını okur (A'nınkini değil)");
 
+    // ── Onay (imza) da FORCE altında yazılabilir: hash + imza meta dolu ────
+    const approved = await post(reportsRoute.POST, "/api/reports", cookieA, { ...reportBody, action: "approve" });
+    eq(approved.status, 200, "A hekimi raporu onayladı (200)");
+    ok(typeof approved.body?.contentHash === "string" && (approved.body!.contentHash as string).length === 64,
+      "onayda içerik hash'i üretildi (SHA-256)");
+    eq(approved.body?.approvedBy, "Yazma Testi", "onaylayan oturumdan geldi");
+    const sig = (await owner.query(
+      "select status, content_hash, signature_meta, org from reports where id = $1", [approved.body?.reportId])).rows[0];
+    ok(sig && sig.status === "onaylandi" && sig.content_hash && sig.signature_meta.includes("algo"),
+      "onaylı rapor + imza meta veritabanında");
+    eq(sig && sig.org, orgA, "onaylı raporun kurumu A");
+
     // Doğrudan SQL: kapsamı A iken B adına yazma reddedilir
     await pool.query("select set_config('app.mode','org',false), set_config('app.org',$1,false), set_config('app.include_unassigned','',false)", [orgA]);
     let denied = false;
