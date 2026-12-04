@@ -200,7 +200,7 @@ export function tenantIntegrityCheck(t: TenantIntegritySnapshot | null): EnvChec
   return {
     id: "tenant-integrity", label: "Kurum bütünlüğü (şema)", level: "ok",
     value: "kurulu (org + bileşik FK + trigger)",
-    hint: "Rapor kurumu çalışmadan türetilir, başka kurumun çalışmasına bağlanamaz. Satır düzeyi RLS yok: okuma filtreleri uygulama katmanında.",
+    hint: "Rapor kurumu çalışmadan türetilir, başka kurumun çalışmasına bağlanamaz. Şema bütünlüğü uygulama katmanında; satır düzeyi güvenlik ayrı satırda raporlanır ('Satır düzeyi güvenlik (RLS)') — etkinse veritabanı da zorlar.",
     doc,
   };
 }

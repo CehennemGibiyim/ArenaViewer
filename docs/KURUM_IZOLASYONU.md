@@ -32,13 +32,18 @@ sıra: **push/deploy → uygulamayı başlat → kontrol et**. Durum Yönetim �
 sağlığı «Kurum bütünlüğü (şema)» satırında görünür; eksik ya da tutarsız satır
 varsa **kritik** olarak işaretlenir, "okunamadı" ise uydurma değer yazılmaz.
 
-## 3) Satır düzeyi güvenlik (RLS) — **yok**, ama altyapı hazır
+## 3) Satır düzeyi güvenlik (RLS) — kuruldu, canlı dumanda kanıtlandı
 
-Postgres RLS bilinçli olarak henüz **açılmadı**. Sebep: RLS, her sorgunun
-kapsamı bildiği bir bağlantıda çalışmasını gerektirir; tüm depolama katmanı
-(onlarca modül, arka plan işleri) kapsam içine alınmadan açılırsa uygulama
-**sessizce boş veri** döndürmeye başlar. Yarısı açılmış RLS, RLS'sizlikten daha
-tehlikelidir.
+> **Durum (2026-12):** politika `studies`, `reports`, `study_state` üzerinde
+> `FORCE` kuruldu ve **sahip olmayan rolle çalışan gerçek sunucuda** uçtan uca
+> denendi (§6). Üretimde açmak için kalan tek koşul: `DATABASE_URL` rolünün
+> tablo sahibi/süper kullanıcı **olmaması** (aşağıdaki tarif).
+
+Postgres RLS, her sorgunun kapsamı bildiği bir bağlantıda çalışmayı gerektirir;
+tüm depolama katmanı (onlarca modül, arka plan işleri) kapsam içine alınmadan
+açılırsa uygulama **sessizce boş veri** döndürmeye başlar. Yarısı açılmış RLS,
+RLS'sizlikten daha tehlikelidir. Bu yüzden sıra korundu: önce kapsam, sonra
+politika, en son `FORCE`.
 
 **Yapıldı (1. adım) — `src/lib/server/tenantContext.ts`:**
 - Kapsam `AsyncLocalStorage` ile taşınır (`withTenantScope`).
@@ -282,6 +287,47 @@ kaldığını söyler — sessizce yanlış kuruma bağlanmaz. `db:rls` bu göç
 **Kanıt.** `tests/tenant-rls-write-e2e.test.ts` (gerçek rota, gerçek oturum,
 sahip olmayan rol, `FORCE`): A ve B aynı UID + seri için ayrı `study_state`
 satırı yazar (200/200), her biri **kendi** ek açıklamasını okur.
+
+## 6) Üretim tarifi ve canlı duman (FORCE + sahip olmayan rol)
+
+Ölçülen tarif — uygulama rolü **tablo sahibi değil**, politikalar `FORCE`:
+
+```sql
+-- sahip rolle bir kez (ör. postgres)
+CREATE ROLE arena_app LOGIN PASSWORD '…';
+GRANT USAGE ON SCHEMA public TO arena_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO arena_app;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO arena_app;
+```
+
+```bash
+DATABASE_URL=postgresql://postgres:…  npm run db:migrate:org-uid   # şema (org anahtarları)
+DATABASE_URL=postgresql://postgres:…  TENANT_RLS=force npm run db:rls
+DATABASE_URL=postgresql://arena_app:… TENANT_RLS=force npm run db:rls:check   # 0 = etkin
+# uygulama:
+DATABASE_URL=postgresql://arena_app:… TENANT_RLS=force TENANT_ISOLATION=org TENANT_FALLBACK=hicbiri npm start
+```
+
+**Canlı duman (2026-12, gerçek sunucu, iki kurum):**
+
+| Adım | Sonuç |
+|---|---|
+| `db:rls:check` (arena_app) | üç tabloda `politika=var force=evet` → **RLS etkin** |
+| sağlık paneli | `tenant-rls: ok — etkin (FORCE, rol: arena_app)` |
+| hekim (org A) çalışma oluştur | `POST /api/studies` → 200, `{id, created:true}` |
+| çalışma listesi | `GET /api/studies` → 200, satır görünür |
+| seri durumu yaz/oku | `PUT`/`GET /api/state` → 200, ek açıklama + anahtar kesit döndü |
+| rapor taslağı | `POST /api/reports` → 200, `status: taslak` |
+| **onay (imza)** | `POST /api/reports` (`action: approve`) → 200, SHA-256 `contentHash` + imza meta |
+| kapsamsız bağlantı (arena_app) | `studies`/`reports`/`study_state` → **0 satır** |
+| kapsam A | `studies` 1, `study_state` 1 |
+| kapsam A iken başka kurum adına `INSERT` | **42501** |
+| kapsam B | `studies` **0** (A'nın satırı görünmez) |
+
+> **Dikkat (operasyon):** `tests/tenant-rls*.test.ts` sonunda politikaları
+> **kaldırır** (`NO FORCE`, politika düşürme). Testleri kurum veritabanına karşı
+> çalıştırdıysanız `TENANT_RLS=force npm run db:rls` ile politikayı yeniden
+> kurun; `db:rls:check` çıkış kodu bunu yakalar.
 
 ## Bilinen diğer sınırlar
 
