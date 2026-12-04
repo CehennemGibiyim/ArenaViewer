@@ -16,7 +16,7 @@ import { studies } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { audit } from "@/lib/server/audit";
 import { upsertStudy } from "@/lib/server/studyRepo";
-import { adoptStudyOrg, studyOrgLookupByUid } from "@/lib/server/tenantRepo";
+import { studyOrgLookupByUid } from "@/lib/server/tenantRepo";
 import { ingestOrg, tenantConfig } from "@/lib/tenant";
 import { storeDicomInstance } from "@/lib/server/storeInstance";
 import { parseAllMultipart } from "@/lib/server/pacs";
@@ -70,13 +70,13 @@ export async function POST(req: NextRequest) {
     }
     try {
       // Kurum: makine→makine alımda `INGEST_ORG` (boş kalırsa satır "atanmamış"
-      // olur ve TENANT_FALLBACK'e uyar). Başka kurumun kaydına **yazmadan önce**
-      // çakışma denetlenir: aksi hâlde alım, diğer kurumun meta verisini ezerdi.
+      // olur ve TENANT_FALLBACK'e uyar). Benzersizlik `(org, study_uid)` olduğu
+      // için satır **doğrudan** kurumla yazılır; başka kurumun kaydı ezilmez
+      // (`upsertStudy` kendi kurumunda arar). Kurum okunamazsa yazmayız.
       const org = ingestOrg({ envOrg: process.env.INGEST_ORG, cfg: tenantConfig() });
       if (org) {
         const look = await studyOrgLookupByUid(v.info.studyUid);
         if (look.status === "hata") throw new Error("Kurum bilgisi okunamadı (geçici hata)");
-        if (look.status === "ok" && look.org && look.org !== org) throw new Error("StudyInstanceUID başka kuruma kayıtlı");
       }
       const { id: studyId } = await upsertStudy(
         {
@@ -92,9 +92,9 @@ export async function POST(req: NextRequest) {
           seriesDescription: v.info.seriesDescription || "DICOMweb alımı",
           accession: v.info.accession,
         },
-        "dicomweb"
+        "dicomweb",
+        org
       );
-      if (org) await adoptStudyOrg(studyId, org);
       const out = await storeDicomInstance(studyId, `${v.info.sopUid}.dcm`, part);
       storedBytes += out.bytes;
       results.push({ sopUid: v.info.sopUid, ok: true });

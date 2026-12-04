@@ -70,21 +70,19 @@ export async function POST(req: NextRequest) {
 
   // Rapor yazan kullanıcının kurumu: satır baştan o kurumla doğar (RLS WITH CHECK).
   const reportOrg = ingestOrg({ userOrg: user.org, envOrg: process.env.INGEST_ORG, cfg: tenantConfig() });
-  // Başka kurumun çalışmasına yazma: `studies.study_uid` **global** benzersiz
-  // olduğu için bu durum aksi hâlde 500 (unique ihlali) olarak patlıyordu.
-  // Karar, çalışma ucundaki ile aynı: okunamazsa fail-closed, başka kurumsa 409.
+  // Kurum bilgisi okunamıyorsa **körlemesine yazmayız** (fail-closed).
+  // Not: aynı `study_uid` başka kurumda bulunabilir (benzersizlik `(org, uid)`);
+  // bu yüzden "başka kurumda var" artık ret nedeni değil — `upsertStudy` zaten
+  // **kendi kurumumda** arar/yazar, başka kurumun satırına dokunmaz.
   if (reportOrg) {
     const look = await studyOrgLookupByUid(body.study.studyUid);
     if (look.status === "hata") return err("Kurum bilgisi okunamadı (geçici hata)", 503);
-    if (!canAccessStudyLookup(scopeForUser(user), look)) {
-      return err("Bu StudyInstanceUID başka kuruma kayıtlı", 409);
-    }
   }
   let studyId: number;
   try {
     ({ id: studyId } = await upsertStudy(body.study, "yerel", reportOrg));
   } catch (e) {
-    if (e instanceof StudyUidTakenError) return err("Bu StudyInstanceUID başka kuruma kayıtlı", 409);
+    if (e instanceof StudyUidTakenError) return err("Bu StudyInstanceUID bu kurumda zaten kayıtlı", 409);
     throw e;
   }
 

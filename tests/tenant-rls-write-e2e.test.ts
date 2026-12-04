@@ -162,16 +162,22 @@ async function main(): Promise<void> {
     eq(rep && rep.org, orgA, "raporun kurumu çalışmadan türedi (A)");
     eq(rep && rep.status, "taslak", "rapor taslak olarak kaydedildi");
 
-    // B hekimi A'nın çalışmasına rapor yazamaz
+    // Aynı UID başka kurumda MEŞRU: B hekimi kendi kurumunda kendi çalışmasını açar.
+    // (Eskiden global benzersizlik yüzünden 409 dönüyordu; bkz. `(org, study_uid)`.)
     const cross = await post(reportsRoute.POST, "/api/reports", cookieB, {
       ...reportBody,
       study: { ...studyBody },
     });
-    ok(cross.status !== 200 && cross.status !== 201, `B hekimi A'nın çalışmasına yazamadı (${cross.status})`);
+    ok(cross.status === 200 || cross.status === 201, `B hekimi aynı UID'yi kendi kurumunda açtı (${cross.status})`);
+    const sameUid = (await owner.query(
+      "select id, org from studies where study_uid = $1 order by org", [uidA])).rows as { id: number; org: string }[];
+    eq(sameUid.map((r) => r.org).sort(), [orgA, orgB].sort(), "aynı UID iki kurumda iki ayrı satır");
+    const aStudyId = sameUid.find((r) => r.org === orgA)!.id;
     const crossRows = (await owner.query(
-      "select count(*)::int as n from reports r join studies s on s.id = r.study_id where s.study_uid = $1 and r.org = $2",
-      [uidA, orgB])).rows[0].n;
-    eq(crossRows, 0, "A'nın çalışması altında B kurumuna ait rapor satırı YOK");
+      "select count(*)::int as n from reports r where r.study_id = $1 and r.org = $2", [aStudyId, orgB])).rows[0].n;
+    eq(crossRows, 0, "A'nın çalışma satırı altında B kurumuna ait rapor satırı YOK (B kendi satırına yazdı)");
+    const aOrgAfter = (await owner.query("select org from studies where id = $1", [aStudyId])).rows[0].org;
+    eq(aOrgAfter, orgA, "A'nın çalışmasının kurumu değişmedi (sessiz taşıma yok)");
 
     // Doğrudan SQL: kapsamı A iken B adına yazma reddedilir
     await pool.query("select set_config('app.mode','org',false), set_config('app.org',$1,false), set_config('app.include_unassigned','',false)", [orgA]);
