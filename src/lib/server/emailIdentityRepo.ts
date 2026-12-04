@@ -14,11 +14,18 @@ import { db } from "@/db";
 import { passwordResetTokens, users } from "@/db/schema";
 import { encryptText, decryptText } from "@/lib/server/crypto";
 import { emailHash, emailHashStrength, isValidEmail, normalizeEmail } from "@/lib/emailIdentity";
+import { canRunDdl } from "./schemaDdl";
 
 let columnsReady = false;
 
 async function ensureEmailColumns(): Promise<void> {
   if (columnsReady) return;
+  // DDL **sahip rolün** işidir (migration). Uygulama rolü şema kuramıyorsa
+  // denemeyiz: `42501` istek yolunu kilitliyordu (RLS yazma ölçümünde görüldü).
+  if (!(await canRunDdl())) {
+    columnsReady = true;
+    return;
+  }
   const { sql } = await import("drizzle-orm");
   await db.execute(sql.raw(`ALTER TABLE users ADD COLUMN IF NOT EXISTS email_cipher text`));
   await db.execute(sql.raw(`ALTER TABLE users ADD COLUMN IF NOT EXISTS email_hash text`));

@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { markDbDown } from "./dbGuard";
 import { normalizeDn } from "./ldapAuth";
+import { canRunDdl } from "./schemaDdl";
 
 /**
  * `users.ldap_dn` sütununu talep üzerine hazırlar (şema göçü).
@@ -21,6 +22,13 @@ let failing = false;
 export async function ensureLdapColumn(): Promise<boolean> {
   if (ready) return true;
   if (failing) return false;
+  // DDL **sahip rolün** işidir (migration). Uygulama rolü şema kuramıyorsa
+  // denemeyiz: `42501` istek yolunu kilitliyordu (RLS yazma ölçümünde görüldü).
+  if (!(await canRunDdl())) {
+    // Şema migration ile gelir; "kolon var" varsayılır, akış kilitlenmez.
+    ready = true;
+    return true;
+  }
   try {
     await db.execute(sql.raw(`ALTER TABLE users ADD COLUMN IF NOT EXISTS ldap_dn text NOT NULL DEFAULT ''`));
     await db.execute(sql.raw(`CREATE INDEX IF NOT EXISTS users_ldap_dn_idx ON users (ldap_dn)`));

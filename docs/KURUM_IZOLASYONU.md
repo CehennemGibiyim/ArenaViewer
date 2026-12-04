@@ -157,13 +157,29 @@ Bu test üç gerçek hata ortaya çıkardı (hepsi düzeltildi):
    başka kurumun satırını gizlediği için çakışma okumayla saptanamaz; tek sinyal
    unique ihlalidir → `StudyUidTakenError` → rota **409** döner (ham 500 değil).
 
-**Bilinen borç (görünür):** `tests/schema-ddl-guard.test.ts`, istek yolunda DDL
-çalıştıran her modülün ya ölçüm/guard içermesini ya da açık `BILINEN_BORC`
-listesinde olmasını zorunlu kılar. Bugün listede 11 modül var (ADT, DIMSE,
-cstore, toplu alım, stow kuyruğu, sonuç, LDAP/SSO/parola e-postası şemaları,
-denetim teslimi) — **`TENANT_RLS=force` üretimde açılmadan önce bunlar da
-kapsama alınmalı.** Liste test tarafından korunur: yeni bir modül sessizce
-eklenemez.
+**İstek yolundaki DDL borcu KAPANDI (11 modül):** `auditDeliveryRepo`,
+`batchImportRepo`, `cstoreRepo`, `dimseRepo`, `resultRepo`, `stowQueueRepo`,
+`ssoSchema`, `erasureSchema`, `emailIdentityRepo`, `ldapSchema`, `adtRepo` ve
+ayrıca `privacyRepo` — hepsi artık DDL'den **önce** `canRunDdl()` soruyor
+(`src/lib/server/schemaDdl.ts`). Uygulama rolu tablo sahibi değilse DDL
+denenmez, şema kurulu varsayılır; istek yolu kilitlenmez.
+
+İki test bunu iki yandan korur:
+- `tests/schema-ddl-guard.test.ts` — statik disiplin: istek yolunda DDL
+  çalıştıran her modül guard içermek zorunda. `BILINEN_BORC` listesi **boş**;
+  yeni bir modül sessizce eklenemez (test kırmızı olur).
+- `tests/schema-ddl-nonowner.test.ts` — davranış: gerçek bir **sahip olmayan**
+  rolle tüm `ensure*` fonksiyonları çağrılır; hiçbiri istisna atmaz,
+  `canRunDdl()` `false` der, `audit()` yazabilir, `ensureLdapColumn()` `true`
+  döner.
+
+**Dürüst sonuç (yeni sınır):** DDL atlandığında tablonun **migration ile
+kurulu** olması gerekir. `drizzle-kit push` bu tabloların çoğunu kapsar
+(`audit_delivery`, `stow_queue`, `cstore_queue`, `pacs_retrieval_jobs`,
+`batch_import_queue`, `his_results`, `erasure_requests`, `user_memberships`);
+`legacy_patient_ids` ise yalnız ADT birleştirmede isteğe bağlı açılır — sahip
+olmayan rolde açılamaz, bu durumda birleştirme **yine uygulanır** ve yanıt
+"legacy_patient_ids yazılamadı" diye açıkça söyler (sessiz kayıp yok).
 
 **Bu ölçümde bulunan gerçek hata:** `ensureMembershipSchema()` her çağrıda
 `CREATE TABLE IF NOT EXISTS` / `ALTER TABLE ... IF NOT EXISTS` deniyordu; tablo

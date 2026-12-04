@@ -11,6 +11,7 @@
  * (testler DB olmadan saf karar katmanını sınar).
  */
 import { decryptText, encryptText } from "@/lib/server/crypto";
+import { canRunDdl } from "./schemaDdl";
 import {
   applyBatchItemOutcome,
   batchProgressSummary,
@@ -39,6 +40,12 @@ async function audit() {
 
 export async function ensureBatchQueueTable(): Promise<void> {
   if (tableReady) return;
+  // DDL **sahip rolün** işidir (migration). Uygulama rolü şema kuramıyorsa
+  // denemeyiz: `42501` istek yolunu kilitliyordu (RLS yazma ölçümünde görüldü).
+  if (!(await canRunDdl())) {
+    tableReady = true;
+    return;
+  }
   const { asc, eq, sql } = await import("drizzle-orm");
   const d = await db();
   void asc; void eq;

@@ -21,11 +21,18 @@ import { validateDerivedDicomBytes, type DerivedKind } from "@/lib/derivedStow";
 import { dueForStowRetry, isRetryableStowError, publicRow, STOW_BATCH } from "@/lib/server/stowQueue";
 import type { UserInfo } from "@/lib/types";
 import type { PacsConfig } from "@/lib/pacsPresets";
+import { canRunDdl } from "./schemaDdl";
 
 let tableReady = false;
 
 export async function ensureStowQueueTable(): Promise<void> {
   if (tableReady) return;
+  // DDL **sahip rolün** işidir (migration). Uygulama rolü şema kuramıyorsa
+  // denemeyiz: `42501` istek yolunu kilitliyordu (RLS yazma ölçümünde görüldü).
+  if (!(await canRunDdl())) {
+    tableReady = true;
+    return;
+  }
   await db.execute(sql.raw(`CREATE TABLE IF NOT EXISTS stow_queue (
     id serial PRIMARY KEY,
     kind text NOT NULL,
