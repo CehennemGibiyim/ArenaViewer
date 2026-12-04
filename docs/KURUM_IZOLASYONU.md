@@ -225,11 +225,47 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO arena_app;
    `postgres` süper kullanıcısıyla bu **yapılamaz** (RLS'i atlar) — panel bunu
    uyarı olarak yazar, gizlemez.
 
+## 4) Kurum bazlı UID benzersizliği — `(org, study_uid)`
+
+Aynı **StudyInstanceUID** iki kurumda **meşru olarak** bulunabilir: ortak PACS,
+ikinci görüş için aynı incelemenin iki kurumda ayrı okunması, HBYS köprüleri.
+Eskiden `studies.study_uid` **global** benzersizdi; ikinci kurumun kaydı
+`23505` ile düşüyor, rota bunu `409`a çeviriyordu (RLS açıkken çakışan satır
+görünmediği için okumayla da saptanamıyordu).
+
+Bugünkü kural:
+
+| Katman | Davranış |
+|---|---|
+| Şema | `UNIQUE (org, study_uid)` — `studies_org_uid_uq`; global `%study_uid%` benzersizliği **yok** |
+| `upsertStudy(m, source, org)` | Önce **kendi kurumunda** arar; varsa günceller, yoksa kurumu **baştan** yazar. Eski (`org=''`) satır aynı UID'i taşıyorsa **yerinde** sahiplenilir. Dolu kurum sessizce değişmez |
+| Çakışma | Yalnız **aynı kurumda** ikinci satır → `23505` → `StudyUidTakenError` → rota `409` ("bu kurumda zaten kayıtlı") |
+| Erişim kararı | `studyOrgLookupByUid` artık **tüm** kurumları getirir (`orgs`); `canAccessStudyLookup` "kapsamımdaki **herhangi biri**" ise izin verir |
+| Alım uçları (DICOMweb, HBYS) | Satır **doğrudan** `INGEST_ORG` ile yazılır; başka kurumun meta verisi ezilmez. Kurum okunamazsa **yazılmaz** (fail-closed, `503`) |
+| Rapor ucu | Başka kurumda aynı UID olması artık ret nedeni değil; rapor **kendi kurumunun** çalışma satırına bağlanır |
+
+**Geçiş (var olan kurulum).** Sahip rolle bir kez:
+
+```bash
+npm run db:migrate:org-uid     # idempotent; (org, study_uid) çakışması varsa HİÇBİR ŞEY değiştirmez, çakışanları listeler
+```
+
+Betik global benzersizliği kaldırır ve `studies_org_uid_uq` indeksini kurar.
+Mevcut veride kurum içi yinelenen UID varsa durur ve satırları yazar (sessizce
+veri silmez). Yeni kurulumda şema zaten `drizzle-kit push` ile bu hâlde gelir.
+
+**Kanıt.** `tests/tenant-org-uid.test.ts` (14 kontrol: iki kurumda aynı UID,
+aynı kurumda red, `orgs` ile erişim kararı, eski satırın yerinde sahiplenilmesi)
+ve `tests/tenant-rls-write-e2e.test.ts` (gerçek rota + sahip olmayan rol:
+A ve B aynı UID ile **ayrı** satır açar, A'nın satırına B raporu yazılmaz).
+
 ## Bilinen diğer sınırlar
 
-- `studies.studyUid` **global** benzersizdir: aynı StudyInstanceUID iki kurumda
-  ayrı satır olamaz (`409`). Kurum bazlı benzersizlik, tüm `studyUid` aramalarının
-  kurumla sınırlanmasını gerektirir (ayrı iş).
+- **`study_state` hâlâ global anahtarlı** (`UNIQUE (study_uid, series_key)`):
+  iş akışı durumu (MPPS) aynı UID'i iki kurumda ayrı tutamaz. `studies` tarafı
+  kurum bazlı; bu tablo **sıradaki iş** (kurum sütunu + bileşik anahtar + RLS
+  politikası gerektirir) ve `TENANT_RLS=force` üretimde açılmadan önce
+  değerlendirilmelidir.
 - Zamanlanmış sistem defteri/e-posta işleri sistem geneli çalışır (yönetici işi).
 - Yedekler ve dosya deposu tek kurum alanı içindedir; yedekten tek kurum geri
   yükleme prosedürü kurumun işidir.

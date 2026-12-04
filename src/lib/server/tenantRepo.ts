@@ -104,7 +104,7 @@ export async function studyOrgLookupById(studyId: number): Promise<OrgLookup> {
   if (!(await ensureTenantSchema())) return { status: "hata" };
   try {
     const rows = await db.select({ org: studies.org }).from(studies).where(eq(studies.id, studyId)).limit(1);
-    return rows[0] ? { status: "ok", org: rows[0].org } : { status: "yok" };
+    return rows[0] ? { status: "ok", org: rows[0].org, orgs: [rows[0].org] } : { status: "yok" };
   } catch (e) {
     markDbDown(e);
     return { status: "hata" };
@@ -114,8 +114,16 @@ export async function studyOrgLookupById(studyId: number): Promise<OrgLookup> {
 export async function studyOrgLookupByUid(studyUid: string): Promise<OrgLookup> {
   if (!(await ensureTenantSchema())) return { status: "hata" };
   try {
-    const rows = await db.select({ org: studies.org }).from(studies).where(eq(studies.studyUid, studyUid)).limit(1);
-    return rows[0] ? { status: "ok", org: rows[0].org } : { status: "yok" };
+    // `(org, study_uid)` benzersiz: aynı UID birden çok kurumda bulunabilir.
+    // Erişim kararı "herhangi biri kapsamımda mı?" olmalı → tüm kurumlar döner.
+    const rows = await db
+      .selectDistinct({ org: studies.org })
+      .from(studies)
+      .where(eq(studies.studyUid, studyUid))
+      .limit(10);
+    if (rows.length === 0) return { status: "yok" };
+    const orgs = rows.map((r) => r.org);
+    return { status: "ok", org: orgs[0]!, orgs };
   } catch (e) {
     markDbDown(e);
     return { status: "hata" };

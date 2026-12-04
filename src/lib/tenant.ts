@@ -78,7 +78,14 @@ export function canSeeStudyOrg(scope: TenantScope, rowOrg: string | null | undef
  * verisini diğerine açmamalı.
  */
 export type OrgLookup =
-  | { status: "ok"; org: string }
+  /**
+   * `orgs`: bu `study_uid` için görülen **tüm** kurumlar (en fazla 10).
+   * `(org, study_uid)` benzersiz olduğundan aynı UID birden çok kurumda
+   * bulunabilir; erişim kararı "herhangi biri benim kapsamımda mı?" sorusudur.
+   * `org` ilk satırın kurumudur (tek kurumlu kurulumlarda tekildir) — yalnız
+   * gösterim için kullanın, karar için `orgs` kullanın.
+   */
+  | { status: "ok"; org: string; orgs?: string[] }
   | { status: "yok" }
   | { status: "hata" };
 
@@ -92,7 +99,9 @@ export function canAccessStudyLookup(scope: TenantScope, lookup: OrgLookup): boo
   if (scope.mode === "tum") return true;
   if (lookup.status === "yok") return true;
   if (lookup.status === "hata") return false;
-  return canSeeStudyOrg(scope, lookup.org);
+  const orgs = lookup.orgs && lookup.orgs.length > 0 ? lookup.orgs : [lookup.org];
+  // Aynı UID birden çok kurumda olabilir: kapsamımdaki **herhangi biri** yeter.
+  return orgs.some((o) => canSeeStudyOrg(scope, o));
 }
 
 /** Tek kayda erişim reddi için kullanıcıya gösterilecek metin. */

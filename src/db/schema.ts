@@ -196,7 +196,10 @@ export const auditLogs = pgTable(
 
 export const studies = pgTable("studies", {
   id: serial("id").primaryKey(),
-  studyUid: text("study_uid").notNull().unique(),
+  /** DICOM StudyInstanceUID — benzersizlik **kurum bazlıdır** (`(org, study_uid)`).
+   * Aynı UID iki kurumda meşru olarak bulunabilir (ortak PACS / aynı incelemenin
+   * iki kurumda ayrı okunması); global benzersizlik bunu engelliyordu. */
+  studyUid: text("study_uid").notNull(),
   patientName: text("patient_name").notNull().default("ANONIM"), // şifreli
   patientId: text("patient_id").notNull().default("TR-000001"), // şifreli
   patientAge: text("patient_age").notNull().default("-"),
@@ -223,7 +226,11 @@ export const studies = pgTable("studies", {
   org: text("org").notNull().default(""),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
-}, (t) => [index("studies_org_idx").on(t.org)]);
+}, (t) => [
+  index("studies_org_idx").on(t.org),
+  /** Kurum içinde UID tekil; kurumlar arasında değil. */
+  uniqueIndex("studies_org_uid_uq").on(t.org, t.studyUid),
+]);
 
 export const reports = pgTable("reports", {
   id: serial("id").primaryKey(),

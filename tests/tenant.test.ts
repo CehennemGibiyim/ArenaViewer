@@ -145,7 +145,7 @@ async function repoSection(): Promise<void> {
     ok(await tenant.canAccessStudyId(ids.b!, { mode: "tum" }), "izolasyon kapalıyken erişim serbest");
     ok(await tenant.canAccessStudyId(999_999_999, { mode: "org", org: "trabzon-eah", includeUnassigned: false }),
       "olmayan satır → 'yok' (çağıran 404 verir)");
-    eq(await tenant.studyOrgLookupById(ids.b!), { status: "ok", org: "ankara-onkoloji" }, "lookup: kurum durumu 'ok'");
+    eq(await tenant.studyOrgLookupById(ids.b!), { status: "ok", org: "ankara-onkoloji", orgs: ["ankara-onkoloji"] }, "lookup: kurum durumu 'ok'");
     eq(await tenant.studyOrgLookupById(999_999_999), { status: "yok" }, "lookup: olmayan satır 'yok'");
     eq(await tenant.studyOrgLookupByUid(`${prefix}.yok`), { status: "yok" }, "lookup (UID): olmayan satır 'yok'");
     eq(await tenant.studyOrgOf(ids.b!), "ankara-onkoloji", "çalışmanın kurumu okunur");
