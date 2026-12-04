@@ -46,6 +46,12 @@ jobs:
       - name: Lint (eslint)
         run: npm run lint
 
+      # Üretim bağımlılıklarında yüksek/kritik zafiyet varsa kır. Geliştirme
+      # zincirindeki (drizzle-kit → @esbuild-kit → esbuild) moderate kayıtlar
+      # bilinçli olarak bu eşiğin altında; gerekçe SECURITY.md'de.
+      - name: Bağımlılık zafiyet kapısı (üretim bağımlılıkları)
+        run: npm audit --omit=dev --audit-level=high
+
       - name: Üretim derlemesi
         run: npm run build
 

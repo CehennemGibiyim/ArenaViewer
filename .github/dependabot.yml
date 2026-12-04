@@ -8,6 +8,14 @@ updates:
       interval: "weekly"
       day: "tuesday"
     open-pull-requests-limit: 5
+    # TypeScript 7 (Go derleyici hattı) bu projede derlenmiyor: `next build` tip
+    # denetimi, `drizzle-orm` tipleri ve tsconfig ile uyumsuz — PR #87'de build /
+    # ui-tests / pacs-e2e / pages-build dört iş de kırmızıydı. Yükseltme, upstream
+    # ekosistem TS 7'yi desteklediğinde tek seferde (tsconfig + tip testleriyle)
+    # yapılacak. Gerekçe: SECURITY.md → «Bağımlılık ve zafiyet durumu».
+    ignore:
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
     groups:
       next-ekosistemi:
         patterns:
