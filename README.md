@@ -806,6 +806,42 @@ gh attestation verify <dosya> --repo CehennemGibiyim/ArenaViewer   # imzalı kö
 Doğrulayıcı, SBOM'u `--sbom`, kanıtı `--provenance` ile başka yoldan da okur;
 `SHA256SUMS` üretmek için `node scripts/supplychain.mjs manifest --dir dist`.
 
+## Bağımlılık bakımı (sürüm politikası)
+
+Sürümler `npm outdated` ile izlenir; **major** yükseltmeler ayrı PR'da ve tam
+test zinciriyle yapılır. Bugünkü durum (2026-12):
+
+- **Güncel:** Next 16.5, React 19.3, `drizzle-orm` 0.45.4, `drizzle-kit` 0.31.11,
+  `pg` 8.23.1, ESLint 10.16, Tailwind 4.3.5, Playwright 1.65.2.
+- **TypeScript 5.9'da kalınıyor (bilinçli).** TypeScript 7 (yerel derleyici)
+  `baseUrl`'ı kaldırıyor *ve* JS derleyici API'sini yayınlamıyor; `tests/focus-trap.test.ts`
+  kaynağı bu API ile ayrıştırıyor (`ts.createSourceFile`, `ts.isJsxText`…).
+  Ölçüldü: TS 7.0.2 ile 31 tip hatası (30'u bu API'nin yokluğu). Geçiş,
+  testin ve `typescript-eslint` zincirinin TS 7 desteğiyle birlikte yapılmalı.
+- **`npm audit`:** çalışma zamanı bağımlılıklarında açık **yok**. Kalan 4 *moderate*
+  uyarı `drizzle-kit`'in yalnız geliştirmede çalışan `@esbuild-kit/*` zincirinden;
+  tek "çözüm" `drizzle-kit`'i 0.18'e düşürmek olduğu için kabul edildi
+  (üretim imajına girmez). Kritik `cross-spawn` açığı `npm audit fix` ile kapatıldı.
+- **Kullanılmayan bağımlılık** (`dotenv`) kaldırıldı; `.env` dosyalarını Next kendisi okur.
+
+### Yerel geliştirme veritabanı bir tuzak taşır — artık kendini onarıyor
+
+`embedded-postgres` bilinçli olarak **proje bağımlılığı değil** (CI'da gerçek
+PostgreSQL servisi var; her kurulumda ~60 MB ikili istemiyoruz). Bu yüzden
+`.localdb/vendor/` altına kurulur:
+
+```bash
+npm run db:local          # gerekirse vendor kurulumunu kendisi yapar, sonra başlatır
+npm run db:local:status   # çalışıyor mu + plpgsql sağlığı
+```
+
+Neden vendor: `npm install` proje ağacını budar. Yaşandı — paket silinince
+`plpgsql.so` kayboldu ve her `CREATE FUNCTION … LANGUAGE plpgsql` çağrısı
+`58P01 could not access file "plpgsql"` verdi; hata denetim yazımının derinliğinde
+göründüğü için teşhisi zordu. Artık: (a) betik vendora kurar, (b) açılışta
+`plpgsql` yoklaması yapıp **açıkça uyarır**, (c) `audit` trigger'ı önce
+`pg_trigger`'a bakıp zaten kuruluysa DDL denemez.
+
 ## Anahtar rotasyonu (KMS)
 
 Şifreli alanlar anahtar kimliğini taşır (`enc:v2:<kid>:…`); bu sayede rotasyon
