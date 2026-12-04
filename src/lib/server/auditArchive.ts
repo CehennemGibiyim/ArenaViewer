@@ -24,6 +24,8 @@ import {
   toJsonl, verifyArchive, verifyManifest, type ArchiveManifest, type ArchiveRow, type ChainStatus,
 } from "@/lib/auditArchivePlan";
 import { verifyChain } from "@/lib/server/audit";
+import { withTenantScope } from "./tenantContext";
+import { systemTenantScope } from "@/lib/tenant";
 
 /** Denetim satır hash'ini yeniden üretir (arşiv doğrulaması buna dayanır). */
 export function computeAuditHash(r: {
@@ -85,6 +87,12 @@ function rowToArchive(r: typeof auditLogs.$inferSelect): ArchiveRow {
  * Zincir bozuksa yazmaz (delil korunur) ve neden döner.
  */
 export async function runArchive(now = new Date(), deps: ArchiveDeps = {}): Promise<ArchiveRun> {
+  // Zamanlanmış sistem işi: tüm kurumlar (bugün yalnız `audit_logs` okur, ama
+  // kapsam açıkça sistem kapsamıdır — RLS ileride bu tabloya da uzanabilir).
+  return withTenantScope(systemTenantScope(), () => runArchiveInner(now, deps));
+}
+
+async function runArchiveInner(now: Date, deps: ArchiveDeps): Promise<ArchiveRun> {
   const conn = deps.db ?? db;
   const cfg = retentionConfig();
   const base: ArchiveRun = { enabled: cfg.days > 0, days: cfg.days, dir: cfg.dir, archived: 0, purge: "uygulanmadi", manifest: null, signature: null, summary: "" };

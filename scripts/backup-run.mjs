@@ -50,6 +50,46 @@ function postgresEnv(connectionString) {
   return env;
 }
 
+/**
+ * RLS ön kontrolü: yedek **sahip/BYPASSRLS** rolle alınmalı.
+ *
+ * Neden: `pg_dump`, döküm sırasında `row_security = off` ister. RLS zorlanan bir
+ * tabloda bu, sahip olmayan rolde **hata** verir (sessiz kısmi döküm yerine
+ * iyisi). Ama hata mesajı `pg_dump` içinden gelir ve teşhisi zordur; ayrıca
+ * `FORCE` kapalıysa pg_dump sahibi rolle **sessizce** yalnız görünen satırları
+ * dökebilir. Bu yüzden önce rolü ölçer, koşullar uygun değilse **açık hatayla**
+ * dururuz (`BACKUP_ALLOW_RLS_DUMP=1` bilinçli istisna).
+ */
+async function assertBackupRole(connectionString) {
+  if (["1", "true", "evet"].includes((process.env.BACKUP_ALLOW_RLS_DUMP ?? "").trim().toLowerCase())) return;
+  let pg;
+  try {
+    pg = (await import("pg")).default;
+  } catch {
+    return; // pg yoksa (yalnız pg_dump kurulu) ölçüm atlanır
+  }
+  const c = new pg.Client({ connectionString });
+  try {
+    await c.connect();
+    const r = (await c.query(`
+      select current_user as role,
+             (select rolsuper from pg_roles where rolname = current_user) as superuser,
+             (select rolbypassrls from pg_roles where rolname = current_user) as bypass_rls,
+             coalesce((select bool_and(c.relrowsecurity)
+                         from pg_class c join pg_namespace n on n.oid = c.relnamespace
+                        where n.nspname = 'public' and c.relname in ('studies','reports','study_state')), false) as rls_on`)).rows[0];
+    if (r.rls_on && !r.superuser && !r.bypass_rls) {
+      throw new Error(
+        `Yedek rolü '${r.role}' RLS'i atlamıyor; döküm eksik olur ya da pg_dump hata verir. ` +
+          "Yedeği tablo sahibi/BYPASSRLS rolle alın (BACKUP_DATABASE_URL) ya da " +
+          "bilinçli istisna için BACKUP_ALLOW_RLS_DUMP=1 verin.",
+      );
+    }
+  } finally {
+    await c.end().catch(() => undefined);
+  }
+}
+
 async function main() {
   const [{ db }, { storedFiles }, { fileStorage, loadStorageFromSettings }, { decryptBuffer }, { createManifest, stringifyManifest }, { APP_VERSION }, { audit }, { backupEncryptionKey, encryptBackup }, { backupObjectLockOptions }] = await Promise.all([
     import("../src/db/index.ts"),
@@ -62,6 +102,7 @@ async function main() {
     import("../src/lib/server/backupCrypto.ts"),
     import("../src/lib/server/backupPolicy.ts"),
   ]);
+  await assertBackupRole(dbUrl);
   const key = backupEncryptionKey();
   const storage = (await loadStorageFromSettings()) ?? fileStorage();
   const objectLock = backupObjectLockOptions(storage.kind);

@@ -49,6 +49,21 @@ export type TenantScope =
   | { mode: "yok"; reason: string };
 
 /**
+ * **Sistem işleri** kapsamı: tüm kurumlar.
+ *
+ * Yalnız güvenilir, sunucu içi, **istekten türetilmeyen** işler içindir:
+ * zamanlanmış tarama (kapanış döngüsü), anahtar rotasyonu, yedek öncesi tarama,
+ * kapanış defteri dışa aktarımı, RLS/şema doğrulaması.
+ *
+ * Kural: bir HTTP isteği kapsamı **asla** buradan almaz — kullanıcı kapsamı
+ * `scopeForUser()` ile oturumdan gelir. Bu ayrım `tests/tenant-scope-routes.ts`
+ * ve `tests/tenant-system-jobs.test.ts` ile korunur.
+ */
+export function systemTenantScope(): TenantScope {
+  return { mode: "tum" };
+}
+
+/**
  * Kullanıcının etkin kurumundan görünürlük kapsamı.
  * `org` alanı `UserInfo`'dan gelir (oturumun etkin üyeliği).
  */

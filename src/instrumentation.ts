@@ -37,6 +37,20 @@ export async function register() {
     log().info("tenant", "DATABASE_URL yok — kurum şeması kurulumu atlandı");
   }
 
+  // RLS'i **gerçekten** zorlayan bir bağlantı mı? Süper kullanıcı/BYPASSRLS
+  // politikayı atlar; `RLS_STRICT_START=1` ise bu durumda açılış reddedilir.
+  if (process.env.DATABASE_URL) {
+    try {
+      const { enforceAppRole } = await import("./lib/server/startupGuard");
+      const verdict = await enforceAppRole();
+      log().info("db-role", verdict.summary);
+    } catch (e) {
+      // Katı kip bilinçli olarak açılışı durdurur; diğer hatalar yalnız uyarıdır.
+      if (process.env.RLS_STRICT_START) throw e;
+      log().warn("db-role", `rol denetimi atlandı: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
   // w-audit: üretimde demo modu sessiz kalmamalı. Davranış değişmez, uyarı yazılır.
   const { authPosture } = await import("./lib/authPosture");
   const posture = authPosture(process.env);
