@@ -344,7 +344,8 @@ ve karar verir:
 | `force` + sahip olmayan, ayrıcalıksız rol | **ok** | üretim hedefi |
 | `force` + süper kullanıcı | **kritik** | "RLS her zaman atlanır" |
 | `force` + `BYPASSRLS` | **kritik** | aynı sonuç |
-| `force` + `rls_forced=false` | **kritik** | politika var ama FORCE yok |
+| `force` + FORCE yok + **tablo sahibi** rol | **kritik** | sahip politikayı atlar |
+| `force` + FORCE yok + sahip **olmayan** rol | ok (uyarı metni) | Postgres'te FORCE yalnız sahibi bağlar; rol yine politikaya tabidir |
 | `TENANT_RLS` kapalı | bilgi | `bypassed:true` ile bildirilir |
 | `on` + sahip rol | uyarı | sahip FORCE'suz satırları görür |
 | rol okunamaz | uyarı | denetim yapılamadı |

@@ -117,13 +117,18 @@ export function assessAppRole(
     };
   }
 
-  const bypassed = facts.superuser || facts.bypassRls || !facts.rlsForced;
+  // Postgres kuralı: FORCE **yalnız tablo sahibi** için gereklidir. Sahip olmayan
+  // ve BYPASSRLS'siz bir rol FORCE olmadan da politikaya tabidir. Bu yüzden
+  // "FORCE yok" tek başına izolasyon kaybı DEĞİLDİR; sahiplikle birlikte olmalı.
+  // (Bu ayrım olmadan `db:rls:check` "etkin" derken açılış denetimi "kritik"
+  // diyordu — ölçüldü, tutarsızlık kapatıldı.)
+  const bypassed = facts.superuser || facts.bypassRls || (facts.ownsTenantTables && !facts.rlsForced);
   if (bypassed) {
     const cause = facts.superuser
       ? "süper kullanıcı (RLS her zaman atlanır)"
       : facts.bypassRls
         ? "BYPASSRLS yetkisi (RLS her zaman atlanır)"
-        : "kurum tablolarında FORCE yok (sahip rol atlar)";
+        : "tablo sahibisiniz ve FORCE yok (sahip politikayı atlar)";
     return {
       level: "kritik",
       summary: `${facts.role}: ${cause} — RLS zorlanmıyor`,
@@ -135,8 +140,12 @@ export function assessAppRole(
 
   return {
     level: "ok",
-    summary: `${facts.role}: RLS zorlanıyor (FORCE, atlayan yetki yok)`,
-    hint: "Kapsam yazılmadığında kurum tabloları boş döner; başka kurum adına yazma reddedilir.",
+    summary: facts.rlsForced
+      ? `${facts.role}: RLS zorlanıyor (FORCE, atlayan yetki yok)`
+      : `${facts.role}: RLS uygulanıyor (sahip değil; FORCE kapalı — önerilir)`,
+    hint: facts.rlsForced
+      ? "Kapsam yazılmadığında kurum tabloları boş döner; başka kurum adına yazma reddedilir."
+      : "Tablo sahibi olmadığınız için politika yine uygulanır; rol bir gün sahip olursa FORCE şart — `TENANT_RLS=force npm run db:rls` ile kurun.",
     bypassed: false,
     refuseStart: false,
   };
