@@ -1,6 +1,8 @@
 /**
- * `studies.study_uid` benzersizliğini **global**den **(org, study_uid)**
- * bileşiğine taşır.
+ * Kurum bazlı anahtarlara geçiş:
+ *   - `studies`: `UNIQUE (study_uid)` → `UNIQUE (org, study_uid)`
+ *   - `study_state`: `org` sütunu + `UNIQUE (org, study_uid, series_key)`
+ *     (ek açıklama / anahtar kesit satırları da kuruma bağlanır)
  *
  * Neden: aynı StudyInstanceUID iki kurumda meşru olarak bulunabilir (ortak
  * PACS, aynı incelemenin iki kurumda ayrı okunması). Global benzersizlik
@@ -50,13 +52,14 @@ async function main() {
 
     // 2) Global benzersizliği kaldır (constraint ya da index biçiminde olabilir).
     let dropped = 0;
+    let changed = false;
     const cons = (await c.query(
       `select conname from pg_constraint where conrelid = 'public.studies'::regclass and contype = 'u'
          and pg_get_constraintdef(oid) = 'UNIQUE (study_uid)'`)).rows;
     for (const { conname } of cons) {
       await c.query(`ALTER TABLE public.studies DROP CONSTRAINT "${conname}"`);
       console.log(`kaldırıldı: constraint ${conname}`);
-      dropped++;
+      dropped++; changed = true;
     }
     const idx = (await c.query(
       `select indexname, indexdef from pg_indexes where schemaname = 'public' and tablename = 'studies'
@@ -66,7 +69,7 @@ async function main() {
       if (/\((study_uid)\)/.test(indexdef)) {
         await c.query(`DROP INDEX public.${indexname}`);
         console.log(`kaldırıldı: index ${indexname}`);
-        dropped++;
+        dropped++; changed = true;
       }
     }
 
@@ -78,12 +81,73 @@ async function main() {
     } else {
       await c.query("CREATE UNIQUE INDEX studies_org_uid_uq ON public.studies (org, study_uid)");
       console.log("kuruldu: studies_org_uid_uq (org, study_uid)");
+      changed = true;
+    }
+
+    // ── study_state: org sütunu + kurum kapsamlı anahtar ────────────────────
+    const stateTable = (await c.query("select to_regclass('public.study_state') as t")).rows[0].t;
+    if (!stateTable) {
+      console.log("ATLANDI study_state tablosu yok.");
+    } else {
+      const hasOrg = (await c.query(
+        `select 1 from information_schema.columns where table_schema='public' and table_name='study_state' and column_name='org'`)).rows.length > 0;
+      if (!hasOrg) {
+        await c.query("ALTER TABLE public.study_state ADD COLUMN org text NOT NULL DEFAULT ''");
+        console.log("kuruldu: study_state.org");
+        changed = true;
+      }
+
+      // Eski satırları çalışmadan/çalışmalardan türet — yalnız **tek anlamlı**
+      // eşleşmede. Aynı UID birden çok kurumdaysa satır atanmamış ('') kalır;
+      // sessizce yanlış kuruma bağlanmaz.
+      const backfilled = (await c.query(`
+        update public.study_state ss set org = m.org
+          from (select study_uid, min(org) as org, count(distinct org) as orgs
+                  from public.studies where org <> '' group by study_uid) m
+         where ss.org = '' and ss.study_uid = m.study_uid and m.orgs = 1
+        returning 1`)).rowCount ?? 0;
+      if (backfilled > 0) console.log(`dolduruldu: ${backfilled} study_state satırı kuruma bağlandı`);
+
+      const leftover = (await c.query(`select count(*)::int as n from public.study_state where org = ''`)).rows[0].n;
+      if (leftover > 0) {
+        console.log(`bilgi: ${leftover} study_state satırı atanmamış ('') kaldı (eşleşme tekil değil ya da çalışma yok)`);
+      }
+
+      // Kurum içi yinelenen anahtar var mı? Varsa indeks kurulamaz → dur.
+      const stateDups = (await c.query(
+        `select org, study_uid, series_key, count(*)::int as n from public.study_state
+          group by org, study_uid, series_key having count(*) > 1 order by n desc limit 20`)).rows;
+      if (stateDups.length > 0) {
+        console.error("HATA study_state içinde yinelenen (org, study_uid, series_key) var; indeks kurulmadı:");
+        for (const d of stateDups) console.error(`  org='${d.org}' uid=${d.study_uid} seri=${d.series_key} x${d.n}`);
+        process.exitCode = 1;
+        return;
+      }
+
+      const oldStateIdx = (await c.query(
+        `select indexname, indexdef from pg_indexes where schemaname='public' and tablename='study_state'`)).rows;
+      for (const { indexname, indexdef } of oldStateIdx) {
+        if (indexname === "study_state_org_uq") continue;
+        if (/\((study_uid), (series_key)\)/.test(indexdef)) {
+          await c.query(`DROP INDEX public.${indexname}`);
+          console.log(`kaldırıldı: index ${indexname}`);
+          changed = true;
+        }
+      }
+      const stateUq = oldStateIdx.some((r) => r.indexname === "study_state_org_uq");
+      if (stateUq) {
+        console.log("zaten var: study_state_org_uq (org, study_uid, series_key)");
+      } else {
+        await c.query("CREATE UNIQUE INDEX study_state_org_uq ON public.study_state (org, study_uid, series_key)");
+        console.log("kuruldu: study_state_org_uq (org, study_uid, series_key)");
+        changed = true;
+      }
     }
 
     console.log(
-      dropped === 0 && exists
-        ? "Değişiklik gerekmedi; şema zaten kurum bazlı benzersizlikte."
-        : "Tamam: benzersizlik artık (org, study_uid) — aynı UID farklı kurumlarda meşru.",
+      changed
+        ? "Tamam: anahtarlar artık kurum kapsamlı — aynı UID farklı kurumlarda meşru."
+        : "Değişiklik gerekmedi; şema zaten kurum kapsamlı.",
     );
   } finally {
     await c.end().catch(() => undefined);

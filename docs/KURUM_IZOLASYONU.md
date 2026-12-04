@@ -259,13 +259,32 @@ aynı kurumda red, `orgs` ile erişim kararı, eski satırın yerinde sahiplenil
 ve `tests/tenant-rls-write-e2e.test.ts` (gerçek rota + sahip olmayan rol:
 A ve B aynı UID ile **ayrı** satır açar, A'nın satırına B raporu yazılmaz).
 
+## 5) `study_state` (ek açıklama / anahtar kesit) de kurum kapsamlı
+
+`studies` kurum bazlı olunca ek açıklama tablosu da olmak zorundaydı: aynı
+UID + seri iki kurumda **ayrı** ölçüm/anahtar kesit kümesi taşır.
+
+| Katman | Davranış |
+|---|---|
+| Şema | `study_state.org` + `UNIQUE (org, study_uid, series_key)` (`study_state_org_uq`) |
+| Yazma (`PUT /api/state`) | Kurum **baştan** yazılır (`ingestOrg`), çakışma hedefi `(org, uid, series)`; başka kurumun çalışmasına yazma zaten 404 |
+| Okuma (`GET /api/state`) | Kapsam `org` ise satır **kurumla süzülür** (`includeUnassigned` açıksa `org=''` eski satırlar da). RLS kapalıyken de geçerli |
+| Seriden KO/PR (`pacs/stow`) | Aynı süzgeç: yalnız etkin kurumun anahtar kesitleri/pencere ayarları gönderilir |
+| RLS | `study_state` da `arena_tenant_scope` politikasına dahil (`RLS_TABLES`: studies, reports, study_state) — `FORCE` ile |
+
+**Geçiş.** `npm run db:migrate:org-uid` artık iki işi yapar: `studies` anahtarı
+ve `study_state` sütunu/anahtarı. Eski `study_state` satırları **yalnız tek
+anlamlı eşleşmede** çalışmadan türetilir (`count(distinct org) = 1`); aynı UID
+birden çok kurumdaysa satır `org=''` (atanmamış) kalır ve betik kaç satır
+kaldığını söyler — sessizce yanlış kuruma bağlanmaz. `db:rls` bu göç
+çalıştırılmadan `org` sütunu eksikse **açık hatayla durur**.
+
+**Kanıt.** `tests/tenant-rls-write-e2e.test.ts` (gerçek rota, gerçek oturum,
+sahip olmayan rol, `FORCE`): A ve B aynı UID + seri için ayrı `study_state`
+satırı yazar (200/200), her biri **kendi** ek açıklamasını okur.
+
 ## Bilinen diğer sınırlar
 
-- **`study_state` hâlâ global anahtarlı** (`UNIQUE (study_uid, series_key)`):
-  iş akışı durumu (MPPS) aynı UID'i iki kurumda ayrı tutamaz. `studies` tarafı
-  kurum bazlı; bu tablo **sıradaki iş** (kurum sütunu + bileşik anahtar + RLS
-  politikası gerektirir) ve `TENANT_RLS=force` üretimde açılmadan önce
-  değerlendirilmelidir.
 - Zamanlanmış sistem defteri/e-posta işleri sistem geneli çalışır (yönetici işi).
 - Yedekler ve dosya deposu tek kurum alanı içindedir; yedekten tek kurum geri
   yükleme prosedürü kurumun işidir.

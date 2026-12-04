@@ -48,6 +48,20 @@ const appRole = process.env.TENANT_APP_ROLE || roleOf(appUrl) || roleOf(ownUrl);
 interface Row { [k: string]: unknown }
 const client = new pg.Client({ connectionString: ownUrl });
 
+/**
+ * Politika `org` sütununa dayanır. Sütun yoksa `CREATE POLICY` anlaşılmaz bir
+ * hatayla düşer; önce **açık** bir yönerge verelim (göç: `db:migrate:org-uid`).
+ */
+async function missingOrgColumns(): Promise<string[]> {
+  const rows = ((await client.query(`
+    select c.relname as t from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relname = any($1::text[])
+      and not exists (select 1 from information_schema.columns col
+                      where col.table_schema = 'public' and col.table_name = c.relname and col.column_name = 'org')`,
+    [RLS_TABLES as unknown as string[]])).rows) as { t: string }[];
+  return rows.map((r) => r.t);
+}
+
 async function state() {
   const who = (await client.query(
     "select current_user as u, (select rolsuper from pg_roles where rolname = current_user) as s",
@@ -114,6 +128,14 @@ async function main(): Promise<number> {
   if (!CHECK) {
     if (mode === "kapali") {
       console.error("TENANT_RLS boş/geçersiz — kurmak için TENANT_RLS=force (ya da on) verin.");
+      return 2;
+    }
+    const missing = await missingOrgColumns();
+    if (missing.length) {
+      console.error(
+        `HATA şema hazır değil: 'org' sütunu olmayan tablo(lar): ${missing.join(", ")}.\n` +
+          "Önce göçü çalıştırın (sahip rol): npm run db:migrate:org-uid",
+      );
       return 2;
     }
     for (const t of RLS_TABLES) {

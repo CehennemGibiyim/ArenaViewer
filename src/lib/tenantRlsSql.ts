@@ -7,7 +7,12 @@
  */
 export type TenantRlsMode = "kapali" | "politika" | "zorla";
 
-export const RLS_TABLES = ["studies", "reports"] as const;
+/**
+ * Politikası kurulan tablolar. Üçü de `org` sütunu taşır ve `(org, …)` anahtarı
+ * kullanır: `study_state` ek açıklama/anahtar kesit satırları da başka kuruma
+ * okutulmamalı (aynı UID iki kurumda meşru olduğu için satır bazında ayrışır).
+ */
+export const RLS_TABLES = ["studies", "reports", "study_state"] as const;
 /** Politika adı iki tabloda da aynıdır (teşhis sorgusu tek ad arar). */
 export const RLS_POLICY_NAME = "arena_tenant_scope";
 

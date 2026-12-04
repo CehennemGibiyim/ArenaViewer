@@ -51,7 +51,8 @@ async function pureSection(): Promise<void> {
   ok(ddl.some((s) => s.includes("ENABLE ROW LEVEL SECURITY")), "DDL: RLS etkinleştirilir");
   ok(ddl.some((s) => s.includes("FORCE ROW LEVEL SECURITY")), "DDL: zorla modunda FORCE");
   ok(ddl.some((s) => s.includes("WITH CHECK")), "DDL: yazma da denetlenir");
-  eq(RLS_TABLES.length, 2, "politika iki kurum tablosunu kapsar");
+  eq(RLS_TABLES.length, 3, "politika üç kurum tablosunu kapsar (studies, reports, study_state)");
+  ok((RLS_TABLES as readonly string[]).includes("study_state"), "study_state politikası da kurulur (ek açıklama/anahtar kesit)");
 
   // Panel satırı: politika yokken "ok" DENMEZ.
   const yok = tenantRlsCheck(null);
