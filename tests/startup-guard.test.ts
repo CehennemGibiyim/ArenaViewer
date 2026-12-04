@@ -44,8 +44,20 @@ async function pureSection(): Promise<void> {
   eq(byp.level, "kritik", "BYPASSRLS yetkisi → kritik");
   ok(byp.summary.includes("BYPASSRLS"), "BYPASSRLS gerekçesi yazılı");
 
+  // FORCE yalnız tablo sahibini bağlar: sahip olmayan rol FORCE'suz da politikaya tabidir.
   const noForce = assessAppRole(NO_FORCE, { TENANT_RLS: "force" } as unknown as NodeJS.ProcessEnv);
-  eq(noForce.level, "kritik", "FORCE kapalı (rlsForced=false) → kritik");
+  eq([noForce.level, noForce.bypassed], ["ok", false],
+    "FORCE kapalı ama rol sahip değil → ok (RLS yine uygulanır)");
+  ok(noForce.summary.includes("FORCE"), "ok olsa da FORCE eksiği özette yazılı");
+
+  const ownerNoForce = assessAppRole({ ...RLS_ON, ownsTenantTables: true, rlsForced: false },
+    { TENANT_RLS: "force" } as unknown as NodeJS.ProcessEnv);
+  eq([ownerNoForce.level, ownerNoForce.bypassed], ["kritik", true],
+    "sahip + FORCE yok → kritik (sahip politikayı atlar)");
+
+  const strictOwnerNoForce = assessAppRole({ ...RLS_ON, ownsTenantTables: true, rlsForced: false },
+    { TENANT_RLS: "force", RLS_STRICT_START: "1" } as unknown as NodeJS.ProcessEnv);
+  eq(strictOwnerNoForce.refuseStart, true, "katı kipte sahip+FORCE yok → açılış reddedilir");
 
   const kapali = assessAppRole(RLS_ON, {} as unknown as NodeJS.ProcessEnv);
   eq(kapali.level, "bilgi", "TENANT_RLS kapalı + atlamayan rol → bilgi");

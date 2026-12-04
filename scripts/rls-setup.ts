@@ -149,6 +149,15 @@ async function main(): Promise<number> {
   const s = await state();
   summarize(s);
   const problems = verdict(s);
+  // FORCE yalnız **tablo sahibi** rol için zorunludur; sahip olmayan rol FORCE
+  // olmadan da politikaya tabidir. `TENANT_RLS=force` istendiği hâlde FORCE yoksa
+  // bunu sessizce geçmeyiz: bilgi satırı yazarız (hata değil).
+  if (!problems.length && mode === "zorla" && s.tables.some((t) => !t.forced)) {
+    console.log(
+      "\nNOT: FORCE kapalı. Uygulama rolü tablo sahibi değilse RLS yine uygulanır; " +
+        "sahip olacaksa FORCE şart. Kurmak için (sahip rolle): TENANT_RLS=force npm run db:rls",
+    );
+  }
   if (problems.length) {
     console.error(`\nRLS ETKİN DEĞİL:\n- ${problems.join("\n- ")}`);
     console.error("\nNot: süper kullanıcı RLS'i her zaman atlar. Uygulama, tablo sahibi olmayan " +
