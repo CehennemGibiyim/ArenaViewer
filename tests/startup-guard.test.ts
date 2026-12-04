@@ -77,7 +77,10 @@ async function liveSection(): Promise<void> {
     atlandi("rol denetimi (gerçek): veritabanına erişilemedi");
     return;
   }
-  const ROLE = "arena_app";
+  // KENDİ rolu: `arena_app` paylaşılan bir roldür (canlı duman/operatör kullanır).
+  // Test onun şifresini değiştirirse sonraki adımlar 28P01 alır — bu yüzden test
+  // kendi geçici rolünü kurar, sonunda düşürür.
+  const ROLE = "arena_guard_e2e";
   let app: InstanceType<typeof pg.Client> | null = null;
   try {
     // Rol yoksa kur (docs §6): süper kullanıcı değil, tablo sahibi değil.
