@@ -158,10 +158,22 @@ export function samplingTarget(totalReports: number, ratePct: number, reviewed: 
 export interface PeerReviewerStat {
   name: string;
   count: number;
+  /** Bilinen sonucu olan değerlendirme sayısı (GA bu sayı üzerinden). */
+  known: number;
   /** Uyumsuz (puan 3) sayısı */
   disagreements: number;
   /** Uyumsuz / değerlendirme */
   disagreementRate: number | null;
+  /** Hekimin uyum oranı (puan 1–2 / bilinen); bilinen yoksa null. */
+  agreementRate: number | null;
+  /**
+   * Hekimin uyum oranının %95 Wilson aralığı.
+   *
+   * Neden hekim başına: kurum ortalaması iyi olsa bile **tek hekimin** oranı
+   * birkaç okumaya dayanıyor olabilir; aralık gösterilmeden "düşük uyumlu hekim"
+   * ilan etmek yanıltıcıdır. n azaldıkça aralık genişler ve panel bunu yazar.
+   */
+  agreementCi: ProportionInterval | null;
 }
 
 /** Kapalı aralık [low, high] — olasılık ölçeğinde (0–1). */
@@ -218,16 +230,20 @@ export function peerStats(rows: readonly PeerReviewRow[], maxFollowUp = 10): Pee
   const summary = summarizePeerReviews([...rows]);
   const byScoreCount: Record<1 | 2 | 3, number> = { 1: 0, 2: 0, 3: 0 };
   const byType = new Map<string, number>();
-  const byReviewer = new Map<string, { count: number; disagreements: number }>();
+  const byReviewer = new Map<string, { count: number; known: number; agreements: number; disagreements: number }>();
   for (const r of rows) {
     const score = radpeerScore(r.result);
     if (score) byScoreCount[score]++;
     const type = r.discrepancyType?.trim();
     if (type && score === 3) byType.set(type, (byType.get(type) ?? 0) + 1);
     const name = r.reviewedByName?.trim() || "(isimsiz)";
-    const cur = byReviewer.get(name) ?? { count: 0, disagreements: 0 };
+    const cur = byReviewer.get(name) ?? { count: 0, known: 0, agreements: 0, disagreements: 0 };
     cur.count++;
-    if (score === 3) cur.disagreements++;
+    if (score) {
+      cur.known++;
+      if (score === 3) cur.disagreements++;
+      else cur.agreements++; // puan 1–2 uyumlu sayılır (RADPEER)
+    }
     byReviewer.set(name, cur);
   }
   const known = summary.uyumlu + summary.kismen + summary.uyumsuz;
@@ -253,8 +269,11 @@ export function peerStats(rows: readonly PeerReviewRow[], maxFollowUp = 10): Pee
       .map(([name, v]) => ({
         name,
         count: v.count,
+        known: v.known,
         disagreements: v.disagreements,
-        disagreementRate: v.count ? Number((v.disagreements / v.count).toFixed(3)) : null,
+        disagreementRate: v.known ? Number((v.disagreements / v.known).toFixed(3)) : null,
+        agreementRate: v.known ? Number((v.agreements / v.known).toFixed(3)) : null,
+        agreementCi: wilsonInterval(v.agreements, v.known),
       }))
       .sort((a, b) => b.count - a.count),
     needsFollowUp,
