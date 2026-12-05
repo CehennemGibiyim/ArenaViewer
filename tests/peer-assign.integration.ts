@@ -18,6 +18,7 @@
  * Kimlik: gerçek `user_sessions` + imzalı çerez (sahte başlık yok).
  */
 import assert from "node:assert/strict";
+import http from "node:http";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 
@@ -43,6 +44,23 @@ async function main() {
   const listRoute = await import("../src/app/api/reports/peer-assignments/route");
   const itemRoute = await import("../src/app/api/reports/peer-assignments/[id]/route");
   const peerReviewRoute = await import("../src/app/api/reports/[id]/peer-reviews/route");
+  const { getSetting, setSetting } = await import("../src/lib/server/settings");
+
+  // ── Sahte bildirim ağ geçidi (gerçek HTTP): atama dış kanala iletilir mi? ──
+  const received: { event?: string; severity?: string; message?: string; studyUid?: string; subject?: string; text?: string }[] = [];
+  const gateway = http.createServer((req, res) => {
+    let raw = "";
+    req.on("data", (c) => { raw += String(c); });
+    req.on("end", () => {
+      try { received.push(JSON.parse(raw) as (typeof received)[number]); } catch { received.push({}); }
+      res.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}');
+    });
+  });
+  await new Promise<void>((r) => gateway.listen(0, "127.0.0.1", () => r()));
+  const gwPort = (gateway.address() as { port: number }).port;
+
+  const prevChannels = await getSetting("notifyChannels");
+  const prevLegacy = await getSetting("criticalWebhookUrl");
 
   const tag = randomUUID().slice(0, 8);
   const created: number[] = [];
@@ -126,6 +144,32 @@ async function main() {
     assert.match(notes[0].message, new RegExp(`rapor #${approvedId}`));
     console.log("PASS atama: kayıt + zil bildirimi (kind=peer) yazıldı.");
 
+    /* ── 3b) Dış kanal iletimi (e-posta/SMS/webhook ağ geçidi) ───────────── */
+    // Kanal tanımı: eşiği `orta` olan webhook + varsayılan eşikli e-posta.
+    await setSetting("criticalWebhookUrl", "");
+    await setSetting(
+      "notifyChannels",
+      JSON.stringify([
+        { id: "gw-hook", kind: "webhook", url: `http://127.0.0.1:${gwPort}/hook`, minSeverity: "orta", enabled: true },
+        { id: "gw-mail", kind: "email", url: `http://127.0.0.1:${gwPort}/mail`, to: "okuyucu@hastane.local", enabled: true },
+      ])
+    );
+    const thirdId = await mkReport("onaylandi");
+    const withChannel = await assignRoute.POST(
+      json("POST", { assignedTo: readerId, note: "GİZLİ-NOT hasta Ayşe K." }, cAdmin),
+      params(thirdId)
+    );
+    assert.equal(withChannel.status, 201);
+    const chanBody = (await withChannel.json()) as { dispatched: { channels: number; ok: number } };
+    assert.equal(chanBody.dispatched.ok, 1, "eşiği tutan tek kanala iletildi (e-posta varsayılan 'yuksek' eşiğini geçmez)");
+    assert.equal(received.length, 1, "ağ geçidine tek POST");
+    assert.equal(received[0].event, "peer_assignment", "olay türü peer_assignment");
+    assert.equal(received[0].severity, "orta");
+    assert.match(received[0].message ?? "", new RegExp(`rapor #${thirdId}`));
+    assert.ok(!JSON.stringify(received[0]).includes("GİZLİ-NOT"), "serbest gerekçe notu dış kanala gitmez");
+    assert.ok(!JSON.stringify(received[0]).includes("Ayşe K."), "not içindeki isim dış kanala gitmez");
+    console.log("PASS kanal: atama eşiği tutan kanala iletildi; gerekçe notu kanala sızmadı.");
+
     /* ── 4) İkinci bekleyen atama 409 ────────────────────────────────────── */
     const dup = await assignRoute.POST(json("POST", { assignedTo: authorId === readerId ? adminId : adminId }, cAdmin), params(approvedId));
     assert.equal(dup.status, 409, "bekleyen atama varken ikincisi açılmaz");
@@ -180,6 +224,10 @@ async function main() {
     assert.equal(rowCount.length, 1, "rapor başına tek atama satırı");
     console.log("PASS tekillik: rapor başına tek satır; iptal sonrası yeniden atama aynı satırı açar.");
   } finally {
+    // Bildirim ayarları ve sahte ağ geçidi geri alınır (kurulum bozulmasın).
+    await setSetting("notifyChannels", prevChannels).catch(() => undefined);
+    await setSetting("criticalWebhookUrl", prevLegacy).catch(() => undefined);
+    await new Promise<void>((r) => gateway.close(() => r()));
     // Temizlik: yalnız bu testin ürettiği satırlar.
     for (const id of created) {
       const uid = (await db.select({ id: users.id }).from(users).where(eq(users.id, id)))[0];
