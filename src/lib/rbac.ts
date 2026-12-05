@@ -141,6 +141,11 @@ export const ADMIN_ONLY_EXCEPTIONS: readonly { path: string; roles: readonly Rol
 /** Teknisyen rolünün görünmesine izin verilen uçlar (iş listesi/çekim). */
 export const TECH_ALLOWED_ROUTES: readonly { path: string; note: string }[] = [
   { path: "/api/his/mwl", note: "modalite iş listesi: teknisyen sorgular/aktarır, rapor yazamaz" },
+  {
+    path: "/api/dose/records",
+    note:
+      "doz kaydı: teknisyen çekim sonrası doz özetini kaydedebilir ve hastanın toplamını görür; rapor/ hasta metni yazmaz (yanıt yalnız UID + sayı)",
+  },
 ];
 
 /** Oturum gerektirmeyen, gerekçesi belgelenmiş uçlar. */
