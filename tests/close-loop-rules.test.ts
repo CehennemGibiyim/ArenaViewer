@@ -79,9 +79,15 @@ ok(srv.includes("followupAlert") && srv.includes("notify.followup_due"), "takip 
 // Karar (hangi eylem, ne zaman) saf katmanda; sunucu yalnız uygular.
 ok(srv.includes("planLoopAction") && !srv.includes("ackMinutes >= "), "karar mantığı saf kural katmanından gelir (ikizlenmez)");
 // Zamanlanmış uç: CRON_SECRET yoksa sessizce açık kalmaz.
+// Kapı tek modülde (`server/cronAuth`): iki zamanlanmış uç da oradan geçer,
+// böylece birinde unutulan kontrol (ör. demo modu) sessiz açık bırakmaz.
 const cron = readFileSync(path.join(root, "src/app/api/notifications/sweep/route.ts"), "utf8");
-ok(cron.includes("timingSafeEqual") && cron.includes("CRON_SECRET"), "zamanlanmış uç sabit zamanlı sır ile korunur");
-ok(cron.includes("status: 401"), "yetkisiz çağrı reddedilir");
+const cronAuth = readFileSync(path.join(root, "src/lib/server/cronAuth.ts"), "utf8");
+ok(cronAuth.includes("timingSafeEqual") && cronAuth.includes("CRON_SECRET"), "zamanlanmış kapı sabit zamanlı sır ile korunur");
+ok(cronAuth.includes("status: 401"), "yetkisiz çağrı reddedilir");
+ok(cron.includes("cronAuth(") && !cron.includes("timingSafeEqual"), "kapanış taraması ortak kapıyı kullanır (kopya yok)");
+const peerCron = readFileSync(path.join(root, "src/app/api/reports/peer-assignments/sweep/route.ts"), "utf8");
+ok(peerCron.includes("cronAuth(") && peerCron.includes("dryRun"), "ikinci okuma taraması da ortak kapıyı + kuru çalıştırmayı kullanır");
 const script = readFileSync(path.join(root, "scripts/close-loop-sweep.mjs"), "utf8");
 ok(script.includes("/api/notifications/sweep") && script.includes("--direct"), "zamanlayıcı betiği HTTP ve doğrudan DB yolunu destekler");
 const api = readFileSync(path.join(root, "src/app/api/notifications/route.ts"), "utf8");

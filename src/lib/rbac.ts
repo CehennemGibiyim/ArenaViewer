@@ -176,6 +176,16 @@ export const MACHINE_ROUTES: readonly { path: string; auth: string; note: string
   { path: "/api/his/mpps", auth: "HIS_API_KEY", note: "MPPS durum güncellemesi" },
   { path: "/api/his/results", auth: "HIS_API_KEY", note: "sonuç çekimi" },
   {
+    path: "/api/notifications/sweep",
+    auth: "CRON_SECRET (ya da radyolog/yönetici oturumu)",
+    note: "zamanlanmış kapanış döngüsü eskalasyon/hatırlatma taraması",
+  },
+  {
+    path: "/api/reports/peer-assignments/sweep",
+    auth: "CRON_SECRET (ya da radyolog/yönetici oturumu)",
+    note: "zamanlanmış ikinci okuma hatırlatması/eşik yükseltme",
+  },
+  {
     path: "/api/auth/oidc/backchannel-logout",
     auth: "imzalı logout_token (OIDC)",
     note: "IdP oturum kapatma bildirimi; token imzası doğrulanmadan hiçbir oturum iptal edilmez",

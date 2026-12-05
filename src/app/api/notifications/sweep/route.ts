@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { timingSafeEqual } from "node:crypto";
-import { authRequired, authorize } from "@/lib/server/auth";
 import { audit } from "@/lib/server/audit";
+import { cronAuth } from "@/lib/server/cronAuth";
 import { parseEscalationTarget, runCloseLoopSweep } from "@/lib/server/closeLoopSweep";
 
 export const dynamic = "force-dynamic";
@@ -22,40 +21,11 @@ export const dynamic = "force-dynamic";
  * Yanıt kişisel veri içermez: yalnız sayaçlar ve bildirim kimlikleri.
  */
 export async function POST(req: NextRequest) {
-  const secret = (process.env.CRON_SECRET ?? "").trim();
-  const bearer = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
-
-  let actor: { id: number; username: string; fullName: string } | null = null;
-  let authorized = false;
-
-  if (secret && bearer) {
-    const a = Buffer.from(bearer);
-    const b = Buffer.from(secret);
-    // Uzunluk farkı erken döner; içerik karşılaştırması sabit zamanlıdır.
-    authorized = a.length === b.length && timingSafeEqual(a, b);
-  }
-  if (!authorized) {
-    // ÖNEMLİ: demo modunda (AUTH_MODE≠hesap) `authorize()` herkese sahte bir
-    // "operatör" döndürür — kapı açık olduğu için kimlik doğrulaması kanıtı
-    // sayılmaz. Zamanlanmış eskalasyon ucu bu yüzden oturum yolunu YALNIZ
-    // hesap modunda kabul eder; demo/kurulumsuz kurulumda tek yol CRON_SECRET'tir.
-    if (!authRequired()) {
-      return NextResponse.json(
-        { error: "Yetkisiz: demo modunda bu uç yalnız Bearer CRON_SECRET ile çağrılabilir (AUTH_MODE=hesap değil)." },
-        { status: 401 },
-      );
-    }
-    const sess = await authorize(req, ["radyolog", "yonetici"]);
-    if ("error" in sess) {
-      // CRON_SECRET tanımlı değilse operatöre ne yapacağını söyle (sır sızdırmaz).
-      const hint = secret
-        ? "Yetkisiz: CRON_SECRET eşleşmedi (ve geçerli radyolog/yonetici oturumu yok)."
-        : "Yetkisiz: CRON_SECRET tanımlı değil ve oturum yok. Zamanlanmış tarama için CRON_SECRET verin.";
-      return NextResponse.json({ error: hint }, { status: 401 });
-    }
-    actor = sess.user;
-    authorized = true;
-  }
+  // Kimlik kapısı tek modülde (`server/cronAuth`): Bearer CRON_SECRET ya da
+  // hesap modunda radyolog/yönetici oturumu. Demo modu oturum yolunu kapatır.
+  const gate = await cronAuth(req);
+  if (!gate.ok) return NextResponse.json({ error: gate.error }, { status: gate.status });
+  const actor = gate.actor;
 
   const body = (await req.json().catch(() => ({}))) as {
     escalationRole?: string;
@@ -75,7 +45,7 @@ export async function POST(req: NextRequest) {
     "notify.sweep",
     "notification",
     0,
-    { escalated: result.escalated, reminded: result.reminded, followupAlerts: result.followupAlerts, overdue: result.overdue, via: actor ? "session" : "cron" },
+    { escalated: result.escalated, reminded: result.reminded, followupAlerts: result.followupAlerts, overdue: result.overdue, via: gate.via },
   );
   return NextResponse.json({
     ok: true,

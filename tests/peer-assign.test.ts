@@ -8,8 +8,11 @@
 import assert from "node:assert/strict";
 import { buildRequest, dispatchTargets, parseChannels } from "../src/lib/notifyChannels";
 import {
+  PEER_ASSIGN_ESCALATE_DAYS,
   PEER_ASSIGN_NOTIFY_SEVERITY,
+  PEER_ASSIGN_REMIND_DAYS,
   peerAssignEvent,
+  reminderDecision,
   PEER_ASSIGN_OVERDUE_DAYS,
   canAssign,
   isOverdue,
@@ -133,6 +136,34 @@ ok(hookReq.event === "peer_assignment" && hookReq.studyUid.startsWith("1.2.840")
 // Gerekçe notu kanallara **gönderilmez** (serbest metinde hasta bilgisi olabilir).
 const withNote = peerAssignEvent({ reportId: 7, studyUid: "1.2.3", assignedToName: "Dr. X", byName: "", modality: "" });
 ok(!JSON.stringify(withNote).includes("gerekçe"), "olay yükünde serbest gerekçe notu yok");
+
+/* ── 6) Hatırlatma / eşik yükseltme kararı ───────────────────────────────── */
+const NOW = Date.UTC(2026, 3, 1);
+const base = (over: Partial<PeerAssignRow> = {}): PeerAssignRow => ({
+  ...pending(0),
+  ...over,
+});
+const aged = (days: number, over: Partial<PeerAssignRow> = {}) =>
+  base({ createdAt: new Date(NOW - days * DAY).toISOString(), ...over });
+
+ok(PEER_ASSIGN_REMIND_DAYS === 3 && PEER_ASSIGN_ESCALATE_DAYS === 14, "eşikler: 3 gün hatırlatma, 14 gün yükseltme");
+ok(reminderDecision(aged(2), NOW).action === "yok", "2 gün: hatırlatma yok (gürültü değil)");
+ok(reminderDecision(aged(3), NOW).action === "hatirlat", "3 gün: hatırlatılır");
+ok(reminderDecision(aged(3, { status: "tamamlandi" }), NOW).action === "yok", "kapanmış atama hatırlatılmaz");
+ok(reminderDecision(aged(3, { status: "iptal" }), NOW).action === "yok", "iptal edilen atama hatırlatılmaz");
+ok(reminderDecision(aged(5, { lastReminderAt: new Date(NOW - 1 * DAY).toISOString(), reminderCount: 1 }), NOW).action === "yok",
+  "1 gün önce hatırlatıldıysa tekrar gönderilmez (kota)");
+ok(reminderDecision(aged(10, { lastReminderAt: new Date(NOW - 4 * DAY).toISOString(), reminderCount: 1 }), NOW).action === "hatirlat",
+  "4 gün geçtiyse tekrar hatırlatılır");
+ok(reminderDecision(aged(14), NOW).action === "eskalasyon", "14 gün: eşik yükseltme");
+ok(reminderDecision(aged(20, { escalatedAt: new Date(NOW - 5 * DAY).toISOString() }), NOW).action === "hatirlat",
+  "yükseltme yapıldıysa sonrasında normal hatırlatma");
+ok(reminderDecision(base({ createdAt: "bozuk" }), NOW).action === "yok", "bozuk tarihte hatırlatma yok");
+ok(reminderDecision(aged(5), NOW).ageDays === 5, "yaş gün olarak döner");
+ok(reminderDecision(aged(5), NOW, { remindDays: 7 }).action === "yok", "hatırlatma eşiği parametreyle değişir");
+ok(reminderDecision(aged(2), NOW, { remindDays: 1 }).action === "hatirlat", "eşik düşürülünce 2 gün yeter");
+const d3 = reminderDecision(aged(3), NOW);
+ok(d3.reason.includes("3 gündür"), `gerekçe yaşı yazar (${d3.reason})`);
 
 if (failed > 0) { console.error(`\n${failed} atama kuralı denetimi başarısız.`); process.exit(1); }
 console.log("\nİkinci okuma atama kuralları geçti.");

@@ -412,6 +412,15 @@ export const peerAssignments = pgTable(
     status: text("status").notNull().default("bekliyor"), // bekliyor | tamamlandi | iptal
     createdAt: timestamp("created_at").notNull().defaultNow(),
     completedAt: timestamp("completed_at"),
+    /**
+     * Hatırlatma durumu (d-peer): bekleyen atama için kaç kez hatırlatıldığı,
+     * son hatırlatmanın zamanı ve **bir kez** yapılan eşik yükseltmesi.
+     * Zamanlanmış tarama (`/api/reports/peer-assignments/sweep`) bu alanlarla
+     * tekrar gönderimi engeller — kapanış döngüsündeki `reminderCount` deseni.
+     */
+    reminderCount: integer("reminder_count").notNull().default(0),
+    lastReminderAt: timestamp("last_reminder_at"),
+    escalatedAt: timestamp("escalated_at"),
   },
   (t) => [
     uniqueIndex("peer_assignments_report_uq").on(t.reportId),

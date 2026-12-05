@@ -131,6 +131,8 @@ interface PeerAssignment {
   id: number; reportId: number; assignedTo: number | null; assignedToName: string;
   assignedBy: number | null; assignedByName: string; note: string; status: string;
   createdAt: string; completedAt: string | null;
+  /** Zamanlanmış taramanın hatırlatma sayacı (0 = hiç hatırlatılmadı). */
+  reminderCount?: number; lastReminderAt?: string | null; escalatedAt?: string | null;
 }
 interface PeerAssignPayload {
   assignments: PeerAssignment[];
@@ -1588,7 +1590,11 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                             <span className="truncate">
                               #{x.reportId} → <b className="text-[var(--sl200)]">{x.assignedToName}</b>
                               {x.note ? ` · ${x.note}` : ""}
-                              <span className="ml-1 text-[var(--sl500)]">({Math.max(0, Math.floor((peerAssignAt - Date.parse(x.createdAt)) / 86_400_000))} gün)</span>
+                              <span className="ml-1 text-[var(--sl500)]">
+                                ({Math.max(0, Math.floor((peerAssignAt - Date.parse(x.createdAt)) / 86_400_000))} gün
+                                {x.reminderCount ? ` · ${x.reminderCount} hatırlatma` : ""}
+                                {x.escalatedAt ? " · yükseltildi" : ""})
+                              </span>
                             </span>
                             <button onClick={() => void cancelPeerAssign(x.id)} className={`${btn} bg-rose-400/15 text-[var(--ac-rose200)]`}>İptal</button>
                           </li>
