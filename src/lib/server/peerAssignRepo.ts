@@ -1,0 +1,246 @@
+/**
+ * İkinci okuma ataması deposu (d-peer).
+ *
+ * Desen `membershipRepo`/`audit` ile aynı: önce **ölç**, sonra gerekirse
+ * `canRunDdl()` yetkisiyle kur. Kurulu sistemde DDL hiç denenmez; tablo sahibi
+ * olmayan rolde (üretim, RLS) `CREATE TABLE IF NOT EXISTS` yine yetki hatası
+ * verdiği için "önce ölç" şart.
+ *
+ * Sınır: bu modül karar vermez — kurallar `src/lib/peerAssign.ts`.
+ */
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { db } from "@/db";
+import { notifications, peerAssignments, reports, studies, users } from "@/db/schema";
+import { canRunDdl } from "./schemaDdl";
+import { dbDownRecently } from "./dbGuard";
+import { audit } from "./audit";
+import type { PeerAssignRow } from "@/lib/peerAssign";
+
+let schemaState: boolean | null = null;
+
+/** Tabloyu garanti eder. `true` = atama kullanılabilir. */
+export async function ensurePeerAssignSchema(): Promise<boolean> {
+  if (schemaState === true) return true;
+  if (dbDownRecently()) return false;
+  try {
+    const probe = await db.execute(sql`select to_regclass('public.peer_assignments') is not null as ok`);
+    const row = ((probe as unknown as { rows?: { ok?: boolean }[] }).rows ?? [])[0] ?? {};
+    if (row.ok === true) {
+      schemaState = true;
+      return true;
+    }
+  } catch {
+    return false; // ölçemiyorsak DDL denemeyiz
+  }
+  if (!(await canRunDdl())) return false;
+  try {
+    await db.execute(sql.raw(`
+      CREATE TABLE IF NOT EXISTS peer_assignments (
+        id serial PRIMARY KEY,
+        report_id integer NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
+        assigned_to integer REFERENCES users(id) ON DELETE SET NULL,
+        assigned_to_name text NOT NULL DEFAULT '',
+        assigned_by integer,
+        assigned_by_name text NOT NULL DEFAULT '',
+        note text NOT NULL DEFAULT '',
+        status text NOT NULL DEFAULT 'bekliyor',
+        created_at timestamptz NOT NULL DEFAULT now(),
+        completed_at timestamptz
+      )`));
+    await db.execute(sql.raw(`CREATE UNIQUE INDEX IF NOT EXISTS peer_assignments_report_uq ON peer_assignments (report_id)`));
+    await db.execute(sql.raw(`CREATE INDEX IF NOT EXISTS peer_assignments_assignee_idx ON peer_assignments (assigned_to, status)`));
+    schemaState = true;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const iso = (d: Date | null) => (d ? d.toISOString() : null);
+
+const map = (r: typeof peerAssignments.$inferSelect): PeerAssignRow => ({
+  id: r.id,
+  reportId: r.reportId,
+  assignedTo: r.assignedTo,
+  assignedToName: r.assignedToName,
+  assignedBy: r.assignedBy,
+  assignedByName: r.assignedByName,
+  note: r.note,
+  status: r.status,
+  createdAt: r.createdAt.toISOString(),
+  completedAt: iso(r.completedAt),
+});
+
+/** Rapor için mevcut atama (yoksa null). */
+export async function assignmentForReport(reportId: number): Promise<PeerAssignRow | null> {
+  if (!(await ensurePeerAssignSchema())) return null;
+  const rows = await db.select().from(peerAssignments).where(eq(peerAssignments.reportId, reportId)).limit(1);
+  return rows[0] ? map(rows[0]) : null;
+}
+
+/**
+ * Atama oluşturur. Benzersizlik ihlali (yarışta ikinci atama) `null` döner —
+ * çağıran 409 verir; kural motoru `canAssign` ile önce kontrol eder.
+ */
+export async function createAssignment(p: {
+  reportId: number;
+  assignedTo: number;
+  assignedToName: string;
+  assignedBy: number;
+  assignedByName: string;
+  note: string;
+}): Promise<PeerAssignRow | null> {
+  if (!(await ensurePeerAssignSchema())) throw new Error("peer-assign-schema");
+  try {
+    const ins = await db
+      .insert(peerAssignments)
+      .values({
+        reportId: p.reportId,
+        assignedTo: p.assignedTo,
+        assignedToName: p.assignedToName,
+        assignedBy: p.assignedBy,
+        assignedByName: p.assignedByName,
+        note: p.note,
+        status: "bekliyor",
+      })
+      .returning();
+    return ins[0] ? map(ins[0]) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * İptal edilmiş atamayı **yeniden açar** (aynı satır).
+ *
+ * Neden update, neden yeni satır değil: rapor başına tek atama satırı vardır
+ * (`peer_assignments_report_uq`); iptal edilen atama silinmediği için yeniden
+ * atama aynı satırı `bekliyor` durumuna döndürür ve hedefi günceller. Böylece
+ * "kim ne zaman atadı" geçmişi tek yerde, satır kimliği değişmeden kalır.
+ */
+export async function reassign(
+  id: number,
+  p: { assignedTo: number; assignedToName: string; assignedBy: number; assignedByName: string; note: string }
+): Promise<PeerAssignRow | null> {
+  if (!(await ensurePeerAssignSchema())) return null;
+  const upd = await db
+    .update(peerAssignments)
+    .set({
+      assignedTo: p.assignedTo,
+      assignedToName: p.assignedToName,
+      assignedBy: p.assignedBy,
+      assignedByName: p.assignedByName,
+      note: p.note,
+      status: "bekliyor",
+      createdAt: new Date(),
+      completedAt: null,
+    })
+    .where(and(eq(peerAssignments.id, id), eq(peerAssignments.status, "iptal")))
+    .returning();
+  return upd[0] ? map(upd[0]) : null;
+}
+
+/** Listeleme: `assignedTo` verilirse yalnız o hekimin atamaları (kuyruk). */
+export async function listAssignments(opts: { assignedTo?: number; limit?: number } = {}): Promise<PeerAssignRow[]> {
+  if (!(await ensurePeerAssignSchema())) return [];
+  const q = db.select().from(peerAssignments).$dynamic();
+  const rows = await (opts.assignedTo
+    ? q.where(eq(peerAssignments.assignedTo, opts.assignedTo))
+    : q
+  )
+    .orderBy(desc(peerAssignments.createdAt))
+    .limit(Math.min(Math.max(opts.limit ?? 200, 1), 1000));
+  return rows.map(map);
+}
+
+/** Durum değiştirir; yalnız `bekliyor` satırlar kapanır (idempotent değil, açık). */
+export async function closeAssignment(
+  id: number,
+  status: "tamamlandi" | "iptal",
+  opts: { assignedTo?: number } = {}
+): Promise<PeerAssignRow | null> {
+  if (!(await ensurePeerAssignSchema())) return null;
+  const where = opts.assignedTo
+    ? and(eq(peerAssignments.id, id), eq(peerAssignments.assignedTo, opts.assignedTo), eq(peerAssignments.status, "bekliyor"))
+    : and(eq(peerAssignments.id, id), eq(peerAssignments.status, "bekliyor"));
+  const upd = await db
+    .update(peerAssignments)
+    .set({ status, completedAt: status === "tamamlandi" ? new Date() : null })
+    .where(where)
+    .returning();
+  return upd[0] ? map(upd[0]) : null;
+}
+
+/** İkinci okuma kaydı doğunca atamayı kapatır (rapor başına tek atama). */
+export async function completeAssignmentForReport(reportId: number): Promise<boolean> {
+  if (!(await ensurePeerAssignSchema())) return false;
+  const upd = await db
+    .update(peerAssignments)
+    .set({ status: "tamamlandi", completedAt: new Date() })
+    .where(and(eq(peerAssignments.reportId, reportId), eq(peerAssignments.status, "bekliyor")))
+    .returning({ id: peerAssignments.id });
+  return upd.length > 0;
+}
+
+/**
+ * Atama bildirimi: zil listesine `kind = 'peer'` satırı yazar.
+ *
+ * Bildirim `study_uid` üzerinden kuruma bağlanır (notifications kapsam kuralı);
+ * bu yüzden çalışmanın UID'i zorunludur — boşsa bildirim yazılmaz (kurumlar arası
+ * sızıntı olmasın) ve çağıran bunu denetimde `notified: false` olarak görür.
+ */
+export async function notifyAssignment(p: {
+  reportId: number;
+  studyUid: string;
+  assignedToName: string;
+  byName: string;
+  note: string;
+}): Promise<boolean> {
+  const uid = (p.studyUid ?? "").trim();
+  if (!uid) return false;
+  try {
+    await db.insert(notifications).values({
+      kind: "peer",
+      severity: "bilgi",
+      studyUid: uid.slice(0, 64),
+      message:
+        `İkinci okuma atandı: rapor #${p.reportId}` +
+        (p.byName ? ` (${p.byName})` : "") +
+        (p.note ? ` — ${p.note}` : ""),
+      reportId: p.reportId,
+      status: "acik",
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Rapora bağlı çalışma UID'i (atama bildirimi ve kurum kapsamı için). */
+export async function studyUidForReport(reportId: number): Promise<string> {
+  const rows = await db
+    .select({ uid: studies.studyUid })
+    .from(reports)
+    .leftJoin(studies, eq(studies.id, reports.studyId))
+    .where(eq(reports.id, reportId))
+    .limit(1);
+  return (rows[0]?.uid ?? "").slice(0, 64);
+}
+
+/** Atanabilir hekimler: etkin, rolü radyolog/yönetici. Parola/2FA alanı dönmez. */
+export async function assignableRadiologists(): Promise<{ id: number; name: string; role: string }[]> {
+  const rows = await db
+    .select({ id: users.id, fullName: users.fullName, title: users.title, role: users.role })
+    .from(users)
+    .where(and(eq(users.active, true), inArray(users.role, ["radyolog", "yonetici"])));
+  return rows.map((r) => ({ id: r.id, name: `${r.title ? r.title + " " : ""}${r.fullName}`, role: r.role }));
+}
+
+/** Denetim yazımı atama akışını bozmamalı. */
+export async function safeAudit(user: { id: number; username: string }, action: string, id: number, details: Record<string, unknown>) {
+  try {
+    await audit(user, action, "report", id, details);
+  } catch {
+    /* akış sürer */
+  }
+}

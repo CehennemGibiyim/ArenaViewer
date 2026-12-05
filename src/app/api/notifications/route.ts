@@ -19,7 +19,7 @@ const SEVERITIES = ["kritik", "yuksek", "orta", "dusuk", "bilgi"];
 const map = (r: typeof notifications.$inferSelect) => ({
   id: r.id,
   createdAt: r.createdAt,
-  kind: (r.kind ?? "finding") as "finding" | "followup",
+  kind: (r.kind ?? "finding") as "finding" | "followup" | "peer",
   severity: r.severity,
   studyUid: r.studyUid,
   message: r.message,

@@ -387,6 +387,38 @@ export const peerReviews = pgTable("peer_reviews", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
+/**
+ * İkinci okuma **ataması** (d-peer): örneklenen rapor belirli bir hekime atanır.
+ *
+ * Neden ayrı tablo: `peer_reviews` bir **sonucu** tutar (kim, hangi puan); atama
+ * ise sonuç doğmadan önceki iştir ve tamamlanınca sonuç kaydı ayrı yazılır.
+ * Rapor başına tek atama vardır (`peer_assignments_report_uq`); iptal edilen
+ * atama silinmez, `status = 'iptal'` olur (denetim izi).
+ */
+export const peerAssignments = pgTable(
+  "peer_assignments",
+  {
+    id: serial("id").primaryKey(),
+    reportId: integer("report_id")
+      .notNull()
+      .references(() => reports.id, { onDelete: "cascade" }),
+    /** Atanan hekim; hesap silinirse atama kalır (geçmiş bozulmaz). */
+    assignedTo: integer("assigned_to").references(() => users.id, { onDelete: "set null" }),
+    assignedToName: text("assigned_to_name").notNull().default(""),
+    assignedBy: integer("assigned_by"),
+    assignedByName: text("assigned_by_name").notNull().default(""),
+    /** Gerekçe/not (ör. "örneklem %5", "şüpheli memede ikinci görüş"). */
+    note: text("note").notNull().default(""),
+    status: text("status").notNull().default("bekliyor"), // bekliyor | tamamlandi | iptal
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    completedAt: timestamp("completed_at"),
+  },
+  (t) => [
+    uniqueIndex("peer_assignments_report_uq").on(t.reportId),
+    index("peer_assignments_assignee_idx").on(t.assignedTo, t.status),
+  ]
+);
+
 /** Seri bazlı ölçüm/anotasyon ve anahtar kesitler. keyImages şifreli JSON. */
 export const studyState = pgTable(
   "study_state",

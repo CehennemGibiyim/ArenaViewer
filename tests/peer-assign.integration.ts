@@ -1,0 +1,200 @@
+/**
+ * İkinci okuma ataması — GERÇEK PostgreSQL + gerçek rota entegrasyon testi.
+ *
+ *   DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/app_db \
+ *   PEER_ASSIGN_INTEGRATION=1 npm run test:peer-assign-integration
+ *
+ * Neden entegrasyon: kurallar saf modülde sınanıyor (`tests/peer-assign.test.ts`)
+ * ama şunlar yalnız gerçek akışta görülür:
+ *   1. Onaysız rapora atama **409**,
+ *   2. kendine / raporu yazana atama **400** (gerekçeli),
+ *   3. atama kaydı + zil bildirimi (`kind='peer'`) yazılır,
+ *   4. aynı rapora ikinci bekleyen atama **409**,
+ *   5. ikinci okuma kaydı doğunca atama **kendiliğinden tamamlanır**,
+ *   6. `?scope=all` yöneticide tüm kurtarıcıyı verir, olmayan kullanıcıda **403**,
+ *   7. hekim kendi atamasını kapatabilir, başkasınınkini **kapatamaz**,
+ *   8. iptal edilen atama silinmez (`status='iptal'`) ve rapor yeniden atanabilir.
+ *
+ * Kimlik: gerçek `user_sessions` + imzalı çerez (sahte başlık yok).
+ */
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { NextRequest } from "next/server";
+
+async function main() {
+  if (process.env.PEER_ASSIGN_INTEGRATION !== "1" || !process.env.DATABASE_URL) {
+    console.log(
+      "ATLANDI: ikinci okuma atama entegrasyon testi ayrılmış bir veritabanı ister.\n" +
+        "  DATABASE_URL=postgresql://… PEER_ASSIGN_INTEGRATION=1 npm run test:peer-assign-integration"
+    );
+    return;
+  }
+  process.env.SESSION_SECRET = process.env.SESSION_SECRET || "ci-only-peer-assign-secret-0123456789";
+  process.env.AUTH_MODE = "hesap";
+  delete process.env.ACCESS_TOKEN;
+
+  const { db, pool } = await import("../src/db/index");
+  const { eq, inArray } = await import("drizzle-orm");
+  const { users, studies, reports, notifications, peerReviews, peerAssignments } = await import("../src/db/schema");
+  const { createSession } = await import("../src/lib/server/sessionStore");
+  const { issueSessionCookie, SESSION_COOKIE } = await import("../src/lib/server/session");
+  const { ensurePeerAssignSchema } = await import("../src/lib/server/peerAssignRepo");
+  const assignRoute = await import("../src/app/api/reports/[id]/peer-assign/route");
+  const listRoute = await import("../src/app/api/reports/peer-assignments/route");
+  const itemRoute = await import("../src/app/api/reports/peer-assignments/[id]/route");
+  const peerReviewRoute = await import("../src/app/api/reports/[id]/peer-reviews/route");
+
+  const tag = randomUUID().slice(0, 8);
+  const created: number[] = [];
+  const usernames = [`pe-author-${tag}`, `pe-reader-${tag}`, `pe-admin-${tag}`];
+
+  const mkUser = async (username: string, role: string) => {
+    const ins = await db
+      .insert(users)
+      .values({ username, passwordHash: "-", fullName: username, role, active: true })
+      .returning({ id: users.id });
+    created.push(ins[0].id);
+    return ins[0].id;
+  };
+  const cookieFor = async (uid: number) => {
+    const rec = await createSession({ userId: uid, ttlMs: 60 * 60_000, ip: "127.0.0.1", userAgent: "test" });
+    const cookie = issueSessionCookie(uid, rec?.id, 60 * 60_000);
+    assert.ok(cookie, "oturum çerezi imzalandı");
+    return `${SESSION_COOKIE}=${cookie}`;
+  };
+  const json = (method: string, body: unknown, cookie: string) =>
+    new NextRequest("http://localhost/api/x", {
+      method,
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify(body),
+    });
+  const get = (url: string, cookie: string) => new NextRequest(url, { headers: { cookie } });
+  const params = (id: number) => ({ params: Promise.resolve({ id: String(id) }) });
+
+  try {
+    await ensurePeerAssignSchema();
+    const authorId = await mkUser(usernames[0], "radyolog");
+    const readerId = await mkUser(usernames[1], "radyolog");
+    const adminId = await mkUser(usernames[2], "yonetici");
+    const [cAuthor, cReader, cAdmin] = [await cookieFor(authorId), await cookieFor(readerId), await cookieFor(adminId)];
+
+    const studyId = (
+      await db.insert(studies).values({
+        studyUid: `1.2.826.0.1.${tag}`, modality: "MR", bodyPart: "BREAST", seriesDescription: "MR Meme",
+        patientName: "ANONIM", patientId: `PID-${tag}`,
+      }).returning({ id: studies.id })
+    )[0].id;
+
+    const mkReport = async (status: string) => {
+      const ins = await db
+        .insert(reports)
+        .values({
+          studyId, status, version: 1, technique: "T", findingsText: "F", impression: "I", recommendation: "R",
+          createdBy: authorId, contentHash: `h-${randomUUID().slice(0, 6)}`,
+        })
+        .returning({ id: reports.id });
+      return ins[0].id;
+    };
+    const approvedId = await mkReport("onaylandi");
+    const draftId = await mkReport("taslak");
+
+    /* ── 1) Onaysız rapora atama 409 ─────────────────────────────────────── */
+    const draftRes = await assignRoute.POST(json("POST", { assignedTo: readerId }, cAdmin), params(draftId));
+    assert.equal(draftRes.status, 409, "taslak rapora atama yapılmaz");
+    console.log("PASS atama: onaysız rapor reddedildi (409).");
+
+    /* ── 2) Kendine ve yazara atama 400 ──────────────────────────────────── */
+    const selfRes = await assignRoute.POST(json("POST", { assignedTo: adminId }, cAdmin), params(approvedId));
+    assert.equal(selfRes.status, 400, "kendine atama reddedilir");
+    assert.match(((await selfRes.json()) as { error: string }).error, /kendinize/);
+    const authorRes = await assignRoute.POST(json("POST", { assignedTo: authorId }, cAdmin), params(approvedId));
+    assert.equal(authorRes.status, 400, "raporu yazana atama reddedilir");
+    console.log("PASS atama: kendine/raporu yazana atama reddedildi (400, gerekçeli).");
+
+    /* ── 3) Geçerli atama + bildirim ─────────────────────────────────────── */
+    const okRes = await assignRoute.POST(json("POST", { assignedTo: readerId, note: "örneklem %5" }, cAdmin), params(approvedId));
+    assert.equal(okRes.status, 201, `atama oluşturuldu (${okRes.status})`);
+    const okBody = (await okRes.json()) as { assignment: { id: number; status: string; assignedToName: string }; notified: boolean };
+    assert.equal(okBody.assignment.status, "bekliyor");
+    assert.equal(okBody.notified, true, "bildirim yazıldı (çalışma UID'i var)");
+    const notes = await db
+      .select({ kind: notifications.kind, message: notifications.message, reportId: notifications.reportId })
+      .from(notifications)
+      .where(eq(notifications.reportId, approvedId));
+    assert.equal(notes.length, 1, "tek bildirim");
+    assert.equal(notes[0].kind, "peer", "bildirim türü peer");
+    assert.match(notes[0].message, new RegExp(`rapor #${approvedId}`));
+    console.log("PASS atama: kayıt + zil bildirimi (kind=peer) yazıldı.");
+
+    /* ── 4) İkinci bekleyen atama 409 ────────────────────────────────────── */
+    const dup = await assignRoute.POST(json("POST", { assignedTo: authorId === readerId ? adminId : adminId }, cAdmin), params(approvedId));
+    assert.equal(dup.status, 409, "bekleyen atama varken ikincisi açılmaz");
+    console.log("PASS atama: ikinci bekleyen atama engellendi (409).");
+
+    /* ── 5) İkinci okuma kaydı atamayı kapatır ───────────────────────────── */
+    const reviewRes = await peerReviewRoute.POST(
+      json("POST", { result: "kismen-uyumlu", discrepancyType: "", note: "" }, cReader),
+      params(approvedId)
+    );
+    assert.equal(reviewRes.status, 201, "ikinci okuma kaydı yazıldı");
+    const closed = (await db.select().from(peerAssignments).where(eq(peerAssignments.reportId, approvedId)))[0];
+    assert.equal(closed.status, "tamamlandi", "atama kendiliğinden kapandı");
+    assert.ok(closed.completedAt, "tamamlanma zamanı yazıldı");
+    console.log("PASS akış: ikinci okuma kaydı atamayı tamamladı.");
+
+    /* ── 6) Liste kapsamı ────────────────────────────────────────────────── */
+    const mine = await listRoute.GET(get("http://localhost/api/reports/peer-assignments?scope=mine", cReader));
+    assert.equal(mine.status, 200);
+    const mineBody = (await mine.json()) as { assignments: { reportId: number }[] };
+    assert.ok(mineBody.assignments.some((a) => a.reportId === approvedId), "hekim kendi atamasını görür");
+    const forbidden = await listRoute.GET(get("http://localhost/api/reports/peer-assignments?scope=all", cReader));
+    assert.equal(forbidden.status, 403, "radyolog tüm atamaları göremez");
+    const all = await listRoute.GET(get("http://localhost/api/reports/peer-assignments?scope=all&radiologists=1", cAdmin));
+    const allBody = (await all.json()) as { assignments: unknown[]; radiologists?: { id: number }[] };
+    assert.equal(all.status, 200);
+    assert.ok((allBody.radiologists ?? []).length > 0, "atanabilir hekim listesi döner");
+    assert.ok(!JSON.stringify(allBody.radiologists).includes("passwordHash"), "parola özeti sızmaz");
+    console.log("PASS liste: kapsam (mine/all) ve 403 doğru; hekim listesi kimlik sızdırmıyor.");
+
+    /* ── 7) Kapatma yetkisi ──────────────────────────────────────────────── */
+    const secondId = await mkReport("onaylandi");
+    const made = await assignRoute.POST(json("POST", { assignedTo: readerId }, cAdmin), params(secondId));
+    assert.equal(made.status, 201);
+    const madeBody = (await made.json()) as { assignment: { id: number } };
+    const foreign = await itemRoute.PATCH(json("PATCH", { status: "iptal" }, cAuthor), params(madeBody.assignment.id));
+    assert.equal(foreign.status, 409, "başkasının ataması kapatılamaz");
+    const own = await itemRoute.PATCH(json("PATCH", { status: "iptal" }, cReader), params(madeBody.assignment.id));
+    assert.equal(own.status, 200, "hekim kendi atamasını iptal eder");
+    const cancelled = (await db.select().from(peerAssignments).where(eq(peerAssignments.id, madeBody.assignment.id)))[0];
+    assert.equal(cancelled.status, "iptal", "iptal satırı silinmez");
+    console.log("PASS kapatma: sahibi iptal eder, başkası edemez (409), satır silinmez.");
+
+    /* ── 8) İptal sonrası yeniden atama (aynı satır) ─────────────────────── */
+    const again = await assignRoute.POST(json("POST", { assignedTo: readerId, note: "yeniden" }, cAdmin), params(secondId));
+    assert.equal(again.status, 201, "iptal edilen atama yeniden açılır");
+    const againBody = (await again.json()) as { assignment: { id: number; status: string; note: string } };
+    assert.equal(againBody.assignment.id, madeBody.assignment.id, "aynı atama satırı kullanılır (yeni satır açılmaz)");
+    assert.equal(againBody.assignment.status, "bekliyor");
+    assert.equal(againBody.assignment.note, "yeniden");
+    const rowCount = await db.select({ id: peerAssignments.id }).from(peerAssignments).where(eq(peerAssignments.reportId, secondId));
+    assert.equal(rowCount.length, 1, "rapor başına tek atama satırı");
+    console.log("PASS tekillik: rapor başına tek satır; iptal sonrası yeniden atama aynı satırı açar.");
+  } finally {
+    // Temizlik: yalnız bu testin ürettiği satırlar.
+    for (const id of created) {
+      const uid = (await db.select({ id: users.id }).from(users).where(eq(users.id, id)))[0];
+      if (!uid) continue;
+      await db.delete(peerReviews).where(inArray(peerReviews.reviewedBy, [id]));
+      await db.delete(reports).where(eq(reports.createdBy, id));
+      await db.delete(users).where(eq(users.id, id));
+    }
+    await db.delete(studies).where(eq(studies.studyUid, `1.2.826.0.1.${tag}`));
+    await db.delete(notifications).where(eq(notifications.message, `x-${tag}`)).catch(() => undefined);
+    await pool.end().catch(() => undefined);
+  }
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

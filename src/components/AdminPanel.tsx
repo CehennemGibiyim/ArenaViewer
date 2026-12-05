@@ -122,6 +122,17 @@ interface PeerStats {
   note: string;
 }
 interface PeerTarget { ratePct: number; expected: number; reviewed: number; remaining: number; met: boolean; note: string }
+/** İkinci okuma ataması (d-peer): örneklenen rapor → hekim. */
+interface PeerAssignment {
+  id: number; reportId: number; assignedTo: number | null; assignedToName: string;
+  assignedBy: number | null; assignedByName: string; note: string; status: string;
+  createdAt: string; completedAt: string | null;
+}
+interface PeerAssignPayload {
+  assignments: PeerAssignment[];
+  summary: { total: number; pending: number; completed: number; cancelled: number; overdue: number; meanDays: number | null; pendingBy: { name: string; count: number }[]; note: string };
+  radiologists?: { id: number; name: string; role: string }[];
+}
 interface TatTarget { status: "hedef-icinde" | "sinirda" | "hedef-disi" | "bilinmiyor"; targetHours: number; ratio: number | null; note: string }
 interface Status { keySource: string; plaintext: { studies: number; reports: number }; totals: Record<string, number>; retentionDraftDays: number }
 type Settings = {
@@ -350,6 +361,34 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
       setTatAlertList(r.data.alerts ?? []);
     }
   }, []);
+  // İkinci okuma atamaları (yönetici tümünü görür) + atanabilir hekim listesi.
+  const [peerAssignState, setPeerAssignState] = useState<PeerAssignPayload | null>(null);
+  const [peerAssignForm, setPeerAssignForm] = useState<{ reportId: string; assignedTo: string; note: string }>({ reportId: "", assignedTo: "", note: "" });
+  const [peerAssignMsg, setPeerAssignMsg] = useState("");
+  /** Yaş hesabı için yükleme anı (render sırasında Date.now() çağrılmaz — purity kuralı). */
+  const [peerAssignAt, setPeerAssignAt] = useState(0);
+  const loadPeerAssign = useCallback(async () => {
+    const r = await api<PeerAssignPayload>("/api/reports/peer-assignments?scope=all&radiologists=1");
+    if (r.ok) { setPeerAssignState(r.data); setPeerAssignAt(Date.now()); }
+  }, []);
+  const assignPeer = async () => {
+    const reportId = Number(peerAssignForm.reportId);
+    const assignedTo = Number(peerAssignForm.assignedTo);
+    if (!Number.isInteger(reportId) || reportId <= 0) { setPeerAssignMsg("Geçerli bir rapor numarası girin (örneklem kuyruğundan seçin)."); return; }
+    if (!Number.isInteger(assignedTo) || assignedTo <= 0) { setPeerAssignMsg("İkinci okuyucu seçin."); return; }
+    const r = await api<{ ok?: boolean; notified?: boolean; error?: string }>(`/api/reports/${reportId}/peer-assign`, json("POST", { assignedTo, note: peerAssignForm.note }));
+    setPeerAssignMsg(
+      r.ok
+        ? `Rapor #${reportId} atandı${r.data.notified === false ? " (bildirim yazılamadı: çalışma UID'i yok)" : " ve bildirim gönderildi"}.`
+        : r.data.error ?? "Atama yapılamadı"
+    );
+    if (r.ok) { setPeerAssignForm((f) => ({ ...f, reportId: "", note: "" })); await loadPeerAssign(); }
+  };
+  const cancelPeerAssign = async (id: number) => {
+    const r = await api<{ ok?: boolean; error?: string }>(`/api/reports/peer-assignments/${id}`, json("PATCH", { status: "iptal" }));
+    setPeerAssignMsg(r.ok ? "Atama iptal edildi." : r.data.error ?? "İptal edilemedi");
+    await loadPeerAssign();
+  };
   const loadPeer = useCallback(async () => {
     const r = await api<{ stats: PeerStats; target: PeerTarget; samplePct: number; approvedReports: number; queue: number[]; note: string }>("/api/reports/peer-stats");
     if (r.ok) { setPeer(r.data); setPeerPct(String(r.data.samplePct ?? 5)); }
@@ -459,11 +498,11 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
       if (tab === "health") await loadHealth();
       if (tab === "backup") await loadDrill();
       if (tab === "sharing") await loadShares();
-      if (tab === "stats") { await loadStats(targetHoursRef.current, trendModalityRef.current); await loadPeer(); }
+      if (tab === "stats") { await loadStats(targetHoursRef.current, trendModalityRef.current); await loadPeer(); await loadPeerAssign(); }
       if (["security", "integration", "compliance"].includes(tab)) await loadSettings();
       if (tab === "security") { await loadKeyring(); await loadAnomalies(); }
     })();
-  }, [tab, loadProfile, loadAudit, loadSiem, loadStats, loadSettings, loadUsers, loadMfa, loadMembership, loadKeyring, loadSessions, loadRegistry, loadPeer, loadAnomalies, loadHealth, loadDrill, loadShares, loadShadow]);
+  }, [tab, loadProfile, loadAudit, loadSiem, loadStats, loadSettings, loadUsers, loadMfa, loadMembership, loadKeyring, loadSessions, loadRegistry, loadPeer, loadPeerAssign, loadAnomalies, loadHealth, loadDrill, loadShares, loadShadow]);
 
   const saveSettings = async (patch: Record<string, unknown>) => {
     const r = await api<{ error?: string }>("/api/settings", json("PUT", patch));
@@ -590,6 +629,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
     if (!Number.isFinite(n)) { flash("Örneklem oranı sayı olmalı."); return; }
     await saveSettings({ peerReviewSamplePct: Math.max(0, Math.min(100, Math.round(n))) });
     await loadPeer();
+    await loadPeerAssign();
   };
 
   const saveModel = async () => {
@@ -1504,6 +1544,49 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                     <div className="text-[10px] text-[var(--sl500)]">Örneklem kuyruğu (ilk 50): {peer.queue.slice(0, 12).join(", ")}{peer.queue.length > 12 ? "…" : ""}</div>
                   )}
                   <div className="text-[10px] text-[var(--sl500)]">{peer.note}</div>
+
+                  {/* İkinci okuma ataması: örneklenen rapor bir hekime atanır, hekim raporu
+                      okuyunca atama kendiliğinden kapanır (peer_reviews kaydı doğunca). */}
+                  <div className="rounded border border-[var(--t22)] bg-[var(--t08)] p-2">
+                    <div className="flex flex-wrap items-center gap-2 text-[10.5px] text-[var(--sl300)]">
+                      <b className="text-[11px] text-[var(--sl200)]">İkinci okuma ataması</b>
+                      <input value={peerAssignForm.reportId} onChange={(e) => setPeerAssignForm((f) => ({ ...f, reportId: e.target.value }))}
+                        placeholder="rapor no" aria-label="İkinci okumaya atanacak rapor numarası" className={`${input} w-24`} />
+                      <select value={peerAssignForm.assignedTo} onChange={(e) => setPeerAssignForm((f) => ({ ...f, assignedTo: e.target.value }))}
+                        aria-label="İkinci okuyucu" className={`${input} w-48`}>
+                        <option value="">Okuyucu seçin…</option>
+                        {(peerAssignState?.radiologists ?? []).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                      </select>
+                      <input value={peerAssignForm.note} onChange={(e) => setPeerAssignForm((f) => ({ ...f, note: e.target.value }))}
+                        placeholder="gerekçe (isteğe bağlı)" aria-label="Atama gerekçesi" className={`${input} w-40`} maxLength={200} />
+                      <button onClick={() => void assignPeer()} className={`${btn} bg-cyan-400/15 text-[var(--ac-cyan200)] ring-1 ring-cyan-400/40`}>Ata</button>
+                      {peer.queue.length > 0 && (
+                        <button onClick={() => setPeerAssignForm((f) => ({ ...f, reportId: String(peer.queue[0]) }))}
+                          className={`${btn} bg-[var(--t12)] text-[var(--sl300)]`}>Kuyruktan doldur</button>
+                      )}
+                    </div>
+                    {peerAssignState && <div className="mt-1 text-[10px] text-[var(--sl500)]">{peerAssignState.summary.note}</div>}
+                    {peerAssignMsg && <div className="mt-1 text-[10.5px] text-[var(--ac-amber200)]">{peerAssignMsg}</div>}
+                    {!!peerAssignState?.assignments.filter((x) => x.status === "bekliyor").length && (
+                      <ul className="mt-1 space-y-0.5">
+                        {peerAssignState.assignments.filter((x) => x.status === "bekliyor").slice(0, 8).map((x) => (
+                          <li key={x.id} className="flex items-center justify-between gap-2 text-[10.5px] text-[var(--sl400)]">
+                            <span className="truncate">
+                              #{x.reportId} → <b className="text-[var(--sl200)]">{x.assignedToName}</b>
+                              {x.note ? ` · ${x.note}` : ""}
+                              <span className="ml-1 text-[var(--sl500)]">({Math.max(0, Math.floor((peerAssignAt - Date.parse(x.createdAt)) / 86_400_000))} gün)</span>
+                            </span>
+                            <button onClick={() => void cancelPeerAssign(x.id)} className={`${btn} bg-rose-400/15 text-[var(--ac-rose200)]`}>İptal</button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {peerAssignState?.summary.overdue ? (
+                      <div className="mt-1 rounded border border-amber-400/40 bg-amber-400/10 px-2 py-1 text-[10.5px] text-[var(--ac-amber200)]">
+                        {peerAssignState.summary.overdue} atama 14 günü aştı — hatırlatın.
+                      </div>
+                    ) : null}
+                  </div>
                 </>
               )}
             </div>
