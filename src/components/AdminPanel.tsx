@@ -19,7 +19,7 @@ interface UserRow { id: number; username: string; fullName: string; title: strin
 interface SessionRow { id: string; userId: number; username: string; fullName: string; role: string; createdAt: string; lastSeenAt: string; expiresAt: string; revokedAt: string | null; ip: string; client: string; state: "aktif" | "suresi-dolmus" | "iptal-edilmis"; current: boolean }
 interface RegistryRow { id?: number; name: string; version: string; modality: string; task: string; stage: "aday" | "aktif" | "emekli"; trafficPercent: number; fingerprint: string; notes: string; updatedAt?: string }
 interface RegistryState { entries: RegistryRow[]; summary: Record<string, number>; issues: string[] }
-interface PerfRow { engine: string; category: string; shown: number; approved: number; rejected: number; edited: number; pending: number; manualAdded: number; ppv: number | null }
+interface PerfRow { engine: string; model?: string; cardVersion?: string; category: string; shown: number; approved: number; rejected: number; edited: number; pending: number; manualAdded: number; ppv: number | null }
 interface AccessAnomalyRow { kind: string; key: string; actor: string; severity: "yuksek" | "orta" | "izle"; title: string; detail: string; count: number; windowMin: number | null; firstAt: string; lastAt: string; entityId?: string }
 interface AccessAnomalyReport { generatedAt: string; windowDays: number; scannedAuditRows: number; scannedAttempts: number; anomalies: AccessAnomalyRow[]; alert: { total: number; high: number; sent: number }; note: string }
 
@@ -258,7 +258,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
 
   const loadSiem = useCallback(async () => { const r = await api<{ pending: number; failed: number; sent: number; abandoned: number; configured: boolean; maxAttempts: number }>("/api/audit/export?siem=stats"); if (r.ok) setSiem(r.data); }, []);
   // AI
-  const [perf, setPerf] = useState<{ rows: PerfRow[]; note: string; disagreement?: DisagreementStats } | null>(null);
+  const [perf, setPerf] = useState<{ rows: PerfRow[]; note: string; studies?: number; draftReports?: number; disagreement?: DisagreementStats } | null>(null);
   const [fb, setFb] = useState<FeedbackReport | null>(null);
   const [fbError, setFbError] = useState("");
   // Sistem sağlığı (g-metrics + ortam denetimi) — Yönetim → Sağlık
@@ -444,7 +444,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
       if (tab === "users") await loadUsers();
       if (tab === "audit") { await loadAudit(); await loadSiem(); await loadArchive(); }
       if (tab === "ai") {
-        const r = await api<{ rows: PerfRow[]; note: string; disagreement?: DisagreementStats }>("/api/ai/performance");
+        const r = await api<{ rows: PerfRow[]; note: string; studies?: number; draftReports?: number; disagreement?: DisagreementStats }>("/api/ai/performance");
         if (r.ok) setPerf(r.data);
         // Duyarlılık/özgüllük + yanlış pozitif listesi (a-feedback). Ayrı uç: pano yükü büyümesin.
         const f = await api<FeedbackReport>("/api/ai/feedback");
@@ -1002,18 +1002,27 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
             </div>
             <div className={`${card} overflow-x-auto p-0`}>
               <table className="w-full text-[11.5px]">
-                <thead className="text-left text-[var(--sl500)]"><tr>{["Motor", "Kategori", "Gösterilen", "Onaylanan", "Reddedilen", "Düzenlenen", "Bekleyen", "Kesinlik (PPV)", "AI'nın kaçırdığı (hekim ekledi)"].map((h) => <th key={h} className="border-b border-[var(--t25)] px-3 py-2 font-semibold">{h}</th>)}</tr></thead>
+                <thead className="text-left text-[var(--sl500)]"><tr>{["Model (beyan edilen)", "Kart sürümü", "Kategori", "Gösterilen", "Onaylanan", "Reddedilen", "Düzenlenen", "Bekleyen", "Kesinlik (PPV)", "AI'nın kaçırdığı (hekim ekledi)"].map((h) => <th key={h} className="border-b border-[var(--t25)] px-3 py-2 font-semibold">{h}</th>)}</tr></thead>
                 <tbody>
-                  {(perf?.rows ?? []).length === 0 && <tr><td colSpan={9} className="px-3 py-6 text-center text-[var(--sl500)]">Henüz hekim geri bildirimi yok. Raporlarda bulguları Onayla/Reddet olarak işaretledikçe dolar.</td></tr>}
+                  {(perf?.rows ?? []).length === 0 && <tr><td colSpan={10} className="px-3 py-6 text-center text-[var(--sl500)]">
+                    Henüz hekim geri bildirimi yok. Raporlarda bulguları Onayla/Reddet olarak işaretledikçe dolar.
+                  </td></tr>}
                   {(perf?.rows ?? []).map((r) => (
-                    <tr key={`${r.engine}${r.category}`} className="hover:bg-[var(--t14)]">
-                      <td className="border-b border-[var(--t18)] px-3 py-2 font-mono text-[var(--ac-cyan300)]">{r.engine}</td><td className="border-b border-[var(--t18)] px-3 py-2">{r.category}</td>
+                    <tr key={`${r.model ?? r.engine}${r.category}`} className="hover:bg-[var(--t14)]">
+                      <td className="border-b border-[var(--t18)] px-3 py-2 font-mono text-[var(--ac-cyan300)]" title={`Motor: ${r.engine}`}>{r.model ?? r.engine}</td>
+                      <td className="border-b border-[var(--t18)] px-3 py-2 text-[var(--sl400)]">{r.cardVersion ?? "—"}</td><td className="border-b border-[var(--t18)] px-3 py-2">{r.category}</td>
                       <td className="border-b border-[var(--t18)] px-3 py-2">{r.shown}</td><td className="border-b border-[var(--t18)] px-3 py-2 text-[var(--ac-emerald300)]">{r.approved}</td><td className="border-b border-[var(--t18)] px-3 py-2 text-[var(--ac-rose300)]">{r.rejected}</td><td className="border-b border-[var(--t18)] px-3 py-2 text-[var(--ac-amber300)]">{r.edited}</td><td className="border-b border-[var(--t18)] px-3 py-2">{r.pending}</td>
                       <td className="border-b border-[var(--t18)] px-3 py-2 font-bold">{r.ppv === null ? "—" : `%${Math.round(r.ppv * 100)}`}</td><td className="border-b border-[var(--t18)] px-3 py-2">{r.manualAdded}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+              <div className="px-3 py-2 text-[10.5px] text-[var(--sl500)]">
+                {perf
+                  ? `${perf.studies ?? 0} çalışma · her çalışma için yalnız en son rapor sayılır`
+                    + (perf.draftReports ? ` · ${perf.draftReports} taslak (hekim kararı bekliyor)` : "")
+                  : "yükleniyor…"}
+              </div>
             </div>
 
             {/* Hekim geri bildirim döngüsü (a-feedback): duyarlılık / özgüllük + yanlış pozitif listesi.

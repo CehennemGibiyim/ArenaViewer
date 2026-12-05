@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { asc, desc } from "drizzle-orm";
 import { db } from "@/db";
 import { reports } from "@/db/schema";
 import { authorize } from "@/lib/server/auth";
@@ -13,7 +14,12 @@ import { enterTenantScope } from "@/lib/server/tenantContext";
 export const dynamic = "force-dynamic";
 
 interface Row {
+  /** Motor (çıkarım yolu). */
   engine: string;
+  /** Beyan edilen model (rapor `aiModel`); yoksa motor adı. */
+  model: string;
+  /** Beyan edilen model kartı sürümü (`modelCard.version`); yoksa "Bilinmiyor". */
+  cardVersion: string;
   category: string;
   shown: number;
   approved: number;
@@ -31,9 +37,23 @@ export async function GET(req: NextRequest) {
   // Kurum kapsamı: performans istatistiği yalnız erişilebilir kurumun raporlarından.
   const scope = scopeForUser(a.user);
   enterTenantScope(scope);
-  if (scope.mode === "yok") return NextResponse.json({ rows: [], note: "Etkin kurum seçili değil." });
+  if (scope.mode === "yok") {
+    return NextResponse.json({ rows: [], note: "Etkin kurum seçili değil." }, { headers: { "cache-control": "no-store" } });
+  }
   const orgCond = reportsScopeCondition(scope);
-  const base = db.select({ f: reports.findingsJson, ap: reports.findingsApproval, rs: reports.findingsReason, e: reports.engine, st: reports.status }).from(reports);
+  // **Çalışma başına yalnız son rapor.** Aksi hâlde aynı çalışmanın revizyonları
+  // ve taslakları sayıyı şişirir: "gösterilen bulgu" bir kez gösterilmiş olsa da
+  // her revizyonda yeniden sayılır, PPV yapay olarak değişir (ölçüldü: PR #25).
+  // Dedupe SQL tarafında yapılır ki kurum kapsamı ve sıralama aynı sorguda kalsın.
+  const base = db.selectDistinctOn([reports.studyId], {
+    f: reports.findingsJson,
+    ap: reports.findingsApproval,
+    rs: reports.findingsReason,
+    e: reports.engine,
+    model: reports.aiModel,
+    card: reports.modelCard,
+    st: reports.status,
+  }).from(reports).orderBy(asc(reports.studyId), desc(reports.id));
   const rs = await (orgCond ? base.where(orgCond) : base);
   const map = new Map<string, Row>();
   for (const r of rs) {
@@ -41,8 +61,12 @@ export async function GET(req: NextRequest) {
     const ap = (r.ap as Record<string, FindingApprovalStatus>) ?? {};
     for (const f of findings) {
       if (f.category === "Sistem" || f.category === "ROI") continue;
-      const key = `${r.e || "?"}|${f.category}`;
-      const row = map.get(key) ?? { engine: r.e || "?", category: f.category, shown: 0, approved: 0, rejected: 0, edited: 0, pending: 0, manualAdded: 0, ppv: null };
+      const model = r.model || r.e || "?";
+      const key = `${model}|${f.category}`;
+      const row = map.get(key) ?? {
+        engine: r.e || "?", model, cardVersion: cardVersionOf(r.card), category: f.category,
+        shown: 0, approved: 0, rejected: 0, edited: 0, pending: 0, manualAdded: 0, ppv: null,
+      };
       if (f.source === "manual") { row.manualAdded++; map.set(key, row); continue; }
       row.shown++;
       const s = ap[f.id] ?? "bekliyor";
@@ -63,16 +87,16 @@ export async function GET(req: NextRequest) {
       if (f.confidenceKind === "none" || !Number.isFinite(f.confidence)) continue;
       const st = ap[f.id];
       if (st !== "onaylandi" && st !== "reddedildi") continue;
-      const key = `${r.e || "?"}|${f.category}`;
+      const key = `${r.model || r.e || "?"}|${f.category}`;
       const arr = calibMap.get(key) ?? [];
       arr.push({ score: f.confidence, approved: st === "onaylandi" });
       calibMap.set(key, arr);
     }
   }
   const calibration = [...calibMap.entries()].map(([key, data]) => {
-    const [engine, category] = key.split("|");
+    const [model, category] = key.split("|");
     const bins: CalibrationBin[] = calibrationBins(data, 5);
-    return { engine: engine ?? "?", category: category ?? "?", n: data.length, bins, ece: expectedCalibrationError(bins) };
+    return { model: model ?? "?", category: category ?? "?", n: data.length, bins, ece: expectedCalibrationError(bins) };
   });
 
   const rows = [...map.values()].map((r) => ({ ...r, ppv: r.approved + r.rejected > 0 ? r.approved / (r.approved + r.rejected) : null }));
@@ -82,7 +106,7 @@ export async function GET(req: NextRequest) {
     findings: (r.f as Finding[]) ?? [],
     approvals: (r.ap as Record<string, FindingApprovalStatus>) ?? {},
     reasons: (r.rs as Record<string, string>) ?? {},
-    engine: r.e,
+    engine: r.model || r.e,
   }));
   const disagreements = disagreementByCategory(sources);
   const reasons = reasonDigest(sources, 20);
@@ -98,10 +122,28 @@ export async function GET(req: NextRequest) {
     console.error("AI uyuşmazlık uyarısı üretilemedi:", e);
   }
 
+  const draftReports = rs.filter((r) => (r.st ?? "") === "taslak").length;
   return NextResponse.json({
     rows,
     calibration,
     disagreement: { categories: disagreements, reasons, tally: disagreementTally(disagreements, reasons), alert, alertError },
-    note: "Kesinlik (PPV) yalnızca hekim kararlarına dayanır. Duyarlılık için 'AI'nın kaçırdığı bulgu' girişleri (manualAdded) gerekir; bu, kontrollü bir klinik doğrulama çalışmasının yerini tutmaz.",
-  });
+    // Saydamlık: kaç çalışma değerlendirildi ve bunların kaçı taslak. Taslak
+    // raporlar da sayılır (hekim kararı verilmemiş bulgular "bekliyor" olur) —
+    // panel bunu gizlemez.
+    studies: rs.length,
+    draftReports,
+    note: "Kesinlik (PPV) yalnızca hekim kararlarına dayanır. Her çalışma için yalnız en son rapor sayılır (revizyonlar sayıyı şişirmez). Duyarlılık için 'AI'nın kaçırdığı bulgu' girişleri (manualAdded) gerekir; bu, kontrollü bir klinik doğrulama çalışmasının yerini tutmaz.",
+  }, { headers: { "cache-control": "no-store" } });
+}
+
+/** Beyan edilen model kartı sürümü (`modelCard` JSON); yoksa okunamaz → "Bilinmiyor". */
+function cardVersionOf(card: unknown): string {
+  if (!card) return "Bilinmiyor";
+  try {
+    const parsed = typeof card === "string" ? JSON.parse(card) : card;
+    const v = (parsed as { version?: unknown })?.version;
+    return typeof v === "string" && v.trim() ? v.trim() : "Bilinmiyor";
+  } catch {
+    return "Bilinmiyor";
+  }
 }
