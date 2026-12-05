@@ -7,6 +7,7 @@ import { authRequired } from "@/lib/server/auth";
 import { hasAnyActiveUser } from "@/lib/server/accounts";
 import { ldapConfig } from "@/lib/server/ldap";
 import { ssoStatus } from "@/lib/server/oidcSso";
+import { samlStatus } from "@/lib/server/saml";
 import { providerStatus } from "@/lib/integrationAdapters";
 
 export const dynamic = "force-dynamic";
@@ -46,6 +47,8 @@ export default async function GirisPage() {
                 ldapEnabled: !!ldapConfig(),
                 // SSO yalnız gerçek sağlayıcı tanımlıysa kullanılabilir; yarım
                 // yapılandırma giriş ekranında açıkça uyarı olarak gösterilir.
+                // SAML ayrı bir kanal: OIDC'den bağımsız yapılandırılır.
+                saml: samlStatus(),
                 sso: { ...ssoStatus(), misconfigured: providerStatus("identity").mode === "disabled" },
               }}
             />

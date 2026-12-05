@@ -34,6 +34,12 @@ export const users = pgTable("users", {
    */
   ldapDn: text("ldap_dn").notNull().default(""),
   /**
+   * SAML bağlantısı: IdP entityID + NameID. Çift birlikte kimliğin kalıcı eşidir;
+   * oturum bu eşleşmeyle açılır, e-posta ile eşleştirme varsayılan KAPALIDIR.
+   */
+  samlIssuer: text("saml_issuer").notNull().default(""),
+  samlNameId: text("saml_name_id").notNull().default(""),
+  /**
    * Kendi kendine parola sıfırlama için e-posta (w-auth). Adres **şifreli**
    * (`email_cipher`, AES-256-GCM) saklanır; yalnız arama için deterministik
    * `email_hash` (pepper'lı SHA-256) tutulur. İkisi de boş = e-posta yok.
@@ -42,7 +48,30 @@ export const users = pgTable("users", {
   emailHash: text("email_hash"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   lastLoginAt: timestamp("last_login_at"),
-}, (t) => [index("users_ldap_dn_idx").on(t.ldapDn), index("users_email_hash_idx").on(t.emailHash)]);
+}, (t) => [
+  index("users_ldap_dn_idx").on(t.ldapDn),
+  index("users_email_hash_idx").on(t.emailHash),
+  index("users_saml_idx").on(t.samlIssuer, t.samlNameId),
+]);
+
+/**
+ * SAML tek kullanım kaydı: doğrulanmış her Assertion ID'si buraya yazılır.
+ *
+ * Neden DB: uygulama birden çok süreçte çalışabilir; yeniden oynatma (replay)
+ * korumasının süreçler arası çalışması gerekir. `assertion_id` benzersizdir;
+ * yinelenen ekleme hata verir ve giriş reddedilir.
+ */
+export const samlReplay = pgTable(
+  "saml_replay",
+  {
+    id: serial("id").primaryKey(),
+    assertionId: text("assertion_id").notNull(),
+    consumedAt: timestamp("consumed_at").notNull().defaultNow(),
+    /** Assertion'ın son geçerlilik anı; sonrasında satır silinebilir. */
+    expiresAt: timestamp("expires_at").notNull(),
+  },
+  (t) => [uniqueIndex("saml_replay_assertion_idx").on(t.assertionId), index("saml_replay_expiry_idx").on(t.expiresAt)]
+);
 
 /**
  * Veri sahibi silme/anonimleştirme başvuruları (KVKK m.7/m.11, t-privacy).
