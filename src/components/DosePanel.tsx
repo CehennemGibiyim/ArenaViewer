@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFocusTrap } from "@/lib/useFocusTrap";
 import { apiFetch } from "@/lib/csrfClient";
+import { DRL_ORIGIN_LABEL, resolveDrl, type DrlOrigin, type DrlSet } from "@/lib/doseDrl";
 import {
   EFFECTIVE_DOSE_REGIONS, ORNEK_DRL, SOP_RADIATION_DOSE_SR,
   compareToDrl, doseSummaryText, effectiveDoseMsv, extractDoseReport, summarizeDose,
@@ -70,6 +71,17 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
   const [active, setActive] = useState(0);
   const [region, setRegion] = useState<EffectiveDoseRegion | "">("");
   const [drl, setDrl] = useState<DrlValues>(() => (typeof window === "undefined" ? defaults() : loadDrl()));
+  /**
+   * Kurum DRL'si (sunucu). Kişisel `drl` değerlerinin **üstündedir**; ikisi de
+   * yoksa örnek değerler kullanılır (`resolveDrl`). `null` = henüz yüklenmedi.
+   */
+  const [serverDrl, setServerDrl] = useState<DrlSet | null>(null);
+  const [drlScope, setDrlScope] = useState<"kurum" | "genel" | "yok">("yok");
+  const [canEditDrl, setCanEditDrl] = useState(false);
+  /** Kaydedilmemiş düzenlemeler: panelde gösterilen değer, sunucuya gitmeden. */
+  const [draft, setDraft] = useState<Partial<Record<EffectiveDoseRegion, { ctdiVol?: number; dlp?: number }>>>({});
+  const [drlMsg, setDrlMsg] = useState("");
+  const [drlBusy, setDrlBusy] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
@@ -88,6 +100,40 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
     setDrl(next);
     try { window.localStorage.setItem(DRL_KEY, JSON.stringify(next)); } catch { /* depolama kapalı */ }
   }, []);
+
+  /**
+   * Kurum DRL'sini sunucudan ister (durum yazmaz — effect'te senkron setState
+   * `react-hooks/set-state-in-effect` kuralını tetikler; yanıt beklenir sonra yazılır).
+   */
+  const fetchDrl = useCallback(async () => {
+    const r = await apiFetch("/api/dose/drl");
+    if (!r.ok) return null;
+    return (await r.json()) as DrlSet & { scope?: "kurum" | "genel" | "yok"; canEdit?: boolean };
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    void (async () => {
+      const body = await fetchDrl().catch(() => null);
+      if (!live || !body) return; // çevrimdışı: kişisel/örnek değerlerle devam
+      setServerDrl({ entries: body.entries ?? [], updatedAt: body.updatedAt, updatedBy: body.updatedBy });
+      setDrlScope(body.scope ?? "yok");
+      setCanEditDrl(Boolean(body.canEdit));
+    })();
+    return () => { live = false; };
+  }, [open, fetchDrl]);
+
+  /** Bölge başına geçerli değer: taslak → kurum → kişisel → örnek. */
+  const resolvedDrl = useMemo(() => resolveDrl(serverDrl, drl), [serverDrl, drl]);
+  const effectiveDrl = useCallback(
+    (r: EffectiveDoseRegion) => draft[r] ?? resolvedDrl[r],
+    [draft, resolvedDrl]
+  );
+  const originOf = useCallback(
+    (r: EffectiveDoseRegion): DrlOrigin | "taslak" => (draft[r] ? "taslak" : resolvedDrl[r].origin),
+    [draft, resolvedDrl]
+  );
 
   /** DICOM ayrıştırıcıları tembel yüklenir; dosya ve PACS yolu aynılarını kullanır. */
   const loadParsers = useCallback(async () => {
@@ -227,7 +273,7 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
 
   const current = entries[active];
   const summary = current?.summary;
-  const regionDrl = region ? drl[region] : undefined;
+  const regionDrl = region ? effectiveDrl(region) : undefined;
   const comparisons = useMemo(() => (summary ? compareToDrl(summary, { ctdiVol: regionDrl?.ctdiVol, dlp: regionDrl?.dlp }) : []), [summary, regionDrl]);
   const effective = summary && region ? effectiveDoseMsv(summary.totalDlp, region) : undefined;
 
@@ -238,6 +284,68 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
       drl: regionDrl ? { ctdiVol: regionDrl.ctdiVol, dlp: regionDrl.dlp } : undefined,
     });
   }, [current, region, regionDrl]);
+
+  /** DRL alanı: kişisel değer + panelde görünen taslak birlikte güncellenir. */
+  const setDrlField = useCallback((r: EffectiveDoseRegion, field: "ctdiVol" | "dlp", value: number | undefined) => {
+    setDraft((d) => ({ ...d, [r]: { ...d[r], [field]: value } }));
+    persistDrl({ ...drl, [r]: { ...drl[r], [field]: value } });
+  }, [drl, persistDrl]);
+
+  const resetDrlRegion = useCallback((r: EffectiveDoseRegion) => {
+    const d = ORNEK_DRL.find((x) => x.region === r);
+    persistDrl({ ...drl, [r]: { ctdiVol: d?.ctdiVol, dlp: d?.dlp } });
+    setDraft((prev) => { const next = { ...prev }; delete next[r]; return next; });
+  }, [drl, persistDrl]);
+
+  /**
+   * Kurum DRL'sini kaydeder (radyolog/yönetici). Panelde görünen **taslak**
+   * değerler gönderilir; başarıda sunucu seti yenilenir, taslak temizlenir.
+   */
+  const saveDrl = useCallback(async () => {
+    setDrlBusy(true); setDrlMsg("");
+    try {
+      // Örnek değerler **kuruma yazılmaz**: basıldığında doğrulanmamış sayılar
+      // kurumsal referans hâline gelirdi. Kullanıcı bir alanı düzenlediğinde
+      // bölge "taslak" olur ve kayda girer; kurum/kişisel değerler zaten girer.
+      const skippedSample = EFFECTIVE_DOSE_REGIONS.filter((r) => originOf(r.id) === "örnek").length;
+      const entries = EFFECTIVE_DOSE_REGIONS
+        .filter((r) => originOf(r.id) !== "örnek")
+        .map((r) => ({ region: r.id, ...effectiveDrl(r.id) }))
+        .filter((e) => e.ctdiVol !== undefined || e.dlp !== undefined)
+        .map((e) => ({
+          region: e.region,
+          ...(e.ctdiVol === undefined ? {} : { ctdiVol: e.ctdiVol }),
+          ...(e.dlp === undefined ? {} : { dlp: e.dlp }),
+        }));
+      if (!entries.length) {
+        setDrlMsg("Kaydedilecek değer yok: örnek değerler kuruma yazılmaz — önce değerleri düzenleyin ya da kurum DRL'sini girin.");
+        return;
+      }
+      const res = await apiFetch("/api/dose/drl", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ entries }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: string; entries?: DrlSet["entries"]; updatedAt?: string; updatedBy?: string };
+      if (!res.ok) {
+        setDrlMsg(res.status === 403
+          ? "Kurum DRL'sini yalnız radyolog veya yönetici kaydedebilir."
+          : `Kaydedilemedi: ${body.error ?? `HTTP ${res.status}`}`);
+        return;
+      }
+      setServerDrl({ entries: body.entries ?? entries, updatedAt: body.updatedAt, updatedBy: body.updatedBy });
+      setDrlScope("kurum");
+      setDraft({});
+      setDrlMsg(
+        `Kurum DRL'si kaydedildi (${entries.length} bölge) — tüm kullanıcılar bu değerleri görür.` +
+        (skippedSample ? ` ${skippedSample} bölge örnek değerde kaldığı için yazılmadı.` : "")
+      );
+    } catch (e) {
+      setDrlMsg(`Kaydedilemedi: ${e instanceof Error ? e.message : "bilinmeyen hata"}`);
+    } finally {
+      setDrlBusy(false);
+    }
+  }, [effectiveDrl, originOf]);
 
   const copy = async () => {
     const text = summaryText();
@@ -414,26 +522,56 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
             {region && (
               <div className="rounded-lg border border-[#223047] bg-[#0d141e] p-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-amber-300">Örnek DRL karşılaştırması — kurumsal DRL ile değiştirin</span>
-                  <button type="button" onClick={() => {
-                    const reset = { ...drl };
-                    const d = ORNEK_DRL.find((x) => x.region === region);
-                    reset[region] = { ctdiVol: d?.ctdiVol, dlp: d?.dlp };
-                    persistDrl(reset);
-                  }} className="cursor-pointer rounded border border-slate-500/40 px-2 py-0.5 text-[10px] text-slate-300 hover:bg-white/10">Örnek değere dön</button>
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className={`text-[10px] font-black uppercase tracking-wider ${drlScope === "yok" ? "text-amber-300" : "text-emerald-300"}`}>
+                      {drlScope === "yok" ? "Örnek DRL karşılaştırması" : "Kurumsal DRL karşılaştırması"}
+                    </span>
+                    <span
+                      title={serverDrl?.updatedBy ? `Son kayıt: ${serverDrl.updatedBy} · ${serverDrl.updatedAt ?? ""}` : "Kaynak: bu tarayıcıdaki kişisel değer veya örnek"}
+                      className="rounded border border-slate-500/40 bg-white/5 px-1.5 py-0.5 text-[9.5px] font-bold text-slate-300"
+                    >
+                      {originOf(region) === "taslak" ? "kaydedilmemiş değişiklik" : DRL_ORIGIN_LABEL[originOf(region) as DrlOrigin]}
+                    </span>
+                  </span>
+                  <button type="button" onClick={() => resetDrlRegion(region)}
+                    className="cursor-pointer rounded border border-slate-500/40 px-2 py-0.5 text-[10px] text-slate-300 hover:bg-white/10">Örnek değere dön</button>
                 </div>
                 <div className="mt-2 grid grid-cols-2 gap-2">
                   <label className="block text-[11px] text-slate-300">CTDIvol DRL (mGy)
                     <input type="number" min={0} step="0.1" aria-label="CTDIvol DRL" value={regionDrl?.ctdiVol ?? ""}
-                      onChange={(e) => { const v = e.target.value === "" ? undefined : Number(e.target.value); persistDrl({ ...drl, [region]: { ...drl[region], ctdiVol: v } }); }}
+                      onChange={(e) => setDrlField(region, "ctdiVol", e.target.value === "" ? undefined : Number(e.target.value))}
                       className="mt-1 w-full rounded border border-[#223047] bg-[#141b24] px-2 py-1 text-xs text-slate-200" />
                   </label>
                   <label className="block text-[11px] text-slate-300">DLP DRL (mGy·cm)
                     <input type="number" min={0} step="1" aria-label="DLP DRL" value={regionDrl?.dlp ?? ""}
-                      onChange={(e) => { const v = e.target.value === "" ? undefined : Number(e.target.value); persistDrl({ ...drl, [region]: { ...drl[region], dlp: v } }); }}
+                      onChange={(e) => setDrlField(region, "dlp", e.target.value === "" ? undefined : Number(e.target.value))}
                       className="mt-1 w-full rounded border border-[#223047] bg-[#141b24] px-2 py-1 text-xs text-slate-200" />
                   </label>
                 </div>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void saveDrl()}
+                    disabled={drlBusy || !canEditDrl}
+                    title={canEditDrl
+                      ? "Düzenlenmiş, kişisel ve mevcut kurum değerlerini kurum DRL'si olarak kaydeder; örnek değerler yazılmaz. Değişiklik denetime yazılır."
+                      : "Kurum DRL'sini yalnız radyolog veya yönetici kaydedebilir."}
+                    className="cursor-pointer rounded border border-emerald-400/50 bg-emerald-500/10 px-2.5 py-1 text-[10.5px] font-bold text-emerald-200 hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {drlBusy ? "Kaydediliyor…" : "Kurum DRL'sine kaydet"}
+                  </button>
+                  <span role="status" aria-live="polite" className="text-[10px] text-slate-400">
+                    {drlMsg || (!canEditDrl && "Kurum DRL'sini yalnız radyolog/yönetici kaydedebilir; kişisel değerleriniz bu tarayıcıda kalır.")}
+                  </span>
+                </div>
+                {drlScope !== "yok" && (
+                  <p className="mt-1 text-[10px] leading-snug text-slate-500">
+                    Kurum seti: {serverDrl?.entries.length ?? 0} bölge
+                    {serverDrl?.updatedBy ? ` · son kayıt ${serverDrl.updatedBy}` : ""}
+                    {serverDrl?.updatedAt ? ` (${new Date(serverDrl.updatedAt).toLocaleString("tr-TR")})` : ""}.
+                    Kurum değeri varsa kişisel/örnek değer onu **ezmez**.
+                  </p>
+                )}
                 {comparisons.length === 0 ? (
                   <p className="mt-2 text-[11px] text-slate-500">Karşılaştırma için değer ve DRL gerekir.</p>
                 ) : (
@@ -453,7 +591,9 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                   </table>
                 )}
                 <p className="mt-1.5 text-[10px] leading-snug text-slate-500">
-                  DRL değerleri örnektir ve doğrulanmamıştır; bu tablo uygunluk/kalite kanıtı değildir.
+                  {drlScope === "yok"
+                    ? "DRL değerleri örnektir ve doğrulanmamıştır; bu tablo uygunluk/kalite kanıtı değildir."
+                    : "Değerler kurumun girdiği DRL setidir; doğrulanmış dozimetri sonucu olduğu varsayılmaz, uygunluk kanıtı sayılmaz."}
                 </p>
               </div>
             )}
