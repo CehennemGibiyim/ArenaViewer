@@ -112,6 +112,33 @@ const one = peerStats([row(0, "uyumlu")]);
 ok(!!one.agreementCi && one.agreementCi.low < 0.25 && one.agreementCi.high === 1,
   `tek uyumlu okumada GA geniş (${one.agreementCi?.low.toFixed(3)}–${one.agreementCi?.high.toFixed(3)})`);
 
+/* ── 5) Hekim başına uyum + GA ───────────────────────────────────────────── */
+const multi: PeerReviewRow[] = [
+  // Dr. A: 4 değerlendirme, 3 uyumlu sayılan (2 uyumlu + 1 kısmen) + 1 uyumsuz → 3/4
+  { ...row(20, "uyumlu"), reviewedByName: "Dr. A" },
+  { ...row(21, "uyumlu"), reviewedByName: "Dr. A" },
+  { ...row(22, "kismen-uyumlu"), reviewedByName: "Dr. A" },
+  { ...row(23, "uyumsuz"), reviewedByName: "Dr. A" },
+  // Dr. B: tek okuma, uyumlu → GA çok geniş olmalı
+  { ...row(24, "uyumlu"), reviewedByName: "Dr. B" },
+  // Dr. C: bilinmeyen sonuç → oran/GA null
+  { ...row(25, "bilinmiyor" as PeerReviewRow["result"]), reviewedByName: "Dr. C" },
+];
+const ms = peerStats(multi);
+const a = ms.byReviewer.find((r) => r.name === "Dr. A")!;
+const b = ms.byReviewer.find((r) => r.name === "Dr. B")!;
+const c = ms.byReviewer.find((r) => r.name === "Dr. C")!;
+ok(a.known === 4 && a.agreementRate !== null && near(a.agreementRate, 0.75, 1e-9), "Dr. A uyum oranı 3/4");
+const aRef = wilsonInterval(3, 4)!;
+ok(!!a.agreementCi && near(a.agreementCi.low, aRef.low, 1e-9) && near(a.agreementCi.high, aRef.high, 1e-9),
+  `Dr. A GA'sı Wilson ile aynı (${a.agreementCi?.low.toFixed(3)}–${a.agreementCi?.high.toFixed(3)})`);
+ok(!!b.agreementCi && b.agreementCi.low < 0.25 && b.agreementCi.high === 1,
+  `tek okumalı hekimde GA geniş (${b.agreementCi?.low.toFixed(3)}–${b.agreementCi?.high.toFixed(3)})`);
+ok(b.agreementRate === 1 && b.agreementCi!.low < 0.3, "tek okumada %100 uyum 'kanıt' sayılmaz — aralık bunu gösterir");
+ok(c.known === 0 && c.agreementRate === null && c.agreementCi === null, "bilinmeyen sonuçlu hekimde oran/GA null");
+ok(a.disagreementRate !== null && near(a.disagreementRate, 0.25, 1e-9), "uyumsuzluk oranı bilinen sonuç üzerinden hesaplanır (1/4)");
+ok(a.agreementCi!.high - a.agreementCi!.low > aRef.high - aRef.low - 1e-9, "aralık genişliği tutarlı");
+
 if (failed > 0) {
   console.error(`\n${failed} ikinci okuma GA denetimi başarısız.`);
   process.exit(1);

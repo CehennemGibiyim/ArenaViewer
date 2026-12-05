@@ -117,7 +117,11 @@ interface PeerStats {
   agreementCi: { low: number; high: number } | null;
   byScore: PeerScoreBucket[];
   byDiscrepancy: { type: string; count: number }[];
-  byReviewer: { name: string; count: number; disagreements: number; disagreementRate: number | null }[];
+  byReviewer: {
+    name: string; count: number; known: number; disagreements: number;
+    disagreementRate: number | null; agreementRate: number | null;
+    agreementCi: { low: number; high: number } | null;
+  }[];
   needsFollowUp: { id: number; reportId: number; reviewedByName: string; note: string; createdAt: string }[];
   note: string;
 }
@@ -1533,9 +1537,14 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                       <div className="text-[10px] uppercase tracking-wider text-[var(--sl500)]">Hekim başına</div>
                       {peer.stats.byReviewer.length === 0 && <div className="mt-1 text-[10.5px] text-[var(--sl500)]">Kayıt yok.</div>}
                       {peer.stats.byReviewer.slice(0, 5).map((r) => (
-                        <div key={r.name} className="mt-1 flex justify-between text-[10.5px] text-[var(--sl400)]">
+                        <div key={r.name} className="mt-1 flex justify-between gap-2 text-[10.5px] text-[var(--sl400)]">
                           <span className="truncate">{r.name}</span>
-                          <span className="font-mono">{r.count} okuma · {r.disagreements} uyumsuz{r.disagreementRate !== null ? ` (%${Math.round(r.disagreementRate * 100)})` : ""}</span>
+                          <span className="whitespace-nowrap font-mono">
+                            {r.count} okuma · {r.disagreements} uyumsuz
+                            {r.agreementRate !== null && r.agreementCi
+                              ? ` · uyum %${Math.round(r.agreementRate * 100)} (GA %${Math.round(r.agreementCi.low * 100)}–%${Math.round(r.agreementCi.high * 100)})`
+                              : " · uyum —"}
+                          </span>
                         </div>
                       ))}
                     </div>
