@@ -11,6 +11,8 @@ export interface LoginMode {
   ldapEnabled?: boolean;
   /** Kurumsal SSO (OIDC) durumu. Sahte sağlayıcı oturum AÇMAZ; buton gizlenir. */
   sso?: { available: boolean; reason: string; misconfigured?: boolean };
+  /** Kurumsal SAML 2.0 kimlik sağlayıcısı durumu (OIDC'den bağımsız). */
+  saml?: { available: boolean; reason: string; label?: string };
 }
 
 /**
@@ -36,6 +38,16 @@ export default function LoginForm({ mode }: { mode: LoginMode }) {
   const [busy, setBusy] = useState(false);
 
   // SSO callback dönüşleri: hata kodu → kullanıcıya açık mesaj (sır yok).
+  const samlCode = sp.get("saml_error");
+  const samlMsg =
+    samlCode === "yapilandirma" ? "SAML yapılandırılmadı. Yerel hesabınızla giriş yapın."
+      : samlCode === "dogrulama" ? "SAML yanıtı doğrulanamadı (imza/koşul/audience). Yeniden deneyin; sürerse yöneticiye bildirin."
+        : samlCode === "durum" ? "SAML oturum durumu geçersiz veya süresi doldu (10 dk). Girişi yeniden başlatın."
+          : samlCode === "yeniden" ? "Bu yanıt daha önce kullanılmış (tekrar oynatma engellendi). Yeni giriş başlatın."
+            : samlCode === "hesap" ? "SAML kimliği yerel bir hesapla eşleşmedi. Hesabın yönetici tarafından açılmış olması gerekir."
+              : samlCode === "mfa_gerekli" ? "Bu hesap iki adımlı doğrulama istiyor; SAML akışında kod sorulamaz. Yerel hesapla girin."
+                : samlCode === "oturum" ? "Oturum kurulamadı (imzalama anahtarı tanımsız olabilir). Yöneticiye bildirin."
+                  : samlCode ? "SAML girişi tamamlanamadı. Yeniden deneyin veya yerel hesapla girin." : "";
   const ssoCode = sp.get("sso");
   const ssoMsg =
     ssoCode === "yapilandirilmadi" ? "Kurumsal SSO yapılandırılmadı. Yerel hesabınızla giriş yapın; sahte sağlayıcı oturum açmaz."
@@ -168,6 +180,24 @@ export default function LoginForm({ mode }: { mode: LoginMode }) {
         >
           🏛 Kurumsal SSO ile giriş (OIDC)
         </a>
+      )}
+      {mode.saml?.available && (
+        <a
+          href={`/api/auth/saml/start?next=${encodeURIComponent(next)}`}
+          className="block w-full rounded-lg border border-emerald-400/50 bg-emerald-500/10 px-3 py-2 text-center text-sm font-bold text-[var(--ac-emerald300)] transition hover:bg-emerald-500/20"
+        >
+          {mode.saml.label || "🏛 Kurumsal kimlikle giriş (SAML)"}
+        </a>
+      )}
+      {samlMsg && (
+        <p className="rounded-lg border border-rose-400/30 bg-rose-400/5 px-3 py-2 text-[11px] leading-relaxed text-[var(--ac-rose300)]">
+          {samlMsg}
+        </p>
+      )}
+      {mode.saml?.reason && (
+        <p className="rounded-lg border border-amber-400/30 bg-amber-400/5 px-3 py-2 text-[11px] leading-relaxed text-[var(--ac-amber300)]">
+          {mode.saml.reason}
+        </p>
       )}
       {mode.sso?.misconfigured && (
         <p className="rounded-lg border border-rose-400/30 bg-rose-400/5 px-3 py-2 text-[11px] leading-relaxed text-[var(--ac-rose300)]">
