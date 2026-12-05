@@ -519,12 +519,15 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
 ## Hızlı başlangıç (Docker Compose — önerilen)
 
 ```bash
-cp .env.example .env        # POSTGRES_PASSWORD ve DATA_ENCRYPTION_KEY doldurun
+cp .env.example .env        # POSTGRES_PASSWORD, APP_DB_PASSWORD, DATA_ENCRYPTION_KEY doldurun
 docker compose up --build -d
 ```
 
-Ardından `http://localhost:3000` adresini açın. Veritabanı şeması ilk açılışta
-otomatik uygulanır. Durum: `http://localhost:3000/api/health`
+Ardından `http://localhost:3000` adresini açın. Compose sırayla `db-init` (uygulama
+rolu `arena_app` — sahip değil, NOSUPERUSER/NOBYPASSRLS), `migrate` (şema + RLS
+politikası + denetim) ve `app` (`TENANT_RLS=force`, `RLS_STRICT_START=1`) çalıştırır;
+denetim kırılırsa uygulama başlamaz. Durum: `http://localhost:3000/api/health`,
+ayrıntı: `docs/KURULUM_VE_KULLANIM.md` §3.4.
 
 Yerel derin AI (MONAI akciğer + ICH beyin + diz MR segmentasyonu modelleri) **ayrı bir servis**tir:
 

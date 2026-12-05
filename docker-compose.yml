@@ -1,9 +1,16 @@
 # ATIKVIEWER — tek komutla tam yığın (uygulama + PostgreSQL).
 # Kullanım:
-#   1) cp .env.example .env   (POSTGRES_PASSWORD ve DATA_ENCRYPTION_KEY doldurun)
+#   1) cp .env.example .env   (POSTGRES_PASSWORD, APP_DB_PASSWORD ve DATA_ENCRYPTION_KEY doldurun)
 #   2) docker compose up --build -d
 #   3) http://localhost:3000 adresini açın
-# İlk açılışta şema otomatik uygulanır (drizzle-kit push).
+#
+# ROL AYRIMI (RLS için şart): uygulama **tablo sahibi olmayan** `arena_app` roluyle
+# bağlanır; şema ve RLS politikası sahip rolle bir kez kurulur. Sıra:
+#   db-init  → arena_app rolünü kurar (NOSUPERUSER, NOBYPASSRLS)
+#   migrate  → drizzle-kit push + `db:rls` (FORCE) + RLS denetimi (arena_app ile)
+#   app      → yalnız `npm start`, TENANT_RLS=force + RLS_STRICT_START=1
+# migrate sırasında denetim kırılırsa (rol politikayı atlıyorsa) app **başlamaz**;
+# bu bilinçli: korumasız çalışmak yerine açık hata. Ayrıntı: docs/KURUM_IZOLASYONU.md §6-7.
 #
 # Yerel derin AI (MONAI akciğer + ICH beyin modelleri) ayrı bir servistir:
 #   docker compose --profile ai up --build -d
@@ -30,16 +37,52 @@ services:
     # ports:
     #   - "5432:5432"
 
+  # ── Bir kez: uygulama rolu (sahip değil) ──────────────────────────────────
+  db-init:
+    build: .
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL_OWNER: postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/app_db
+      APP_DB_ROLE: ${APP_DB_ROLE:-arena_app}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-app}
+    command: ["node", "scripts/docker/init-app-role.mjs"]
+
+  # ── Bir kez: şema + RLS politikası (sahip rolle), sonra denetim ───────────
+  migrate:
+    build: .
+    restart: "no"
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    environment:
+      # DDL sahip rolle; denetim uygulama roluyle yapılır (db:rls ikisini de ölçer).
+      DATABASE_URL_OWNER: postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/app_db
+      DATABASE_URL: postgresql://${APP_DB_ROLE:-arena_app}:${APP_DB_PASSWORD:-app}@db:5432/app_db
+      TENANT_RLS: force
+      TENANT_APP_ROLE: ${APP_DB_ROLE:-arena_app}
+    command: >
+      sh -c "./node_modules/.bin/drizzle-kit push --config=drizzle.config.ts --force
+             && ./node_modules/.bin/tsx scripts/rls-setup.ts"
+
   app:
     build: .
     restart: unless-stopped
     depends_on:
-      db:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     ports:
       - "${APP_PORT:-3000}:3000"
     environment:
-      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/app_db
+      DATABASE_URL: postgresql://${APP_DB_ROLE:-arena_app}:${APP_DB_PASSWORD:-app}@db:5432/app_db
+      # RLS zorunlu: politika FORCE'lı, bağlantı rolü sahip değil, atlayan yetki yok.
+      TENANT_RLS: force
+      TENANT_ISOLATION: ${TENANT_ISOLATION:-org}
+      TENANT_FALLBACK: ${TENANT_FALLBACK:-hicbiri}
+      # Açılışta rol denetimi başarısızsa süreç başlamaz (sessiz korumasızlık yok).
+      RLS_STRICT_START: "1"
       DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:-}
       PACS_AUTH_HEADER: ${PACS_AUTH_HEADER:-}
       HIS_API_KEY: ${HIS_API_KEY:-}
@@ -51,8 +94,8 @@ services:
     volumes:
       # Şifreleme anahtarı (.data/enc.key) ve şifreli DICOM deposu burada saklanır.
       - appdata:/app/.data
-    command: >
-      sh -c "npx drizzle-kit push --config=drizzle.config.ts --force && npm start"
+    # Şema/rol kurulumu `migrate` servisinde; uygulama rolü DDL yapamaz.
+    command: ["npm", "start"]
 
   # Gerçek PACS (Orthanc, DICOMweb) — okuma/yazma uçtan uca doğrulama için.
   # Kullanım: docker compose --profile pacs up -d  → http://localhost:8042
