@@ -63,6 +63,13 @@ jobs:
           AUTH_INTEGRATION_TEST: "1"
         run: npm run test:auth-integration
 
+      # İkinci okuma ataması: gerçek PostgreSQL + gerçek rotalar (oturum çereziyle);
+      # kendine/yazara atama, bildirim, otomatik tamamlanma ve kapsam 403'ü sınanır.
+      - name: PostgreSQL ikinci okuma atama entegrasyon testi
+        env:
+          PEER_ASSIGN_INTEGRATION: "1"
+        run: npm run test:peer-assign-integration
+
       # SAML SP: sahte IdP (gerçek HTTP + RSA imza) + gerçek PostgreSQL; replay,
       # rol yükseltme, MFA ve kurcalama senaryoları gerçek uçlardan geçer.
       - name: PostgreSQL SAML giriş entegrasyon testi

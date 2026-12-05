@@ -5,6 +5,7 @@ import { peerReviews, reports } from "@/db/schema";
 import { audit } from "@/lib/server/audit";
 import { authorize } from "@/lib/server/auth";
 import { peerAdvice, summarizePeerReviews, validatePeerReview, type PeerReviewRow } from "@/lib/peerReview";
+import { completeAssignmentForReport } from "@/lib/server/peerAssignRepo";
 
 export const dynamic = "force-dynamic";
 
@@ -47,6 +48,14 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     contentHash: r.contentHash,
   }).returning({ id: peerReviews.id });
 
-  await audit(a.user, "report.peer_review", "report", id, { result: v.value.result, discrepancy: v.value.discrepancyType, id: ins[0].id });
+  // Atama varsa kapanır (örneklenen raporun işi bitti). Hata giriş akışını bozmaz.
+  const assignmentClosed = await completeAssignmentForReport(id).catch(() => false);
+
+  await audit(a.user, "report.peer_review", "report", id, {
+    result: v.value.result,
+    discrepancy: v.value.discrepancyType,
+    id: ins[0].id,
+    assignmentClosed,
+  });
   return NextResponse.json({ ok: true, id: ins[0].id, advice: peerAdvice(v.value.result) }, { status: 201 });
 }

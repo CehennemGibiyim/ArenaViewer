@@ -70,6 +70,8 @@ export default function NotificationsBell() {
     return () => { clearTimeout(first); clearInterval(t); };
   }, [autoSweep]);
 
+  // `peer` = ikinci okuma ataması; zil listesinde bulgu gibi görünür ve
+  // onaylanabilir (ack = "gördüm"). Takip görevlerinden ayrı tutulur.
   const findings = items.filter((n) => n.kind !== "followup");
   const followups = items.filter((n) => n.kind === "followup");
   const unacked = findings.filter((n) => !n.ackAt).length;
