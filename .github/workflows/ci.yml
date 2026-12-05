@@ -77,6 +77,13 @@ jobs:
           MEMBERSHIP_INTEGRATION: "1"
         run: npm run test:membership-integration
 
+      # AI performans: çalışma başına **son rapor** (revizyonlar sayıyı şişirmez),
+      # model + kart sürümü bazlı gruplama, yetki ve no-store — gerçek rota.
+      - name: PostgreSQL AI performans entegrasyon testi
+        env:
+          AI_PERFORMANCE_INTEGRATION_TEST: "1"
+        run: npm run test:ai-performance-integration
+
       - name: PostgreSQL ek rapor (addendum) entegrasyon testi
         env:
           ADDENDUM_INTEGRATION: "1"
