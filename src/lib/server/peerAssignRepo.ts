@@ -14,7 +14,8 @@ import { notifications, peerAssignments, reports, studies, users } from "@/db/sc
 import { canRunDdl } from "./schemaDdl";
 import { dbDownRecently } from "./dbGuard";
 import { audit } from "./audit";
-import type { PeerAssignRow } from "@/lib/peerAssign";
+import { loadNotifyChannels, sendToChannels, summarizeSend } from "./notifyDispatch";
+import { peerAssignEvent, type PeerAssignRow } from "@/lib/peerAssign";
 
 let schemaState: boolean | null = null;
 
@@ -242,5 +243,37 @@ export async function safeAudit(user: { id: number; username: string }, action: 
     await audit(user, action, "report", id, details);
   } catch {
     /* akış sürer */
+  }
+}
+
+/**
+ * Atamayı **dış kanallara** (e-posta/SMS/çağrı cihazı/webhook) iletir.
+ *
+ * Kanallar Yönetim → Sağlayıcılar/ayarlardaki `notifyChannels` tanımından gelir;
+ * tanımlı kanal yoksa `channels: 0` döner (hata değil — kurum henüz kurmamış).
+ * Fonksiyon **asla istisna fırlatmaz**: iletişim hatası atamayı düşürmez; sonuç
+ * denetime özetle yazılır (URL/adres yazılmaz).
+ */
+export async function dispatchAssignmentNotice(p: {
+  reportId: number;
+  studyUid: string;
+  assignedToName: string;
+  byName: string;
+  modality?: string;
+}): Promise<Record<string, unknown>> {
+  try {
+    const { channels, errors } = await loadNotifyChannels();
+    if (channels.length === 0) return { channels: 0, ok: 0, failed: [], configErrors: errors.length };
+    const ev = peerAssignEvent({
+      reportId: p.reportId,
+      studyUid: p.studyUid,
+      assignedToName: p.assignedToName,
+      byName: p.byName,
+      modality: p.modality,
+    });
+    const results = await sendToChannels(channels, ev);
+    return { ...summarizeSend(results), targeted: results.length === 0 ? 0 : results.length };
+  } catch {
+    return { channels: 0, ok: 0, failed: ["hata"], error: true };
   }
 }

@@ -131,8 +131,11 @@ export function serializeChannels(channels: NotifyChannel[]): string {
 }
 
 export interface NotifyEvent {
-  /** critical_finding (varsayılan) | ai_disagreement | security_anomaly — gövde/başlık etiketini belirler. */
-  kind?: "critical_finding" | "ai_disagreement" | "security_anomaly";
+  /**
+   * critical_finding (varsayılan) | ai_disagreement | security_anomaly |
+   * peer_assignment — gövde/başlık etiketini belirler.
+   */
+  kind?: "critical_finding" | "ai_disagreement" | "security_anomaly" | "peer_assignment";
   severity: Severity;
   /** DICOM StudyInstanceUID — hasta kimliği değildir (ai_disagreement'ta boş olabilir). */
   studyUid: string;
@@ -161,6 +164,7 @@ export function emailSubject(ev: NotifyEvent): string {
   const mod = ev.modality ? `${ev.modality} · ` : "";
   if (ev.kind === "ai_disagreement") return `[${ev.severity.toUpperCase()}] AI uyuşmazlık uyarısı · ${ev.message.slice(0, 60)}`;
   if (ev.kind === "security_anomaly") return `[${ev.severity.toUpperCase()}] Erişim anomalisi · ${ev.message.slice(0, 60)}`;
+  if (ev.kind === "peer_assignment") return `[${ev.severity.toUpperCase()}] İkinci okuma ataması · ${ev.message.slice(0, 60)}`;
   return `[${ev.severity.toUpperCase()}] Kritik bulgu · ${mod}${ev.studyUid.slice(0, 32)}`;
 }
 
@@ -176,6 +180,20 @@ function emailBody(ev: NotifyEvent): string {
       "",
       "Bu uyarı, bir kategori için hekim kararlarının modelle uyuşmazlık oranının eşiği aştığına işaret eder.",
       "Ayrıntı: Yönetim → AI sekmesi. Modelin yeniden eğitilmesi kurumun model sahibi sürecindedir; bu bildirim modeli kendiliğinden değiştirmez.",
+    ].join("\n");
+  }
+  if (ev.kind === "peer_assignment") {
+    return [
+      "ArenaViewer — ikinci okuma ataması",
+      "",
+      `Önem: ${ev.severity}`,
+      `Zaman: ${ev.at ?? new Date().toISOString()}`,
+      "",
+      ev.message,
+      "",
+      "Bu ileti, örneklenen bir raporun ikinci okuma için size atandığını bildirir.",
+      "Raporu açın, ikinci okuma kaydını girin (uyumlu / kısmen uyumlu / uyumsuz); kayıt girilince atama kendiliğinden kapanır.",
+      "Mesajda hasta kimliği yoktur; rapor numarasıyla çalışın.",
     ].join("\n");
   }
   if (ev.kind === "security_anomaly") {
@@ -217,7 +235,11 @@ export interface DispatchRequest {
  * biçimiyle aynıdır — mevcut köprüler bozulmaz.
  */
 export function buildRequest(ch: NotifyChannel, ev: NotifyEvent): DispatchRequest {
-  const event = ev.kind === "ai_disagreement" ? "ai_disagreement" : ev.kind === "security_anomaly" ? "security_anomaly" : "critical_finding";
+  const event =
+    ev.kind === "ai_disagreement" ? "ai_disagreement"
+      : ev.kind === "security_anomaly" ? "security_anomaly"
+        : ev.kind === "peer_assignment" ? "peer_assignment"
+          : "critical_finding";
   const base = { event, severity: ev.severity, studyUid: ev.studyUid, message: ev.message, at: ev.at ?? new Date().toISOString() };
   if (ch.kind === "webhook") return { channel: ch, url: ch.url, body: base };
   if (ch.kind === "email") {

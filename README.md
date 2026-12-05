@@ -224,6 +224,13 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   Yük **kimliksizdir** (önem, çalışma UID, modalite, kısa mesaj — hasta adı
   gönderilmez). Bir kanalın hatası diğerlerini engellemez, sonuç denetim kaydına
   kanal bazında yazılır (`src/lib/notifyChannels.ts`).
+  **İkinci okuma ataması da aynı hattı kullanır** (`peer_assignment` olayı, önem
+  `orta`): örneklenen rapor bir hekime atandığında eşiği tutan kanallara kısa bir
+  ileti gider — yük yine kimliksizdir ve **serbest gerekçe notu kanallara
+  gönderilmez** (not panelde kalır, içinde hasta bilgisi olabilir). Varsayılan
+  eşiklerde (e-posta `yuksek`, SMS/pager `kritik`) atama bildirimi gitmez; kurum
+  kanal tanımında `minSeverity` değerini `orta` ya da altına çekerse gider —
+  bu bilinçli, uyarı yorgunluğunu önler.
 - **Denetim → SIEM:** Her denetim olayı aynı işlemde `audit_delivery` kuyruğuna
   CEF olarak yazılır. `AUDIT_SIEM_URL` (+ isteğe bağlı `AUDIT_SIEM_SECRET`) tanımlıysa
   HMAC-SHA256 imzalı POST ile gönderilir; hata olursa üstel geri çekilmeyle

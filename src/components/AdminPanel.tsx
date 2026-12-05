@@ -376,10 +376,15 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
     const assignedTo = Number(peerAssignForm.assignedTo);
     if (!Number.isInteger(reportId) || reportId <= 0) { setPeerAssignMsg("Geçerli bir rapor numarası girin (örneklem kuyruğundan seçin)."); return; }
     if (!Number.isInteger(assignedTo) || assignedTo <= 0) { setPeerAssignMsg("İkinci okuyucu seçin."); return; }
-    const r = await api<{ ok?: boolean; notified?: boolean; error?: string }>(`/api/reports/${reportId}/peer-assign`, json("POST", { assignedTo, note: peerAssignForm.note }));
+    const r = await api<{ ok?: boolean; notified?: boolean; dispatched?: { channels: number; ok: number }; error?: string }>(
+      `/api/reports/${reportId}/peer-assign`,
+      json("POST", { assignedTo, note: peerAssignForm.note })
+    );
+    const d = r.data.dispatched;
+    const channelNote = !d ? "" : d.channels === 0 ? " · dış kanal tanımlı değil (yalnız zil)" : ` · ${d.ok}/${d.channels} kanala iletildi`;
     setPeerAssignMsg(
       r.ok
-        ? `Rapor #${reportId} atandı${r.data.notified === false ? " (bildirim yazılamadı: çalışma UID'i yok)" : " ve bildirim gönderildi"}.`
+        ? `Rapor #${reportId} atandı${r.data.notified === false ? " (zil bildirimi yazılamadı: çalışma UID'i yok)" : ""}${channelNote}.`
         : r.data.error ?? "Atama yapılamadı"
     );
     if (r.ok) { setPeerAssignForm((f) => ({ ...f, reportId: "", note: "" })); await loadPeerAssign(); }

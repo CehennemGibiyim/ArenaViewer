@@ -9,6 +9,8 @@
  * gecikme eşiği, özet) uçlardan bağımsız sınanabilsin.
  */
 
+import type { NotifyEvent, Severity } from "./notifyChannels";
+
 export const PEER_ASSIGN_STATUSES = ["bekliyor", "tamamlandi", "iptal"] as const;
 export type PeerAssignStatus = (typeof PEER_ASSIGN_STATUSES)[number];
 
@@ -128,5 +130,38 @@ export function peerAssignSummary(rows: readonly PeerAssignRow[], now = Date.now
     meanDays,
     pendingBy: [...by.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count),
     note,
+  };
+}
+
+/**
+ * Atama bildiriminin **dış kanallara** (e-posta/SMS/webhook) gidecek olayı.
+ *
+ * Gizlilik: yük **kimliksizdir** — hasta adı/numarası, rapor metni ve serbest
+ * gerekçe notu kanallara **gönderilmez** (not, panelde kalır). Yalnız rapor
+ * numarası, atanan/atayan adı, modalite ve kimliksiz cümle taşınır.
+ *
+ * Önem: `orta` — atama eyleme dönük ama acil değil; kurum kanal tanımlarında
+ * `minSeverity` değerini `orta` ya da altına çekmedikçe SMS/çağrı cihazı
+ * varsayılan eşiğiyle (kritik) tetiklenmez. Bu bilinçli: gereksiz uyarı yorgunluğu.
+ */
+export const PEER_ASSIGN_NOTIFY_SEVERITY: Severity = "orta";
+
+export function peerAssignEvent(p: {
+  reportId: number;
+  studyUid: string;
+  assignedToName: string;
+  byName: string;
+  modality?: string;
+  at?: string;
+}): NotifyEvent {
+  const who = p.assignedToName.trim() || "hekim";
+  const by = p.byName.trim();
+  return {
+    kind: "peer_assignment",
+    severity: PEER_ASSIGN_NOTIFY_SEVERITY,
+    studyUid: (p.studyUid ?? "").slice(0, 64),
+    modality: (p.modality ?? "").slice(0, 16) || undefined,
+    message: `İkinci okuma atandı: rapor #${p.reportId} → ${who}${by ? ` (${by})` : ""}`,
+    at: p.at,
   };
 }

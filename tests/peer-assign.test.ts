@@ -6,7 +6,10 @@
  * gecikme eşiği (14 gün) ve özet metni/sayacı.
  */
 import assert from "node:assert/strict";
+import { buildRequest, dispatchTargets, parseChannels } from "../src/lib/notifyChannels";
 import {
+  PEER_ASSIGN_NOTIFY_SEVERITY,
+  peerAssignEvent,
   PEER_ASSIGN_OVERDUE_DAYS,
   canAssign,
   isOverdue,
@@ -87,6 +90,49 @@ const empty = peerAssignSummary([], now);
 ok(empty.total === 0 && empty.meanDays === null && empty.note.includes("ataması yok"), "boş listede ortalama null, not açık");
 const noPending = peerAssignSummary(rows.filter((r) => r.status !== "bekliyor"), now);
 ok(noPending.pending === 0 && noPending.overdue === 0 && !noPending.note.includes("aştı"), "bekleyen yoksa gecikme uyarısı yok");
+
+/* ── 5) Dış kanal olayı (e-posta/SMS/webhook) ───────────────────────────── */
+const ev = peerAssignEvent({
+  reportId: 144,
+  studyUid: "1.2.840.113619.2.55.3.604688",
+  assignedToName: "Uz. Dr. Ayşe Kaya",
+  byName: "Doç. Dr. Mehmet Yıldız",
+  modality: "MR",
+  at: "2026-03-01T09:00:00.000Z",
+});
+ok(ev.kind === "peer_assignment", "olay türü peer_assignment");
+ok(ev.severity === PEER_ASSIGN_NOTIFY_SEVERITY && PEER_ASSIGN_NOTIFY_SEVERITY === "orta", "önem: orta (kurum eşiği orta ve altıysa iletilir)");
+ok(ev.message.includes("rapor #144") && ev.message.includes("Ayşe Kaya"), `kimliksiz cümle rapor no + atanan adı taşır (${ev.message})`);
+ok(!ev.message.includes("hasta") && !ev.message.includes("PID"), "mesajda hasta kimliği/numarası yok");
+
+// Kanal eşiği: varsayılan e-posta/SMS eşikleri (yuksek/kritik) bu olayı **almaz**.
+const parsed = parseChannels(JSON.stringify([
+  { id: "mail", kind: "email", url: "https://gw.hastane.local/mail", to: "dr@hastane.local", enabled: true },
+  { id: "sms", kind: "sms", url: "https://gw.hastane.local/sms", to: "+905550000000", enabled: true },
+  { id: "hook-low", kind: "webhook", url: "https://gw.hastane.local/hook", minSeverity: "orta", enabled: true },
+]));
+ok(parsed.errors.length === 0, "kanal tanımı geçerli");
+const targets = dispatchTargets(parsed.channels, ev).map((c) => c.id);
+ok(targets.length === 1 && targets[0] === "hook-low", `yalnız eşiği düşük kanal alır (gelen ${JSON.stringify(targets)})`);
+
+// E-posta: konu/gövde etiketi "İkinci okuma"; SMS 160 karakteri aşmaz.
+const mail = parsed.channels.find((c) => c.id === "mail")!;
+const mailReq = buildRequest(mail, ev).body as { event: string; subject: string; text: string; severity: string };
+ok(mailReq.event === "peer_assignment" && mailReq.severity === "orta", "e-posta gövdesinde olay/önem alanı");
+ok(/İkinci okuma/.test(mailReq.subject), `e-posta konusu atamayı yazar (${mailReq.subject})`);
+ok(/hasta kimliği yoktur/i.test(mailReq.text), "gövde gizlilik notu taşır");
+
+const lowChannel = parsed.channels.find((c) => c.id === "hook-low")!;
+const smsChannel = { ...parsed.channels.find((c) => c.id === "sms")!, minSeverity: "bilgi" as const };
+const smsReq = buildRequest(smsChannel, ev).body as { text: string };
+ok(smsReq.text.length <= 160, `SMS metni 160 karakteri aşmaz (${smsReq.text.length})`);
+ok(smsReq.text.includes("#144"), "SMS rapor numarasını taşır");
+const hookReq = buildRequest(lowChannel, ev).body as { event: string; studyUid: string };
+ok(hookReq.event === "peer_assignment" && hookReq.studyUid.startsWith("1.2.840"), "webhook gövdesi çalışma UID'i taşır (hasta kimliği değil)");
+
+// Gerekçe notu kanallara **gönderilmez** (serbest metinde hasta bilgisi olabilir).
+const withNote = peerAssignEvent({ reportId: 7, studyUid: "1.2.3", assignedToName: "Dr. X", byName: "", modality: "" });
+ok(!JSON.stringify(withNote).includes("gerekçe"), "olay yükünde serbest gerekçe notu yok");
 
 if (failed > 0) { console.error(`\n${failed} atama kuralı denetimi başarısız.`); process.exit(1); }
 console.log("\nİkinci okuma atama kuralları geçti.");

@@ -3,7 +3,15 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { reports, users } from "@/db/schema";
 import { authorize } from "@/lib/server/auth";
-import { assignmentForReport, createAssignment, notifyAssignment, reassign, safeAudit, studyUidForReport } from "@/lib/server/peerAssignRepo";
+import {
+  assignmentForReport,
+  createAssignment,
+  dispatchAssignmentNotice,
+  notifyAssignment,
+  reassign,
+  safeAudit,
+  studyUidForReport,
+} from "@/lib/server/peerAssignRepo";
 import { canAssign, validateAssignment } from "@/lib/peerAssign";
 
 export const dynamic = "force-dynamic";
@@ -71,12 +79,25 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     byName: created.assignedByName,
     note: created.note,
   });
+  // Dış kanallar (e-posta/SMS/webhook): tanımlı kanal yoksa no-op; hata atamayı düşürmez.
+  const dispatched = await dispatchAssignmentNotice({
+    reportId: id,
+    studyUid: uid,
+    assignedToName: created.assignedToName,
+    byName: created.assignedByName,
+  });
   await safeAudit(a.user, "report.peer_assign", id, {
     assignmentId: created.id,
     assignedTo: created.assignedTo,
     notified,
+    dispatched,
     // Hasta kimliği/not içeriği denetime yazılmaz; yalnız uzunluk.
     noteLength: created.note.length,
   });
-  return NextResponse.json({ ok: true, assignment: created, notified }, { status: 201 });
+  const channelOk = Number(dispatched.ok ?? 0);
+  const channelCount = Number(dispatched.channels ?? 0);
+  return NextResponse.json(
+    { ok: true, assignment: created, notified, dispatched: { channels: channelCount, ok: channelOk } },
+    { status: 201 }
+  );
 }
