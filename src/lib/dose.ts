@@ -342,3 +342,63 @@ export function doseSummaryText(report: DoseReport, summary: DoseSummary, opts: 
   lines.push("UYARI: Bu özet bilgi amaçlıdır; dozimetri ölçümü veya klinik karar aracı değildir.");
   return lines.join("\n");
 }
+
+/* ── PACS'tan RDSR bulma (saf seçim) ─────────────────────────────────────── */
+
+export interface DoseSrInstanceRef {
+  seriesUid: string;
+  sopUid: string;
+  instanceNumber?: number;
+}
+
+export interface DoseSrPick {
+  /** SOP Class UID **RDSR** olan nesneler — kesin eşleşme. */
+  dose: DoseSrInstanceRef[];
+  /**
+   * SOP Class UID'i PACS'in döndürmediği nesneler. Bunlar **denenir**: RDSR
+   * olabilirler. Sessizce yutulmaz, çağıran katman sonucu raporlar.
+   */
+  unknown: DoseSrInstanceRef[];
+  /** Başka bir SOP Class (görüntü, SEG, KSR…) — indirilmez. */
+  other: number;
+  /** Sınır nedeniyle indirilmeyen aday sayısı. */
+  truncated: number;
+}
+
+/**
+ * QIDO instance listesinden doz raporu **adaylarını** seçer.
+ *
+ * Neden yerel süzme: DICOMweb `SOPClassUID` filtresi her PACS'te uygulanmıyor
+ * (bazısı yok sayar, bazısı `includefield` ile SOP Class döndürmez). Filtreye
+ * körü körüne güvenmek "doz raporu yok" demeye yol açardı; bu yüzden SOP Class
+ * burada **yeniden** değerlendirilir ve bilinmeyenler aday olarak tutulur.
+ *
+ * `limit` aşılırsa kalan adaylar `truncated` sayılır — panel bunu yazar
+ * (sessiz kırpma yok).
+ */
+export function pickDoseSrInstances(
+  list: readonly { seriesUid: string; sopUid: string; sopClassUid?: string; instanceNumber?: number }[],
+  limit = 20
+): DoseSrPick {
+  const out: DoseSrPick = { dose: [], unknown: [], other: 0, truncated: 0 };
+  const ref = (x: { seriesUid: string; sopUid: string; instanceNumber?: number }): DoseSrInstanceRef => ({
+    seriesUid: x.seriesUid,
+    sopUid: x.sopUid,
+    ...(x.instanceNumber === undefined ? {} : { instanceNumber: x.instanceNumber }),
+  });
+  const candidates: DoseSrInstanceRef[] = [];
+  const unknown: DoseSrInstanceRef[] = [];
+  for (const x of list) {
+    if (!x || !x.seriesUid || !x.sopUid) continue;
+    const sop = (x.sopClassUid ?? "").trim();
+    if (!sop) unknown.push(ref(x));
+    else if (sop === SOP_RADIATION_DOSE_SR) candidates.push(ref(x));
+    else out.other++;
+  }
+  const keepDose = Math.min(candidates.length, limit);
+  out.dose = candidates.slice(0, keepDose);
+  const roomForUnknown = Math.max(0, limit - keepDose);
+  out.unknown = unknown.slice(0, roomForUnknown);
+  out.truncated = candidates.length - keepDose + (unknown.length - out.unknown.length);
+  return out;
+}

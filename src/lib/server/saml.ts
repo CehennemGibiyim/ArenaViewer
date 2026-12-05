@@ -568,8 +568,33 @@ export function verifySamlResponse(input: VerifyResponseInput): SamlCheck {
 
 /* ── SP meta verisi ──────────────────────────────────────────────────────── */
 
-/** SP metadata XML'i (IdP'ye yüklenir). İmza/şifreleme sertifikası yoktur. */
+/**
+ * SP metadata XML'i (IdP'ye yüklenir). İmza/şifreleme sertifikası yoktur.
+ *
+ * `AttributeConsumingService` **istenen talepleri** yayınlar: Entra ID, Keycloak
+ * ve ADFS bu bölümü okuyup talep eşlemesini önceden oluşturabiliyor — kurulumda
+ * "hangi attribute adı?" sorusunu belgeden cevaplamak yerine metadata'ya yükleyip
+ * aynı adları (`SAML_ATTR_NAME/MAIL/GROUPS`) kullanmak yeterli olur. Talepler
+ * yalnız **istenir**; gelmezlerse doğrulama düşmez (e-posta/grup opsiyoneldir).
+ */
 export function spMetadata(cfg: SamlConfig, acsUrl: string): string {
+  const wanted: { name: string; required: boolean }[] = [
+    { name: cfg.attrName, required: true },
+    { name: cfg.attrMail, required: false },
+    { name: cfg.attrGroups, required: false },
+  ];
+  const seenNames = new Set<string>();
+  const attrs = wanted
+    .filter((w) => {
+      const key = w.name.trim().toLowerCase();
+      if (!key || seenNames.has(key)) return false; // aynı talep iki kez yayınlanmasın
+      seenNames.add(key);
+      return true;
+    })
+    .map((w) =>
+      `<md:RequestedAttribute Name="${xmlEscape(w.name)}" NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:basic"` +
+      (w.required ? ' isRequired="true"' : "") + "/>"
+    );
   return [
     '<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata"',
     ` entityID="${xmlEscape(cfg.entityId)}">`,
@@ -577,6 +602,10 @@ export function spMetadata(cfg: SamlConfig, acsUrl: string): string {
     ' protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">',
     '<md:NameIDFormat>' + xmlEscape(cfg.nameIdFormat) + "</md:NameIDFormat>",
     `<md:AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="${xmlEscape(acsUrl)}" index="0" isDefault="true"/>`,
+    '<md:AttributeConsumingService index="0" isDefault="true">',
+    '<md:ServiceName xml:lang="tr">ATIKVIEWER</md:ServiceName>',
+    ...attrs,
+    "</md:AttributeConsumingService>",
     "</md:SPSSODescriptor></md:EntityDescriptor>",
   ].join("");
 }

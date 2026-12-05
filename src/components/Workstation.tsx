@@ -2251,7 +2251,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
           onAddToFindings={(text) => { pushFeed(text, "finding"); toast("TIC özeti akışa yazıldı ve kopyalandı."); }}
         />
       )}
-      {doseOpen && <DosePanel open={doseOpen} onClose={() => setDoseOpen(false)} />}
+      {doseOpen && <DosePanel open={doseOpen} onClose={() => setDoseOpen(false)} studyUid={series?.studyUid} />}
       {aboutOpen && <IntendedUseModal onClose={() => setAboutOpen(false)} />}
       {gspsDialog && <GspsImportDialog outcome={gspsDialog} onClose={() => setGspsDialog(null)} />}
       {series && nuclearOpen && (

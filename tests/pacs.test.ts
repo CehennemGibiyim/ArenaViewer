@@ -11,6 +11,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { friendlyStatus, qidoInstances, qidoStudies, testConnection, wadoInstance } from "../src/lib/server/pacs";
+import { SOP_RADIATION_DOSE_SR, pickDoseSrInstances } from "../src/lib/dose";
 import { EMPTY_TLS, type PacsConfig } from "../src/lib/pacsPresets";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -107,6 +108,18 @@ async function main() {
     assert.equal(Buffer.from(bytes.subarray(128, 132)).toString("latin1"), "DICM", "Part-10 DICM imzası korunmalı");
     console.log("PASS WADO multipart → DICOM parçası");
 
+    // 6b) Doz paneli: SOP Class UID okunuyor, PACS filtreyi yok saysa da yerel
+    //     süzme yalnız RDSR'yi seçiyor (görüntü nesnesi indirilmiyor).
+    assert.equal(inst[0].sopClassUid, "1.2.840.10008.5.1.4.1.1.2", "görüntü nesnesinin SOP Class UID'i ayrıştırılır");
+    assert.equal(inst[1].sopClassUid, SOP_RADIATION_DOSE_SR, "RDSR nesnesinin SOP Class UID'i ayrıştırılır");
+    const filtered = await qidoInstances(cfg(), "1.2.840.113619.2.55.3.604688119.868.1699000000.1", { sopClassUid: SOP_RADIATION_DOSE_SR });
+    const pick = pickDoseSrInstances(filtered);
+    assert.equal(pick.dose.length, 1, "PACS filtreyi yok saysa da yalnız RDSR aday olur");
+    assert.equal(pick.dose[0].sopUid, "1.2.840.113619.2.55.3.604688119.868.1699000000.12");
+    assert.equal(pick.other, 1, "görüntü nesnesi 'diğer' sayılır (indirilmez)");
+    assert.equal(pick.unknown.length, 0, "SOP Class biliniyorsa belirsiz aday kalmaz");
+    console.log("PASS doz: SOP Class UID + RDSR yerel süzme (filtre yok sayılsa da)");
+
     // 7) Bağlantı testi adımları
     const good = await testConnection(cfg());
     assert.equal(good.ok, true, "sağlıklı bağlantıda test geçmeli");
@@ -124,7 +137,7 @@ async function main() {
     assert.match(friendlyStatus(406), /içerik tür/i);
     console.log("PASS friendlyStatus eşlemesi");
 
-    console.log("\nPACS testleri tamamlandı: 8/8");
+    console.log("\nPACS testleri tamamlandı: 9/9");
   } finally {
     child.kill();
   }

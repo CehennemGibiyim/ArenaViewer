@@ -206,6 +206,26 @@ function main() {
   assert.match(decoded, /ID="_abc"/, "DEFLATE + base64 gidiş-dönüş");
   assert.match(spMetadata(cfg, ACS), /entityID="atikviewer-sp"/);
   assert.match(spMetadata(cfg, ACS), /AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="[^"]+"/);
+  // Metadata istenen talepleri de yayınlar: IdP talep eşlemesini buradan kurar.
+  const md = spMetadata(cfg, ACS);
+  assert.match(md, /<md:AttributeConsumingService index="0" isDefault="true">/);
+  assert.match(md, /<md:RequestedAttribute Name="displayName"[^>]*isRequired="true"\/>/);
+  assert.match(md, /<md:RequestedAttribute Name="mail"/);
+  assert.match(md, /<md:RequestedAttribute Name="memberOf"/);
+  assert.match(md, /NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:basic"/);
+  // Özel talep adları env'den gelir ve metadata'ya yansır; aynı ad iki kez yazılmaz.
+  const customCfg = samlConfig({
+    SAML_IDP_SSO_URL: cfg.idpSsoUrl,
+    SAML_IDP_ENTITY_ID: cfg.idpEntityId,
+    SAML_IDP_CERT: cfg.idpCertPem,
+    SAML_ATTR_NAME: "urn:oid:2.16.840.1.113730.3.1.241",
+    SAML_ATTR_MAIL: "urn:oid:0.9.2342.19200300.100.1.3",
+    SAML_ATTR_GROUPS: "http://schemas.xmlsoap.org/claims/Group",
+  } as unknown as NodeJS.ProcessEnv)!;
+  const md2 = spMetadata(customCfg, ACS);
+  assert.match(md2, /Name="urn:oid:2\.16\.840\.1\.113730\.3\.1\.241"/);
+  assert.match(md2, /Name="http:\/\/schemas\.xmlsoap\.org\/claims\/Group"/);
+  assert.equal((md2.match(/RequestedAttribute/g) ?? []).length, 3, "talep sayısı 3 (yinelenen yok)");
   console.log("PASS AuthnRequest: alanlar, DEFLATE+base64 redirect, SP metadata.");
 
   /* ── 5) İmzalı durum çerezi ──────────────────────────────────────────── */

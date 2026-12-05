@@ -4,6 +4,7 @@ import { authorize } from "@/lib/server/auth";
 import { fetchBulkdata, isAllowedBulkdataUri, isUid, qidoInstances, qidoStudies, testConnection, wadoFrames, wadoInstance, wadoMetadata } from "@/lib/server/pacs";
 import { loadPacsConfig } from "@/lib/server/pacsConfig";
 import { maskDicomJson, maskQidoStudies, maskSummary } from "@/lib/dicomwebMask";
+import { SOP_RADIATION_DOSE_SR, pickDoseSrInstances } from "@/lib/dose";
 
 export const dynamic = "force-dynamic";
 
@@ -58,6 +59,27 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ acti
       const bytes = await fetchBulkdata(cfg, uri);
       await audit(a.user, "pacs.retrieve_bulkdata", "pacs", "", { host: check.url.host, bytes: bytes.length });
       return new NextResponse(new Uint8Array(bytes), { headers: { "Content-Type": "application/octet-stream", "Cache-Control": "no-store" } });
+    }
+    if (action === "dose-sr") {
+      // Doz paneli: çalışmanın **RDSR** nesnelerini bulur (dosya indirmeden).
+      // DICOMweb filtresi bazı PACS'lerde yok sayılır; bu yüzden sonuç yerelde
+      // `pickDoseSrInstances` ile süzülür ve SOP Class'ı bilinmeyenler "denenir".
+      // Yanıt yalnız UID'lerden oluşur (hasta kimliği yok).
+      const studyUid = sp.get("studyUid") ?? "";
+      if (!isUid(studyUid)) return NextResponse.json({ error: "Geçersiz StudyInstanceUID" }, { status: 400 });
+      const instances = await qidoInstances(cfg, studyUid, { sopClassUid: SOP_RADIATION_DOSE_SR });
+      const pick = pickDoseSrInstances(instances);
+      await audit(a.user, "pacs.dose_sr", "pacs", studyUid, {
+        instances: instances.length,
+        doseSr: pick.dose.length,
+        unknownSop: pick.unknown.length,
+        otherSop: pick.other,
+        truncated: pick.truncated,
+      });
+      return NextResponse.json(
+        { studyUid, ...pick, pacs: cfg.name || cfg.kind },
+        { headers: { "Cache-Control": "no-store" } }
+      );
     }
     const studyUid = sp.get("studyUid") ?? "";
     if (!isUid(studyUid)) return NextResponse.json({ error: "Geçersiz StudyInstanceUID" }, { status: 400 });

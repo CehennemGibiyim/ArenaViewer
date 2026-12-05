@@ -9,10 +9,11 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFocusTrap } from "@/lib/useFocusTrap";
+import { apiFetch } from "@/lib/csrfClient";
 import {
   EFFECTIVE_DOSE_REGIONS, ORNEK_DRL, SOP_RADIATION_DOSE_SR,
   compareToDrl, doseSummaryText, effectiveDoseMsv, extractDoseReport, summarizeDose,
-  type DoseReport, type DoseSummary, type EffectiveDoseRegion,
+  type DoseReport, type DoseSrPick, type DoseSummary, type EffectiveDoseRegion,
 } from "@/lib/dose";
 
 interface Entry {
@@ -57,7 +58,11 @@ const levelStyle: Record<string, string> = {
 };
 const levelLabel: Record<string, string> = { ustunde: "DRL üstünde", yakinda: "DRL yakınında", altinda: "DRL altında" };
 
-export default function DosePanel({ open, onClose }: { open: boolean; onClose: () => void }) {
+/**
+ * @param studyUid Açık çalışmanın StudyInstanceUID'si. Verilirse PACS'tan
+ *   RDSR **otomatik** aranır (QIDO-RS + WADO-RS); verilmezse yalnız dosya yolu.
+ */
+export default function DosePanel({ open, onClose, studyUid }: { open: boolean; onClose: () => void; studyUid?: string }) {
   // Erişilebilirlik: odak tuzağı tüm diyalog panellerinde zorunlu (a11y testi).
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(dialogRef);
@@ -84,33 +89,51 @@ export default function DosePanel({ open, onClose }: { open: boolean; onClose: (
     try { window.localStorage.setItem(DRL_KEY, JSON.stringify(next)); } catch { /* depolama kapalı */ }
   }, []);
 
+  /** DICOM ayrıştırıcıları tembel yüklenir; dosya ve PACS yolu aynılarını kullanır. */
+  const loadParsers = useCallback(async () => {
+    const [{ parseDicom }, { applyCharset }, { parseStructuredReport }] = await Promise.all([
+      import("dicom-parser"), import("@/lib/dicomCharset"), import("@/lib/dicomSpecial"),
+    ]);
+    return { parseDicom, applyCharset, parseStructuredReport };
+  }, []);
+
+  /** Tek bir DICOM nesnesini RDSR olarak çözer; hata metni dönerse eklenmez. */
+  const parseRdsr = useCallback(async (buf: Uint8Array, label: string): Promise<Entry | string> => {
+    try {
+      const { parseDicom, applyCharset, parseStructuredReport } = await loadParsers();
+      const ds = applyCharset(parseDicom(buf));
+      const sop = ds.string("x00080016") ?? "";
+      const doc = parseStructuredReport(ds);
+      const report = doc ? extractDoseReport(doc, { label }) : null;
+      if (!report) {
+        return `${label}: RDSR doz ölçümü bulunamadı${sop && sop !== SOP_RADIATION_DOSE_SR ? ` (SOP Class ${sop})` : ""}.`;
+      }
+      if (sop && sop !== SOP_RADIATION_DOSE_SR) {
+        report.warnings.push(`SOP Class UID RDSR (…88.67) değil: ${sop}. Değerler yine de belgeden okundu.`);
+      }
+      return { report, summary: summarizeDose(report), file: label, sample: false };
+    } catch (e) {
+      return `${label}: okunamadı (${e instanceof Error ? e.message : "bilinmeyen hata"}).`;
+    }
+  }, [loadParsers]);
+
+  /** Aynı SOP Instance ikinci kez eklenmez (dosya + PACS çakışması). */
+  const knownSop = useCallback(() => new Set(entries.map((e) => e.report.sopInstanceUid).filter((x): x is string => !!x)), [entries]);
+
   const addFiles = useCallback(async (files: File[]) => {
     if (!files.length) return;
     setBusy(true); setError(""); setMsg("");
     try {
-      const [{ parseDicom }, { applyCharset }, { parseStructuredReport }] = await Promise.all([
-        import("dicom-parser"), import("@/lib/dicomCharset"), import("@/lib/dicomSpecial"),
-      ]);
       const added: Entry[] = [];
       const problems: string[] = [];
+      const seen = knownSop();
       for (const file of files) {
-        try {
-          const buf = new Uint8Array(await file.arrayBuffer());
-          const ds = applyCharset(parseDicom(buf));
-          const sop = ds.string("x00080016") ?? "";
-          const doc = parseStructuredReport(ds);
-          const report = doc ? extractDoseReport(doc, { label: file.name }) : null;
-          if (!report) {
-            problems.push(`${file.name}: RDSR doz ölçümü bulunamadı${sop && sop !== SOP_RADIATION_DOSE_SR ? ` (SOP Class ${sop})` : ""}.`);
-            continue;
-          }
-          if (sop && sop !== SOP_RADIATION_DOSE_SR) {
-            report.warnings.push(`SOP Class UID RDSR (…88.67) değil: ${sop}. Değerler yine de belgeden okundu.`);
-          }
-          added.push({ report, summary: summarizeDose(report), file: file.name, sample: false });
-        } catch (e) {
-          problems.push(`${file.name}: okunamadı (${e instanceof Error ? e.message : "bilinmeyen hata"}).`);
-        }
+        const parsed = await parseRdsr(new Uint8Array(await file.arrayBuffer()), file.name);
+        if (typeof parsed === "string") { problems.push(parsed); continue; }
+        const sop = parsed.report.sopInstanceUid;
+        if (sop && seen.has(sop)) { problems.push(`${file.name}: aynı RDSR zaten listede (SOP Instance ${sop}).`); continue; }
+        if (sop) seen.add(sop);
+        added.push(parsed);
       }
       if (added.length) {
         setEntries((prev) => [...prev, ...added]);
@@ -121,7 +144,68 @@ export default function DosePanel({ open, onClose }: { open: boolean; onClose: (
     } finally {
       setBusy(false);
     }
-  }, [entries.length]);
+  }, [entries.length, knownSop, parseRdsr]);
+
+  /**
+   * PACS'tan RDSR bulma: çalışmanın nesneleri QIDO-RS ile listelenir (sunucu),
+   * yalnız RDSR + SOP Class'ı bilinmeyen adaylar WADO-RS ile indirilir ve
+   * **tarayıcıda** çözülür. Hasta kimliği sunucuda kullanılmaz, panele yazılmaz.
+   */
+  const addFromPacs = useCallback(async () => {
+    if (!studyUid) {
+      setError("PACS'tan arama için bir çalışma açık olmalı (iş istasyonunda çalışma seçin).");
+      return;
+    }
+    setBusy(true); setError(""); setMsg("");
+    try {
+      const res = await apiFetch(`/api/pacs/dose-sr?studyUid=${encodeURIComponent(studyUid)}`);
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        setError(`PACS'tan RDSR listesi alınamadı: ${body.error ?? `HTTP ${res.status}`}`);
+        return;
+      }
+      const pick = (await res.json()) as DoseSrPick & { pacs?: string };
+      const refs = [...pick.dose, ...pick.unknown];
+      if (!refs.length) {
+        setError(
+          `Bu çalışmada RDSR bulunamadı (${pick.other} görüntü nesnesi tarandı). ` +
+          `PACS doz SR üretmiyorsa dosya yoluyla okuyun.`
+        );
+        return;
+      }
+      const added: Entry[] = [];
+      const problems: string[] = [];
+      const seen = knownSop();
+      for (const inst of refs) {
+        const label = `PACS · …${inst.sopUid.slice(-12)}`;
+        try {
+          const r = await apiFetch(
+            `/api/pacs/instance?${new URLSearchParams({ studyUid, seriesUid: inst.seriesUid, sopUid: inst.sopUid })}`
+          );
+          if (!r.ok) { problems.push(`${label}: indirilemedi (HTTP ${r.status}).`); continue; }
+          const parsed = await parseRdsr(new Uint8Array(await r.arrayBuffer()), label);
+          if (typeof parsed === "string") { problems.push(parsed); continue; }
+          if (parsed.report.sopInstanceUid && seen.has(parsed.report.sopInstanceUid)) continue;
+          if (parsed.report.sopInstanceUid) seen.add(parsed.report.sopInstanceUid);
+          added.push(parsed);
+        } catch (e) {
+          problems.push(`${label}: ${e instanceof Error ? e.message : "bilinmeyen hata"}.`);
+        }
+      }
+      if (added.length) {
+        setEntries((prev) => [...prev, ...added]);
+        setActive(entries.length + added.length - 1);
+        const skipped = [pick.other ? `${pick.other} görüntü nesnesi atlandı` : "", pick.truncated ? `${pick.truncated} aday sınır nedeniyle indirilmedi` : ""]
+          .filter(Boolean).join("; ");
+        setMsg(`${added.length} RDSR PACS'tan alındı${skipped ? ` (${skipped})` : ""}.`);
+      }
+      if (problems.length) setError(problems.join(" "));
+    } catch (e) {
+      setError(`PACS'tan arama başarısız: ${e instanceof Error ? e.message : "bilinmeyen hata"}`);
+    } finally {
+      setBusy(false);
+    }
+  }, [entries.length, knownSop, parseRdsr, studyUid]);
 
   /** Örnek veri: dosya olmadan panelin davranışını göstermek için. */
   const addSample = useCallback(() => {
@@ -201,7 +285,8 @@ export default function DosePanel({ open, onClose }: { open: boolean; onClose: (
           <div>
             <h2 id="dose-title" className="text-base font-black text-cyan-300">☢ Radyasyon dozu (RDSR)</h2>
             <p className="mt-1 max-w-xl text-[11px] leading-relaxed text-slate-400">
-              X-Ray Radiation Dose SR dosyalarını tarayıcıda okur; CTDIvol ve DLP özetler. Dosya sunucuya gönderilmez.
+              X-Ray Radiation Dose SR dosyalarını tarayıcıda okur; CTDIvol ve DLP özetler. PACS&apos;tan RDSR
+              <b className="text-slate-300"> otomatik</b> bulunabilir; dosya sunucuya yüklenmez (yalnız PACS&apos;tan indirilir).
             </p>
           </div>
           <button ref={closeRef} type="button" onClick={onClose} aria-label="Doz panelini kapat"
@@ -219,6 +304,17 @@ export default function DosePanel({ open, onClose }: { open: boolean; onClose: (
               onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.currentTarget.value = ""; }}
             />
           </label>
+          <button
+            type="button"
+            onClick={() => void addFromPacs()}
+            disabled={busy || !studyUid}
+            title={studyUid
+              ? "PACS'ta bu çalışmanın RDSR (X-Ray Radiation Dose SR) nesnelerini arar ve tarayıcıda çözer."
+              : "Önce iş istasyonunda bir çalışma açın: PACS araması çalışma UID'si ister."}
+            className="cursor-pointer rounded-md border border-amber-400/50 bg-amber-500/10 px-3 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            PACS&apos;tan bul (RDSR)
+          </button>
           <button type="button" onClick={addSample} className="cursor-pointer rounded-md border border-violet-400/40 px-3 py-1.5 text-xs font-bold text-violet-200 hover:bg-violet-400/10">Örnek özet ekle</button>
           {entries.length > 0 && (
             <button type="button" onClick={() => { setEntries([]); setActive(0); setError(""); setMsg(""); }}
@@ -233,7 +329,8 @@ export default function DosePanel({ open, onClose }: { open: boolean; onClose: (
 
         {entries.length === 0 && !error && (
           <p className="mt-4 rounded-lg border border-dashed border-[#223047] p-4 text-center text-xs text-slate-400">
-            Henüz doz raporu yok. PACS/doz yazılımından indirdiğiniz RDSR dosyasını seçin veya örnek özeti ekleyin.
+            Henüz doz raporu yok. <b className="text-slate-300">PACS&apos;tan bul</b> ile çalışmanın RDSR&apos;sini arayın,
+            dosya seçin veya örnek özeti ekleyin.{!studyUid && " (PACS araması için çalışma açık olmalı.)"}
           </p>
         )}
 
