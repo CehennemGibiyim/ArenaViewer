@@ -26,6 +26,8 @@ import type {
   Finding, FindingApprovalStatus, KeyImage, ModelCard, ReportAddendum, ReportVersion, SavedReport, TemplateRow, UserInfo,
 } from "@/lib/types";
 import { apiFetch } from "@/lib/csrfClient";
+import { doseNoteLine, hasDoseNote, mergeDoseNote } from "@/lib/doseReportNote";
+import { CUM_LEVEL_LABEL, type CumLevel, type CumThresholds } from "@/lib/doseCumulative";
 import { INTENDED_USE, SHORT_DISCLAIMER, versionLine } from "@/lib/intendedUse";
 
 export interface ReportData {
@@ -69,6 +71,12 @@ export interface ReportData {
 }
 
 export type SaveResult = { ok: boolean; error?: string; data?: Partial<ReportData> };
+
+/** `/api/dose/records` yanıtının raporda kullanılan kısmı (hasta kimliği yok). */
+interface ReportDosePayload {
+  thresholds: CumThresholds;
+  summary: { totalDlp: number; studyCount: number; level: CumLevel };
+}
 
 interface Props {
   open: boolean;
@@ -187,6 +195,25 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
   const [letterOpen, setLetterOpen] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  /** Hastanın kayıtlı çalışmalarındaki kümülatif doz (rapora not eklemek için). */
+  const [cumDose, setCumDose] = useState<ReportDosePayload | null>(null);
+  const [cumBusy, setCumBusy] = useState(false);
+  const [cumMsg, setCumMsg] = useState("");
+
+  // Kümülatif doz: raporun çalışması için bir kez (panelde toplanmış özetler).
+  useEffect(() => {
+    if (!open || !initial.studyUid) return;
+    let live = true;
+    void (async () => {
+      const r = await apiFetch(`/api/dose/records?studyUid=${encodeURIComponent(initial.studyUid)}`).catch(() => null);
+      if (!r || !r.ok) return;
+      const body = (await r.json().catch(() => null)) as ReportDosePayload | null;
+      if (!live || !body) return;
+      setCumDose(body);
+    })();
+    return () => { live = false; };
+  }, [open, initial.studyUid]);
+
   const [templates, setTemplates] = useState<TemplateRow[]>([]);
   /** Eklenen ICD-10 kodları (rapora yazılan öneriler; kodlama hekime aittir). */
   const [icdCodes, setIcdCodes] = useState<string[]>([]);
@@ -368,6 +395,44 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
     set("findingsReason", { ...report.findingsReason, [id]: text.slice(0, REVIEW_REASON_MAX) });
   const set = <K extends keyof ReportData>(k: K, v: ReportData[K]) => setReport((r) => ({ ...r, [k]: v }));
   const append = (k: "technique" | "findingsText" | "impression" | "recommendation") => (t: string) => setReport((r) => ({ ...r, [k]: (r[k] + (r[k] && !r[k].endsWith(" ") && !r[k].endsWith("\n") ? " " : "") + t).trimStart() }));
+
+  /**
+   * Kümülatif doz cümlesini **Öneri** alanına ekler.
+   *
+   * Kayıtlı doz yoksa cümle eklenmez: «0 çalışmada toplam 0,0 mGy·cm» yazmak
+   * raporda anlamsız bir gürültü olur; hekime önce doz panelinden kaydetmesini
+   * söyleyen bir mesaj bırakılır. Cümle idempotenttir (ikinci basış çoğaltmaz).
+   */
+  const insertDoseNote = async () => {
+    setCumBusy(true); setCumMsg("");
+    try {
+      let data = cumDose;
+      if (!data) {
+        const r = await apiFetch(`/api/dose/records?studyUid=${encodeURIComponent(initial.studyUid)}`);
+        const body = (await r.json().catch(() => ({}))) as ReportDosePayload & { error?: string };
+        if (!r.ok) { setCumMsg(`Kümülatif doz alınamadı: ${body.error ?? `HTTP ${r.status}`}`); return; }
+        data = body;
+        setCumDose(body);
+      }
+      if (!data.summary.studyCount) {
+        setCumMsg("Bu hasta için kayıtlı doz yok: doz panelinde «Bu raporu toplama ekle» ile kaydedin.");
+        return;
+      }
+      const line = doseNoteLine({
+        totalDlp: data.summary.totalDlp,
+        studyCount: data.summary.studyCount,
+        level: data.summary.level,
+        thresholds: data.thresholds,
+      });
+      const had = hasDoseNote(report.recommendation);
+      set("recommendation", mergeDoseNote(report.recommendation, line));
+      setCumMsg(had ? "Kümülatif doz cümlesi güncellendi (tek cümle)." : "Kümülatif doz notu Öneri alanına eklendi.");
+    } catch (e) {
+      setCumMsg(`Kümülatif doz alınamadı: ${e instanceof Error ? e.message : "bilinmeyen hata"}`);
+    } finally {
+      setCumBusy(false);
+    }
+  };
 
   const cycle = (id: string) => {
     const order: FindingApprovalStatus[] = ["bekliyor", "onaylandi", "reddedildi", "duzenlendi"];
@@ -785,6 +850,21 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
             <button onClick={() => void saveTemplate()} className="rounded border border-[var(--t39)] px-2 py-1 text-[var(--sl200)] hover:bg-[var(--t26)]">Şablon olarak kaydet</button>
             <button disabled={busy} onClick={() => void draftImpression()} className="rounded border border-violet-400/40 px-2 py-1 font-bold text-[var(--ac-violet200)] hover:bg-violet-400/10 disabled:opacity-50">✨ Taslak izlenim üret</button>
             <button onClick={addMissed} className="rounded border border-amber-400/40 px-2 py-1 font-bold text-[var(--ac-amber200)] hover:bg-amber-400/10">＋ AI&apos;nın kaçırdığı bulgu</button>
+            <button
+              type="button"
+              disabled={cumBusy}
+              onClick={() => void insertDoseNote()}
+              title="Hastanın kayıtlı çalışmalarındaki toplam DLP cümlesini Öneri alanına ekler; eşikler kurum politikasıdır ve cümle bunu yazar. İkinci basışta cümle güncellenir, çoğaltılmaz."
+              className="rounded border border-cyan-400/40 px-2 py-1 font-bold text-cyan-200 hover:bg-cyan-400/10 disabled:opacity-50"
+            >
+              ☢ Kümülatif doz notu
+            </button>
+            {cumDose && cumDose.summary.studyCount > 0 && (
+              <span className={cumDose.summary.level === "normal" ? "text-[var(--sl500)]" : "text-[var(--ac-amber200)]"}>
+                Hastanın kayıtlı dozu: {cumDose.summary.totalDlp.toFixed(1).replace(".", ",")} mGy·cm ({cumDose.summary.studyCount} çalışma · {CUM_LEVEL_LABEL[cumDose.summary.level]})
+              </span>
+            )}
+            {cumMsg && <span role="status" aria-live="polite" className="text-[var(--sl500)]">{cumMsg}</span>}
             <span className="text-[var(--sl500)]">Taslak izlenim yalnızca doğruladığınız bulgulara dayanır; hasta kimliği dışarı gönderilmez.</span>
           </div>
         )}
