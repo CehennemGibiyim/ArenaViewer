@@ -300,6 +300,11 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO arena_app
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO arena_app;
 ```
 
+Tek komutlu kurulum bunu **hazır** getirir: `docker compose` → `db-init` (rol) →
+`migrate` (`drizzle-kit push` + `db:rls` + denetim) → `app` (`TENANT_RLS=force`,
+`RLS_STRICT_START=1`); denetim kırılırsa uygulama başlamaz (`docker-compose.yml`,
+`docs/KURULUM_VE_KULLANIM.md` §3.4). Elle kurulumda:
+
 ```bash
 DATABASE_URL=postgresql://postgres:…  npm run db:migrate:org-uid   # şema (org anahtarları)
 DATABASE_URL=postgresql://postgres:…  TENANT_RLS=force npm run db:rls

@@ -148,12 +148,34 @@ ai-worker kurulumu macOS ile aynıdır (`.venv/bin/python ai-worker/server.py`).
 ### 3.4 Docker (her işletim sistemi)
 
 ```bash
-cp .env.example .env        # POSTGRES_PASSWORD ve DATA_ENCRYPTION_KEY doldurun
+cp .env.example .env        # POSTGRES_PASSWORD, APP_DB_PASSWORD ve DATA_ENCRYPTION_KEY doldurun
 docker compose up --build -d          # tam iş istasyonu + PostgreSQL
 docker compose --profile ai up -d     # + yerel derin AI servisi (ilk açılışta ~231 MB indirir)
 ```
 
 Ardından `http://localhost:3000`; durum: `http://localhost:3000/api/health`.
+
+**Roller ayrıdır (RLS için şart).** Compose üç aşama koşar:
+
+| Servis | Ne yapar | Bağlantı |
+|---|---|---|
+| `db-init` | `arena_app` rolünü kurar/tazeler (NOSUPERUSER, NOBYPASSRLS) + DML/sequence hakları | sahip (`postgres`) |
+| `migrate` | `drizzle-kit push` + `db:rls` (FORCE politikası) + **denetim** (politika gerçekten uygulanıyor mu) | DDL sahip, denetim `arena_app` |
+| `app` | yalnız `npm start`; `TENANT_RLS=force`, `TENANT_ISOLATION=org`, `TENANT_FALLBACK=hicbiri`, `RLS_STRICT_START=1` | `arena_app` |
+
+`migrate` denetimde kırılırsa (rol politikayı atlıyorsa, politika eksikse) **app hiç başlamaz** —
+korumasız çalışmak yerine açık hata. İlk açılıştan sonra kontrol:
+
+```bash
+docker compose logs migrate | tail -5     # "RLS etkin: kapsam yazılmadığında …"
+docker compose exec app node -e "process.exit(0)"
+curl -s localhost:3000/api/admin/health | grep -o '"id":"tenant-rls"[^}]*'
+```
+
+Şifre değiştirdiyseniz: `docker compose up -d db-init migrate app` (uygulama rolu şifresi
+`APP_DB_PASSWORD` ile tazelenir; eski şifreyle açık bağlantı kalmaz). Tek konteynerli
+dağıtımlarda (ör. `render.yaml`) varsayılan CMD şemayı **sahip rolle** uygular; bu yolda RLS
+atlanır — üretimde compose yolu önerilir (`docs/KURUM_IZOLASYONU.md` §6).
 
 ### 3.5 PostgreSQL gerekli mi?
 
