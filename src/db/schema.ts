@@ -395,6 +395,39 @@ export const peerReviews = pgTable("peer_reviews", {
  * Rapor başına tek atama vardır (`peer_assignments_report_uq`); iptal edilen
  * atama silinmez, `status = 'iptal'` olur (denetim izi).
  */
+/**
+ * Çalışma başına doz özeti (kümülatif hasta dozu için).
+ *
+ * Neden ayrı tablo: RDSR tarayıcıda çözülüyor ve kalıcı değil; hasta düzeyinde
+ * toplam tutabilmek için çalışma başına **özet** sunucuda saklanır (tam SR
+ * belgesi değil). Hasta gruplaması `patient_id` üzerindendir ve yalnız çalışma
+ * kaydı varsa doldurulur; kimlik eşleştirme yapılmaz.
+ *
+ * `(org, study_uid)` benzersizdir: yeniden çekilen RDSR aynı satırı günceller
+ * (mükerrer toplam olmaz).
+ */
+export const doseRecords = pgTable(
+  "dose_records",
+  {
+    id: serial("id").primaryKey(),
+    studyUid: text("study_uid").notNull(),
+    /** Kurum kodu (tenant); boş = tek kurumlu kurulum. */
+    org: text("org").notNull().default(""),
+    /** Hasta grubu — çalışma kaydından kopyalanır (yoksa boş). */
+    patientId: text("patient_id").notNull().default(""),
+    totalDlp: real("total_dlp").notNull().default(0),
+    meanCtdiVol: real("mean_ctdi_vol").notNull().default(0),
+    maxCtdiVol: real("max_ctdi_vol").notNull().default(0),
+    eventCount: integer("event_count").notNull().default(0),
+    /** pacs | dosya | ornek */
+    source: text("source").notNull().default("dosya"),
+    capturedAt: timestamp("captured_at").notNull().defaultNow(),
+    capturedBy: integer("captured_by"),
+    capturedByName: text("captured_by_name").notNull().default(""),
+  },
+  (t) => [uniqueIndex("dose_records_org_study_uq").on(t.org, t.studyUid)]
+);
+
 export const peerAssignments = pgTable(
   "peer_assignments",
   {

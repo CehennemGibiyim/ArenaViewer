@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFocusTrap } from "@/lib/useFocusTrap";
 import { apiFetch } from "@/lib/csrfClient";
 import { DRL_ORIGIN_LABEL, resolveDrl, type DrlOrigin, type DrlSet } from "@/lib/doseDrl";
+import { CUM_LEVEL_LABEL, type CumLevel, type CumThresholds } from "@/lib/doseCumulative";
 import {
   EFFECTIVE_DOSE_REGIONS, ORNEK_DRL, SOP_RADIATION_DOSE_SR,
   compareToDrl, doseSummaryText, effectiveDoseMsv, extractDoseReport, summarizeDose,
@@ -25,6 +26,21 @@ interface Entry {
 }
 
 const DRL_KEY = "atik_drl";
+
+/** Sunucudan gelen kümülatif doz yanıtı (hasta kimliği taşımaz). */
+interface CumPayload {
+  patientKnown: boolean;
+  thresholds: CumThresholds;
+  summary: { totalDlp: number; studyCount: number; level: CumLevel; remainingToNext?: number; note: string };
+  studies: { studyUid: string; totalDlp: number; capturedAt?: string; source?: string }[];
+  note: string;
+}
+
+const cumLevelStyle: Record<CumLevel, string> = {
+  normal: "border-emerald-400/40 bg-emerald-500/10 text-emerald-200",
+  bilgi: "border-amber-400/40 bg-amber-400/10 text-amber-200",
+  uyari: "border-rose-400/40 bg-rose-500/15 text-rose-200",
+};
 
 type DrlValues = Partial<Record<EffectiveDoseRegion, { ctdiVol?: number; dlp?: number }>>;
 
@@ -82,6 +98,10 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
   const [draft, setDraft] = useState<Partial<Record<EffectiveDoseRegion, { ctdiVol?: number; dlp?: number }>>>({});
   const [drlMsg, setDrlMsg] = useState("");
   const [drlBusy, setDrlBusy] = useState(false);
+  /** Hastanın kayıtlı çalışmalarındaki kümülatif doz (sunucu). */
+  const [cum, setCum] = useState<CumPayload | null>(null);
+  const [cumBusy, setCumBusy] = useState(false);
+  const [cumMsg, setCumMsg] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
@@ -123,6 +143,7 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
     })();
     return () => { live = false; };
   }, [open, fetchDrl]);
+
 
   /** Bölge başına geçerli değer: taslak → kurum → kişisel → örnek. */
   const resolvedDrl = useMemo(() => resolveDrl(serverDrl, drl), [serverDrl, drl]);
@@ -296,6 +317,68 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
     persistDrl({ ...drl, [r]: { ctdiVol: d?.ctdiVol, dlp: d?.dlp } });
     setDraft((prev) => { const next = { ...prev }; delete next[r]; return next; });
   }, [drl, persistDrl]);
+
+  /** Kümülatif toplamı çalışma için sunucudan ister (durum yazmaz). */
+  const fetchCumulative = useCallback(async (uid: string) => {
+    const r = await apiFetch(`/api/dose/records?studyUid=${encodeURIComponent(uid)}`);
+    if (!r.ok) return null;
+    return (await r.json()) as CumPayload;
+  }, []);
+
+  /**
+   * Bu raporun doz özetini hastanın kaydına ekler (upsert) ve toplamı yeniler.
+   * Yalnız **DLP'si olan** rapor eklenebilir: 0 eklemek kaydın var olduğu
+   * yanılgısını yaratırdı (sunucu da reddeder, panel önce engeller).
+   */
+  const addCumulative = useCallback(async () => {
+    if (!studyUid || !current) return;
+    if (!current.summary.totalDlp) {
+      setCumMsg("Bu raporda DLP yok; kümülatif toplama eklenemez.");
+      return;
+    }
+    setCumBusy(true); setCumMsg("");
+    try {
+      const res = await apiFetch("/api/dose/records", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          studyUid,
+          totalDlp: current.summary.totalDlp,
+          meanCtdiVol: current.summary.meanCtdiVol,
+          maxCtdiVol: current.summary.maxCtdiVol,
+          eventCount: current.summary.eventCount,
+          source: current.file.startsWith("PACS") ? "pacs" : current.sample ? "ornek" : "dosya",
+        }),
+      });
+      const body = (await res.json().catch(() => ({}))) as CumPayload & { error?: string; saved?: { patientLinked?: boolean } };
+      if (!res.ok) {
+        setCumMsg(`Eklenemedi: ${body.error ?? `HTTP ${res.status}`}`);
+        return;
+      }
+      setCum(body);
+      setCumMsg(
+        body.saved?.patientLinked === false
+          ? "Kaydedildi; çalışma uygulamada kayıtlı olmadığı için hasta toplamı yalnız bu çalışmayı içeriyor."
+          : `Kaydedildi — hasta toplamı ${body.summary.totalDlp.toFixed(1)} mGy·cm (${body.summary.studyCount} çalışma).`
+      );
+    } catch (e) {
+      setCumMsg(`Eklenemedi: ${e instanceof Error ? e.message : "bilinmeyen hata"}`);
+    } finally {
+      setCumBusy(false);
+    }
+  }, [current, studyUid]);
+
+  // Kümülatif toplam: çalışma seçiliyken panel açılınca bir kez yüklenir.
+  useEffect(() => {
+    if (!open || !studyUid) { return; }
+    let live = true;
+    void (async () => {
+      const body = await fetchCumulative(studyUid).catch(() => null);
+      if (!live || !body) return;
+      setCum(body);
+    })();
+    return () => { live = false; };
+  }, [open, studyUid, fetchCumulative]);
 
   /**
    * Kurum DRL'sini kaydeder (radyolog/yönetici). Panelde görünen **taslak**
@@ -569,7 +652,7 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                     Kurum seti: {serverDrl?.entries.length ?? 0} bölge
                     {serverDrl?.updatedBy ? ` · son kayıt ${serverDrl.updatedBy}` : ""}
                     {serverDrl?.updatedAt ? ` (${new Date(serverDrl.updatedAt).toLocaleString("tr-TR")})` : ""}.
-                    Kurum değeri varsa kişisel/örnek değer onu **ezmez**.
+                    Kurum değeri varsa kişisel/örnek değer onu ezmez.
                   </p>
                 )}
                 {comparisons.length === 0 ? (
@@ -609,6 +692,75 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
               <button type="button" onClick={() => void copy()} className="cursor-pointer rounded bg-cyan-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-cyan-400">Özeti kopyala</button>
               <button type="button" onClick={download} className="cursor-pointer rounded border border-slate-500/40 px-3 py-1.5 text-xs font-bold text-slate-200 hover:bg-white/10">.txt indir</button>
             </div>
+          </div>
+        )}
+
+        {/* Kümülatif hasta dozu: panelde giriş olsa da olmasa da görünür. */}
+        {studyUid && (
+          <div className="mt-3 rounded-lg border border-[#223047] bg-[#0d141e] p-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[10px] font-black uppercase tracking-wider text-cyan-300">
+                Hastanın kümülatif dozu (kayıtlı çalışmalar)
+              </span>
+              <button
+                type="button"
+                onClick={() => void addCumulative()}
+                disabled={cumBusy || !current}
+                title="Bu raporun DLP özetini hastanın kaydına ekler. Aynı çalışma yeniden eklenirse satır GÜNCELLENİR (mükerrer toplam olmaz); DLP'si olmayan rapor eklenemez."
+                className="cursor-pointer rounded border border-cyan-400/50 bg-cyan-500/10 px-2.5 py-1 text-[10.5px] font-bold text-cyan-200 hover:bg-cyan-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {cumBusy ? "Ekleniyor…" : "Bu raporu toplama ekle"}
+              </button>
+            </div>
+            {cumMsg && <p role="status" aria-live="polite" className="mt-1 text-[10px] text-slate-400">{cumMsg}</p>}
+
+            {!cum ? (
+              <p className="mt-2 text-[11px] text-slate-500">Kümülatif toplam yükleniyor…</p>
+            ) : (
+              <>
+                <div className="mt-2 grid grid-cols-3 gap-2">
+                  <div className={card}>
+                    <div className={labelCls}>Toplam DLP</div>
+                    <div className="text-lg font-black text-cyan-200">
+                      {cum.summary.totalDlp.toFixed(1)}<span className="ml-1 text-[10px] font-normal text-slate-400">mGy·cm</span>
+                    </div>
+                  </div>
+                  <div className={card}>
+                    <div className={labelCls}>Çalışma</div>
+                    <div className="text-lg font-black text-slate-100">{cum.summary.studyCount}</div>
+                  </div>
+                  <div className={card}>
+                    <div className={labelCls}>Durum</div>
+                    <span className={`mt-1 inline-block rounded border px-1.5 py-0.5 text-[10px] font-bold ${cumLevelStyle[cum.summary.level]}`}>
+                      {CUM_LEVEL_LABEL[cum.summary.level]}
+                    </span>
+                  </div>
+                </div>
+
+                <p className="mt-1.5 text-[10px] leading-snug text-slate-500">
+                  {cum.summary.note} Eşikler <b className="text-slate-400">kurum politikasıdır</b> (bilgi {cum.thresholds.infoDlp} / uyarı {cum.thresholds.warnDlp} mGy·cm), klinik sınır değildir.
+                  {cum.summary.remainingToNext !== undefined ? ` Sonraki eşiğe ${cum.summary.remainingToNext.toFixed(1)} mGy·cm kaldı.` : ""}
+                </p>
+                {!cum.patientKnown && (
+                  <p className="mt-1 rounded border border-amber-400/30 bg-amber-400/5 p-1.5 text-[10px] leading-snug text-amber-200">
+                    {cum.note}
+                  </p>
+                )}
+
+                {cum.studies.length > 0 && (
+                  <ul className="mt-1.5 space-y-0.5 text-[10px] text-slate-400">
+                    {cum.studies.slice(0, 5).map((x) => (
+                      <li key={x.studyUid} className="flex flex-wrap justify-between gap-2">
+                        <span className="font-mono">…{x.studyUid.slice(-16)}</span>
+                        <span className="font-mono text-slate-300">{x.totalDlp.toFixed(1)} mGy·cm</span>
+                        <span className="text-slate-500">{x.capturedAt ? x.capturedAt.slice(0, 10) : ""}{x.source && x.source !== "dosya" ? ` · ${x.source}` : ""}</span>
+                      </li>
+                    ))}
+                    {cum.studies.length > 5 && <li className="text-slate-500">… ve {cum.studies.length - 5} çalışma daha</li>}
+                  </ul>
+                )}
+              </>
+            )}
           </div>
         )}
 
