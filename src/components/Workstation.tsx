@@ -15,6 +15,7 @@ import { groupInstancesBySeries, orderInstances, buildSeriesSkeleton, skeletonTo
 import { fillSkeletonSlice } from "@/lib/lazyFill";
 import ExportMenu from "./ExportMenu";
 import NoduleTracker from "./NoduleTracker";
+import DosePanel from "./DosePanel";
 import FusionControl, { type FusionConfig } from "./FusionControl";
 import { setRefLines } from "@/lib/panelRegistry";
 import { notifyCriticalFinding } from "@/lib/notify";
@@ -225,6 +226,8 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
   const [lungQuantOpen, setLungQuantOpen] = useState(false);
   // Diz MR segmentasyonu (a-knee) — araştırma amaçlı
   const [kneeSegOpen, setKneeSegOpen] = useState(false);
+  // Radyasyon dozu (RDSR): CTDIvol/DLP + DRL karşılaştırması — yalnız belgede yazılan değerler
+  const [doseOpen, setDoseOpen] = useState(false);
   const [mskProtocolId, setMskProtocolId] = useState<string | null>(null);
   const [mskPointCount, setMskPointCount] = useState(0);
   const [mskResults, setMskResults] = useState<MskMetric[] | null>(null);
@@ -371,7 +374,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
   useEffect(() => {
     const close = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      setMpr(false); setHangingModalOpen(false); setWorklistOpen(false); setPngImage(null); setReportOpen(false); setLungQuantOpen(false); setNuclearOpen(false); setTicOpen(false);
+      setMpr(false); setHangingModalOpen(false); setWorklistOpen(false); setPngImage(null); setReportOpen(false); setLungQuantOpen(false); setNuclearOpen(false); setTicOpen(false); setDoseOpen(false);
     };
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
@@ -2064,6 +2067,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
         {series && series.slices.length > 0 && (series.modality === "PT" || series.modality === "NM" || series.suv) && (
           <Btn on={nuclearOpen} title="Nükleer tıp: eşik tabanlı MTV/SUVpeak ve TIC (zaman-aktivite) sınıflandırması" onClick={() => { if (lazyGate("Nükleer analiz yapılamaz")) return; setNuclearOpen((v) => !v); }}>🧪 Nükleer</Btn>
         )}
+        <Btn on={doseOpen} tone="amber" title="Radyasyon dozu: RDSR (X-Ray Radiation Dose SR) dosyası oku; CTDIvol/DLP, etkin doz (yaklaşık) ve DRL karşılaştırması. Değerler yalnız belgede yazılanlardır; dozimetri ölçümü değildir." onClick={() => setDoseOpen((v) => !v)}>☢ Doz</Btn>
         <Btn on={aboutOpen} title="Hakkında: amaçlanan kullanım, amaçlanmayan kullanımlar, sınırlar ve sürüm bilgisi" onClick={() => setAboutOpen((v) => !v)}>ℹ️ Hakkında</Btn>
         {series && series.slices.length > 0 && all.length > 1 && (
           <Btn on={ticOpen} title="ROI tabanlı TIC: aynı bölgeyi dinamik serilerde ölç, wash-out/plato/progresif sınıfla" onClick={() => { if (lazyGate("TIC analizi yapılamaz")) return; setTicOpen((v) => !v); }}>📈 TIC</Btn>
@@ -2247,6 +2251,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
           onAddToFindings={(text) => { pushFeed(text, "finding"); toast("TIC özeti akışa yazıldı ve kopyalandı."); }}
         />
       )}
+      {doseOpen && <DosePanel open={doseOpen} onClose={() => setDoseOpen(false)} />}
       {aboutOpen && <IntendedUseModal onClose={() => setAboutOpen(false)} />}
       {gspsDialog && <GspsImportDialog outcome={gspsDialog} onClose={() => setGspsDialog(null)} />}
       {series && nuclearOpen && (

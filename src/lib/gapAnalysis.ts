@@ -361,6 +361,14 @@ export const BASE_ITEMS: GapItem[] = [
     action: "Bulgu metninden özellik çıkarımı (NLP); hekim onaylı skor revizyon geçmişi.",
   },
   {
+    id: "r-dose", category: "report", title: "Radyasyon dozu kaydı (RDSR): CTDIvol / DLP, etkin doz ve DRL karşılaştırması",
+    status: "kismi", priority: "P3", effort: "S",
+    // Dış kaynak: ürün iddiası değil, DICOM standardı (X-Ray Radiation Dose SR, SOP …88.67).
+    market: ["Kurumsal standart"],
+    ours: "RDSR (X-Ray Radiation Dose SR) dosyası iş istasyonunda ☢ **Doz** düğmesiyle açılır ve **tarayıcıda** çözülür: ışınlama olayları (113701), CTDIvol (113733), DLP (113738) ve toplam değerler DCM kodlarıyla çıkarılır; eksik/atlanan öğeler uyarı listesine yazılır. Etkin doz DLP × ICRP 103 bölge katsayısıyla **yaklaşık** hesaplanır ve bunu açıkça yazar. DRL değerleri **örnektir**, panelde düzenlenip tarayıcıda saklanır; karşılaştırma uygunluk iddiası taşımaz (`src/lib/dose.ts`, `src/components/DosePanel.tsx`, `tests/dose.test.ts`).",
+    action: "Kalan: RDSR'yi PACS'tan/çalışmadan otomatik bulma (şu an dosya seçilir), kurum DRL setinin sunucuda (çok kullanıcılı) saklanması, doz raporunun hasta doz geçmişiyle birleştirilmesi ve dozimetri cihazı/registri entegrasyonu.",
+  },
+  {
     id: "r-dictate", category: "report", title: "Sesle dikte (Türkçe) ve sesli komutlar",
     status: "kismi", priority: "P1", effort: "M",
     market: ["PowerScribe", "Rad AI", "RadPal"],
