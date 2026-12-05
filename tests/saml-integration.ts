@@ -165,13 +165,11 @@ async function main() {
       omitSignature: sc.omitSignature,
     });
     const b64 = Buffer.from(responseXml, "utf8").toString("base64");
-    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-    res.end(
-      `<!doctype html><html><body><form id="f" method="post" action="${acs}">
-        <input type="hidden" name="SAMLResponse" value="${b64}"/>
-        <input type="hidden" name="RelayState" value="${relay}"/>
-      </form></body></html>`
-    );
+    // Sahte IdP tarayıcıya HTML **servis etmez**: aynı kökende çalışsa bu bir
+    // yansıtılmış XSS yüzeyi olurdu (CodeQL: user-provided value → HTML).
+    // Test, dönüşte kullanacağı iki alanı düz JSON olarak alır.
+    res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+    res.end(JSON.stringify({ SAMLResponse: b64, RelayState: relay, action: acs }));
   });
   await new Promise<void>((r) => idp.listen(0, "127.0.0.1", () => r()));
   const idpPort = (idp.address() as { port: number }).port;
@@ -213,15 +211,11 @@ async function main() {
     return { status: res.status, location, cookie, request: reqInfo() };
   };
 
-  /** IdP'yi "tarayıcı gibi" çağırır ve dönen form alanlarını toplar. */
+  /** IdP'yi çağırır ve dönüşte kullanılacak alanları (düz JSON) toplar. */
   const idpPost = async (ssoUrl: string) => {
     const r = await fetch(ssoUrl, { redirect: "manual" });
-    const html = await r.text();
-    const get = (name: string) => {
-      const m = new RegExp(`name="${name}" value="([^"]*)"`).exec(html);
-      return m ? m[1] : "";
-    };
-    return { SAMLResponse: get("SAMLResponse"), RelayState: get("RelayState") };
+    const body = (await r.json()) as { SAMLResponse?: string; RelayState?: string };
+    return { SAMLResponse: body.SAMLResponse ?? "", RelayState: body.RelayState ?? "" };
   };
 
   const callback = async (cookie: string, form: { SAMLResponse: string; RelayState: string }) => {
