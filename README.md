@@ -928,7 +928,7 @@ ayarı. S3 istemcisi AWS SigV4 kullanır (AWS/MinIO/R2/Wasabi uyumlu).
 | `SMTP_USER` + `SMTP_PASS` | Hayır | Relay kimlik doğrulaması (AUTH LOGIN). Biri boşsa yapılandırma geçersiz sayılır |
 | `SMTP_TIMEOUT_MS` | Hayır | SMTP zaman aşımı (varsayılan 15000, 1000–120000) |
 | `EMAIL_HASH_PEPPER` | Hayır* | Kullanıcı e-posta hash'i için sunucu sırrı (≥16 karakter önerilir). *Yoksa hash zayıftır; kurumda tanımlanmalıdır |
-| `SAML_IDP_SSO_URL` + `SAML_IDP_ENTITY_ID` + `SAML_IDP_CERT` | Hayır | Kurumsal **SAML 2.0** SP bağlayıcısı — üçü birlikte zorunlu; biri eksikse bağlayıcı kapalıdır ve giriş ekranı uyarı gösterir. Ayrıntı: `docs/SAML.md` |
+| `SAML_IDP_SSO_URL` + `SAML_IDP_ENTITY_ID` + `SAML_IDP_CERT` | Hayır | Kurumsal **SAML 2.0** SP bağlayıcısı — üçü birlikte zorunlu; biri eksikse bağlayıcı kapalıdır ve giriş ekranı uyarı gösterir. Ayrıntı: `docs/SAML.md`; IdP'ye kayıt adımları: `docs/SAML_KURULUM.md` |
 | `SAML_ACS_URL` / `SAML_ENTITY_ID` | Hayır | SP dönüş adresi (ters vekil arkasında **verin**) ve SP entityID (varsayılan `atikviewer-sp`) |
 | `SAML_ADMIN_GROUP` / `SAML_DEFAULT_ROLE` | Hayır | IdP'de bu gruptaki kimlik `yonetici` olur (yükseltir, düşürmez); yeni hesapların rolü |
 | `SAML_AUTO_PROVISION` / `SAML_LINK_BY_EMAIL` / `SAML_SKIP_TOTP` | Hayır | Otomatik hesap açma, kullanıcı adı devralma (varsayılan kapalı) ve SSO'da uygulama TOTP'sini atlama |
@@ -985,7 +985,8 @@ geldiğinde yalnız ortam değişkenleri tanımlanır.
   `InResponseTo`, bearer onayı) → **tek kullanım** (`saml_replay` tablosu, çok
   süreçte de çalışır) → hesap eşleme → MFA politikası → sunucu oturumu + denetim.
   `SHA-1` imza varsayılan **reddedilir**. SP meta verisi:
-  `/api/auth/saml/metadata`. Ayrıntı ve dürüst sınırlar: `docs/SAML.md`.
+  `/api/auth/saml/metadata` (istenen talepler dahil). Ayrıntı ve dürüst sınırlar: `docs/SAML.md`;
+  ADFS/Entra ID/Keycloak ile kurum kaydı: `docs/SAML_KURULUM.md`.
 - **Tek noktadan takma:** rapor imzasında `nes-nitelikli` yöntemi adaptörü çağırır;
   sahte servis veya yarım yapılandırma **409** ile reddedilir, yalnız gerçek sağlayıcı
   makbuzu (`mode=live`) nitelikli imza olarak kayda geçer.

@@ -155,7 +155,7 @@ Bu satırın sağındaki bağlama göre görünen düğmeler:
 |---|---|---|
 | 🦴 **MSK** | MR veya BT serisi | `MSK ölçüm protokolleri: adlandırılmış noktalar, ölçümler ve aralık yorumu (ölçüm yardımcısı)` — tanı koymaz, ölçüm yardımcısıdır. |
 | 🧪 **Nükleer** | PT/NM/SUV içeren seriler | `Nükleer tıp: eşik tabanlı MTV/SUVpeak ve TIC (zaman-aktivite) sınıflandırması` |
-| ☢ **Doz** | Her zaman (RDSR dosyası ayrı seçilir) | `Radyasyon dozu: RDSR (X-Ray Radiation Dose SR) dosyası oku; CTDIvol/DLP, etkin doz (yaklaşık) ve DRL karşılaştırması. Değerler yalnız belgede yazılanlardır; dozimetri ölçümü değildir.` |
+| ☢ **Doz** | Her zaman (RDSR dosyası seçilir **ya da** «PACS'tan bul» ile açık çalışmanın RDSR'si otomatik aranır) | `Radyasyon dozu: RDSR (X-Ray Radiation Dose SR) dosyası oku; CTDIvol/DLP, etkin doz (yaklaşık) ve DRL karşılaştırması. Değerler yalnız belgede yazılanlardır; dozimetri ölçümü değildir.` |
 | 📈 **TIC** | 2+ seri yüklü dinamik çalışma | `ROI tabanlı TIC: aynı bölgeyi dinamik serilerde ölç, wash-out/plato/progresif sınıfla` |
 | 🦵 **Diz MR** | MR ve ≥ 12 kesit | `Diz MR segmentasyonu: menisküs/kıkırdak/kemik (nnU-Net, MIT, araştırma amaçlı — yırtık tanısı konmaz)` — paneldeki `☁ SEG → PACS` düğmesi `Üretilen 9 segmentli DICOM SEG'i PACS'e STOW-RS ile geri yazar`; `☁ RTSTRUCT → PACS` düğmesi `Üretilen 9 ROI'li RT Structure Set'i PACS'e STOW-RS ile geri yazar` (Faz A0.1; araştırma amaçlıdır). |
 | 🫁 **Akciğer** | BT ve > 1 kesit | `Akciğer kantitasyonu: LAA-950, ortalama HU, PD15, hacim ve kesit dağılımı (kural tabanlı)` |

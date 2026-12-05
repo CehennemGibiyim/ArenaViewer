@@ -16,7 +16,12 @@ tarayıcı → POST /api/auth/saml/callback  (SAMLResponse + RelayState)
 ```
 
 `GET /api/auth/saml/metadata` SP meta verisini yayınlar (entityID + ACS + NameID
-biçimi); IdP'ye bu adres yüklenir.
+biçimi + **istenen talepler** `AttributeConsumingService`: `SAML_ATTR_NAME`
+zorunlu, `SAML_ATTR_MAIL`/`SAML_ATTR_GROUPS` opsiyonel); IdP'ye bu adres yüklenir.
+
+**Kurum kaydı (gerçek IdP ile adım adım):** `docs/SAML_KURULUM.md` — ADFS/Entra ID/
+Keycloak talep kuralları, grup→rol eşlemesi, sertifika rotasyonu, doğrulama
+kontrol listesi ve sorun giderme tablosu.
 
 ## Yapılandırma
 
@@ -34,7 +39,7 @@ biçimi); IdP'ye bu adres yüklenir.
 | `SAML_DEFAULT_ROLE` | Hayır | Yeni hesapların rolü (varsayılan `radyolog`) |
 | `SAML_AUTO_PROVISION` | Hayır | `0` → yalnız önceden bağlanmış hesaplar girebilir |
 | `SAML_LINK_BY_EMAIL` | Hayır | `1` → aynı kullanıcı adına sahip bağlı olmayan hesap devralınır (**varsayılan kapalı**: SAML'de "doğrulanmış e-posta" kavramı yok) |
-| `SAML_SKIP_TOTP` | Hayır | `0` → SSO ile giren yönetici ayrıca uygulama TOTP'si ister |
+| `SAML_SKIP_TOTP` | Hayır | `0` → TOTP gerektiren hesap SAML ile **giremez** (`mfa_gerekli`; bu akışta TOTP sorulamaz). Varsayılan `1`: IdP MFA'sına güvenilir |
 | `SAML_CLOCK_SKEW_SEC` | Hayır | Saat kayması toleransı (varsayılan 120, en çok 600) |
 | `SAML_ALLOW_SHA1` | Hayır | `1` → SHA-1 imzalı yanıtlara izin verilir (**varsayılan: reddet**) |
 

@@ -8,8 +8,8 @@
  *  3. Özet, etkin doz, DRL karşılaştırması ve metin çıktısı.
  */
 import { parseDicom } from "dicom-parser";
-import { concat, el, enc, newUid, str, uidEl } from "../src/lib/dicomWrite";
-import { DOSE_CODES, EFFECTIVE_DOSE_REGIONS, ORNEK_DRL, SOP_RADIATION_DOSE_SR, compareToDrl, doseSummaryText, effectiveDoseMsv, extractDoseReport, summarizeDose } from "../src/lib/dose";
+import { buildRdsrBytes, RDSR_SAMPLE } from "./rdsrFactory";
+import { DOSE_CODES, EFFECTIVE_DOSE_REGIONS, ORNEK_DRL, SOP_RADIATION_DOSE_SR, compareToDrl, doseSummaryText, effectiveDoseMsv, extractDoseReport, pickDoseSrInstances, summarizeDose } from "../src/lib/dose";
 import { parseStructuredReport } from "../src/lib/dicomSpecial";
 import { applyCharset } from "../src/lib/dicomCharset";
 import type { DicomSRDocument, SRNode } from "../src/lib/types";
@@ -92,68 +92,8 @@ ok(flat ? summarizeDose(flat).totalDlp === 300 : false, "düz belgede kökteki D
 // Doz değeri olmayan belge
 ok(extractDoseReport(doc([node({ valueType: "TEXT", conceptName: code("121058", "Procedure reported"), textValue: "MR" })])) === null, "doz değeri yoksa null döner");
 
-// ── 2. Gerçek DICOM baytları ──
-const tag = (g: number, e: number) => ((g << 16) | e) >>> 0;
-interface E { t: number; b: Uint8Array }
-const S = (g: number, e: number, vr: string, v: string): E => ({ t: tag(g, e), b: vr === "UI" ? uidEl(g, e, v) : str(g, e, vr, v) });
-const SQ = (g: number, e: number, items: Uint8Array[][]): E => {
-  const parts: Uint8Array[] = [];
-  for (const it of items) {
-    const body = concat(it);
-    const h = new Uint8Array(8);
-    const dv = new DataView(h.buffer);
-    dv.setUint16(0, 0xfffe, true); dv.setUint16(2, 0xe000, true); dv.setUint32(4, body.length, true);
-    parts.push(h, body);
-  }
-  return { t: tag(g, e), b: el(g, e, "SQ", concat(parts)) };
-};
-const item = (...els: E[]): Uint8Array[] => els.slice().sort((a, b) => a.t - b.t).map((x) => x.b);
-const concept = (c: { value: string; scheme: string; meaning: string }): E =>
-  SQ(0x0040, 0xa043, [item(S(0x0008, 0x0100, "SH", c.value), S(0x0008, 0x0102, "SH", c.scheme), S(0x0008, 0x0104, "LO", c.meaning))]);
-const numItem = (meaning: string, value: number, unit: string, c = "99TEST"): Uint8Array[] =>
-  item(
-    S(0x0040, 0xa010, "CS", "CONTAINS"), S(0x0040, 0xa040, "CS", "NUM"),
-    SQ(0x0040, 0xa300, [item(S(0x0040, 0xa30a, "DS", String(value)), SQ(0x0040, 0x08ea, [item(S(0x0008, 0x0100, "SH", unit), S(0x0008, 0x0102, "SH", "UCUM"), S(0x0008, 0x0104, "LO", unit))]))]),
-    concept({ value: c, scheme: "DCM", meaning }),
-  );
-const textItem = (meaning: string, text: string, c = "99TEST"): Uint8Array[] =>
-  item(S(0x0040, 0xa010, "CS", "CONTAINS"), S(0x0040, 0xa040, "CS", "TEXT"), S(0x0040, 0xa160, "UT", text), concept({ value: c, scheme: "DCM", meaning }));
-const eventItem = (protocol: string, ctdi: number, dlp: number): Uint8Array[] =>
-  item(
-    S(0x0040, 0xa010, "CS", "CONTAINS"), S(0x0040, 0xa040, "CS", "CONTAINER"),
-    concept({ value: DOSE_CODES.irradiationEvent.value, scheme: "DCM", meaning: DOSE_CODES.irradiationEvent.meaning }),
-    S(0x0040, 0xa491, "CS", "COMPLETE"),
-    SQ(0x0040, 0xa730, [textItem("Acquisition Protocol", protocol, "113764"), numItem("CTDIvol", ctdi, "mGy", DOSE_CODES.ctdiVol.value), numItem("DLP", dlp, "mGy.cm", DOSE_CODES.dlp.value)]),
-  );
-
-const body = concat([
-  S(0x0008, 0x0005, "CS", "ISO_IR 192"),
-  S(0x0008, 0x0016, "UI", SOP_RADIATION_DOSE_SR), S(0x0008, 0x0018, "UI", newUid()),
-  S(0x0008, 0x0020, "DA", "20261120"), S(0x0008, 0x0023, "DA", "20261120"),
-  S(0x0008, 0x0030, "TM", "101500"), S(0x0008, 0x0033, "TM", "101500"),
-  S(0x0008, 0x0060, "CS", "SR"), S(0x0008, 0x0070, "LO", "TEST"),
-  S(0x0008, 0x0080, "LO", "TEST KLINIK"),
-  S(0x0008, 0x1030, "LO", "CT Doz"), S(0x0008, 0x103e, "LO", "RDSR"),
-  S(0x0020, 0x000d, "UI", "1.2.840.113619.2.55.1"), S(0x0020, 0x000e, "UI", "1.2.840.113619.2.55.2"),
-  S(0x0020, 0x0010, "SH", "S1"), S(0x0020, 0x0011, "IS", "1"), S(0x0020, 0x0013, "IS", "1"),
-  S(0x0040, 0xa040, "CS", "CONTAINER"),
-  concept({ value: "126000", scheme: "DCM", meaning: "Imaging Measurement Report" }),
-  S(0x0040, 0xa491, "CS", "COMPLETE"), S(0x0040, 0xa493, "CS", "VERIFIED"),
-  S(0x0040, 0xdb00, "SH", "10001"),
-  SQ(0x0040, 0xa730, [
-    item(S(0x0040, 0xa010, "CS", "CONTAINS"), S(0x0040, 0xa040, "CS", "TEXT"), S(0x0040, 0xa160, "UT", "Batın BT"), concept({ value: DOSE_CODES.procedureReported.value, scheme: "DCM", meaning: DOSE_CODES.procedureReported.meaning })),
-    eventItem("Batın portal venöz", 18.4, 910),
-  ]),
-].sort((a, b) => a.t - b.t).map((x) => x.b));
-
-const meta = concat([
-  el(0x0002, 0x0001, "OB", new Uint8Array([0, 1])),
-  uidEl(0x0002, 0x0002, SOP_RADIATION_DOSE_SR), uidEl(0x0002, 0x0003, newUid()),
-  uidEl(0x0002, 0x0010, "1.2.840.10008.1.2.1"), uidEl(0x0002, 0x0012, newUid()), str(0x0002, 0x0013, "SH", "ATIKVIEWER"),
-]);
-const glen = new Uint8Array(4);
-new DataView(glen.buffer).setUint32(0, meta.length, true);
-const bytes = concat([new Uint8Array(128), enc.encode("DICM"), el(0x0002, 0x0000, "UL", glen), meta, body]);
+// ── 2. Gerçek DICOM baytları (ortak üreteç: tests/rdsrFactory.ts) ──
+const bytes = buildRdsrBytes();
 
 const ds = parseDicom(new Uint8Array(bytes));
 ok(!!ds, "sentetik RDSR dicom-parser ile okunuyor");
@@ -162,7 +102,7 @@ const parsedDoc = ds ? parseStructuredReport(applyCharset(ds)) : null;
 ok(parsedDoc?.templateId === "10001", "şablon kimliği (TID 10001) korunuyor");
 const fromBytes = parsedDoc ? extractDoseReport(parsedDoc, { label: "rdsr.dcm" }) : null;
 ok(!!fromBytes, "gerçek baytlardan doz raporu çıkarıldı");
-ok(fromBytes?.procedure === "Batın BT", "procedure baytlardan okundu (UTF-8 karakter kümesi çözüldü)");
+ok(fromBytes?.procedure === RDSR_SAMPLE.procedure, "procedure baytlardan okundu (UTF-8 karakter kümesi çözüldü)");
 ok(fromBytes?.events.length === 1, "baytlardan bir olay okundu");
 ok(fromBytes?.events[0].ctdiVol === 18.4 && fromBytes?.events[0].dlp === 910, "baytlardaki CTDIvol/DLP doğru");
 ok(fromBytes?.events[0].protocol === "Batın portal venöz", "protokol adı baytlardan okundu");
@@ -192,6 +132,35 @@ ok(text.includes("DRL"), "metin DRL karşılaştırmasını içerir");
 ok(text.includes("klinik karar aracı değildir"), "metin uyarı satırı taşır");
 const textNoRegion = report && sumFull ? doseSummaryText(report, sumFull) : "";
 ok(!textNoRegion.includes("etkin doz"), "bölge seçilmezse etkin doz satırı yazılmaz");
+
+// ── 4. PACS'tan RDSR seçimi (saf) ──
+const img = "1.2.840.10008.5.1.4.1.1.2"; // CT Image Storage
+const sop = (n: number) => `1.2.3.${n}`;
+const pick = pickDoseSrInstances([
+  { seriesUid: "1.2.3.4", sopUid: sop(1), sopClassUid: img },
+  { seriesUid: "1.2.3.4", sopUid: sop(2), sopClassUid: SOP_RADIATION_DOSE_SR, instanceNumber: 7 },
+  { seriesUid: "1.2.3.5", sopUid: sop(3) }, // SOP Class dönmedi → belirsiz
+  { seriesUid: "1.2.3.5", sopUid: sop(4), sopClassUid: "1.2.840.10008.5.1.4.1.1.66.4" }, // SEG
+]);
+ok(pick.dose.length === 1 && pick.dose[0].sopUid === sop(2), "yalnız SOP Class RDSR olan seçilir");
+ok(pick.dose[0].instanceNumber === 7, "instance numarası korunur");
+ok(pick.unknown.length === 1 && pick.unknown[0].sopUid === sop(3), "SOP Class bilinmeyen aday 'belirsiz' sayılır (denenir)");
+ok(pick.other === 2, "görüntü ve SEG nesneleri indirilmez, sayılır");
+ok(pick.truncated === 0, "sınır aşılmadıysa kırpma yok");
+
+const capped = pickDoseSrInstances(
+  Array.from({ length: 5 }, (_, i) => ({ seriesUid: "1.2.9", sopUid: sop(10 + i), sopClassUid: SOP_RADIATION_DOSE_SR })),
+  3
+);
+ok(capped.dose.length === 3 && capped.truncated === 2, "sınır aşılırsa kırpma sessiz kalmaz (truncated)");
+const unknownFirst = pickDoseSrInstances([
+  { seriesUid: "1.2.9", sopUid: sop(20), sopClassUid: SOP_RADIATION_DOSE_SR },
+  { seriesUid: "1.2.9", sopUid: sop(21) },
+], 1);
+ok(unknownFirst.dose.length === 1 && unknownFirst.unknown.length === 0 && unknownFirst.truncated === 1,
+  "kesin eşleşme belirsizden önce gelir; sınır belirsizi düşürür");
+ok(pickDoseSrInstances([{ seriesUid: "", sopUid: sop(30) }]).unknown.length === 0, "eksik UID'li kayıt yok sayılır");
+ok(pickDoseSrInstances([]).dose.length === 0, "boş liste → aday yok");
 
 if (failed) { console.error(`${failed} doz testi başarısız`); process.exit(1); }
 console.log("Tüm radyasyon dozu (RDSR) testleri geçti.");

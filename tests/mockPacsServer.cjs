@@ -30,9 +30,14 @@ const STUDY = {
   "0020000D": { Value: ["1.2.840.113619.2.55.3.604688119.868.1699000000.1"] },
   "00201208": { Value: [2] },
 };
+// 00080016 = SOP Class UID: biri görüntü (CT), biri RDSR (X-Ray Radiation Dose SR).
+// Bu mock `SOPClassUID` filtresini BİLİNÇLİ olarak yok sayar: gerçek PACS'lerin bir
+// kısmı filtreyi uygulamaz, istemcinin yerelde süzmesi gerekir.
+const SOP_CT_IMAGE = "1.2.840.10008.5.1.4.1.1.2";
+const SOP_RDSR = "1.2.840.10008.5.1.4.1.1.88.67";
 const INSTANCES = [
-  { "00080018": { Value: ["1.2.840.113619.2.55.3.604688119.868.1699000000.11"] }, "0020000E": { Value: ["1.2.3.4.5.6.7.1"] } },
-  { "00080018": { Value: ["1.2.840.113619.2.55.3.604688119.868.1699000000.12"] }, "0020000E": { Value: ["1.2.3.4.5.6.7.1"] } },
+  { "00080018": { Value: ["1.2.840.113619.2.55.3.604688119.868.1699000000.11"] }, "0020000E": { Value: ["1.2.3.4.5.6.7.1"] }, "00080016": { Value: [SOP_CT_IMAGE] } },
+  { "00080018": { Value: ["1.2.840.113619.2.55.3.604688119.868.1699000000.12"] }, "0020000E": { Value: ["1.2.3.4.5.6.7.1"] }, "00080016": { Value: [SOP_RDSR] } },
 ];
 
 /** DICM imzalı sahte Part-10 gövdesi (wado yanıtının gerçekten ayrıştığını doğrular). */
