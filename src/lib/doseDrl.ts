@@ -1,0 +1,186 @@
+/**
+ * Kurumsal DRL (tanısal referans düzeyi) — saf kurallar ve birleştirme.
+ *
+ * Neden sunucuda: DRL değerleri **kurumun** kalite referansıdır; tarayıcı
+ * `localStorage`'ında kişiye özel kalırsa iki radyolog farklı eşiklerle
+ * çalışır ve «DRL üstünde» uyarısı kişiye göre değişir. Sunucuda tek kayıt
+ * tutulur, değişiklik denetime yazılır; tarayıcıdaki değer yalnız **kişisel
+ * geçici** ayar olarak kalır (sunucu değeri her zaman önceliklidir).
+ *
+ * Dürüstlük sınırı: buradaki hiçbir değer doğrulanmış DRL değildir. Panel
+ * değerleri «kurum DRL'si» olarak etiketler ama uygunluk/kalite kanıtı saymaz;
+ * kurum kendi DRL çalışmasının sonucunu girer.
+ */
+import { EFFECTIVE_DOSE_REGIONS, ORNEK_DRL, type DrlEntry, type EffectiveDoseRegion } from "./dose";
+
+/** Ayarlar tablosundaki anahtar (kurum kapsamı yoksa). */
+export const DRL_SETTING_KEY = "dose.drl";
+
+/** Kabul edilen üst sınırlar — yazım hatasını (ör. 60000 mGy) yakalar. */
+export const DRL_MAX = { ctdiVol: 500, dlp: 20000 } as const;
+
+const REGIONS = new Set<string>(EFFECTIVE_DOSE_REGIONS.map((r) => r.id));
+const isRegion = (v: unknown): v is EffectiveDoseRegion => typeof v === "string" && REGIONS.has(v);
+
+/**
+ * Kurum (tenant) kapsamlı ayar anahtarı.
+ *
+ * Kurum kimliği doğrudan anahtara yazılır; bu yüzden kısıtlanır: yalnız küçük
+ * harf/rakam/`-`/`_`. Böylece ayar anahtarında boşluk ya da `dose.drl.` öneki
+ * taklit eden bir değer oluşamaz (ör. `a.b` → `a_b`).
+ */
+export function drlSettingKey(org?: string | null): string {
+  const clean = (org ?? "").trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "");
+  return clean ? `${DRL_SETTING_KEY}.${clean}` : DRL_SETTING_KEY;
+}
+
+export interface DrlSet {
+  entries: DrlEntry[];
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+const num = (v: unknown): number | undefined | null => {
+  if (v === undefined || v === null || v === "") return undefined;
+  const n = typeof v === "number" ? v : typeof v === "string" ? Number(v.replace(",", ".")) : NaN;
+  if (!Number.isFinite(n)) return null; // geçersiz
+  return n;
+};
+
+export type DrlParse = { ok: true; entries: DrlEntry[] } | { ok: false; error: string };
+
+/**
+ * İstemciden gelen DRL gövdesini doğrular.
+ *
+ * Kurallar:
+ *  - `entries` ya da düz dizi kabul edilir; **bilinmeyen bölge reddedilir**
+ *    (sessizce yutulursa kullanıcı kaydettiğini sanır).
+ *  - Değer pozitif ve üst sınırın altında olmalı; `0`/negatif/`NaN` → hata.
+ *  - Aynı bölge iki kez → hata (hangi değerin kazandığı belirsiz kalmasın).
+ *  - Hiç değeri olmayan satır atlanır; tümü boşsa hata.
+ */
+export function parseDrlPayload(raw: unknown): DrlParse {
+  const list = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === "object" && Array.isArray((raw as { entries?: unknown }).entries)
+      ? ((raw as { entries: unknown[] }).entries)
+      : null;
+  if (!list) return { ok: false, error: "Gövde beklenen biçimde değil: { entries: [...] }" };
+  if (list.length > 32) return { ok: false, error: "En çok 32 bölge kaydedilebilir" };
+
+  const out: DrlEntry[] = [];
+  const seen = new Set<string>();
+  for (const item of list) {
+    if (!item || typeof item !== "object") return { ok: false, error: "Bölge kaydı nesne olmalı" };
+    const rec = item as { region?: unknown; ctdiVol?: unknown; dlp?: unknown };
+    if (!isRegion(rec.region)) {
+      return { ok: false, error: `Bilinmeyen bölge: ${String(rec.region ?? "").slice(0, 24) || "(boş)"}` };
+    }
+    if (seen.has(rec.region)) return { ok: false, error: `Aynı bölge iki kez gönderildi: ${rec.region}` };
+    seen.add(rec.region);
+
+    const ctdiVol = num(rec.ctdiVol);
+    const dlp = num(rec.dlp);
+    if (ctdiVol === null) return { ok: false, error: `${rec.region}: CTDIvol sayı değil` };
+    if (dlp === null) return { ok: false, error: `${rec.region}: DLP sayı değil` };
+    if (ctdiVol !== undefined && (ctdiVol <= 0 || ctdiVol > DRL_MAX.ctdiVol)) {
+      return { ok: false, error: `${rec.region}: CTDIvol 0–${DRL_MAX.ctdiVol} mGy aralığında olmalı` };
+    }
+    if (dlp !== undefined && (dlp <= 0 || dlp > DRL_MAX.dlp)) {
+      return { ok: false, error: `${rec.region}: DLP 0–${DRL_MAX.dlp} mGy·cm aralığında olmalı` };
+    }
+    if (ctdiVol === undefined && dlp === undefined) continue;
+    out.push({ region: rec.region, ...(ctdiVol === undefined ? {} : { ctdiVol }), ...(dlp === undefined ? {} : { dlp }) });
+  }
+  if (!out.length) return { ok: false, error: "En az bir bölge için değer gerekli" };
+  // Bölge sırası sabit: panel ve denetim aynı diziyi görsün.
+  const order = new Map(EFFECTIVE_DOSE_REGIONS.map((r, i) => [r.id, i]));
+  out.sort((a, b) => (order.get(a.region) ?? 0) - (order.get(b.region) ?? 0));
+  return { ok: true, entries: out };
+}
+
+/** Ayarlardan okunan JSON'u çözer; bozuk/eski kayıt **yok sayılmaz**, null döner. */
+export function parseDrlSetting(raw: string | undefined | null): DrlSet | null {
+  const text = (raw ?? "").trim();
+  if (!text) return null;
+  try {
+    const obj = JSON.parse(text) as { entries?: unknown; updatedAt?: unknown; updatedBy?: unknown } | unknown[];
+    const parsed = parseDrlPayload(Array.isArray(obj) ? obj : obj);
+    if (!parsed.ok) return null;
+    const meta = Array.isArray(obj) ? {} : obj;
+    return {
+      entries: parsed.entries,
+      updatedAt: typeof meta.updatedAt === "string" ? meta.updatedAt : undefined,
+      updatedBy: typeof meta.updatedBy === "string" ? meta.updatedBy : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function serializeDrlSet(set: DrlSet): string {
+  return JSON.stringify({
+    version: 1,
+    updatedAt: set.updatedAt ?? new Date().toISOString(),
+    updatedBy: set.updatedBy ?? "",
+    entries: set.entries.map((e) => ({ region: e.region, ctdiVol: e.ctdiVol, dlp: e.dlp })),
+  });
+}
+
+export interface DrlValue { ctdiVol?: number; dlp?: number }
+export type DrlOrigin = "kurum" | "yerel" | "örnek";
+export interface DrlResolved extends DrlValue { region: EffectiveDoseRegion; origin: DrlOrigin }
+
+/**
+ * Bölge başına geçerli DRL: **kurum > kişisel (yerel) > örnek**.
+ *
+ * Öncelik sırası bilinçli: kurum değeri varsa kişisel değer onu **ezmez**
+ * (yoksa «DRL üstünde» uyarısı kişiye göre değişirdi). Kaynak etiketi panelde
+ * gösterilir; kullanıcı hangi değeri karşılaştırdığını bilir.
+ */
+export function resolveDrl(
+  server: DrlSet | null,
+  local: Partial<Record<EffectiveDoseRegion, DrlValue>> | null
+): Record<EffectiveDoseRegion, DrlResolved> {
+  const out = {} as Record<EffectiveDoseRegion, DrlResolved>;
+  const srv = new Map((server?.entries ?? []).map((e) => [e.region, e]));
+  const sample = new Map(ORNEK_DRL.map((e) => [e.region, e]));
+  for (const r of EFFECTIVE_DOSE_REGIONS) {
+    const s = srv.get(r.id);
+    if (s && (s.ctdiVol !== undefined || s.dlp !== undefined)) {
+      out[r.id] = { region: r.id, ctdiVol: s.ctdiVol, dlp: s.dlp, origin: "kurum" };
+      continue;
+    }
+    const l = local?.[r.id];
+    if (l && (l.ctdiVol !== undefined || l.dlp !== undefined)) {
+      out[r.id] = { region: r.id, ctdiVol: l.ctdiVol, dlp: l.dlp, origin: "yerel" };
+      continue;
+    }
+    const o = sample.get(r.id);
+    out[r.id] = { region: r.id, ctdiVol: o?.ctdiVol, dlp: o?.dlp, origin: "örnek" };
+  }
+  return out;
+}
+
+export const DRL_ORIGIN_LABEL: Record<DrlOrigin, string> = {
+  kurum: "Kurum DRL",
+  yerel: "Yerel (yalnız bu tarayıcı)",
+  "örnek": "Örnek",
+};
+
+export interface DrlChange { region: string; field: "ctdiVol" | "dlp"; from?: number; to?: number }
+
+/** Denetim için değişiklik özeti (yalnız sayılar — hasta verisi yok). */
+export function drlChanges(prev: DrlSet | null, next: DrlEntry[]): DrlChange[] {
+  const before = new Map((prev?.entries ?? []).map((e) => [e.region, e]));
+  const after = new Map(next.map((e) => [e.region, e]));
+  const out: DrlChange[] = [];
+  for (const region of new Set([...before.keys(), ...after.keys()])) {
+    for (const field of ["ctdiVol", "dlp"] as const) {
+      const from = before.get(region as EffectiveDoseRegion)?.[field];
+      const to = after.get(region as EffectiveDoseRegion)?.[field];
+      if (from !== to) out.push({ region, field, ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }) });
+    }
+  }
+  return out;
+}
