@@ -164,9 +164,42 @@ export interface PeerReviewerStat {
   disagreementRate: number | null;
 }
 
+/** Kapalı aralık [low, high] — olasılık ölçeğinde (0–1). */
+export interface ProportionInterval {
+  low: number;
+  high: number;
+}
+
+/**
+ * Oran için **Wilson** skor aralığı (normal yaklaşım değil).
+ *
+ * Neden Wilson: RADPEER örneklemi küçüktür (aylık birkaç düzine okuma) ve oran
+ * 0 ya da 1'e yaklaşır; Wald aralığı burada [0,0] ya da [1,1] gibi anlamsız
+ * sonuç verir, Wilson ise sınırlarda da daralmaz. `z=1.96` → %95 güven.
+ * n ≤ 0 ise null (ölçüm yok, "sıfır uyum" değil).
+ */
+export function wilsonInterval(successes: number, n: number, z = 1.96): ProportionInterval | null {
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const k = Math.min(Math.max(0, successes), n);
+  const p = k / n;
+  const z2 = z * z;
+  const denom = 1 + z2 / n;
+  const centre = p + z2 / (2 * n);
+  const margin = z * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n));
+  return {
+    low: Math.max(0, (centre - margin) / denom),
+    high: Math.min(1, (centre + margin) / denom),
+  };
+}
+
 export interface PeerReviewStats {
   total: number;
   agreementRate: number | null;
+  /**
+   * Uyum oranının %95 Wilson aralığı. Oran **null** iken (değerlendirme yok)
+   * aralık da null'dır; "0 ± 0" yazılmaz.
+   */
+  agreementCi: ProportionInterval | null;
   /** RADPEER 1/2/3 dağılımı */
   byScore: { score: 1 | 2 | 3; label: string; count: number; pct: number }[];
   byDiscrepancy: { type: string; count: number }[];
@@ -203,9 +236,12 @@ export function peerStats(rows: readonly PeerReviewRow[], maxFollowUp = 10): Pee
     .filter((r) => r.result === "uyumsuz")
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
     .slice(0, Math.max(0, maxFollowUp));
+  // Uyum = puan 1 + 2 (RADPEER); GA bu iki puanın toplamı üzerinden.
+  const agreementCi = wilsonInterval(summary.uyumlu + summary.kismen, known);
   return {
     total: rows.length,
     agreementRate: summary.agreementRate,
+    agreementCi,
     byScore: ([1, 2, 3] as const).map((score) => ({
       score,
       label: RADPEER_LABELS[score],
@@ -222,8 +258,10 @@ export function peerStats(rows: readonly PeerReviewRow[], maxFollowUp = 10): Pee
       }))
       .sort((a, b) => b.count - a.count),
     needsFollowUp,
-    note: known === 0
+    note: known === 0 || !agreementCi
       ? "Henüz ikinci okuma kaydı yok."
-      : `RADPEER uyum oranı %${((summary.agreementRate ?? 0) * 100).toFixed(1)} (puan 1–2 uyumlu sayılır; ${known} değerlendirme).`,
+      : `RADPEER uyum oranı %${((summary.agreementRate ?? 0) * 100).toFixed(1)} ` +
+        `(%95 GA %${(agreementCi.low * 100).toFixed(1)}–%${(agreementCi.high * 100).toFixed(1)}; ` +
+        `puan 1–2 uyumlu sayılır; ${known} değerlendirme).`,
   };
 }

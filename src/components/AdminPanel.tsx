@@ -113,6 +113,8 @@ interface WeekBucket { weekStart: string; label: string; approved: number; media
 interface PeerScoreBucket { score: 1 | 2 | 3; label: string; count: number; pct: number }
 interface PeerStats {
   total: number; agreementRate: number | null;
+  /** %95 Wilson aralığı (0–1); değerlendirme yoksa null. */
+  agreementCi: { low: number; high: number } | null;
   byScore: PeerScoreBucket[];
   byDiscrepancy: { type: string; count: number }[];
   byReviewer: { name: string; count: number; disagreements: number; disagreementRate: number | null }[];
@@ -1454,6 +1456,33 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                       <div className="text-[10px] uppercase tracking-wider text-[var(--sl500)]">Uyuşmazlık türleri</div>
                       {peer.stats.byDiscrepancy.length === 0 && <div className="mt-1 text-[10.5px] text-[var(--sl500)]">Anlamlı fark kaydı yok.</div>}
                       {peer.stats.byDiscrepancy.map((d) => <div key={d.type} className="mt-1 flex justify-between text-[10.5px] text-[var(--sl400)]"><span>{d.type}</span><span className="font-mono">{d.count}</span></div>)}
+                    </div>
+                    <div>
+                      <div className="text-[10px] uppercase tracking-wider text-[var(--sl500)]">Uyum oranı (%95 GA)</div>
+                      {peer.stats.agreementRate === null || !peer.stats.agreementCi ? (
+                        <div className="mt-1 text-[10.5px] text-[var(--sl500)]">Değerlendirme yok.</div>
+                      ) : (
+                        <>
+                          <div className="mt-1 font-mono text-sm font-black text-[var(--sl200)]">
+                            %{(peer.stats.agreementRate * 100).toFixed(1)}
+                            <span className="ml-1 text-[10px] font-normal text-[var(--sl500)]">
+                              GA %{(peer.stats.agreementCi.low * 100).toFixed(1)}–%{(peer.stats.agreementCi.high * 100).toFixed(1)}
+                            </span>
+                          </div>
+                          {/* Aralık şeridi: nokta = oran, çubuk = güven aralığı.
+                              Küçük örnekte çubuk geniştir — bu **bilinçli** gösterilir. */}
+                          <div className="relative mt-1 h-2 rounded bg-[var(--t17)]" role="img"
+                            aria-label={`Uyum oranı yüzde ${(peer.stats.agreementRate * 100).toFixed(1)}, yüzde 95 güven aralığı yüzde ${(peer.stats.agreementCi.low * 100).toFixed(1)} ile ${(peer.stats.agreementCi.high * 100).toFixed(1)}`}>
+                            <div className="absolute inset-y-0 rounded bg-cyan-400/30"
+                              style={{ left: `${peer.stats.agreementCi.low * 100}%`, width: `${Math.max(0.8, (peer.stats.agreementCi.high - peer.stats.agreementCi.low) * 100)}%` }} />
+                            <div className="absolute -top-0.5 h-3 w-1 rounded bg-[var(--ac-cyan200)]"
+                              style={{ left: `calc(${peer.stats.agreementRate * 100}% - 2px)` }} />
+                          </div>
+                          <div className="mt-1 text-[10px] leading-snug text-[var(--sl500)]">
+                            Küçük örnekte aralık geniştir; %{((peer.stats.agreementCi.high - peer.stats.agreementCi.low) * 100).toFixed(0)} genişlik.
+                          </div>
+                        </>
+                      )}
                     </div>
                     <div>
                       <div className="text-[10px] uppercase tracking-wider text-[var(--sl500)]">Hekim başına</div>
