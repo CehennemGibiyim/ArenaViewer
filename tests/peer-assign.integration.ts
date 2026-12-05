@@ -44,6 +44,8 @@ async function main() {
   const listRoute = await import("../src/app/api/reports/peer-assignments/route");
   const itemRoute = await import("../src/app/api/reports/peer-assignments/[id]/route");
   const peerReviewRoute = await import("../src/app/api/reports/[id]/peer-reviews/route");
+  const sweepRoute = await import("../src/app/api/reports/peer-assignments/sweep/route");
+  process.env.CRON_SECRET = process.env.CRON_SECRET || "ci-only-cron-secret-0123456789";
   const { getSetting, setSetting } = await import("../src/lib/server/settings");
 
   // ── Sahte bildirim ağ geçidi (gerçek HTTP): atama dış kanala iletilir mi? ──
@@ -223,6 +225,65 @@ async function main() {
     const rowCount = await db.select({ id: peerAssignments.id }).from(peerAssignments).where(eq(peerAssignments.reportId, secondId));
     assert.equal(rowCount.length, 1, "rapor başına tek atama satırı");
     console.log("PASS tekillik: rapor başına tek satır; iptal sonrası yeniden atama aynı satırı açar.");
+
+    /* ── 9) Zamanlanmış tarama: hatırlatma + eşik yükseltme ───────────────── */
+    // Kimlik kapısı: CRON_SECRET yoksa/yanlışsa 401.
+    const noSecret = await sweepRoute.POST(new NextRequest("http://localhost/api/reports/peer-assignments/sweep", { method: "POST" }));
+    assert.equal(noSecret.status, 401, "CRON_SECRET olmadan tarama çağrılamaz");
+
+    // İki bekleyen atama: biri 5 günlük (hatırlatma), biri 20 günlük (yükseltme).
+    const remindId = await mkReport("onaylandi");
+    const escalateId = await mkReport("onaylandi");
+    await assignRoute.POST(json("POST", { assignedTo: readerId }, cAdmin), params(remindId));
+    await assignRoute.POST(json("POST", { assignedTo: readerId }, cAdmin), params(escalateId));
+    const DAYMS = 86_400_000;
+    await db.update(peerAssignments)
+      .set({ createdAt: new Date(Date.now() - 5 * DAYMS), reminderCount: 0, lastReminderAt: null })
+      .where(eq(peerAssignments.reportId, remindId));
+    await db.update(peerAssignments)
+      .set({ createdAt: new Date(Date.now() - 20 * DAYMS), reminderCount: 0, lastReminderAt: null, escalatedAt: null })
+      .where(eq(peerAssignments.reportId, escalateId));
+
+    received.length = 0;
+    const sweep1 = await sweepRoute.POST(
+      new NextRequest("http://localhost/api/reports/peer-assignments/sweep", {
+        method: "POST",
+        headers: { authorization: `Bearer ${process.env.CRON_SECRET}` },
+      })
+    );
+    assert.equal(sweep1.status, 200);
+    const sw1 = (await sweep1.json()) as { scanned: number; reminded: number; escalated: number; details: { reportId: number; action: string }[] };
+    assert.ok(sw1.scanned >= 2, "bekleyen atamalar tarandı");
+    assert.equal(sw1.reminded, 1, "5 günlük atama hatırlatıldı");
+    assert.equal(sw1.escalated, 1, "20 günlük atama yükseltildi");
+    assert.ok(received.length >= 2, "her iki karar için kanal iletisi gitti");
+    const escalatedRow = (await db.select().from(peerAssignments).where(eq(peerAssignments.reportId, escalateId)))[0];
+    assert.ok(escalatedRow.escalatedAt, "yükseltme zamanı yazıldı");
+    assert.equal(escalatedRow.reminderCount, 1);
+
+    // Kota: hemen ikinci tarama yeni ileti üretmez, yükseltme tekrarlanmaz.
+    received.length = 0;
+    const sweep2 = await sweepRoute.POST(
+      new NextRequest("http://localhost/api/reports/peer-assignments/sweep", {
+        method: "POST",
+        headers: { authorization: `Bearer ${process.env.CRON_SECRET}` },
+      })
+    );
+    const sw2 = (await sweep2.json()) as { reminded: number; escalated: number };
+    assert.equal(sw2.reminded, 0, "son hatırlatmadan sonra kota: tekrar gönderim yok");
+    assert.equal(sw2.escalated, 0, "eşik yükseltme bir kez yapılır");
+
+    // dryRun: karar verir, göndermez.
+    const dry = await sweepRoute.POST(
+      new NextRequest("http://localhost/api/reports/peer-assignments/sweep?dryRun=1", {
+        method: "POST",
+        headers: { authorization: `Bearer ${process.env.CRON_SECRET}` },
+      })
+    );
+    assert.equal(dry.status, 200);
+    const dryBody = (await dry.json()) as { dryRun: boolean };
+    assert.equal(dryBody.dryRun, true);
+    console.log("PASS tarama: hatırlatma (3 gün) + yükseltme (14 gün, bir kez), kota ve dryRun çalışıyor.");
   } finally {
     // Bildirim ayarları ve sahte ağ geçidi geri alınır (kurulum bozulmasın).
     await setSetting("notifyChannels", prevChannels).catch(() => undefined);

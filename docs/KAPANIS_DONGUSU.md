@@ -103,6 +103,35 @@ Uygulama sunucusunda HTTP olmadan (tek örnek, doğrudan DB):
 DATABASE_URL=postgresql://... node scripts/close-loop-sweep.mjs --direct
 ```
 
+### İkinci okuma hatırlatması (ayrı zamanlayıcı)
+
+Peer atamaları da zamanlanmıştır — ama **farklı** eşiklerle ve farklı bir uçla:
+
+```bash
+# her gün 07:00 (Bearer CRON_SECRET; aynı sır iki uçta da geçerli)
+curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" \
+  https://atikviewer.kurum.local/api/reports/peer-assignments/sweep
+
+# kurulum sırasında önizleme: kimseye göndermez, yalnız karar verir
+curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" \
+  "https://atikviewer.kurum.local/api/reports/peer-assignments/sweep?dryRun=1"
+```
+
+| Kural | Değer | Neden |
+|---|---|---|
+| İlk hatırlatma | 3 gün | ikinci okuma bir hafta içinde beklenir; 1. günde uyarmak gürültü |
+| Tekrar aralığı | 3 gün | aynı kişiye günde bir kezden fazla ileti yok |
+| Eşik yükseltme | 14 gün, **bir kez** | iki hafta geçen atama artık kapanmıyor; önem `orta`→`yuksek` |
+| Kanal | kimliksiz | hasta adı/numarası, gerekçe notu gönderilmez |
+
+Yanıt yalnız sayaçtır (`scanned`, `reminded`, `escalated`, `skippedNoStudy`);
+`skippedNoStudy` **çalışma UID'i olmayan** atamalardır — bunlar bilinçli olarak
+atlanır çünkü UID'siz zil bildirimi bütün kurumlara görünürdü. Denetim:
+`peer.assign_remind`, `peer.assign_escalate`, `peer.assign_sweep`.
+
+Aynı kapı kodu iki uçta da tek modüldedir (`src/lib/server/cronAuth.ts`) —
+biri Bearer, diğeri oturum yolunu kullanır; demo modunda ikisi de yalnız Bearer.
+
 `CRON_SECRET` tanımlı değilse zamanlanmış uç **kapalıdır** (401). Bu bilinçli bir
 karardır: kimlik doğrulaması olmayan bir "herkes eskalasyon açabilir" ucu
 bırakılmaz. Oturumlu kullanıcılar için elle "Süre taraması" ve arayüzdeki

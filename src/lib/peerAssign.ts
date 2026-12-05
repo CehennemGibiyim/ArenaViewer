@@ -28,6 +28,11 @@ export interface PeerAssignRow {
   status: string;
   createdAt: string;
   completedAt: string | null;
+  /** Kaç kez hatırlatıldı (0 = hiç). */
+  reminderCount?: number;
+  lastReminderAt?: string | null;
+  /** Eşik yükseltmesi bir kez yapılır; dolu ise tekrar denenmez. */
+  escalatedAt?: string | null;
 }
 
 export const PEER_ASSIGN_NOTE_MAX = 200;
@@ -163,5 +168,61 @@ export function peerAssignEvent(p: {
     modality: (p.modality ?? "").slice(0, 16) || undefined,
     message: `İkinci okuma atandı: rapor #${p.reportId} → ${who}${by ? ` (${by})` : ""}`,
     at: p.at,
+  };
+}
+
+/* ── Hatırlatma / eşik yükseltme (zamanlanmış tarama) ───────────────────── */
+
+/** İlk hatırlatma ve tekrar aralığı (gün). */
+export const PEER_ASSIGN_REMIND_DAYS = 3;
+/** Bu süreyi aşan bekleyen atama **bir kez** yükseltilir (gün). */
+export const PEER_ASSIGN_ESCALATE_DAYS = PEER_ASSIGN_OVERDUE_DAYS;
+
+export type ReminderAction = "yok" | "hatirlat" | "eskalasyon";
+
+export interface ReminderDecision {
+  action: ReminderAction;
+  /** Atama kaç gündür bekliyor (kırpılmış, tam sayı). */
+  ageDays: number;
+  reason: string;
+}
+
+/**
+ * Bekleyen atama için **ne yapılmalı**? (saf, deterministik)
+ *
+ * Kurallar:
+ *  - Yalnız `bekliyor` satırlar hatırlatılır; bitmiş/iptal edilmiş atama sessizdir.
+ *  - `PEER_ASSIGN_REMIND_DAYS` (3) günden önce hatırlatma yok (gürültü değil).
+ *  - Son hatırlatmadan bu yana 3 gün geçmediyse **tekrar gönderilmez** (kota).
+ *  - `PEER_ASSIGN_ESCALATE_DAYS` (14) günü aşan atama **bir kez** yükseltilir
+ *    (`escalatedAt` doluysa artık normal hatırlatmaya döner).
+ *  - Bozuk tarih → hatırlatma yok (yanlış kişiye uyarı göndermektense sessizlik).
+ */
+export function reminderDecision(
+  row: Pick<PeerAssignRow, "status" | "createdAt" | "reminderCount" | "lastReminderAt" | "escalatedAt">,
+  now = Date.now(),
+  opts: { remindDays?: number; escalateDays?: number } = {}
+): ReminderDecision {
+  const remindDays = opts.remindDays ?? PEER_ASSIGN_REMIND_DAYS;
+  const escalateDays = opts.escalateDays ?? PEER_ASSIGN_ESCALATE_DAYS;
+  const created = Date.parse(row.createdAt);
+  if (row.status !== "bekliyor") return { action: "yok", ageDays: 0, reason: "atama kapalı" };
+  if (!Number.isFinite(created)) return { action: "yok", ageDays: 0, reason: "tarih okunamadı" };
+  const ageDays = Math.floor(Math.max(0, now - created) / 86_400_000);
+  if (ageDays < remindDays) return { action: "yok", ageDays, reason: `henüz ${remindDays} gün dolmadı` };
+
+  const last = row.lastReminderAt ? Date.parse(row.lastReminderAt) : NaN;
+  if (Number.isFinite(last) && now - last < remindDays * 86_400_000) {
+    return { action: "yok", ageDays, reason: "son hatırlatmadan bu yana süre dolmadı" };
+  }
+
+  const escalated = Boolean(row.escalatedAt);
+  if (!escalated && ageDays >= escalateDays) {
+    return { action: "eskalasyon", ageDays, reason: `${escalateDays} günü aştı: yükseltme yapılır (bir kez)` };
+  }
+  return {
+    action: "hatirlat",
+    ageDays,
+    reason: (row.reminderCount ?? 0) > 0 ? `${ageDays} gündür bekliyor (tekrar hatırlatma)` : `${ageDays} gündür bekliyor`,
   };
 }

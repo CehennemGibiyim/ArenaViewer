@@ -15,7 +15,7 @@ import { canRunDdl } from "./schemaDdl";
 import { dbDownRecently } from "./dbGuard";
 import { audit } from "./audit";
 import { loadNotifyChannels, sendToChannels, summarizeSend } from "./notifyDispatch";
-import { peerAssignEvent, type PeerAssignRow } from "@/lib/peerAssign";
+import { peerAssignEvent, reminderDecision, type PeerAssignRow } from "@/lib/peerAssign";
 
 let schemaState: boolean | null = null;
 
@@ -24,9 +24,12 @@ export async function ensurePeerAssignSchema(): Promise<boolean> {
   if (schemaState === true) return true;
   if (dbDownRecently()) return false;
   try {
-    const probe = await db.execute(sql`select to_regclass('public.peer_assignments') is not null as ok`);
-    const row = ((probe as unknown as { rows?: { ok?: boolean }[] }).rows ?? [])[0] ?? {};
-    if (row.ok === true) {
+    const probe = await db.execute(sql`
+      select to_regclass('public.peer_assignments') is not null as ok,
+             exists (select 1 from information_schema.columns
+                      where table_name = 'peer_assignments' and column_name = 'reminder_count') as cols_ok`);
+    const row = ((probe as unknown as { rows?: { ok?: boolean; cols_ok?: boolean }[] }).rows ?? [])[0] ?? {};
+    if (row.ok === true && row.cols_ok === true) {
       schemaState = true;
       return true;
     }
@@ -48,6 +51,10 @@ export async function ensurePeerAssignSchema(): Promise<boolean> {
         created_at timestamptz NOT NULL DEFAULT now(),
         completed_at timestamptz
       )`));
+    // Hatırlatma sütunları: eski kurulumlarda tablo var ama sütunlar yok.
+    await db.execute(sql.raw(`ALTER TABLE peer_assignments ADD COLUMN IF NOT EXISTS reminder_count integer NOT NULL DEFAULT 0`));
+    await db.execute(sql.raw(`ALTER TABLE peer_assignments ADD COLUMN IF NOT EXISTS last_reminder_at timestamptz`));
+    await db.execute(sql.raw(`ALTER TABLE peer_assignments ADD COLUMN IF NOT EXISTS escalated_at timestamptz`));
     await db.execute(sql.raw(`CREATE UNIQUE INDEX IF NOT EXISTS peer_assignments_report_uq ON peer_assignments (report_id)`));
     await db.execute(sql.raw(`CREATE INDEX IF NOT EXISTS peer_assignments_assignee_idx ON peer_assignments (assigned_to, status)`));
     schemaState = true;
@@ -70,6 +77,9 @@ const map = (r: typeof peerAssignments.$inferSelect): PeerAssignRow => ({
   status: r.status,
   createdAt: r.createdAt.toISOString(),
   completedAt: iso(r.completedAt),
+  reminderCount: r.reminderCount,
+  lastReminderAt: iso(r.lastReminderAt),
+  escalatedAt: iso(r.escalatedAt),
 });
 
 /** Rapor için mevcut atama (yoksa null). */
@@ -276,4 +286,96 @@ export async function dispatchAssignmentNotice(p: {
   } catch {
     return { channels: 0, ok: 0, failed: ["hata"], error: true };
   }
+}
+
+export interface PeerAssignSweepResult {
+  scanned: number;
+  reminded: number;
+  escalated: number;
+  /** Çalışma UID'i olmadığı için **bilinçli olarak** atlananlar (kurum sızıntısı olmasın). */
+  skippedNoStudy: number;
+  details: { id: number; reportId: number; action: string; ageDays: number }[];
+}
+
+/**
+ * Bekleyen atamaları tarar: hatırlatma ve **bir kez** eşik yükseltme (d-peer).
+ *
+ * Neden zamanlanmış: "3 gün oldu, hâlâ okunmadı" iletisi kimsenin düğmesine
+ * basmasına bağlı olamaz. Bu fonksiyon cron ucundan çağrılır.
+ *
+ * Güvenlik/gizlilik kuralları:
+ *  - Bildirim (zil) `study_uid` üzerinden kuruma bağlanır; **çalışma UID'i yoksa
+ *    satır atlanır** (boş UID'li bildirim tüm kurumlara görünürdü).
+ *  - Kanal iletisi kimliksizdir (rapor no + hekim adı); hasta verisi yok.
+ *  - Her işlem denetime yazılır (`peer.assign_remind` / `peer.assign_escalate`).
+ *  - Hata tek satırı düşürür, tarama devam eder.
+ */
+export async function sweepPeerAssignments(p: {
+  now?: number;
+  actor: { id: number; username: string } | null;
+  dispatch?: boolean;
+}): Promise<PeerAssignSweepResult> {
+  const now = p.now ?? Date.now();
+  const out: PeerAssignSweepResult = { scanned: 0, reminded: 0, escalated: 0, skippedNoStudy: 0, details: [] };
+  if (!(await ensurePeerAssignSchema())) return out;
+
+  const rows = await db
+    .select({ a: peerAssignments, uid: studies.studyUid })
+    .from(peerAssignments)
+    .leftJoin(reports, eq(reports.id, peerAssignments.reportId))
+    .leftJoin(studies, eq(studies.id, reports.studyId))
+    .where(eq(peerAssignments.status, "bekliyor"))
+    .limit(500);
+
+  for (const { a, uid } of rows) {
+    const row = map(a);
+    out.scanned++;
+    const d = reminderDecision(row, now);
+    if (d.action === "yok") continue;
+    const studyUid = (uid ?? "").trim();
+    if (!studyUid) {
+      out.skippedNoStudy++;
+      continue;
+    }
+    const escalate = d.action === "eskalasyon";
+    try {
+      await db.insert(notifications).values({
+        kind: "peer",
+        severity: escalate ? "yuksek" : "orta",
+        studyUid: studyUid.slice(0, 64),
+        message:
+          `${escalate ? "İkinci okuma GECİKTİ" : "İkinci okuma hatırlatması"}: rapor #${row.reportId} → ${row.assignedToName || "hekim"}` +
+          ` (${d.ageDays} gün)`,
+        reportId: row.reportId,
+        status: "acik",
+      });
+      if (p.dispatch !== false) {
+        await dispatchAssignmentNotice({
+          reportId: row.reportId,
+          studyUid,
+          assignedToName: row.assignedToName,
+          byName: escalate ? "sistem (eşik yükseltme)" : row.assignedByName,
+        }).catch(() => ({}));
+      }
+      await db
+        .update(peerAssignments)
+        .set({
+          reminderCount: (row.reminderCount ?? 0) + 1,
+          lastReminderAt: new Date(now),
+          ...(escalate ? { escalatedAt: new Date(now) } : {}),
+        })
+        .where(and(eq(peerAssignments.id, row.id), eq(peerAssignments.status, "bekliyor")));
+      await safeAudit(p.actor ?? { id: 0, username: "cron" }, escalate ? "peer.assign_escalate" : "peer.assign_remind", row.reportId, {
+        assignmentId: row.id,
+        ageDays: d.ageDays,
+        reminderCount: (row.reminderCount ?? 0) + 1,
+      });
+      if (escalate) out.escalated++;
+      else out.reminded++;
+      out.details.push({ id: row.id, reportId: row.reportId, action: d.action, ageDays: d.ageDays });
+    } catch {
+      // Tek satır hatası taramayı durdurmaz.
+    }
+  }
+  return out;
 }
