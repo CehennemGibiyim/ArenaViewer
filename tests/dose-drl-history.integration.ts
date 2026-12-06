@@ -34,6 +34,11 @@ async function main() {
   const { drlSettingKey } = await import("../src/lib/doseDrl");
   const route = await import("../src/app/api/dose/drl/history/route");
   const approveRoute = await import("../src/app/api/dose/drl/history/[id]/approve/route");
+  const rejectRoute = await import("../src/app/api/dose/drl/history/[id]/reject/route");
+  const drlRoute = await import("../src/app/api/dose/drl/route");
+  const modeRoute = await import("../src/app/api/dose/drl/approval-mode/route");
+  const { loadDrl, loadApprovalMode, saveApprovalMode } = await import("../src/lib/server/doseDrlRepo");
+  const { approvalModeSettingKey } = await import("../src/lib/doseDrl");
   const qualityRoute = await import("../src/app/api/dose/quality/route");
 
   const tag = randomUUID().slice(0, 8);
@@ -65,7 +70,7 @@ async function main() {
     const cRad = { cookie: await cookieFor(rad, orgA, "radyolog") };
     const cRad2 = { cookie: await cookieFor(rad2, orgA, "radyolog") };
     const cTek = { cookie: await cookieFor(tek, orgA, "teknisyen") };
-    keys.push(drlSettingKey(orgA), drlSettingKey(orgB));
+    keys.push(drlSettingKey(orgA), drlSettingKey(orgB), approvalModeSettingKey(orgA));
 
     const get = (q: string, h: Record<string, string> = cRad) =>
       route.GET(new NextRequest(`http://localhost/api/dose/drl/history${q}`, { headers: h }));
@@ -143,6 +148,81 @@ async function main() {
     assert.ok(qBody.drlReview, "kalite yanıtı onay izi taşır");
     assert.equal(qBody.drlReview.latestPending, false, "en yeni sürüm onaylı → uyarı yok");
 
+    // 2c) Ret: gerekçe zorunlu, kaydeden reddedemez, canlı DRL değişmez
+    const reject = (id: unknown, body: unknown, h: Record<string, string> = cRad) =>
+      rejectRoute.POST(new NextRequest(`http://localhost/api/dose/drl/history/${String(id)}/reject`, {
+        method: "POST", headers: { ...h, "content-type": "application/json" }, body: JSON.stringify(body),
+      }), { params: Promise.resolve({ id: String(id) }) });
+    assert.equal((await reject(body.rows[1].id, { reason: "eski" }, {})).status, 401, "oturumsuz ret 401");
+    assert.equal((await reject(body.rows[1].id, { reason: "eski" }, cTek)).status, 403, "teknisyen reddedemez");
+    assert.equal((await reject(body.rows[1].id, { reason: "" })).status, 400, "gerekçesiz ret 400");
+    assert.equal((await reject(body.rows[1].id, { reason: "  a " })).status, 400, "kısa gerekçe 400");
+    const selfReject = await reject(body.rows[1].id, { reason: "kendi kaydım" });
+    assert.equal(selfReject.status, 409, "kaydeden kendi sürümünü reddedemez");
+    const liveBefore = await loadDrl(orgA);
+    const rejected = await reject(body.rows[1].id, { reason: "Örnek değerlerden kopyalanmış" }, cRad2);
+    assert.equal(rejected.status, 200, "ikinci radyolog reddetti");
+    const rejectedBody = (await rejected.json()) as { row: { status: string; rejectReason?: string; rejectedByName?: string } };
+    assert.equal(rejectedBody.row.status, "reddedildi");
+    assert.equal(rejectedBody.row.rejectReason, "Örnek değerlerden kopyalanmış", "gerekçe saklanır");
+    const liveAfter = await loadDrl(orgA);
+    assert.deepEqual(liveAfter.entries, liveBefore.entries, "ret canlı DRL'i geri almaz");
+
+    // 2d) Onay zorunlu modu: kayıt canlıya YAZILMAZ, onayla yazılır
+    assert.equal(await loadApprovalMode(orgA), "izin", "varsayılan politika izin");
+    const badMode = await modeRoute.PUT(new NextRequest("http://localhost/api/dose/drl/approval-mode", {
+      method: "PUT", headers: { ...cRad, "content-type": "application/json" }, body: JSON.stringify({ mode: "belki" }),
+    }));
+    assert.equal(badMode.status, 400, "bilinmeyen mod 400");
+    const tekMode = await modeRoute.PUT(new NextRequest("http://localhost/api/dose/drl/approval-mode", {
+      method: "PUT", headers: { ...cTek, "content-type": "application/json" }, body: JSON.stringify({ mode: "zorunlu" }),
+    }));
+    assert.equal(tekMode.status, 403, "teknisyen politikayı değiştiremez");
+    const setMode = await modeRoute.PUT(new NextRequest("http://localhost/api/dose/drl/approval-mode", {
+      method: "PUT", headers: { ...cRad, "content-type": "application/json" }, body: JSON.stringify({ mode: "zorunlu" }),
+    }));
+    assert.equal(setMode.status, 200, "zorunlu mod açıldı");
+    assert.equal(await loadApprovalMode(orgA), "zorunlu", "politika kalıcı");
+
+    const beforeGate = (await loadDrl(orgA)).entries;
+    const gatePut = await drlRoute.PUT(new NextRequest("http://localhost/api/dose/drl", {
+      method: "PUT", headers: { ...cRad, "content-type": "application/json" },
+      body: JSON.stringify({ entries: [{ region: "chest", dlp: 777 }] }),
+    }));
+    assert.equal(gatePut.status, 200);
+    const gateBody = (await gatePut.json()) as { applied: boolean; approvalMode: string };
+    assert.equal(gateBody.applied, false, "zorunlu modda kayıt hemen uygulanmaz");
+    assert.equal(gateBody.approvalMode, "zorunlu");
+    assert.deepEqual((await loadDrl(orgA)).entries, beforeGate, "canlı DRL değişmedi");
+    const gateHistory = (await (await get("?limit=5", cRad2)).json()) as {
+      rows: { id: number; status: string; entries: { region: string; dlp?: number }[]; canApprove: boolean }[];
+      review: { pending: number; latestPending: boolean; mode: string };
+    };
+    const gateRow = gateHistory.rows.find((r) => r.entries.some((e) => e.dlp === 777));
+    assert.ok(gateRow && gateRow.status === "bekliyor", "onay bekleyen sürüm geçmişte");
+    assert.equal(gateHistory.review.mode, "zorunlu", "geçmiş yanıtı modu taşır");
+
+    const qGate = (await (await qualityRoute.GET(new NextRequest("http://localhost/api/dose/quality?days=90", { headers: cRad }))).json()) as {
+      drlReview: { mode: string; latestPending: boolean };
+    };
+    assert.equal(qGate.drlReview.mode, "zorunlu", "kalite yanıtı modu taşır");
+    assert.equal(qGate.drlReview.latestPending, true, "onaysız sürüm uyarısı");
+    const gateApprove = await approve(gateRow!.id, cRad2);
+    assert.equal(gateApprove.status, 200, "onay zorunlu modda sürüm onaylandı");
+    assert.equal((await loadDrl(orgA)).entries.find((e) => e.region === "chest")?.dlp, 777, "onay canlıya yazdı");
+    const qAfterGate = (await (await qualityRoute.GET(new NextRequest("http://localhost/api/dose/quality?days=90", { headers: cRad }))).json()) as {
+      drlReview: { latestPending: boolean };
+    };
+    assert.equal(qAfterGate.drlReview.latestPending, false, "onaydan sonra uyarı kalkar");
+
+    // Geri alma koruması: onaysız daha yeni sürüm varken eskisini onaylamak 409
+    await drlRoute.PUT(new NextRequest("http://localhost/api/dose/drl", {
+      method: "PUT", headers: { ...cRad2, "content-type": "application/json" },
+      body: JSON.stringify({ entries: [{ region: "chest", dlp: 888 }] }),
+    }));
+    const stale = await approve(gateRow!.id, cRad);
+    assert.equal(stale.status, 409, "daha yeni onaylı sürüm varsa eskiyi onaylamak 409");
+
     // 3) ?at= → o tarihte geçerli sürüm (bugünkü değil)
     const before = new Date(Date.parse(body.rows[1].savedAt) + 1).toISOString();
     const atRes = (await (await get(`?at=${encodeURIComponent(before)}&limit=10`)).json()) as {
@@ -163,7 +243,7 @@ async function main() {
     const raw = JSON.stringify(aOnly);
     assert.ok(!/TEST\^HASTA|P-/.test(raw), "yanıtta hasta kimliği yok");
 
-    console.log("PASS DRL geçmişi: 401 → 403 → 400 → iki sürüm → ?at= eski sürüm → kendi onayı 409 → ikinci kişi onayı → kalite izi → kurum ayrımı → gizlilik.");
+    console.log("PASS DRL geçmişi: 401 → 403 → 400 → iki sürüm → ?at= eski sürüm → kendi onayı 409 → ikinci kişi onayı → gerekçeli ret (canlı değişmez) → onay zorunlu modu (kayıt canlıya yazılmaz, onayla yazılır) → eski sürüm onayı 409 → kalite izi → kurum ayrımı → gizlilik.");
   } finally {
     await db.delete(doseDrlHistory).where(inArray(doseDrlHistory.org, [orgA, orgB])).catch(() => {});
     await db.delete(userMemberships).where(inArray(userMemberships.org, [orgA, orgB])).catch(() => {});

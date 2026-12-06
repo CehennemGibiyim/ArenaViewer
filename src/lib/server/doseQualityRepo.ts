@@ -9,7 +9,7 @@ import { and, eq, gte } from "drizzle-orm";
 import { db } from "@/db";
 import { doseRecords, studies } from "@/db/schema";
 import { dbDownRecently } from "./dbGuard";
-import { loadDrl, loadDrlHistory } from "./doseDrlRepo";
+import { loadApprovalMode, loadDrl, loadDrlHistory } from "./doseDrlRepo";
 import { drlReviewSummary } from "@/lib/doseDrl";
 import { loadRegionMap } from "./regionMapRepo";
 import { ensureDoseRecordSchema } from "./doseRecordRepo";
@@ -22,7 +22,9 @@ import { doseQuality, QUALITY_MAX_RECORDS, type DoseQuality, type QualityStudyIn
  * kurumda bulunabilir; kurum eşitliği olmadan gövde bölümü başka kurumdan
  * okunabilirdi (çalışma satırı da oradan gelir).
  */
-export async function loadDoseQuality(p: { org?: string | null; days: number }): Promise<(DoseQuality & { drlReview: ReturnType<typeof drlReviewSummary> }) | null> {
+export async function loadDoseQuality(p: { org?: string | null; days: number }): Promise<
+  (DoseQuality & { drlReview: ReturnType<typeof drlReviewSummary> & { mode: "izin" | "zorunlu" } }) | null
+> {
   if (dbDownRecently()) return null;
   if (!(await ensureDoseRecordSchema())) return null;
   const org = (p.org ?? "").trim();
@@ -67,7 +69,7 @@ export async function loadDoseQuality(p: { org?: string | null; days: number }):
     const map = await loadRegionMap(org);
     // Onay izi: kalite oranı **onaysız** DRL ile hesaplanıyor olabilir — söylenir.
     const hist = await loadDrlHistory({ org, limit: 50 });
-    const drlReview = drlReviewSummary(hist.rows);
+    const drlReview = { ...drlReviewSummary(hist.rows), mode: await loadApprovalMode(org) };
     return { ...doseQuality({ records, drl: drl.entries, windowDays: p.days, regionMap: map.entries }), drlReview };
   } catch {
     return null;

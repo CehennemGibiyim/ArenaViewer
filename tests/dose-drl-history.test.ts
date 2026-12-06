@@ -8,8 +8,8 @@
  */
 import assert from "node:assert/strict";
 import {
-  canApproveDrl, drlChangeCounts, drlChangeKind, drlChanges, drlReviewSummary, drlVersionAt,
-  parseDrlHistoryRow, type DrlHistoryRow,
+  canApproveDrl, canRejectDrl, drlChangeCounts, drlChangeKind, drlChanges, drlReviewSummary, drlVersionAt,
+  parseApprovalMode, parseDrlHistoryRow, parseRejectReason, type DrlHistoryRow,
 } from "../src/lib/doseDrl";
 
 let n = 0;
@@ -108,5 +108,28 @@ const parsedUnknown = parseDrlHistoryRow({
   savedByName: "dr", savedAt: "2026-03-01T10:00:00.000Z", status: "saçma",
 });
 ok(parsedUnknown?.status === "bekliyor", "bilinmeyen durum «bekliyor» sayılır (sessiz onay yok)");
+
+// ── 6) Onay politikası ve reddetme ──
+ok(parseApprovalMode("izin") === "izin" && parseApprovalMode("ZORUNLU") === "zorunlu", "politika modu ayrıştırılır");
+ok(parseApprovalMode("") === null && parseApprovalMode("belki") === null && parseApprovalMode(undefined) === null, "bilinmeyen mod null (sessiz varsayılan yok)");
+
+ok(parseRejectReason("  Yetersiz  kanıt ").ok, "gerekçe kabul");
+ok((parseRejectReason("  Yetersiz  kanıt ") as { reason: string }).reason === "Yetersiz kanıt", "gerekçe sadeleşir");
+ok(!parseRejectReason("").ok && !parseRejectReason("  a ").ok, "boş/kısa gerekçe reddedilir");
+ok(!parseRejectReason(undefined).ok, "gerekçesiz reddedilir");
+ok(!parseRejectReason("x".repeat(301)).ok, "uzun gerekçe reddedilir");
+ok(parseRejectReason("x".repeat(300)).ok, "sınır uzunluk kabul");
+
+const rejectPending: DrlHistoryRow = { ...history[0], status: "bekliyor", savedById: 5 };
+ok(canRejectDrl(9, rejectPending).ok, "başka radyolog reddedebilir");
+ok(!canRejectDrl(5, rejectPending).ok, "kaydeden kendi sürümünü reddedemez");
+ok(!canRejectDrl(9, { ...rejectPending, status: "onaylandi" }).ok, "onaylı sürüm reddedilmez");
+
+const withReason = parseDrlHistoryRow({
+  id: 13, scope: "kurum", entries: [{ region: "chest", dlp: 1000 }], changes: [], changeCount: 0,
+  savedByName: "dr", savedAt: "2026-03-01T10:00:00.000Z", status: "reddedildi", savedById: 7,
+  rejectReason: "Örnek değerlerden kopyalanmış", rejectedByName: "dr.b", rejectedAt: "2026-03-02T10:00:00.000Z",
+});
+ok(withReason?.rejectReason === "Örnek değerlerden kopyalanmış" && withReason.rejectedByName === "dr.b", "red gerekçesi ve reddeden taşınır");
 
 console.log(`DRL geçmişi kuralları geçti (${n} madde).`);
