@@ -181,8 +181,13 @@ export function diagnosticReportToResult(dr: FhirResource): FhirResultPayload | 
   }
 
   // ImagingStudy referansı → çalışma UID (referans sonundaki kimlik).
+  // FHIR'de `imagingStudy` bir **dizi**dir (Reference[]); bazı sağlayıcılar tek
+  // nesne döndürür. İkisi de okunur — dizi desteklenmediğinde çalışma UID'si
+  // sessizce boş kalıyor ve takip görevi eşleşmiyordu.
   let studyUid = "";
-  const imgRef = asStr(asObj(dr.imagingStudy)?.reference);
+  const imgStudy = dr.imagingStudy;
+  const imgEntry = Array.isArray(imgStudy) ? imgStudy[0] : imgStudy;
+  const imgRef = asStr(asObj(imgEntry)?.reference);
   if (imgRef) {
     studyUid = imgRef.split("#")[1] ?? imgRef.split("/").pop() ?? "";
   }
@@ -200,6 +205,54 @@ export function diagnosticReportToResult(dr: FhirResource): FhirResultPayload | 
     fhirSource: `DiagnosticReport/${asStr(dr.id)}`,
     warnings,
   };
+}
+
+/** FHIR çekim yapılandırmasını ortam değişkenlerinden okur (sunucu + köprü ortak). */
+export function resultPullConfigFromEnv(env: NodeJS.ProcessEnv = process.env): ResultPullConfig {
+  return {
+    baseUrl: (env.FHIR_URL ?? "").trim().replace(/\/+$/, ""),
+    token: (env.FHIR_TOKEN ?? "").trim(),
+    username: (env.FHIR_USER ?? "").trim(),
+    password: env.FHIR_PASSWORD ?? "",
+    timeoutMs: Number(env.FHIR_TIMEOUT_MS || 15000) || 15000,
+    defaultModality: (env.FHIR_DEFAULT_MODALITY ?? "").trim(),
+  };
+}
+
+/**
+ * FHIR DiagnosticReport Bundle'ı → kuyruk girdileri (saf çıkarım).
+ * Köprü süreci (`scripts/result-pull.ts`) ve sunucu zamanlayıcısı **aynı**
+ * ayrıştırmayı kullanır; iki kopya arasında davranış kayması olmasın.
+ */
+export function bundleToResults(bundle: unknown): { results: ResultRecordInput[]; skipped: string[] } {
+  const results: ResultRecordInput[] = [];
+  const skipped: string[] = [];
+  const b = bundle as { entry?: { resource?: Record<string, unknown> }[] };
+  if (!b || typeof b !== "object" || !Array.isArray(b.entry)) {
+    return { results, skipped: ["Bundle.entry dizisi yok"] };
+  }
+  for (const entry of b.entry) {
+    const res = entry?.resource;
+    if (!res || res.resourceType !== "DiagnosticReport") continue;
+    const out = diagnosticReportToResult(res);
+    if (!out) {
+      skipped.push(`DiagnosticReport/${String(res.id ?? "?")}: conclusion eksik`);
+      continue;
+    }
+    results.push({
+      source: "fhir",
+      patientId: out.patientId,
+      accessionNumber: out.accessionNumber,
+      modality: out.modality,
+      bodyPart: out.bodyPart,
+      description: out.description,
+      text: out.text,
+      at: out.at,
+      studyUid: out.studyUid,
+      fhirSource: out.fhirSource,
+    });
+  }
+  return { results, skipped };
 }
 
 /** Çekilen bir sonuç → `ReturnedResult` (eşleme sözleşmesi). */

@@ -5,6 +5,7 @@ process.env.DATABASE_URL ??= "postgresql://postgres:postgres@127.0.0.1:5432/app_
 
 import { parseHl7, buildAck } from "../src/lib/hl7";
 import {
+  bundleToResults,
   diagnosticReportToResult,
   planResultMatches,
   planResultQueue,
@@ -16,8 +17,8 @@ import {
   type ResultItemView,
   type ResultRecordInput,
 } from "../src/lib/resultPull";
-import { matchReturnedResult } from "../src/lib/followupQueue";
-import { bundleToResults, cfgFromEnv, pullOnce, validateEnv } from "../scripts/result-pull";
+import { closeWithOutcome, matchReturnedResult } from "../src/lib/followupQueue";
+import { cfgFromEnv, pullOnce, validateEnv } from "../scripts/result-pull";
 
 let passed = 0;
 let failed = 0;
@@ -312,6 +313,42 @@ async function main(): Promise<void> {
     ok(ack.startsWith("\x0b"), "ACK MLLP VT ile başlar");
     ok(ack.endsWith("\x1c\r"), "ACK MLLP kare ile biter");
     ok(ack.includes("MSA|AA|MSG200"), "ACK kontrol kimliği taşır");
+  }
+
+  // ── 12. FHIR imagingStudy dizisi + boş sonuç zamanı (düzeltme) ────────────
+  {
+    // FHIR'e göre `imagingStudy` bir Reference **dizisidir**; tek nesne kabul
+    // edilirken çalışma UID'si boş kalıyor ve takip görevi sessizce eşleşmiyordu.
+    const arr = diagnosticReportToResult({
+      resourceType: "DiagnosticReport", id: "dr-arr", status: "final",
+      subject: { identifier: [{ value: "12345" }] },
+      identifier: [{ system: "http://kurum/accession", value: "ACC-ARR" }],
+      code: { text: "CT Göğüs" },
+      conclusion: "Stabil.",
+      imagingStudy: [{ reference: "ImagingStudy/1.2.840.113619.2.55" }],
+    });
+    ok(arr?.studyUid === "1.2.840.113619.2.55", "imagingStudy dizisinden çalışma UID çıkarılır");
+    const single = diagnosticReportToResult({
+      resourceType: "DiagnosticReport", id: "dr-one", status: "final",
+      subject: { identifier: [{ value: "12345" }] },
+      identifier: [{ value: "ACC-ONE" }], code: { text: "MR" }, conclusion: "Normal.",
+      imagingStudy: { reference: "ImagingStudy/9.9.9" },
+    });
+    ok(single?.studyUid === "9.9.9", "tek nesne biçimi de okunur (geriye uyumlu)");
+
+    // Sonuç zamanı boşsa kapanış «şimdi» olmalı; geçersiz damga Date hatası
+    // fırlatıp tüm turu düşürmemeli (gerçek PostgreSQL turunda görüldü).
+    const task = {
+      id: 1, kind: "followup", status: "acik" as const, dueDate: "", severity: "orta",
+      message: "kontrol", modality: "CT", bodyRegion: "Göğüs", studyUid: "9.9.9", reportId: null,
+    };
+    const closedEmpty = closeWithOutcome(task, { reportId: null, studyUid: "9.9.9", modality: "CT", bodyRegion: "Göğüs", text: "Stabil", at: "" }, Date.parse("2026-11-30T10:00:00Z"));
+    ok(closedEmpty.status === "tamamlandi" && !Number.isNaN(Date.parse(closedEmpty.completedAt ?? "")), "boş sonuç zamanında kapanış damgası geçerli");
+    ok((closedEmpty.completedAt ?? "").startsWith("2026-11-30T10:00:00"), "boş damgada «şimdi» kullanılır");
+    const closedBad = closeWithOutcome(task, { reportId: null, studyUid: "9.9.9", modality: "CT", bodyRegion: "Göğüs", text: "Stabil", at: "bozuk" });
+    ok(!Number.isNaN(Date.parse(closedBad.completedAt ?? "")), "geçersiz damga kapanışı düşürmez");
+    const closedGood = closeWithOutcome(task, { reportId: null, studyUid: "9.9.9", modality: "CT", bodyRegion: "Göğüs", text: "Stabil", at: "2026-11-01T08:30:00Z" });
+    ok(closedGood.completedAt === "2026-11-01T08:30:00Z", "geçerli sonuç zamanı korunur");
   }
 
   console.log(`\n${passed} geçti, ${failed} başarısız`);

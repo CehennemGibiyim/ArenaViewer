@@ -181,6 +181,11 @@ export const MACHINE_ROUTES: readonly { path: string; auth: string; note: string
   { path: "/api/his/mpps", auth: "HIS_API_KEY", note: "MPPS durum güncellemesi" },
   { path: "/api/his/results", auth: "HIS_API_KEY", note: "sonuç çekimi" },
   {
+    path: "/api/his/results/sweep",
+    auth: "CRON_SECRET (ya da radyolog/yönetici oturumu)",
+    note: "zamanlanmış FHIR sonuç çekimi (vade kontrolü + tur kaydı); FHIR kimliği ortamda",
+  },
+  {
     path: "/api/notifications/sweep",
     auth: "CRON_SECRET (ya da radyolog/yönetici oturumu)",
     note: "zamanlanmış kapanış döngüsü eskalasyon/hatırlatma taraması",

@@ -137,6 +137,38 @@ karardır: kimlik doğrulaması olmayan bir "herkes eskalasyon açabilir" ucu
 bırakılmaz. Oturumlu kullanıcılar için elle "Süre taraması" ve arayüzdeki
 otomatik tarama (5 dk, yalnız sekme görünürken) çalışmaya devam eder.
 
+### HBYS/RIS sonuç çekimi (ayrı zamanlayıcı)
+
+Takip görevlerine sonuç taşıyan çekim de zamanlanabilir. Zamanlama **uygulama
+içinden** yönetilir (Yönetim → Entegrasyon kartı): açık/kapalı ve aralık
+(5–1440 dk) `app_settings` içinde saklanır. Zamanlayıcı yalnız uca POST eder;
+vade kontrolünü **uç** yapar, erken çağrı çekim yapmaz.
+
+```bash
+# her 5 dakika: uç, aralık dolmadıysa ran:false döner (ağ/DB dışında iş yapmaz)
+*/5 * * * * curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" \
+  https://atikviewer.kurum.local/api/his/results/sweep
+
+# elle: vadeyi beklemeden çalıştır / önizle
+curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" -H "Content-Type: application/json" \
+  -d '{"force":true}' https://atikviewer.kurum.local/api/his/results/sweep
+curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" -H "Content-Type: application/json" \
+  -d '{"dryRun":true}' https://atikviewer.kurum.local/api/his/results/sweep
+```
+
+| Kural | Değer | Neden |
+|---|---|---|
+| Varsayılan | **kapalı**, 15 dk | kurulum kendi HBYS'sini bağlamadan dış çağrı yapılmaz |
+| FHIR yapılandırması | `FHIR_URL`, `FHIR_TOKEN` ya da `FHIR_USER`+`FHIR_PASSWORD` | kimlik **veritabanına yazılmaz**; eksikse tur 503 + eksik adlar |
+| Başarısız tur | kaydedilir, sonraki deneme **aralık kadar** sonra | aynı hatayı saniyede bir tekrarlamamak için |
+| Önizleme (`dryRun`) | kuyruğa yazmaz, görev kapatmaz, **son turu ilerletmez** | önizleme gerçek turu bastırmasın |
+| Tur kaydı | yalnız sayaç (`accepted/matched/unmatched/duration`) | sonuç metni ve hasta kimliği kayda girmez |
+| Denetim | `his.result_pull_schedule`, `his.result_pull` | kim/ne zaman, kaç kayıt |
+
+FHIR `imagingStudy` **dizisi** olarak da okunur (bazı sağlayıcılar tek nesne
+döndürür): dizi okunmadığında çalışma UID'si boş kalıyor ve görev sessizce
+eşleşmiyordu. Boş/geçersiz sonuç zamanı turu düşürmez; kapanış «şimdi» damgası alır.
+
 ## 6. Kanıt ve denetim
 
 Her adım hash zincirli denetim kaydına yazılır:
