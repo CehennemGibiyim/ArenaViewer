@@ -14,6 +14,8 @@ import {
   DEFAULT_WORKLIST_PREFS, mergeWorklistPrefs, sanitizeWorklistPrefs, worklistPrefsFromStored,
   type WorklistPrefs,
 } from "@/lib/worklistPrefs";
+import { effectiveShortcuts, ORG_SHORTCUT_POLICY_KEY, policyFromRow } from "@/lib/orgShortcutPolicy";
+import { safeGetOrgPolicy } from "@/lib/server/orgPolicyRepo";
 
 export const dynamic = "force-dynamic";
 
@@ -36,8 +38,18 @@ export async function GET(req: NextRequest) {
   const row = (await db.select().from(userPreferences).where(eq(userPreferences.userId, a.user.id)).limit(1))[0];
   const prefs = row ? mergePrefs(DEFAULT_PREFS, row.prefs as object) : { ...DEFAULT_PREFS };
   const stored = row?.prefs as Record<string, unknown> | undefined;
-  const shortcuts = readShortcuts(stored);
   const hasStoredShortcuts = Boolean(stored && typeof stored === "object" && "shortcuts" in stored);
+  // f-prefs: kişisel kayıt > kurum politikası > yerleşik varsayılan. Politika
+  // okunamazsa (eski şema/DDL yetkisi) kullanıcıya varsayılan gösterilir ama
+  // bunun **kurum politikası olmadığı** yanıtta bildirilir.
+  const org = a.user.org ?? "";
+  const policyRead = await safeGetOrgPolicy(org, ORG_SHORTCUT_POLICY_KEY);
+  const policy = policyRead.row ? policyFromRow(policyRead.row) : null;
+  const effective = effectiveShortcuts({
+    personal: hasStoredShortcuts ? readShortcuts(stored) : null,
+    policy: policy?.shortcuts ?? null,
+  });
+  const shortcuts = effective.shortcuts;
   const worklist = readWorklist(stored);
   const hasStoredWorklist = Boolean(stored && typeof stored === "object" && "worklist" in stored);
   return NextResponse.json({
@@ -45,7 +57,9 @@ export async function GET(req: NextRequest) {
     defaults: DEFAULT_PREFS,
     shortcuts,
     shortcutsDefault: DEFAULT_SHORTCUTS,
-    shortcutsSource: hasStoredShortcuts ? "hesap" : "varsayilan",
+    shortcutsSource: effective.source,
+    shortcutsPolicy: policy,
+    shortcutsPolicyAvailable: policyRead.ok,
     worklist,
     worklistDefault: DEFAULT_WORKLIST_PREFS,
     worklistSource: hasStoredWorklist ? "hesap" : "varsayilan",
@@ -137,7 +151,9 @@ export async function PATCH(req: NextRequest) {
       mwlOpen: nextWorklist.mwlOpen,
     });
   }
-  return NextResponse.json({ ok: true, prefs: next, shortcuts: nextShortcuts, worklist: nextWorklist });
+  return NextResponse.json({
+    ok: true, prefs: next, shortcuts: nextShortcuts, shortcutsSource: "hesap", worklist: nextWorklist,
+  });
 }
 
 /** Varsayılanlara dön (tercih satırı silinir; kısayollar da hesap kopyasından silinir). */
@@ -146,5 +162,13 @@ export async function DELETE(req: NextRequest) {
   if ("error" in a) return a.error;
   await db.delete(userPreferences).where(eq(userPreferences.userId, a.user.id));
   await audit(a.user, "profile.preferences.reset", "user", a.user.id, {});
-  return NextResponse.json({ ok: true, prefs: { ...DEFAULT_PREFS }, shortcuts: DEFAULT_SHORTCUTS, worklist: DEFAULT_WORKLIST_PREFS });
+  // Kişisel kayıt silindikten sonra etkin harita kurum politikasına döner.
+  const policyRead = await safeGetOrgPolicy(a.user.org ?? "", ORG_SHORTCUT_POLICY_KEY);
+  const policy = policyRead.row ? policyFromRow(policyRead.row) : null;
+  const effective = effectiveShortcuts({ personal: null, policy: policy?.shortcuts ?? null });
+  return NextResponse.json({
+    ok: true, prefs: { ...DEFAULT_PREFS }, shortcuts: effective.shortcuts,
+    shortcutsDefault: DEFAULT_SHORTCUTS, shortcutsSource: effective.source,
+    shortcutsPolicy: policy, worklist: DEFAULT_WORKLIST_PREFS,
+  });
 }

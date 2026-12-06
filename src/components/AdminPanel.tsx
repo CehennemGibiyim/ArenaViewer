@@ -6,6 +6,7 @@ import type { UserInfo } from "@/lib/types";
 import { AUTH_LABELS, PACS_PRESETS, type PacsAuthType, type PacsConfig } from "@/lib/pacsPresets";
 import { logoutWithSso } from "@/lib/logoutClient";
 import RetrievalQueuePanel from "@/components/RetrievalQueuePanel";
+import OrgShortcutPolicyPanel from "@/components/OrgShortcutPolicyPanel";
 import {
   backupAge, backupState, formatBytes, formatMetricValue, maskShareToken, shareRemaining, shadowRows,
   summarizeChecks, type CheckLevel, type EnvCheck, type ParsedMetric,
@@ -13,7 +14,7 @@ import {
 import { drReadiness, type DrillReport } from "@/lib/backupDrill";
 import ErasurePanel from "@/components/ErasurePanel";
 
-type Tab = "profile" | "sessions" | "users" | "audit" | "ai" | "stats" | "security" | "integration" | "providers" | "compliance" | "health" | "backup" | "sharing";
+type Tab = "profile" | "sessions" | "users" | "audit" | "ai" | "stats" | "security" | "integration" | "providers" | "compliance" | "health" | "backup" | "sharing" | "policy";
 interface AuditRow { id: number; ts: string; username: string; action: string; entityType: string; entityId: string; details: string; hash: string }
 interface UserRow { id: number; username: string; fullName: string; title: string; regNo: string; role: string; active: boolean; twoFactorEnabled: boolean; lastLoginAt: string | null; ldap?: boolean; ldapDn?: string; emailMasked?: string }
 interface SessionRow { id: string; userId: number; username: string; fullName: string; role: string; createdAt: string; lastSeenAt: string; expiresAt: string; revokedAt: string | null; ip: string; client: string; state: "aktif" | "suresi-dolmus" | "iptal-edilmis"; current: boolean }
@@ -634,7 +635,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
     flash(`CSV indirildi (${audit.length} kayıt${aq ? ", filtreli" : ""}). Tüm geçmiş için arama kutusunu boş bırakıp yenileyin.`);
   };
 
-  const tabs: [Tab, string][] = [["profile", "Profil & MFA"], ["sessions", "Oturumlar"], ["users", "Kullanıcılar"], ["audit", "Denetim kaydı"], ["ai", "AI performans"], ["stats", "İş akışı"], ["security", "Güvenlik & saklama"], ["backup", "Yedekleme & DR"], ["sharing", "Paylaşım"], ["health", "Sistem sağlığı"], ["integration", "Entegrasyon"], ["providers", "Sağlayıcılar"], ["compliance", "Uyum"]];
+  const tabs: [Tab, string][] = [["profile", "Profil & MFA"], ["sessions", "Oturumlar"], ["users", "Kullanıcılar"], ["audit", "Denetim kaydı"], ["ai", "AI performans"], ["stats", "İş akışı"], ["security", "Güvenlik & saklama"], ["backup", "Yedekleme & DR"], ["sharing", "Paylaşım"], ["health", "Sistem sağlığı"], ["integration", "Entegrasyon"], ["providers", "Sağlayıcılar"], ["compliance", "Uyum"], ["policy", "Kurum politikası"]];
 
   const savePeerPct = async () => {
     const n = Number(peerPct);
@@ -2048,6 +2049,8 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
         )}
 
         {tab === "providers" && <IntegrationProviders />}
+
+        {tab === "policy" && <OrgShortcutPolicyPanel />}
 
         {tab === "integration" && settings && (
           <div className="mt-4 grid gap-4 md:grid-cols-2">

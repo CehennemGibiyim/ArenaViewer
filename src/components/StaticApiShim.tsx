@@ -306,6 +306,8 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
         prefs: stored ?? { ...DEFAULT_PREFS }, defaults: DEFAULT_PREFS, source: stored ? "cihaz" : "varsayılan",
         // Statik demoda «hesap» = bu tarayıcı; panel aynı sözleşmeyi görsün.
         shortcuts: loadShortcuts(), shortcutsDefault: DEFAULT_SHORTCUTS, shortcutsSource: "hesap",
+        // Statik demoda kurum yok; politika alanları sözleşmeyi korur (boş).
+        shortcutsPolicy: null, shortcutsPolicyAvailable: true,
         // Statik demoda «hesap» = bu tarayıcı; görünüm yine kalıcıdır.
         worklist: worklistPrefsFromStored(readPreference(`atik_${WORKLIST_KEY}`)),
         worklistDefault: DEFAULT_WORKLIST_PREFS,
