@@ -39,6 +39,7 @@ async function main() {
   const modeRoute = await import("../src/app/api/dose/drl/approval-mode/route");
   const queueRoute = await import("../src/app/api/dose/drl/queue/route");
   const notifyRoute = await import("../src/app/api/dose/drl/queue/notify/route");
+  const revokeRoute = await import("../src/app/api/dose/drl/history/[id]/revoke/route");
   const { getSetting, setSetting } = await import("../src/lib/server/settings");
   const { drlNotifyStateKey } = await import("../src/lib/doseDrlNotify");
   const { loadDrl, loadApprovalMode, saveApprovalMode } = await import("../src/lib/server/doseDrlRepo");
@@ -322,7 +323,93 @@ async function main() {
     const raw = JSON.stringify(aOnly);
     assert.ok(!/TEST\^HASTA|P-/.test(raw), "yanıtta hasta kimliği yok");
 
-    console.log("PASS DRL geçmişi: 401 → 403 → 400 → iki sürüm → ?at= eski sürüm → kendi onayı 409 → ikinci kişi onayı → gerekçeli ret (canlı değişmez) → onay zorunlu modu (kayıt canlıya yazılmaz, onayla yazılır) → eski sürüm onayı 409 → onay kuyruğu (yaş/kendi kaydı/rol) → dış bildirim (kanalsız dürüstlük, kanal + tekrar koruması) → zamanlanmış tarama → kalite izi → kurum ayrımı → gizlilik.");
+    // 6) Onay geri alma: canlı DRL önceki onaylı sürüme döner, kim/neden iz bırakır
+    keys.push(drlSettingKey(orgA), approvalModeSettingKey(orgA), drlNotifyStateKey(orgA));
+    const rvUrl = (id: unknown) => `http://localhost/api/dose/drl/history/${String(id)}/revoke`;
+    const rvPost = (id: unknown, body: unknown, h: Record<string, string> = cRad) =>
+      revokeRoute.POST(new NextRequest(rvUrl(id), {
+        method: "POST", headers: { ...h, "content-type": "application/json" }, body: JSON.stringify(body),
+      }), { params: Promise.resolve({ id: String(id) }) });
+    const histNow = (await (await get("?limit=50")).json()) as {
+      rows: { id: number; status: string; savedByName: string; savedById: number; canApprove: boolean; canRevoke: boolean; entries: { region: string; dlp?: number }[] }[];
+    };
+    const approvedRow = histNow.rows.find((r) => r.status === "onaylandi")!;
+    const pendingRow = histNow.rows.find((r) => r.status === "bekliyor")!;
+    assert.ok(approvedRow?.canRevoke === true, "onaylı satırda canRevoke true");
+    assert.equal(pendingRow.canRevoke, false, "bekleyen satırda canRevoke false");
+
+    assert.equal((await rvPost(approvedRow.id, { reason: "test" }, {})).status, 401, "oturumsuz geri alma 401");
+    assert.equal((await rvPost(approvedRow.id, { reason: "test" }, cTek)).status, 403, "teknisyen geri alamaz");
+    assert.equal((await rvPost(approvedRow.id, { reason: "" })).status, 400, "gerekçesiz geri alma 400");
+    assert.equal((await rvPost(approvedRow.id, { reason: "ab" })).status, 400, "kısa gerekçe 400");
+    assert.equal((await rvPost(pendingRow.id, { reason: "onaylanmamış" })).status, 409, "bekleyen sürümün onayı geri alınamaz");
+
+    const radB = await mkUser(`dh-radb-${tag}`, "radyolog");
+    const cRadB = { cookie: await cookieFor(radB, orgB, "radyolog") };
+    assert.equal((await rvPost(approvedRow.id, { reason: "başka kurum" }, cRadB)).status, 404, "kurum dışı sürüm 404");
+
+    // Onaylı sürümler **en yeniden eskiye** geri alınır: her adımda canlı DRL bir
+    // önceki onaylı sürüme döner, son (en eski) onayda geri yazılacak sürüm
+    // kalmadığı için kurum anahtarı silinir — eski değerde bırakmak yalan olurdu.
+    const approvedRows = histNow.rows.filter((r) => r.status === "onaylandi");
+    assert.ok(approvedRows.length >= 1, "geri alınacak onaylı sürüm var");
+    type RvBody = { liveCleared: boolean; restoredFromId: number | null; row: { status: string; revokeReason?: string; revokedByName?: string } };
+    let sonuc: RvBody | null = null;
+    for (let i = 0; i < approvedRows.length; i++) {
+      const cur = approvedRows[i];
+      const beklenenOnceki = approvedRows[i + 1] ?? null;
+      const res = await rvPost(cur.id, { reason: `Yanlış eşik onaylanmış (#${cur.id})` }, cRad2);
+      assert.equal(res.status, 200, `#${cur.id} onayı geri alındı`);
+      const b = (await res.json()) as RvBody;
+      assert.equal(b!.restoredFromId, beklenenOnceki?.id ?? null, "canlı DRL bir önceki onaylı sürüme döner");
+      assert.equal(b!.liveCleared, beklenenOnceki === null, "geri yazılacak sürüm yoksa canlı DRL silinir");
+      assert.equal(b!.row.status, "geri_alindi");
+      assert.ok(!!b!.row.revokeReason && b!.row.revokeReason.includes(`#${cur.id}`), "gerekçe saklanır");
+      assert.equal(b!.row.revokedByName, "dh-rad2-" + tag, "geri alan kim yazılır");
+      if (beklenenOnceki) {
+        const dlp = beklenenOnceki.entries.find((e) => e.region === "chest")?.dlp;
+        if (dlp !== undefined) {
+          assert.equal((await loadDrl(orgA)).entries.find((e) => e.region === "chest")?.dlp, dlp, "canlı DRL önceki onaylı değerde");
+        }
+      }
+      sonuc = b;
+    }
+    assert.equal(sonuc?.liveCleared, true, "son onaylı sürüm geri alınınca canlı DRL silinir");
+    assert.equal(await getSetting(drlSettingKey(orgA)), "", "canlı DRL anahtarı silindi");
+    assert.equal((await rvPost(approvedRow.id, { reason: "tekrar" })).status, 409, "geri alınmış sürüm tekrar geri alınamaz");
+
+    // Geri alınan (en yeni onaylı) sürüm yeniden onaylanabilir ve canlıya yazar.
+    const yenidenOnaylayan = approvedRow.savedById === rad ? cRad2 : cRad;
+    assert.equal((await approve(approvedRow.id, yenidenOnaylayan)).status, 200, "geri alınmış sürüm yeniden onaylandı");
+    assert.equal(
+      (await loadDrl(orgA)).entries.find((e) => e.region === "chest")?.dlp,
+      approvedRow.entries.find((e) => e.region === "chest")?.dlp,
+      "yeniden onay canlıya yazdı",
+    );
+
+    // İki onaylı sürüm: sonuncunun onayı geri alınınca canlı DRL **öncekine** döner.
+    const putDrl = async (dlp: number, h: Record<string, string>) => {
+      const r = await drlRoute.PUT(new NextRequest("http://localhost/api/dose/drl", {
+        method: "PUT", headers: { ...h, "content-type": "application/json" },
+        body: JSON.stringify({ entries: [{ region: "chest", dlp }] }),
+      }));
+      return ((await r.json()) as { pendingId?: number }).pendingId;
+    };
+    const p2 = await putDrl(555, cRad2);
+    assert.equal((await approve(p2!, cRad)).status, 200, "555 onaylandı");
+    const p3 = await putDrl(666, cRad);
+    assert.equal((await approve(p3!, cRad2)).status, 200, "666 onaylandı");
+    assert.equal((await loadDrl(orgA)).entries.find((e) => e.region === "chest")?.dlp, 666, "canlı 666");
+
+    const rv3 = (await (await rvPost(p3!, { reason: "666 yanlış girildi" }, cRad)).json()) as { liveCleared: boolean; restoredFromId: number | null };
+    assert.equal(rv3.restoredFromId, p2, "canlı önceki onaylı sürüme döndü");
+    assert.equal(rv3.liveCleared, false);
+    assert.equal((await loadDrl(orgA)).entries.find((e) => e.region === "chest")?.dlp, 555, "canlı 555'e döndü");
+    const rv2 = (await (await rvPost(p2!, { reason: "555 de yanlış" }, cRad2)).json()) as { restoredFromId: number | null };
+    assert.equal(rv2.restoredFromId, approvedRow.id, "bir önceki onaylı sürüm geri yazıldı");
+    assert.equal((await loadDrl(orgA)).entries.find((e) => e.region === "chest")?.dlp, 777, "canlı 777'ye döndü");
+
+    console.log("PASS DRL geçmişi: 401 → 403 → 400 → iki sürüm → ?at= eski sürüm → kendi onayı 409 → ikinci kişi onayı → gerekçeli ret (canlı değişmez) → onay zorunlu modu (kayıt canlıya yazılmaz, onayla yazılır) → eski sürüm onayı 409 → onay kuyruğu (yaş/kendi kaydı/rol) → dış bildirim (kanalsız dürüstlük, kanal + tekrar koruması) → zamanlanmış tarama → kalite izi → kurum ayrımı → gizlilik → onay geri alma (canlı önceki onaylı sürüme döner, tek onaysa silinir, yeniden onaylanabilir).");
   } finally {
     await db.delete(doseDrlHistory).where(inArray(doseDrlHistory.org, [orgA, orgB])).catch(() => {});
     await db.delete(userMemberships).where(inArray(userMemberships.org, [orgA, orgB])).catch(() => {});

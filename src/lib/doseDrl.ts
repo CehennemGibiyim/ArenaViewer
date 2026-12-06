@@ -238,12 +238,13 @@ export function drlChangeCounts(changes: DrlChange[]): { eklendi: number; degist
   return out;
 }
 
-export type DrlReviewStatus = "bekliyor" | "onaylandi" | "reddedildi";
-export const DRL_REVIEW_STATUSES: DrlReviewStatus[] = ["bekliyor", "onaylandi", "reddedildi"];
+export type DrlReviewStatus = "bekliyor" | "onaylandi" | "reddedildi" | "geri_alindi";
+export const DRL_REVIEW_STATUSES: DrlReviewStatus[] = ["bekliyor", "onaylandi", "reddedildi", "geri_alindi"];
 export const DRL_REVIEW_LABEL: Record<DrlReviewStatus, string> = {
   bekliyor: "Onay bekliyor",
   onaylandi: "Onaylandı",
   reddedildi: "Reddedildi",
+  geri_alindi: "Onay geri alındı",
 };
 
 export interface DrlHistoryRow {
@@ -257,6 +258,10 @@ export interface DrlHistoryRow {
   rejectReason?: string;
   rejectedByName?: string;
   rejectedAt?: string;
+  /** Onay geri alma izi: kim, ne zaman, hangi gerekçeyle. */
+  revokeReason?: string;
+  revokedByName?: string;
+  revokedAt?: string;
   entries: DrlEntry[];
   changes: DrlChange[];
   changeCount: number;
@@ -296,6 +301,7 @@ export function parseDrlHistoryRow(raw: {
   savedByName: unknown; savedAt: unknown;
   status?: unknown; savedById?: unknown; approvedByName?: unknown; approvedAt?: unknown;
   rejectReason?: unknown; rejectedByName?: unknown; rejectedAt?: unknown;
+  revokeReason?: unknown; revokedByName?: unknown; revokedAt?: unknown;
 }): DrlHistoryRow | null {
   const parsed = parseDrlPayload(Array.isArray(raw.entries) ? raw.entries : { entries: raw.entries });
   if (!parsed.ok) return null;
@@ -319,6 +325,9 @@ export function parseDrlHistoryRow(raw: {
     ...(typeof raw.rejectReason === "string" && raw.rejectReason ? { rejectReason: raw.rejectReason.slice(0, DRL_REJECT_REASON_MAX) } : {}),
     ...(typeof raw.rejectedByName === "string" && raw.rejectedByName ? { rejectedByName: raw.rejectedByName.slice(0, 80) } : {}),
     ...(Number.isFinite(Date.parse(typeof raw.rejectedAt === "string" ? raw.rejectedAt : "")) ? { rejectedAt: raw.rejectedAt as string } : {}),
+    ...(typeof raw.revokeReason === "string" && raw.revokeReason ? { revokeReason: raw.revokeReason.slice(0, DRL_REJECT_REASON_MAX) } : {}),
+    ...(typeof raw.revokedByName === "string" && raw.revokedByName ? { revokedByName: raw.revokedByName.slice(0, 80) } : {}),
+    ...(Number.isFinite(Date.parse(typeof raw.revokedAt === "string" ? raw.revokedAt : "")) ? { revokedAt: raw.revokedAt as string } : {}),
     entries: parsed.entries,
     changes,
     changeCount: Number.isFinite(Number(raw.changeCount)) && Number(raw.changeCount) >= 0 ? Number(raw.changeCount) : changes.length,
@@ -336,12 +345,35 @@ export function parseDrlHistoryRow(raw: {
  * onaylamaya düşülmez.
  */
 export function canRejectDrl(actorId: number, row: Pick<DrlHistoryRow, "status" | "savedById">): { ok: true } | { ok: false; error: string } {
+  // Ret yalnız **onay bekleyen** sürüm içindir; geri alınmış sürüm reddedilmez.
+  if (row.status !== "bekliyor") return { ok: false, error: "Yalnız onay bekleyen sürüm reddedilebilir" };
   const check = canApproveDrl(actorId, row);
   return check.ok ? check : { ok: false, error: check.error.replace("onaylayamazsınız", "reddedemezsiniz") };
 }
 
+/**
+ * Onay **geri alma** yetkisi.
+ *
+ * Neden ayrı kural: onayı geri almak, canlı DRL'i önceki onaylı sürüme (yoksa
+ * boşaltmaya) döndürür — yani kalite eşiğini değiştirir. Bu yüzden yalnız
+ * **onaylanmış** sürüm geri alınabilir; onayın kendisi gibi iki kişi kuralına
+ * tabi değildir (anlaşılan bir onay hatasını düzeltmek, yeni bir onay değildir)
+ * ama gerekçe zorunludur ve iz bırakır.
+ */
+export function canRevokeDrl(actorId: number, row: Pick<DrlHistoryRow, "status">): { ok: true } | { ok: false; error: string } {
+  if (row.status !== "onaylandi") return { ok: false, error: "Yalnız onaylanmış sürümün onayı geri alınabilir" };
+  if (!actorId) return { ok: false, error: "Kullanıcı kimliği okunamadı" };
+  return { ok: true };
+}
+
+/**
+ * Onay kontrolü: `bekliyor` ya da **onayı geri alınmış** sürüm onaylanabilir.
+ *
+ * Geri alınmış sürümün yeniden onaylanması bilinçli olarak serbest: geri alma
+ * «yanlış onay» düzeltmesidir; sürüm gözden geçirilip tekrar onaylanabilmeli.
+ */
 export function canApproveDrl(actorId: number, row: Pick<DrlHistoryRow, "status" | "savedById">): { ok: true } | { ok: false; error: string } {
-  if (row.status !== "bekliyor") return { ok: false, error: "Bu sürüm onay beklemiyor" };
+  if (row.status !== "bekliyor" && row.status !== "geri_alindi") return { ok: false, error: "Bu sürüm onay beklemiyor" };
   if (!actorId) return { ok: false, error: "Kullanıcı kimliği okunamadı" };
   if (row.savedById && row.savedById === actorId) {
     return { ok: false, error: "Kendi kaydettiğiniz DRL sürümünü onaylayamazsınız (ikinci kişi gerekir)" };
@@ -351,15 +383,16 @@ export function canApproveDrl(actorId: number, row: Pick<DrlHistoryRow, "status"
 
 /** Panoda gösterilen gözden geçirme özeti (son sürüm + bekleyen sayısı). */
 export function drlReviewSummary(rows: DrlHistoryRow[]): {
-  pending: number; approved: number; rejected: number;
+  pending: number; approved: number; rejected: number; revoked: number;
   latest?: { id: number; status: DrlReviewStatus; savedByName: string; savedAt: string };
   /** En son kaydedilen sürüm onay bekliyorsa true — pano amber uyarı gösterir. */
   latestPending: boolean;
 } {
-  const counts = { pending: 0, approved: 0, rejected: 0 };
+  const counts = { pending: 0, approved: 0, rejected: 0, revoked: 0 };
   for (const r of rows) {
     if (r.status === "onaylandi") counts.approved++;
     else if (r.status === "reddedildi") counts.rejected++;
+    else if (r.status === "geri_alindi") counts.revoked++;
     else counts.pending++;
   }
   const latestRow = [...rows].sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt) || b.id - a.id)[0];

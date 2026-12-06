@@ -8,7 +8,7 @@
  */
 import assert from "node:assert/strict";
 import {
-  canApproveDrl, canRejectDrl, drlChangeCounts, drlChangeKind, drlChanges, drlReviewSummary, drlVersionAt,
+  canApproveDrl, canRejectDrl, canRevokeDrl, drlChangeCounts, drlChangeKind, drlChanges, drlReviewSummary, drlVersionAt,
   parseApprovalMode, parseDrlHistoryRow, parseRejectReason, type DrlHistoryRow,
 } from "../src/lib/doseDrl";
 
@@ -133,3 +133,38 @@ const withReason = parseDrlHistoryRow({
 ok(withReason?.rejectReason === "Örnek değerlerden kopyalanmış" && withReason.rejectedByName === "dr.b", "red gerekçesi ve reddeden taşınır");
 
 console.log(`DRL geçmişi kuralları geçti (${n} madde).`);
+
+// ── Onay geri alma ──
+ok(canRevokeDrl(7, { status: "onaylandi" }).ok, "onaylanmış sürüm geri alınabilir");
+ok(!canRevokeDrl(7, { status: "bekliyor" }).ok, "bekleyen sürüm geri alınamaz");
+ok(!canRevokeDrl(7, { status: "reddedildi" }).ok, "reddedilmiş sürüm geri alınamaz");
+ok(!canRevokeDrl(7, { status: "geri_alindi" }).ok, "zaten geri alınmış sürüm tekrar geri alınamaz");
+ok(!canRevokeDrl(0, { status: "onaylandi" }).ok, "kimlik yoksa geri alma yok");
+// Geri alınmış sürüm yeniden onaylanabilir (düzeltme yolu), ama reddedilemez.
+ok(canApproveDrl(7, { status: "geri_alindi", savedById: 5 }).ok, "geri alınmış sürüm yeniden onaylanabilir");
+ok(!canApproveDrl(5, { status: "geri_alindi", savedById: 5 }).ok, "kaydeden yine kendi sürümünü onaylayamaz");
+ok(!canRejectDrl(7, { status: "geri_alindi", savedById: 5 }).ok, "geri alınmış sürüm reddedilemez");
+ok(canRejectDrl(7, { status: "bekliyor", savedById: 5 }).ok, "bekleyen sürüm reddedilebilir");
+// Geri alma izi satırda taşınır
+const revokedRow = parseDrlHistoryRow({
+  id: 900, scope: "kurum", entries: [{ region: "chest", dlp: 900 }], changes: [], changeCount: 0,
+  savedByName: "a", savedAt: "2026-05-01T10:00:00.000Z", status: "geri_alindi", savedById: 5,
+  revokeReason: "yanlış sürüm onaylandı", revokedByName: "b", revokedAt: "2026-05-02T10:00:00.000Z",
+});
+ok(!!revokedRow && revokedRow.status === "geri_alindi", "geri alınmış durum korunur");
+ok(revokedRow?.revokeReason === "yanlış sürüm onaylandı" && revokedRow?.revokedByName === "b", "geri alma gerekçesi/kim taşınır");
+ok(!!revokedRow?.revokedAt, "geri alma zamanı taşınır");
+ok(parseDrlHistoryRow({
+  id: 901, scope: "kurum", entries: [{ region: "chest", dlp: 900 }], changes: [], changeCount: 0,
+  savedByName: "a", savedAt: "2026-05-01T10:00:00.000Z", status: "bilinmeyen",
+})?.status === "bekliyor", "bilinmeyen durum «bekliyor»a düşer (sessiz onay yok)");
+// Özet: geri alınanlar bekleyen sayılmaz
+const ozetRows = (["onaylandi", "geri_alindi", "reddedildi", "bekliyor"] as const).map((status, i) => ({
+  ...row(910 + i, `2026-05-0${i + 1}T10:00:00.000Z`, 900),
+  status,
+}));
+const ozet = drlReviewSummary(ozetRows);
+ok(ozet.approved === 1 && ozet.revoked === 1 && ozet.rejected === 1 && ozet.pending === 1, "özet geri alınanları ayrı sayar");
+ok(ozet.latestPending === true, "son sürüm bekliyorsa uyarı sürer");
+
+console.log("PASS DRL geri alma: yetki, yeniden onay, iz alanları, özet sayımı.");

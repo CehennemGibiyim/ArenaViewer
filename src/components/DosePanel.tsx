@@ -59,7 +59,7 @@ interface QualityPayload {
   regionSource: { kurum: number; sozluk: number; yok: number };
   /** DRL onay izi (sürüm gözden geçirmesi). */
   drlReview?: {
-    pending: number; approved: number; rejected: number; latestPending: boolean;
+    pending: number; approved: number; rejected: number; revoked?: number; latestPending: boolean;
     mode?: "izin" | "zorunlu";
     latest?: { id: number; savedByName: string; savedAt: string; status: string };
   };
@@ -74,14 +74,16 @@ interface DrlHistoryPayload {
     entries: { region: EffectiveDoseRegion; ctdiVol?: number; dlp?: number }[];
     changes: { region: string; field: "ctdiVol" | "dlp"; from?: number; to?: number }[];
     changeCount: number; savedByName: string; savedAt: string;
-    status: "bekliyor" | "onaylandi" | "reddedildi";
+    status: "bekliyor" | "onaylandi" | "reddedildi" | "geri_alindi";
     savedById: number; approvedByName?: string; approvedAt?: string;
     rejectReason?: string; rejectedByName?: string; rejectedAt?: string;
+    revokeReason?: string; revokedByName?: string; revokedAt?: string;
     canApprove: boolean;
+    canRevoke: boolean;
   }[];
   skipped: number;
   counts: { eklendi: number; degisti: number; kaldirildi: number };
-  review?: { pending: number; approved: number; rejected: number; latestPending: boolean };
+  review?: { pending: number; approved: number; rejected: number; revoked?: number; latestPending: boolean };
   at?: string;
   effective?: { entries: { region: EffectiveDoseRegion; ctdiVol?: number; dlp?: number }[]; savedAt: string } | null;
   note?: string;
@@ -680,6 +682,36 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
     }
   }, []);
 
+  /** Onayı gerekçeyle geri alır (canlı DRL önceki onaylı sürüme döner). */
+  const revokeVersion = useCallback(async (id: number) => {
+    const reason = window.prompt(
+      "Onayı geri alma gerekçesi (en az 3 karakter).\nCanlı DRL önceki onaylı sürüme döner; önceki yoksa kurum DRL'si silinir.",
+      "",
+    );
+    if (reason === null) return;
+    if (reason.trim().length < 3) {
+      setHistMsg("Geri alma için en az 3 karakterlik gerekçe yazın.");
+      return;
+    }
+    setHistBusy(true); setHistMsg("");
+    try {
+      const res = await apiFetch(`/api/dose/drl/history/${id}/revoke`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason: reason.trim() }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: string; note?: string };
+      if (!res.ok) {
+        setHistMsg(res.status === 409 ? (body.error ?? "Bu sürümün onayı geri alınamaz.") : `Geri alınamadı: ${body.error ?? `HTTP ${res.status}`}`);
+        return;
+      }
+      setHistMsg(body.note ?? "Onay geri alındı.");
+      setQualityTick((n) => n + 1);
+    } catch (e) {
+      setHistMsg(`Geri alınamadı: ${e instanceof Error ? e.message : "bilinmeyen hata"}`);
+    } finally {
+      setHistBusy(false);
+    }
+  }, []);
+
   /** Sürümü gerekçeyle reddeder (canlı DRL değişmez). */
   const rejectVersion = useCallback(async (id: number) => {
     const reason = (rejectDraft[id] ?? "").trim();
@@ -1113,13 +1145,19 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                                 ? "border-emerald-400/40 bg-emerald-500/10 text-emerald-200"
                                 : row.status === "reddedildi"
                                   ? "border-rose-400/40 bg-rose-500/10 text-rose-200"
-                                  : "border-amber-400/40 bg-amber-400/10 text-amber-200"
+                                  : row.status === "geri_alindi"
+                                    ? "border-orange-400/40 bg-orange-500/10 text-orange-200"
+                                    : "border-amber-400/40 bg-amber-400/10 text-amber-200"
                             }`}>
-                              {row.status === "onaylandi" ? "Onaylandı" : row.status === "reddedildi" ? "Reddedildi" : "Onay bekliyor"}
+                              {row.status === "onaylandi"
+                                ? "Onaylandı"
+                                : row.status === "reddedildi"
+                                  ? "Reddedildi"
+                                  : row.status === "geri_alindi" ? "Onay geri alındı" : "Onay bekliyor"}
                             </span>
                             {row.savedByName || "—"} · {row.scope === "genel" ? "genel" : "kurum"} · {row.changeCount} değişiklik
                           </span>
-                          {row.status === "bekliyor" && row.canApprove && (
+                          {(row.status === "bekliyor" || row.status === "geri_alindi") && row.canApprove && (
                             <button
                               type="button"
                               disabled={histBusy}
@@ -1130,6 +1168,15 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                           )}
                           {row.status === "bekliyor" && !row.canApprove && row.savedById > 0 && (
                             <span className="text-[9.5px] text-slate-500">onayı/reddi başka radyolog verir</span>
+                          )}
+                          {row.canRevoke && (
+                            <button
+                              type="button"
+                              disabled={histBusy}
+                              onClick={() => void revokeVersion(row.id)}
+                              title="Onayı geri al: canlı DRL önceki onaylı sürüme döner (önceki yoksa kurum DRL'si silinir). Gerekçe zorunludur."
+                              className="cursor-pointer rounded border border-orange-400/50 bg-orange-500/10 px-1.5 py-0.5 text-[10px] font-bold text-orange-200 hover:bg-orange-500/20 disabled:opacity-40"
+                            >Onayı geri al</button>
                           )}
                           {row.status === "bekliyor" && row.canApprove && (
                             <span className="flex items-center gap-1">
@@ -1163,6 +1210,11 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                             Ret gerekçesi{row.rejectedByName ? ` (${row.rejectedByName})` : ""}: {row.rejectReason}
                           </p>
                         )}
+                        {row.status === "geri_alindi" && row.revokeReason && (
+                          <p className="mt-1 rounded border border-orange-400/30 bg-orange-500/5 p-1 text-[10px] text-orange-200">
+                            Onay geri alındı{row.revokedByName ? ` (${row.revokedByName})` : ""}: {row.revokeReason}
+                          </p>
+                        )}
                         {row.changes.length > 0 && (
                           <div className="mt-1 flex flex-wrap gap-1">
                             {row.changes.slice(0, 8).map((c, i) => (
@@ -1180,7 +1232,8 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                 <p className="mt-1 text-[10px] leading-snug text-slate-500">
                   Geçmiş, kayıt anındaki değerleri saklar; kalite oranı o gün bu eşiklerle hesaplandı.
                   Sürüm yükleme yalnız <b className="text-slate-400">taslak</b> üretir; «onay zorunlu» modda kaydetmek canlı değeri
-                  <b className="text-slate-400"> değiştirmez</b> — ikinci radyolog onaylayınca yazılır. Red canlı DRL&apos;i geri almaz.
+                  <b className="text-slate-400"> değiştirmez</b> — ikinci radyolog onaylayınca yazılır. Red canlı DRL&apos;i geri almaz;
+                  «Onayı geri al» ise canlı DRL&apos;i <b className="text-slate-400">önceki onaylı sürüme</b> döndürür (önceki yoksa kurum DRL&apos;si silinir).
                 </p>
               </details>
             )}
