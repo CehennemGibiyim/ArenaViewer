@@ -21,6 +21,8 @@ export const QUALITY_MIN_DAYS = 7;
 export const QUALITY_MAX_DAYS = 730;
 /** Tek istekte incelenecek en fazla kayıt (bellek sınırı). */
 export const QUALITY_MAX_RECORDS = 20000;
+/** Panoda gösterilen en fazla cihaz/protokol satırı (tam liste `byStationTotal` ile). */
+export const QUALITY_STATION_LIMIT = 10;
 
 /** `?days=` parametresi: boş → varsayılan, geçersiz → `null` (uç 400 verir). */
 export function parseQualityDays(raw: string | null | undefined): number | null {
@@ -82,8 +84,26 @@ export interface QualityStudyInput {
   maxCtdiVol?: number;
   modality?: string;
   bodyPart?: string;
+  /** DICOM StationName — cihaz kırılımı (kimlik değil). */
+  stationName?: string;
+  /** DICOM ProtocolName — protokol kırılımı. */
+  protocolName?: string;
   /** ISO 8601; okunamazsa kayıt `invalid` sayılır. */
   capturedAt: string;
+}
+
+export interface StationQuality {
+  /** Cihaz adı; bilinmiyorsa `"—"` (uydurma ad yazılmaz). */
+  station: string;
+  /** Protokol adı; bilinmiyorsa `"—"`. */
+  protocol: string;
+  /** Oranın paydası: bölgesi eşlenen **ve** DRL'si tanımlı kayıtlar. */
+  studies: number;
+  exceeded: number;
+  ratePct: number;
+  medianDlp: number;
+  /** Kayıtların kaçında cihaz adı var (kırılımın güvenilirliği için). */
+  named: number;
 }
 
 export interface RegionQuality {
@@ -118,6 +138,16 @@ export interface DoseQuality {
   byRegion: RegionQuality[];
   /** En çok aşan ilk üç bölge (pano üstü). */
   top: RegionQuality[];
+  /**
+   * Cihaz + protokol kırılımı, aşım oranına göre azalan (ilk
+   * `QUALITY_STATION_LIMIT`). Yalnız DRL'li bölgedeki kayıtlar sayılır —
+   * bölge eşlenemeyen çalışma cihaz kırılımına da girmez.
+   */
+  byStation: StationQuality[];
+  /** Kırılımdaki toplam farklı cihaz/protokol kombinasyonu (liste kırpılmış olabilir). */
+  byStationTotal: number;
+  /** Cihaz adı olmayan (eski/aleyhte kayıt) çalışma sayısı — kırılımın kapsamı. */
+  stationUnknown: number;
   note: string;
 }
 
@@ -170,7 +200,9 @@ export function doseQuality(p: {
 
   let noRegion = 0;
   let noDrl = 0;
+  let stationUnknown = 0;
   const buckets = new Map<EffectiveDoseRegion, { dlps: number[]; drl: number }>();
+  const stations = new Map<string, { station: string; protocol: string; dlps: number[]; named: number; drl: number }>();
   for (const rec of latest.values()) {
     const region = regionForStudy(rec.modality, rec.bodyPart);
     if (!region) { noRegion++; continue; }
@@ -179,6 +211,15 @@ export function doseQuality(p: {
     const b = buckets.get(region) ?? { dlps: [], drl };
     b.dlps.push(rec.totalDlp);
     buckets.set(region, b);
+
+    const station = (rec.stationName ?? "").trim().slice(0, 64);
+    const protocol = (rec.protocolName ?? "").trim().slice(0, 64);
+    if (!station) stationUnknown++;
+    const key = `${station.toLowerCase()}||${protocol.toLowerCase()}`;
+    const s = stations.get(key) ?? { station: station || "—", protocol: protocol || "—", dlps: [], named: 0, drl };
+    s.dlps.push(rec.totalDlp);
+    if (station) s.named++;
+    stations.set(key, s);
   }
 
   const byRegion: RegionQuality[] = [...buckets.entries()]
@@ -197,6 +238,21 @@ export function doseQuality(p: {
     })
     .sort((a, b) => b.ratePct - a.ratePct || b.exceeded - a.exceeded || b.studies - a.studies);
 
+  const allStations: StationQuality[] = [...stations.values()]
+    .map((s) => {
+      const exceeded = s.dlps.filter((d) => d > s.drl).length;
+      return {
+        station: s.station,
+        protocol: s.protocol,
+        studies: s.dlps.length,
+        exceeded,
+        ratePct: r1((exceeded / s.dlps.length) * 100),
+        medianDlp: median(s.dlps),
+        named: s.named,
+      };
+    })
+    .sort((a, b) => b.ratePct - a.ratePct || b.exceeded - a.exceeded || b.studies - a.studies || a.station.localeCompare(b.station, "tr"));
+
   const withDrl = byRegion.reduce((s, r) => s + r.studies, 0);
   const exceeded = byRegion.reduce((s, r) => s + r.exceeded, 0);
   const studies = latest.size + invalid;
@@ -206,6 +262,7 @@ export function doseQuality(p: {
     noDrl ? `${noDrl} çalışmanın bölgesi için kurum DRL'si yok` : "",
     noRegion ? `${noRegion} çalışma bölgeye eşlenemedi (yalnız CT)` : "",
     invalid ? `${invalid} kayıt geçersiz (DLP/tarih)` : "",
+    stationUnknown ? `${stationUnknown} çalışmada cihaz adı yok (DICOM StationName)` : "",
   ].filter(Boolean);
 
   return {
@@ -220,6 +277,9 @@ export function doseQuality(p: {
     invalid,
     byRegion,
     top: byRegion.slice(0, 3),
+    byStation: allStations.slice(0, QUALITY_STATION_LIMIT),
+    byStationTotal: allStations.length,
+    stationUnknown,
     note: `${parts.join("; ")}. Aşım = DLP kurum DRL'sinin üstünde. DRL değerleri doğrulanmış kalite kanıtı değil, kurum politikasıdır.`,
   };
 }

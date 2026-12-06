@@ -90,6 +90,8 @@ export async function POST(req: NextRequest) {
           modality: v.info.modality,
           bodyPart: v.info.bodyPart,
           seriesDescription: v.info.seriesDescription || "DICOMweb alımı",
+          stationName: v.info.stationName,
+          protocolName: v.info.protocolName,
           accession: v.info.accession,
         },
         "dicomweb",

@@ -33,6 +33,10 @@ export async function loadDoseQuality(p: { org?: string | null; days: number }):
         totalDlp: doseRecords.totalDlp,
         maxCtdiVol: doseRecords.maxCtdiVol,
         capturedAt: doseRecords.capturedAt,
+        stationName: doseRecords.stationName,
+        protocolName: doseRecords.protocolName,
+        studyStation: studies.stationName,
+        studyProtocol: studies.protocolName,
         modality: studies.modality,
         bodyPart: studies.bodyPart,
       })
@@ -47,6 +51,10 @@ export async function loadDoseQuality(p: { org?: string | null; days: number }):
       maxCtdiVol: Number(r.maxCtdiVol ?? 0),
       modality: r.modality ?? undefined,
       bodyPart: r.bodyPart ?? undefined,
+      // Kayıttaki kopya esastır (çalışma sonradan değişse de tutarlı); boşsa
+      // çalışma satırından okunur — eski kayıtlar cihaz kırılımına girsin.
+      stationName: (r.stationName || r.studyStation || "").trim() || undefined,
+      protocolName: (r.protocolName || r.studyProtocol || "").trim() || undefined,
       capturedAt: r.capturedAt ? new Date(r.capturedAt).toISOString() : "",
     }));
 

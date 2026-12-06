@@ -34,6 +34,7 @@ async function main() {
   const { createSession } = await import("../src/lib/server/sessionStore");
   const { issueSessionCookie, SESSION_COOKIE } = await import("../src/lib/server/session");
   const { ensureDoseRecordSchema } = await import("../src/lib/server/doseRecordRepo");
+  const { ensureStudyMetaColumns } = await import("../src/lib/server/studyRepo");
   const { setActiveOrg } = await import("../src/lib/server/membershipRepo");
   const { drlSettingKey } = await import("../src/lib/doseDrl");
   const route = await import("../src/app/api/dose/quality/route");
@@ -62,10 +63,10 @@ async function main() {
     assert.ok(cookie, "oturum çerezi imzalandı");
     return `${SESSION_COOKIE}=${cookie}`;
   };
-  const mkStudy = async (studyUid: string, org: string, modality: string, bodyPart: string) => {
+  const mkStudy = async (studyUid: string, org: string, modality: string, bodyPart: string, station = "", protocol = "") => {
     const ins = await db.insert(studies).values({
       studyUid, patientName: "TEST^HASTA", patientId: `P-${tag}`, modality, bodyPart,
-      seriesDescription: "BT", org,
+      seriesDescription: "BT", org, stationName: station, protocolName: protocol,
     }).returning({ id: studies.id });
     createdStudies.push(ins[0].id);
   };
@@ -78,6 +79,7 @@ async function main() {
 
   try {
     assert.ok(await ensureDoseRecordSchema(), "dose_records şeması hazır");
+    assert.ok(await ensureStudyMetaColumns(), "studies cihaz/protokol kolonları hazır");
     const rad = await mkUser(`dq-rad-${tag}`, "radyolog");
     const tek = await mkUser(`dq-tek-${tag}`, "teknisyen");
     const cRad = { cookie: await cookieFor(rad, orgA, "radyolog") };
@@ -95,13 +97,13 @@ async function main() {
     }
 
     // Kurum A: 3 toraks (1100, 900, 1300) + 1 kafa (500) + 1 MR + 1 eski (200 gün)
-    await mkStudy(uid("1"), orgA, "CT", "CHEST");
-    await mkStudy(uid("2"), orgA, "CT", "CHEST");
-    await mkStudy(uid("3"), orgA, "CT", "TORAKS");
-    await mkStudy(uid("4"), orgA, "CT", "BEYİN");
-    await mkStudy(uid("5"), orgA, "CT", "TORAKS");
-    await mkStudy(uid("6"), orgA, "MR", "CHEST");
-    await mkStudy(uid("7"), orgA, "CT", "CHEST");
+    await mkStudy(uid("1"), orgA, "CT", "CHEST", "BT-A", "TORAKS RUTIN");
+    await mkStudy(uid("2"), orgA, "CT", "CHEST", "BT-A", "TORAKS RUTIN");
+    await mkStudy(uid("3"), orgA, "CT", "TORAKS", "BT-B", "TORAKS DUSUK DOZ");
+    await mkStudy(uid("4"), orgA, "CT", "BEYİN", "BT-A", "BEYIN RUTIN");
+    await mkStudy(uid("5"), orgA, "CT", "TORAKS", "BT-B", "TORAKS DUSUK DOZ");
+    await mkStudy(uid("6"), orgA, "MR", "CHEST", "MR-1", "TORAKS MR");
+    await mkStudy(uid("7"), orgA, "CT", "CHEST", "BT-A", "TORAKS RUTIN");
     await mkDose(uid("1"), orgA, 1100);
     await mkDose(uid("2"), orgA, 900);
     await mkDose(uid("3"), orgA, 1300);
@@ -130,6 +132,9 @@ async function main() {
       windowDays: number; studies: number; withDrl: number; exceeded: number; ratePct: number;
       noRegion: number; noDrl: number; invalid: number; days: number;
       byRegion: { region: string; studies: number; exceeded: number; ratePct: number; medianDlp: number; drlDlp: number }[];
+      byStation: { station: string; protocol: string; studies: number; exceeded: number; ratePct: number; named: number }[];
+      byStationTotal: number;
+      stationUnknown: number;
       note: string;
     };
     assert.equal(body.windowDays, 90, "pencere 90 gün");
@@ -147,13 +152,46 @@ async function main() {
     assert.equal(body.noRegion, 1, "MR orana girmez ama sayılır");
     assert.equal(body.note.includes("kurum politikasıdır"), true, "dürüstlük notu var");
 
+    // 2b) Cihaz / protokol kırılımı: kayıt anında çalışma satırından kopyalanır
+    const btA = body.byStation.find((x) => x.station === "BT-A" && x.protocol === "TORAKS RUTIN");
+    const btB = body.byStation.find((x) => x.station === "BT-B" && x.protocol === "TORAKS DUSUK DOZ");
+    assert.ok(btA, "BT-A / TORAKS RUTIN kırılımı var");
+    assert.equal(btA.studies, 2, "BT-A iki toraks (900 ve 1100)");
+    assert.equal(btA.exceeded, 1, "BT-A'da yalnız 1100 aşım");
+    assert.equal(btA.ratePct, 50, "BT-A oranı %50");
+    assert.ok(btB, "BT-B / TORAKS DUSUK DOZ kırılımı var");
+    assert.equal(btB.studies, 2, "BT-B iki toraks (1300 ve 1000)");
+    assert.equal(btB.exceeded, 1, "BT-B'de yalnız 1300 aşım (1000 = DRL, aşım değil)");
+    assert.equal(body.byStationTotal, 3, "üç cihaz/protokol kombinasyonu (MR kırılıma girmez)");
+    assert.equal(body.stationUnknown, 0, "tüm kayıtlarda cihaz adı var");
+    assert.ok(!body.byStation.some((x) => x.station === "MR-1"), "MR çalışması cihaz kırılımına girmez");
+
+    // Kayıt deposundaki kopya: rota ile yazılan kayıt cihaz/protokolü çalışmadan alır
+    const recordsRoute = await import("../src/app/api/dose/records/route");
+    await mkStudy(uid("8"), orgA, "CT", "CHEST", "BT-C", "TORAKS RUTIN");
+    const posted = await recordsRoute.POST(new NextRequest("http://localhost/api/dose/records", {
+      method: "POST",
+      headers: { ...cRad, "content-type": "application/json" },
+      body: JSON.stringify({ studyUid: uid("8"), totalDlp: 950, eventCount: 1 }),
+    }));
+    assert.equal(posted.status, 200, "rota ile doz kaydı yazıldı");
+    const stored = await db.select({ s: doseRecords.stationName, p: doseRecords.protocolName })
+      .from(doseRecords).where(and(eq(doseRecords.org, orgA), eq(doseRecords.studyUid, uid("8"))));
+    assert.equal(stored[0]?.s, "BT-C", "doz kaydı cihaz adını çalışmadan kopyalar");
+    assert.equal(stored[0]?.p, "TORAKS RUTIN", "doz kaydı protokolü çalışmadan kopyalar");
+    const afterPost = (await (await get("?days=90")).json()) as { byStation: { station: string; studies: number }[] };
+    const btC = afterPost.byStation.find((x) => x.station === "BT-C");
+    assert.ok(btC && btC.studies === 1, "yeni kayıt cihaz kırılımında görünür");
+
     // 3) Kurum ayrımı: B'nin 99999 kaydı A'ya sızmaz
     assert.ok(!JSON.stringify(body).includes("99999"), "başka kurumun dozu yanıtta yok");
     assert.ok(chest.medianDlp < 2000, "başka kurum medyanı bozmadı");
 
     // 4) Pencere daralır
     const narrow = (await (await get("?days=7")).json()) as { studies: number };
-    assert.equal(narrow.studies, body.studies, "tüm kayıtlar son 7 gün içinde (200 günlük hariç)");
+    // 90 gün 6 kayıt, 7 gün 7 kayıt olamaz; POST edilen yeni kayıt sonrası
+    // beklenti: 90 gün = 7, 7 gün = 7 (200 günlük hariç, diğerleri son 7 gün içinde).
+    assert.equal(narrow.studies, 7, "7 günlük pencerede 200 günlük kayıt dışı, 7 kayıt içeride");
 
     // 5) Teknisyen de okuyabilir; gizlilik
     const tekRes = await get("?days=90", cTek);
@@ -162,7 +200,7 @@ async function main() {
     assert.ok(!/TEST\^HASTA|P-/.test(raw), "yanıtta hasta kimliği yok");
     assert.ok(!raw.includes(root), "yanıtta çalışma UID'si yok");
 
-    console.log("PASS doz kalitesi: 401 → 400 → bölge eşleme → kesin aşım → oran/medyan → kurum ayrımı → pencere → gizlilik.");
+    console.log("PASS doz kalitesi: 401 → 400 → bölge eşleme → kesin aşım → oran/medyan → cihaz/protokol kırılımı → kurum ayrımı → pencere → gizlilik.");
   } finally {
     await db.delete(doseRecords).where(inArray(doseRecords.org, [orgA, orgB])).catch(() => {});
     await db.delete(userMemberships).where(inArray(userMemberships.org, [orgA, orgB])).catch(() => {});

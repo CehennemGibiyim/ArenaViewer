@@ -27,6 +27,18 @@ export async function ensureDoseRecordSchema(): Promise<boolean> {
       select to_regclass('public.dose_records') is not null as ok`);
     const row = ((probe as unknown as { rows?: { ok?: boolean }[] }).rows ?? [])[0] ?? {};
     if (row.ok === true) {
+      // Eski kurulum: tablo var ama cihaz/protokol kolonları olmayabilir.
+      const cols = await db.execute(sql`
+        select count(*)::int as n from information_schema.columns
+        where table_name = 'dose_records' and column_name in ('station_name','protocol_name')`);
+      const c = ((cols as unknown as { rows?: { n?: number }[] }).rows ?? [])[0] ?? {};
+      if (Number(c.n ?? 0) >= 2) {
+        schemaState = true;
+        return true;
+      }
+      if (!(await canRunDdl())) return false;
+      await db.execute(sql.raw(`ALTER TABLE dose_records ADD COLUMN IF NOT EXISTS station_name text NOT NULL DEFAULT ''`));
+      await db.execute(sql.raw(`ALTER TABLE dose_records ADD COLUMN IF NOT EXISTS protocol_name text NOT NULL DEFAULT ''`));
       schemaState = true;
       return true;
     }
@@ -46,6 +58,8 @@ export async function ensureDoseRecordSchema(): Promise<boolean> {
         max_ctdi_vol real NOT NULL DEFAULT 0,
         event_count integer NOT NULL DEFAULT 0,
         source text NOT NULL DEFAULT 'dosya',
+        station_name text NOT NULL DEFAULT '',
+        protocol_name text NOT NULL DEFAULT '',
         captured_at timestamptz NOT NULL DEFAULT now(),
         captured_by integer,
         captured_by_name text NOT NULL DEFAULT ''
@@ -70,7 +84,7 @@ export interface StoredDose extends CumStudy {
 /** Çalışmayı kurum kapsamında bulur (yoksa hasta bağı kurulamaz). */
 async function studyRow(studyUid: string, org: string) {
   const rows = await db
-    .select({ patientId: studies.patientId, org: studies.org })
+    .select({ patientId: studies.patientId, org: studies.org, stationName: studies.stationName, protocolName: studies.protocolName })
     .from(studies)
     .where(org ? and(eq(studies.studyUid, studyUid), eq(studies.org, org)) : eq(studies.studyUid, studyUid))
     .limit(1);
@@ -92,6 +106,9 @@ export async function saveDoseRecord(p: {
   const org = (p.org ?? p.actor.org ?? "").trim();
   const study = await studyRow(p.record.studyUid, org);
   const patientId = study?.patientId ?? "";
+  // Cihaz/protokol çalışma satırından kopyalanır; çalışma yoksa boş (uydurma yok).
+  const stationName = study?.stationName ?? "";
+  const protocolName = study?.protocolName ?? "";
   const now = new Date();
 
   await db
@@ -105,6 +122,8 @@ export async function saveDoseRecord(p: {
       maxCtdiVol: p.record.maxCtdiVol ?? 0,
       eventCount: p.record.eventCount,
       source: p.record.source,
+      stationName,
+      protocolName,
       capturedAt: now,
       capturedBy: p.actor.id,
       capturedByName: p.actor.username,
@@ -118,6 +137,8 @@ export async function saveDoseRecord(p: {
         maxCtdiVol: p.record.maxCtdiVol ?? 0,
         eventCount: p.record.eventCount,
         source: p.record.source,
+        stationName,
+        protocolName,
         capturedAt: now,
         capturedBy: p.actor.id,
         capturedByName: p.actor.username,

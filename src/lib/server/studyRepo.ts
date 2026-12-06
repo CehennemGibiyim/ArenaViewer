@@ -1,7 +1,8 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { studies, type Report, type Study } from "@/db/schema";
 import { decryptText, encryptText } from "./crypto";
+import { canRunDdl } from "./schemaDdl";
 import type { Finding, FindingApprovalStatus, SavedReport, StudyRow } from "@/lib/types";
 
 export interface StudyMeta {
@@ -15,8 +16,42 @@ export interface StudyMeta {
   modality: string;
   bodyPart: string;
   seriesDescription: string;
+  /** DICOM StationName (0008,1010) — cihaz kırılımı; kimlik değildir. */
+  stationName?: string;
+  /** DICOM ProtocolName (0018,1030) — protokol kırılımı. */
+  protocolName?: string;
   sliceCount?: number;
   accession?: string;
+}
+
+let metaColumnsReady: boolean | null = null;
+
+/**
+ * `studies.station_name` / `protocol_name` kolonlarını **gerekiyorsa** ekler.
+ *
+ * Üretimde tablo sahibi olmayan rol DDL çalıştıramaz; o zaman sessizce
+ * devam edilir — cihaz kırılımı boş kalır ama çalışma kaydı bozulmaz.
+ */
+export async function ensureStudyMetaColumns(): Promise<boolean> {
+  if (metaColumnsReady === true) return true;
+  try {
+    const probe = await db.execute(sql`
+      select count(*)::int as n from information_schema.columns
+      where table_name = 'studies' and column_name in ('station_name','protocol_name')`);
+    const row = ((probe as unknown as { rows?: { n?: number }[] }).rows ?? [])[0] ?? {};
+    if (Number(row.n ?? 0) >= 2) { metaColumnsReady = true; return true; }
+  } catch {
+    return false;
+  }
+  if (!(await canRunDdl())) return false;
+  try {
+    await db.execute(sql.raw(`ALTER TABLE studies ADD COLUMN IF NOT EXISTS station_name text NOT NULL DEFAULT ''`));
+    await db.execute(sql.raw(`ALTER TABLE studies ADD COLUMN IF NOT EXISTS protocol_name text NOT NULL DEFAULT ''`));
+    metaColumnsReady = true;
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -34,6 +69,14 @@ export interface StudyMeta {
  * yalnız eski/atanmamış (`org=''`) satır sahiplenilir.
  */
 export async function upsertStudy(m: StudyMeta, source: string, org = ""): Promise<{ id: number; created: boolean }> {
+  // Cihaz/protokol kolonları yoksa ekle (üretimde DDL yetkisi yoksa sessiz geç).
+  const metaOk = await ensureStudyMetaColumns();
+  const meta = metaOk
+    ? {
+        ...((m.stationName ?? "").trim() ? { stationName: (m.stationName ?? "").trim().slice(0, 64) } : {}),
+        ...((m.protocolName ?? "").trim() ? { protocolName: (m.protocolName ?? "").trim().slice(0, 64) } : {}),
+      }
+    : {};
   // 1) Kurum içinde var mı?
   const scope = org ? and(eq(studies.studyUid, m.studyUid), eq(studies.org, org)) : eq(studies.studyUid, m.studyUid);
   const ex = await db.select({ id: studies.id, org: studies.org }).from(studies).where(scope).limit(1);
@@ -46,6 +89,9 @@ export async function upsertStudy(m: StudyMeta, source: string, org = ""): Promi
         seriesDescription: m.seriesDescription,
         ...(m.sliceCount ? { sliceCount: m.sliceCount } : {}),
         ...(m.institution ? { institution: m.institution } : {}),
+        // Yalnız değer geldiğinde yazılır: eski kayıt boşken bilinen değer ezilmez,
+        // bilinen değer de boş gönderimle silinmez.
+        ...meta,
         updatedAt: new Date(),
       })
       .where(eq(studies.id, ex[0].id));
@@ -85,6 +131,7 @@ export async function upsertStudy(m: StudyMeta, source: string, org = ""): Promi
         modality: m.modality,
         bodyPart: m.bodyPart,
         seriesDescription: m.seriesDescription,
+        ...meta,
         sliceCount: m.sliceCount ?? 1,
         accession: m.accession ?? "",
         source,
