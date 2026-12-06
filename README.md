@@ -478,7 +478,9 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   düzenlenen her bulgu için hekim gerekçesi zorunlu** — `src/lib/findingReview.ts`;
   gerekçe eksikse onay arayüzde ve `/api/reports` tarafında reddedilir, gerekçeler
   raporda «Hekim gözden geçirme gerekçeleri» olarak basılır ve `findings_reason`
-  sütununda saklanır), sürümleme,
+  sütununda saklanır; serbest metindeki cümle → bulgu bağları da kaydet/onayla ile
+  `finding_links` sütununa ve sürüm anlık görüntüsüne yazılır, hekimin **elle**
+  düzeltmesi metin değişmediği sürece yeniden uygulanır — `src/lib/reportLinks.ts`), sürümleme,
   addendum (ek, imza kaydıyla ilişkilendirilebilir), A4 yazdırma, FHIR R4 DiagnosticReport dışa aktarma, ikinci okuma (peer review) kaydı
 - **CSP ihlal raporları → denetim/SIEM:** CSP'ye `report-uri` eklendi; tarayıcı
   raporları `/api/csp-report` ucuna düşer, `csp.report` denetim satırı olarak

@@ -8,6 +8,7 @@ import { mapReport } from "@/lib/server/studyRepo";
 import { reportAccessFor } from "@/lib/server/privacyRepo";
 import { scopeForUser } from "@/lib/server/tenantRepo";
 import { enterTenantScope } from "@/lib/server/tenantContext";
+import { ensureReportLinksColumn } from "@/lib/server/reportLinksRepo";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const id = Number((await params).id);
   // Satır düzeyi erişim matrisi (t-privacy): erişim olmayan kullanıcı 404 alır
   // (varlığın sızıntısı önlenir — "bulunamadı" ile aynı yanıt).
+  await ensureReportLinksColumn();
   enterTenantScope(scopeForUser(a.user)); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
   const acc = await reportAccessFor(a.user, id);
   if (!acc.ok) {

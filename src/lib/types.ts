@@ -513,6 +513,8 @@ export interface SavedReport {
   findingsApproval: Record<string, FindingApprovalStatus>;
   /** Reddedilen/düzenlenen bulgu için hekimin yazdığı gerekçe (bulgu id → metin). Eski kayıtlarda yoktur. */
   findingsReason?: Record<string, string>;
+  /** Cümle → bulgu bağları anlık görüntüsü (r-link). Eski kayıtlarda yoktur. */
+  findingLinks?: import("./reportLinks").StoredReportLink[];
   triageLevel: string;
   triageScore: number;
   aiModel: string;

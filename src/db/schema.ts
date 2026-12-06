@@ -285,6 +285,12 @@ export const reports = pgTable("reports", {
   findingsApproval: jsonb("findings_approval").notNull().default({}),
   /** Reddedilen/düzenlenen bulgu gerekçeleri (bulgu id → metin). */
   findingsReason: jsonb("findings_reason").notNull().default({}),
+  /**
+   * Cümle → bulgu bağları (r-link): kaydedilen anlık görüntü + hekimin elle
+   * düzeltmeleri. Otomatik bağlar açılışta yeniden hesaplanır; elle olanlar
+   * cümle metni aynıysa yeniden uygulanır. `src/lib/reportLinks.ts`.
+   */
+  findingLinks: jsonb("finding_links").notNull().default([]),
   triageLevel: text("triage_level").notNull().default("rutin"),
   triageScore: real("triage_score").notNull().default(0),
   aiModel: text("ai_model").notNull().default(""),

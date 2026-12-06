@@ -31,7 +31,9 @@ export interface LinkedSentence {
   findingId: string | null;
   /** 1 tabanlı kesit numarası (gidilecek kesit). */
   sliceNumber: number | null;
-  matchedBy: "kesit" | "etiket" | null;
+  matchedBy: "kesit" | "etiket" | "elle" | null;
+  /** Hekimin elle düzelttiği bağ (otomatik eşleşmenin üzerine yazılır). */
+  manual?: boolean;
 }
 
 /** Sık geçen, ayırt edici olmayan sözcükler (eşleşmede kullanılmaz). */
@@ -59,7 +61,8 @@ export function sliceFromSentence(text: string): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-function targetSlice(f: LinkTarget): number | null {
+/** Bulgunun gidilecek kesit numarası (1 tabanlı); yoksa null. */
+export function targetSlice(f: LinkTarget): number | null {
   if (typeof f.keySliceNumber === "number" && f.keySliceNumber > 0) return f.keySliceNumber;
   if (typeof f.sliceIndex === "number") return f.sliceIndex + 1;
   return null;

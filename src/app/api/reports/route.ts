@@ -12,6 +12,8 @@ import { missingReviewReasons, sanitizeReviewReasons } from "@/lib/findingReview
 import { mapReport, StudyUidTakenError, upsertStudy, type StudyMeta } from "@/lib/server/studyRepo";
 import { reportHistoryQueryLimit, selectReportHistory } from "@/lib/reportHistory";
 import { measurementHash, srHashOf, type ReportHashInput } from "@/lib/reportHash";
+import { sanitizeReportLinks } from "@/lib/reportLinks";
+import { ensureReportLinksColumn } from "@/lib/server/reportLinksRepo";
 import type { Finding, FindingApprovalStatus } from "@/lib/types";
 import { log } from "@/lib/server/log";
 import { scopeForUser, studyOrgLookupByUid } from "@/lib/server/tenantRepo";
@@ -24,6 +26,7 @@ const err = (m: string, s = 400) => NextResponse.json({ error: m }, { status: s 
 export async function GET(req: NextRequest) {
   const a = await authorize(req);
   if ("error" in a) return a.error;
+  await ensureReportLinksColumn();
   enterTenantScope(scopeForUser(a.user)); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
   const sp = req.nextUrl.searchParams;
   const pid = sp.get("patientId");
@@ -49,6 +52,8 @@ interface SaveBody {
     findingsReason?: Record<string, string>;
     triageLevel: string; triageScore: number; aiModel: string; engine: string; modelCard: string;
     keyImageDataUrl: string; institution?: string;
+    /** Cümle → bulgu bağları (r-link); sunucu doğrular ve raporda saklar. */
+    findingLinks?: unknown;
     /** Ekran ölçümleri metni (snapshot'ta ölçüm hash'i için ayrı gönderilir) */
     measurementsText?: string;
   };
@@ -57,6 +62,7 @@ interface SaveBody {
 export async function POST(req: NextRequest) {
   const a = await authorize(req, ["radyolog", "yonetici"]);
   if ("error" in a) return a.error;
+  await ensureReportLinksColumn();
   enterTenantScope(scopeForUser(a.user)); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
   const { user } = a;
   const body = (await req.json().catch(() => null)) as SaveBody | null;
@@ -66,6 +72,13 @@ export async function POST(req: NextRequest) {
   const approvals = r.findingsApproval ?? {};
   // Gerekçe yalnız reddedilen/düzenlenen bulgular için ve yalnız temizlenmiş hâlde saklanır.
   const reasons = sanitizeReviewReasons(r.findingsReason, approvals);
+  // Cümle → bulgu bağları: yalnız raporda gerçekten var olan bulgular hedef olabilir.
+  const findingLinks = sanitizeReportLinks(r.findingLinks, { findingIds: new Set(findings.map((f) => f.id)) });
+  const linkSummary = {
+    total: findingLinks.length,
+    linked: findingLinks.filter((l) => l.findingId).length,
+    manual: findingLinks.filter((l) => l.manual).length,
+  };
   const approve = body.action === "approve";
 
   // Rapor yazan kullanıcının kurumu: satır baştan o kurumla doğar (RLS WITH CHECK).
@@ -128,7 +141,8 @@ export async function POST(req: NextRequest) {
   const values = {
     studyId, status: approve ? "onaylandi" : "taslak", version, mode: r.mode,
     clinicalInfo: encryptText(r.clinicalInfo ?? ""), technique: r.technique, findingsText: r.findingsText,
-    impression: r.impression, recommendation: r.recommendation, findingsJson: findings, findingsApproval: approvals, findingsReason: reasons,
+    impression: r.impression, recommendation: r.recommendation, findingsJson: findings, findingsApproval: approvals,
+    findingsReason: reasons, findingLinks,
     triageLevel: r.triageLevel, triageScore: r.triageScore, aiModel: r.aiModel, engine: r.engine, modelCard: r.modelCard,
     approvedBy: approve ? user.fullName : "", doctorTitle: approve ? user.title : "", doctorRegNo: approve ? user.regNo : "",
     institution: r.institution ?? "", approvedAt, contentHash, signatureMeta,
@@ -149,6 +163,7 @@ export async function POST(req: NextRequest) {
       status: values.status, technique: r.technique, findingsText: r.findingsText, impression: r.impression,
       recommendation: r.recommendation, findings: findings.map((f) => ({ id: f.id, label: f.label, slice: f.keySliceNumber, severity: f.severity })),
       approvals, reasons, engine: r.engine, keyImageSha: sha256(r.keyImageDataUrl ?? ""),
+      findingLinks,
       // v2: tam bulgu dizisi — eski sürüme geri yükleme bulgu tablosunu da kapsasın diye.
       findingsJson: findings,
       // r-version: ölçüm / SR hash'leri — snapshot kapsamına klinik ölçüm & SR içerikleri eklenir.
@@ -162,7 +177,9 @@ export async function POST(req: NextRequest) {
   await db.update(studies).set({
     workStatus: approve ? "onayli" : "taslak", triageLevel: r.triageLevel, triageScore: r.triageScore, aiEngine: r.engine, updatedAt: new Date(),
   }).where(eq(studies.id, studyId));
-  await audit(user, approve ? "report.approve" : "report.save", "report", reportId, { version, studyId, ...(approve ? { contentHash } : {}) });
+  await audit(user, approve ? "report.approve" : "report.save", "report", reportId, {
+    version, studyId, links: linkSummary, ...(approve ? { contentHash } : {}),
+  });
 
   // D2: onaylı rapordaki takip önerisi çalışma listesine yapılan bir görev olarak düşer.
   let followupId: number | null = null;
