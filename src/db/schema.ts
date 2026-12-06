@@ -434,7 +434,8 @@ export const doseDrlHistory = pgTable("dose_drl_history", {
   savedByName: text("saved_by_name").notNull().default(""),
   savedAt: timestamp("saved_at").notNull().defaultNow(),
   /**
-   * İki kişilik gözden geçirme izi: `bekliyor` | `onaylandi` | `reddedildi`.
+   * İki kişilik gözden geçirme izi: `bekliyor` | `onaylandi` | `reddedildi` |
+   * `geri_alindi` (onay geri alındı — canlı DRL önceki onaylı sürüme döner).
    *
    * Dürüst sınır: onay **teknik kapı değildir** — kaydedilen DRL hemen
    * geçerlidir (tek kişilik kurulumda kalite referansı kilitlenmesin).
@@ -450,6 +451,11 @@ export const doseDrlHistory = pgTable("dose_drl_history", {
   rejectedBy: integer("rejected_by"),
   rejectedByName: text("rejected_by_name").notNull().default(""),
   rejectedAt: timestamp("rejected_at"),
+  /** Onay geri alma izi: gerekçe zorunlu, kim ve ne zaman. */
+  revokeReason: text("revoke_reason").notNull().default(""),
+  revokedBy: integer("revoked_by"),
+  revokedByName: text("revoked_by_name").notNull().default(""),
+  revokedAt: timestamp("revoked_at"),
 }, (t) => [
   index("dose_drl_history_org_idx").on(t.org, t.savedAt),
 ]);

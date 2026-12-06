@@ -1,11 +1,11 @@
 import { and, desc, eq, gte, lte, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { doseDrlHistory } from "@/db/schema";
+import { appSettings, doseDrlHistory } from "@/db/schema";
 import { audit } from "./audit";
 import { canRunDdl } from "./schemaDdl";
 import { dbDownRecently } from "./dbGuard";
 import {
-  DRL_APPROVAL_DEFAULT, approvalModeSettingKey, canApproveDrl, canRejectDrl, parseApprovalMode,
+  DRL_APPROVAL_DEFAULT, approvalModeSettingKey, canApproveDrl, canRejectDrl, canRevokeDrl, parseApprovalMode,
   parseDrlHistoryRow, parseRejectReason, type DrlApprovalMode, type DrlHistoryRow, type DrlReviewStatus,
 } from "@/lib/doseDrl";
 import { buildDrlQueue, type DrlQueueSummary } from "@/lib/doseDrlQueue";
@@ -13,6 +13,7 @@ import { getSetting, setSetting } from "./settings";
 import {
   DRL_SETTING_KEY,
   drlChanges,
+  parseDrlPayload,
   drlSettingKey,
   parseDrlSetting,
   serializeDrlSet,
@@ -67,9 +68,12 @@ export async function ensureDrlHistorySchema(): Promise<boolean> {
       const cols = await db.execute(sql`
         select count(*)::int as n from information_schema.columns
         where table_name = 'dose_drl_history' and column_name in
-          ('status','approved_by','approved_by_name','approved_at','reject_reason','rejected_by','rejected_by_name','rejected_at')`);
+          ('status','approved_by','approved_by_name','approved_at','reject_reason','rejected_by','rejected_by_name','rejected_at',
+           'revoke_reason','revoked_by','revoked_by_name','revoked_at')`);
       const c = ((cols as unknown as { rows?: { n?: number }[] }).rows ?? [])[0] ?? {};
-      if (Number(c.n ?? 0) >= 8) { historySchema = true; return true; }
+      // 12 kolonun hepsi yoksa DDL denenir: eksik kolonla çalışmak «sessizce
+      // iz kaybetmek» demektir (geri alma gerekçesi yazılamaz).
+      if (Number(c.n ?? 0) >= 12) { historySchema = true; return true; }
       if (!(await canRunDdl())) return false;
       await db.execute(sql.raw(`ALTER TABLE dose_drl_history ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'bekliyor'`));
       await db.execute(sql.raw(`ALTER TABLE dose_drl_history ADD COLUMN IF NOT EXISTS approved_by integer`));
@@ -79,6 +83,10 @@ export async function ensureDrlHistorySchema(): Promise<boolean> {
       await db.execute(sql.raw(`ALTER TABLE dose_drl_history ADD COLUMN IF NOT EXISTS rejected_by integer`));
       await db.execute(sql.raw(`ALTER TABLE dose_drl_history ADD COLUMN IF NOT EXISTS rejected_by_name text NOT NULL DEFAULT ''`));
       await db.execute(sql.raw(`ALTER TABLE dose_drl_history ADD COLUMN IF NOT EXISTS rejected_at timestamptz`));
+      await db.execute(sql.raw(`ALTER TABLE dose_drl_history ADD COLUMN IF NOT EXISTS revoke_reason text NOT NULL DEFAULT ''`));
+      await db.execute(sql.raw(`ALTER TABLE dose_drl_history ADD COLUMN IF NOT EXISTS revoked_by integer`));
+      await db.execute(sql.raw(`ALTER TABLE dose_drl_history ADD COLUMN IF NOT EXISTS revoked_by_name text NOT NULL DEFAULT ''`));
+      await db.execute(sql.raw(`ALTER TABLE dose_drl_history ADD COLUMN IF NOT EXISTS revoked_at timestamptz`));
       historySchema = true;
       return true;
     }
@@ -105,7 +113,11 @@ export async function ensureDrlHistorySchema(): Promise<boolean> {
         reject_reason text NOT NULL DEFAULT '',
         rejected_by integer,
         rejected_by_name text NOT NULL DEFAULT '',
-        rejected_at timestamptz
+        rejected_at timestamptz,
+        revoke_reason text NOT NULL DEFAULT '',
+        revoked_by integer,
+        revoked_by_name text NOT NULL DEFAULT '',
+        revoked_at timestamptz
       )`));
     await db.execute(sql.raw(`CREATE INDEX IF NOT EXISTS dose_drl_history_org_idx ON dose_drl_history (org, saved_at)`));
     historySchema = true;
@@ -240,6 +252,9 @@ export async function loadDrlHistory(p: { org?: string | null; limit?: number; a
         rejectReason: doseDrlHistory.rejectReason,
         rejectedByName: doseDrlHistory.rejectedByName,
         rejectedAt: doseDrlHistory.rejectedAt,
+        revokeReason: doseDrlHistory.revokeReason,
+        revokedByName: doseDrlHistory.revokedByName,
+        revokedAt: doseDrlHistory.revokedAt,
       })
       .from(doseDrlHistory);
     const where = and(...[scopeCond, atCond].filter(Boolean));
@@ -262,6 +277,9 @@ export async function loadDrlHistory(p: { org?: string | null; limit?: number; a
         rejectReason: r.rejectReason,
         rejectedByName: r.rejectedByName,
         rejectedAt: r.rejectedAt ? r.rejectedAt.toISOString() : "",
+        revokeReason: r.revokeReason,
+        revokedByName: r.revokedByName,
+        revokedAt: r.revokedAt ? r.revokedAt.toISOString() : "",
       });
       if (row) parsed.push(row);
       else skipped++;
@@ -432,6 +450,144 @@ export async function rejectDrlHistory(p: {
   });
   if (!row) return { ok: false, error: "Sürüm okunamadı", status: 503 };
   return { ok: true, row };
+}
+
+/**
+ * Bir DRL sürümünün **onayını geri alır**.
+ *
+ * Semantik: geri alma, o sürümün canlıya yazdığı eşiği geri çeker. Canlı DRL
+ * **önceki onaylı sürüme** döner; önceki onaylı sürüm yoksa kurum anahtarı
+ * silinir (genel/kişisel/örnek değerlere düşülür) ve yanıt `liveCleared: true`
+ * der — panel bunu açıkça gösterir. Eski değerde bırakıp «onaylı sürüm yok»
+ * demek yalan olurdu.
+ *
+ * Kurallar: yalnız `onaylandi` sürüm; bu sürümden **daha yeni onaylı** sürüm
+ * varsa 409 (canlı DRL başka bir sürümden geliyor — yanlış şeyi geri alma).
+ * Gerekçe zorunlu (3–300), iz geçmişte saklanır, `dose.drl_revoke` denetimine
+ * yazılır. Geri alınan sürüm yeniden onaylanabilir.
+ */
+export async function revokeDrlHistory(p: {
+  id: number;
+  reason: string;
+  actor: { id: number; username: string; org?: string };
+  org?: string | null;
+}): Promise<
+  | { ok: true; row: DrlHistoryRow; restoredFromId: number | null; liveCleared: boolean }
+  | { ok: false; error: string; status: number }
+> {
+  if (!(await ensureDrlHistorySchema())) return { ok: false, error: "DRL geçmişi deposu hazır değil", status: 503 };
+  const reason = parseRejectReason(p.reason);
+  if (!reason.ok) return { ok: false, error: reason.error, status: 400 };
+
+  const org = (p.org ?? p.actor.org ?? "").trim();
+  const scopeCond = org ? or(eq(doseDrlHistory.org, org), eq(doseDrlHistory.scope, "genel")) : undefined;
+  let found: typeof doseDrlHistory.$inferSelect | undefined;
+  try {
+    const rows = await db.select().from(doseDrlHistory)
+      .where(and(eq(doseDrlHistory.id, p.id), ...(scopeCond ? [scopeCond] : []))).limit(1);
+    found = rows[0];
+  } catch {
+    return { ok: false, error: "DRL geçmişi okunamadı", status: 503 };
+  }
+  if (!found) return { ok: false, error: "Sürüm bulunamadı", status: 404 };
+
+  const check = canRevokeDrl(p.actor.id, { status: found.status as DrlReviewStatus });
+  if (!check.ok) return { ok: false, error: check.error, status: 409 };
+
+  // Daha yeni onaylı sürüm varsa canlı DRL bu satırdan gelmiyor → yanlış geri alma.
+  try {
+    const newer = await db
+      .select({ id: doseDrlHistory.id })
+      .from(doseDrlHistory)
+      .where(and(
+        eq(doseDrlHistory.status, "onaylandi"),
+        eq(doseDrlHistory.org, found.org),
+        gte(doseDrlHistory.savedAt, found.savedAt),
+        sql`${doseDrlHistory.id} <> ${p.id}`,
+      ))
+      .limit(1);
+    if (newer.length) {
+      return { ok: false, error: "Bu sürümden daha yeni bir onaylı sürüm var; canlı DRL ondan geliyor", status: 409 };
+    }
+  } catch {
+    /* kontrol yapılamazsa devam: geri alma zaten geçmişte iz bırakır */
+  }
+
+  // Geri yazılacak sürüm: bu satırdan **eski**, en yeni onaylı sürüm.
+  let prev: { id: number; entries: unknown } | undefined;
+  try {
+    const rows = await db
+      .select({ id: doseDrlHistory.id, entries: doseDrlHistory.entries })
+      .from(doseDrlHistory)
+      .where(and(
+        eq(doseDrlHistory.status, "onaylandi"),
+        eq(doseDrlHistory.org, found.org),
+        sql`${doseDrlHistory.savedAt} < ${found.savedAt}`,
+      ))
+      .orderBy(desc(doseDrlHistory.savedAt), desc(doseDrlHistory.id))
+      .limit(1);
+    prev = rows[0];
+  } catch {
+    return { ok: false, error: "Önceki sürüm okunamadı", status: 503 };
+  }
+
+  const now = new Date();
+  try {
+    await db.update(doseDrlHistory)
+      .set({
+        status: "geri_alindi",
+        revokeReason: reason.reason,
+        revokedBy: p.actor.id,
+        revokedByName: p.actor.username.slice(0, 80),
+        revokedAt: now,
+      })
+      .where(eq(doseDrlHistory.id, p.id));
+  } catch {
+    return { ok: false, error: "Geri alma yazılamadı", status: 503 };
+  }
+
+  // Canlı DRL: önceki onaylı sürüm varsa onun eşikleri, yoksa anahtar silinir.
+  const key = found.scope === "genel" ? DRL_SETTING_KEY : drlSettingKey(found.org);
+  let liveCleared = false;
+  try {
+    if (prev) {
+      const parsedPrev = parseDrlPayload(Array.isArray(prev.entries) ? prev.entries : { entries: prev.entries });
+      const entries = parsedPrev.ok ? parsedPrev.entries : [];
+      await setSetting(key, serializeDrlSet({
+        entries,
+        updatedAt: now.toISOString(),
+        updatedBy: `onay geri alma: #${p.id}`,
+      }));
+    } else {
+      // Ayar satırını sil (boş string bırakmak «kaydedilmiş boş DRL» gibi görünür).
+      await db.delete(appSettings).where(eq(appSettings.key, key));
+      liveCleared = true;
+    }
+  } catch {
+    await db.update(doseDrlHistory)
+      .set({ status: "onaylandi", revokeReason: "", revokedBy: null, revokedByName: "", revokedAt: null })
+      .where(eq(doseDrlHistory.id, p.id)).catch(() => {});
+    return { ok: false, error: "Canlı DRL geri yazılamadı; geri alma iptal edildi", status: 503 };
+  }
+
+  await audit(p.actor, "dose.drl_revoke", "setting", String(p.id), {
+    org: found.org,
+    scope: found.scope,
+    reason: reason.reason,
+    approvedByName: found.approvedByName,
+    restoredFromId: prev?.id ?? null,
+    liveCleared,
+  });
+
+  const row = parseDrlHistoryRow({
+    id: found.id, scope: found.scope, entries: found.entries, changes: found.changes,
+    changeCount: found.changeCount, savedByName: found.savedByName, savedAt: found.savedAt.toISOString(),
+    status: "geri_alindi", savedById: found.savedBy ?? 0,
+    approvedByName: found.approvedByName, approvedAt: found.approvedAt ? found.approvedAt.toISOString() : "",
+    revokeReason: reason.reason, revokedByName: p.actor.username, revokedAt: now.toISOString(),
+  });
+  if (!row) return { ok: false, error: "Sürüm okunamadı", status: 503 };
+  return { ok: true, row, restoredFromId: prev?.id ?? null, liveCleared };
 }
 
 /**
