@@ -9,12 +9,13 @@
 import type { Finding, SavedReport } from "./types";
 
 /**
- * Ölçüm farkı metninin sınırı. Görsel hizalama (registration) artık karşılaştırma
- * panelinde 🎯 Hizala ile yapılabilir (src/lib/registration.ts), ancak ölçüm
- * karşılaştırması hizalamaya bağlı değildir: iki tetkikin ölçümleri doğrudan
- * karşılaştırılır, ROI eşlemesi otomatik yapılmaz.
+ * Ölçüm farkı metninin sınırı. Görsel hizalama (registration) karşılaştırma
+ * panelinde önceki seri seçilince **otomatik** denenir; «Hizala» ile yeniden
+ * çalıştırılabilir (src/lib/registration.ts). Ölçüm karşılaştırması hizalamaya
+ * bağlı değildir: iki tetkikin ölçümleri doğrudan karşılaştırılır, ROI eşlemesi
+ * otomatik yapılmaz.
  */
-export const PRIOR_COMPARE_NOTE = "Ölçüm karşılaştırması hizalamadan bağımsızdır; görsel hizalama için karşılaştırma panelindeki «Hizala» kullanılır.";
+export const PRIOR_COMPARE_NOTE = "Ölçüm karşılaştırması hizalamadan bağımsızdır; görsel hizalama önceki seri seçilince otomatik denenir, «Hizala» ile yenilenir.";
 
 /** Önceki raporlarda, bu bulguyla aynı kategoriden nicelli bulgu. */
 export function priorFinding(f: Finding, priors: SavedReport[]): { report: SavedReport; finding: Finding } | null {

@@ -6,8 +6,9 @@
  * düşük olur; eşik bu yüzden 0,55 ve sonuç hekim doğrulamasına tabidir.
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
-  alignmentNote, alignmentTrusted, downsample, estimateAlignment, MIN_ALIGNMENT_SCORE,
+  alignmentNote, alignmentTrusted, downsample, estimateAlignment, MAX_ALIGNMENT_ANGLE, MIN_ALIGNMENT_SCORE,
   ncc, nccMasked, sampleBilinear, warp, warpInto,
 } from "../src/lib/registration";
 
@@ -25,6 +26,8 @@ function pattern(w: number, h: number, seed = 1): Float32Array {
   }
   return out;
 }
+
+const ok = (cond: unknown, msg: string) => { assert.ok(cond, msg); };
 
 // ── Yardımcılar ────────────────────────────────────────────────────────────
 const ds = downsample(new Float32Array([0, 2, 4, 6, 1, 3, 5, 7, 8, 10, 12, 14, 9, 11, 13, 15]), 4, 4, 2);
@@ -113,5 +116,69 @@ assert.match(okNote, /Δy -2 px/);
 assert.match(okNote, /skor 0,91|skor 0\.91/);
 assert.match(okNote, /katı hizalama/);
 assert.match(alignmentNote({ dx: 0, dy: 0, scale: 1, score: 0.9, level: 1 }), /Δx 0 px · Δy 0 px/);
+// ── Döndürme geri kazanımı (küçük açı) ─────────────────────────────────────
+// Yumuşak (klinik görüntüye yakın) desen: yüksek frekanslı desen indirgeme
+// gürültüsü yüzünden döndürme aramasını yanıltabilir.
+function smooth(w: number, h: number, seed = 1): Float32Array {
+  const out = new Float32Array(w * h);
+  let s = seed;
+  const rnd = () => { s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648; };
+  for (let i = 0; i < 12; i++) {
+    const fx = (rnd() * 0.05 + 0.01) * 2 * Math.PI;
+    const fy = (rnd() * 0.05 + 0.01) * 2 * Math.PI;
+    const ph = rnd() * 2 * Math.PI;
+    const amp = 0.5 + rnd();
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) out[y * w + x] += amp * Math.sin(fx * x + fy * y + ph);
+  }
+  return out;
+}
+const RW = 96;
+const smoothRef = smooth(RW, RW, 21);
+const rotatedMov = warp(RW, RW, smoothRef, RW, RW, 0, 0, 1, 7).data;
+const rotRes = estimateAlignment(smoothRef, RW, RW, rotatedMov, RW, RW, { maxShift: 6 });
+assert.ok(Math.abs((rotRes.angleDeg ?? 0) + 7) <= 3, `döndürme ±3° içinde geri kazanılmalı (bulunan ${rotRes.angleDeg})`);
+assert.ok(rotRes.score > 0.75, `döndürmeli hizada skor yüksek (${rotRes.score})`);
+assert.match(alignmentNote(rotRes), /döndürme/);
+console.log(`PASS döndürme: ${rotRes.angleDeg}° (beklenen ~-7°), skor ${rotRes.score}.`);
+
+// Arama kapatılınca eski davranış: açı 0'a sabitlenir.
+const noAngle = estimateAlignment(smoothRef, RW, RW, rotatedMov, RW, RW, { maxShift: 6, searchAngle: false });
+assert.equal(noAngle.angleDeg, 0, "searchAngle:false → döndürme aranmaz");
+assert.ok(typeof MAX_ALIGNMENT_ANGLE === "number" && MAX_ALIGNMENT_ANGLE <= 20, "açı sınırı küçük döndürmeyle sınırlı");
+// Çok büyük istek sınırla kırpılır (sessiz geniş arama yok).
+const clamped = estimateAlignment(smoothRef, RW, RW, rotatedMov, RW, RW, { maxShift: 6, maxAngleDeg: 90 });
+assert.ok(Math.abs(clamped.angleDeg ?? 0) <= MAX_ALIGNMENT_ANGLE, "istenen açı üst sınırla kırpılır");
+
+// ── Çalışma boyutu sınırı ──────────────────────────────────────────────────
+// Belirgin yapılı fantom (düz sinüs deseni büyük kaydırmada yanıltıcı olabilir).
+function phantom(w: number, h: number): Float32Array {
+  const out = new Float32Array(w * h);
+  const blobs: [number, number, number, number][] = [[0.3, 0.35, 0.12, 220], [0.65, 0.5, 0.18, 180], [0.45, 0.72, 0.09, 250], [0.75, 0.25, 0.06, 140]];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const nx = x / w, ny = y / h;
+    let v = 30;
+    for (const [bx, by, br, amp] of blobs) v += amp * Math.exp((-(((nx - bx) ** 2 + (ny - by) ** 2) / (br * br))) * 2);
+    out[y * w + x] = v;
+  }
+  return out;
+}
+const bigRef = phantom(256, 256);
+const bigMov = warp(256, 256, bigRef, 256, 256, 6, -4, 1, 4).data;
+const fullRes = estimateAlignment(bigRef, 256, 256, bigMov, 256, 256, { maxShift: 16 });
+const capped = estimateAlignment(bigRef, 256, 256, bigMov, 256, 256, { maxShift: 16, maxWorkingDim: 96 });
+assert.ok(Math.abs((capped.angleDeg ?? 0) - (fullRes.angleDeg ?? 0)) <= 2, "indirgenmiş çalışma boyutu açıyı korur");
+assert.ok(Math.abs(capped.dx - fullRes.dx) <= 3 && Math.abs(capped.dy - fullRes.dy) <= 3, "öteleme tam çözünürlüğe geri ölçeklenir");
+assert.ok(capped.score > 0.9 && fullRes.score > 0.9, "fantomda her iki yol da güvenilir skor verir");
+console.log(`PASS çalışma boyutu: cap 96 → dx ${capped.dx} (tam ${fullRes.dx}), açı ${capped.angleDeg}° (tam ${fullRes.angleDeg}°).`);
+
+// ── Bağlanma sözleşmesi (kaynak) ───────────────────────────────────────────
+{
+  const read = (f: string) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
+  ok(read("src/components/RefPanel.tsx").includes("maxWorkingDim: auto ? 192 : 384"), "oto/manüel hizalama maliyeti sınırlı");
+  ok(read("src/components/RefPanel.tsx").includes("setTimeout(() => runAlignRef.current(true), 120)"), "seri seçilince otomatik hizalama tetiklenir");
+  ok(read("src/components/Viewport.tsx").includes("alignAngle"), "döndürme telafisi görüntü katmanına uygulanır");
+  ok(read("src/components/RefPanel.tsx").includes("alignAngle={align?.trusted"), "güvenilir hizalamada açı görüntüleyiciye geçer");
+}
+
 console.log("PASS not metni: öteleme/ölçek/skor ve güven uyarısı yazılıyor.");
 console.log("Tüm hizalama (registration) testleri geçti.");

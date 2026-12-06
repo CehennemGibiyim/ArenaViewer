@@ -63,6 +63,8 @@ const ref = renderToStaticMarkup(
 assert.ok(ref.includes("Önceki tetkik"), "referans paneli etiketi render edilir");
 assert.ok(ref.includes("1:1"), "görünüm sıfırlama düğmesi render edilir");
 assert.ok(ref.includes("senkron"), "paylaşılan kesit senkronu etiketi render edilir");
+assert.ok(ref.includes("Oto"), "düğmesiz oto hizalama anahtarı render edilir");
+assert.ok(ref.includes("Hizala"), "manuel yeniden hizalama düğmesi render edilir");
 console.log("PASS referans paneli: görünüm kilidi ile SSR render edilir.");
 
 // v-mpr: kavisli MPR — aksiyel önizleme + düzleştirme düğmeleri SSR'da çökmeden render edilir.

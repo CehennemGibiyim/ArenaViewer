@@ -243,6 +243,11 @@ Açık serinin etiket tablosu: `Tag · Ad · Değer` (ör. `(0008,1030) · Study
 ### Geçmiş sekmesi
 
 - `Bu hastanın çalışmaları` listesi + **⟳ yenile**; karta **Karşılaştırma panelinde aç** (önceki tetkik, senkron referans).
+- Karşılaştırma panelinde önceki seri seçilince **oto hizalama** bir kez çalışır (NCC; öteleme + ölçek +
+  küçük döndürme). `🎯 Hizala` yeniden hesaplar, `Oto` otomatik hizalamayı kapatır/açar, `↺` hizalamayı
+  kaldırır. Hizalama görsel referanstır; kesit senkronunu veya ölçümleri kendiliğinden değiştirmez.
+  Döndürme yalnız görüntü katmanına uygulanır (işaretleme koordinatları değişmez) ve ±12° ile sınırlıdır;
+  elastik/deformable kayıt yoktur.
 - **Raporlar** listesi: `ONAYLI/TASLAK` rozeti, tarih, `vN` sürüm, **🖨 Aç / yazdır**.
 - Kayıt yoksa uyarı: önce çalışma listesinden `☁ Sunucuya kaydet` gerekir.
 
