@@ -87,6 +87,20 @@ interface DrlHistoryPayload {
   note?: string;
 }
 
+/** `/api/dose/drl/queue` yanıtı — onay bekleyen sürümler (yaşlarıyla). */
+interface DrlQueuePayload {
+  pending: number; mine: number; others: number; stale: number;
+  oldestDays: number; oldestAt: string | null;
+  items: {
+    id: number; savedByName: string; savedAt: string;
+    ageDays: number; stale: boolean; changeCount: number;
+    canApprove: boolean; bySelf: boolean; blockedReason?: string;
+  }[];
+  mode?: "izin" | "zorunlu";
+  ready: boolean;
+  note: string | null;
+}
+
 /** `/api/dose/region-map` yanıtı (kurum eşlemeleri). */
 interface RegionMapPayload {
   entries: { match: string; region: EffectiveDoseRegion }[];
@@ -183,6 +197,9 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
   const [approvalBusy, setApprovalBusy] = useState(false);
   /** Sürüm başına reddetme gerekçesi. */
   const [rejectDraft, setRejectDraft] = useState<Record<number, string>>({});
+  /** Onay kuyruğu (yalnız radyolog/yönetici; uç rolü kendisi denetler). */
+  const [queue, setQueue] = useState<DrlQueuePayload | null>(null);
+  const [queueMsg, setQueueMsg] = useState("");
   /** Eşlenemeyen satır için seçilen bölge (kaydetmeden). */
   const [mapDraft, setMapDraft] = useState<Record<string, EffectiveDoseRegion | "">>({});
   const [error, setError] = useState("");
@@ -530,6 +547,19 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
   }, [effectiveDrl, originOf]);
 
 
+  /** Onay kuyruğu: panel açılınca ve her onay/ret/kayıttan sonra tazelenir. */
+  useEffect(() => {
+    if (!open || !canEditDrl) return;
+    let live = true;
+    void (async () => {
+      const r = await apiFetch("/api/dose/drl/queue").catch(() => null);
+      if (!live || !r || !r.ok) return; // rol yetmiyorsa kuyruk gösterilmez
+      const body = (await r.json().catch(() => null)) as DrlQueuePayload | null;
+      if (live && body) setQueue(body);
+    })();
+    return () => { live = false; };
+  }, [open, canEditDrl, qualityTick]);
+
   /** DRL sürüm geçmişi: açıldığında ve her DRL kaydından sonra tazelenir. */
   useEffect(() => {
     if (!open || !histOpen || !canEditDrl) return;
@@ -588,19 +618,19 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
   }, [open, qualityDays, qualityTick]);
 
   /** DRL sürümünü onaylar (ikinci kişi; kaydeden kendi sürümünü onaylayamaz). */
-  const approveVersion = useCallback(async (id: number) => {
-    setHistBusy(true); setHistMsg("");
+  const approveVersion = useCallback(async (id: number, say: (s: string) => void = setHistMsg) => {
+    setHistBusy(true); say("");
     try {
       const res = await apiFetch(`/api/dose/drl/history/${id}/approve`, { method: "POST" });
       const body = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        setHistMsg(res.status === 409 ? (body.error ?? "Bu sürüm onaylanamaz.") : `Onaylanamadı: ${body.error ?? `HTTP ${res.status}`}`);
+        say(res.status === 409 ? (body.error ?? "Bu sürüm onaylanamaz.") : `Onaylanamadı: ${body.error ?? `HTTP ${res.status}`}`);
         return;
       }
-      setHistMsg("Sürüm onaylandı — onay kaydı denetime yazıldı.");
+      say("Sürüm onaylandı — onay kaydı denetime yazıldı.");
       setQualityTick((n) => n + 1);
     } catch (e) {
-      setHistMsg(`Onaylanamadı: ${e instanceof Error ? e.message : "bilinmeyen hata"}`);
+      say(`Onaylanamadı: ${e instanceof Error ? e.message : "bilinmeyen hata"}`);
     } finally {
       setHistBusy(false);
     }
@@ -943,6 +973,48 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                     ? "DRL değerleri örnektir ve doğrulanmamıştır; bu tablo uygunluk/kalite kanıtı değildir."
                     : "Değerler kurumun girdiği DRL setidir; doğrulanmış dozimetri sonucu olduğu varsayılmaz, uygunluk kanıtı sayılmaz."}
                 </p>
+              </div>
+            )}
+
+            {/* Onay kuyruğu: bekleyen sürüm kimse fark etmezse eşik sessizce eski kalır. */}
+            {canEditDrl && queue && queue.pending > 0 && (
+              <div className={`rounded-lg border p-2.5 ${queue.stale > 0 ? "border-amber-400/40 bg-amber-400/5" : "border-[#223047] bg-[#0d141e]"}`}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-300">
+                    Onay kuyruğu ({queue.pending})
+                  </span>
+                  {queue.stale > 0 && (
+                    <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200">
+                      {queue.stale} sürüm {queue.oldestDays} gündür bekliyor
+                    </span>
+                  )}
+                  <span role="status" aria-live="polite" className="text-[10px] text-slate-400">{queueMsg || queue.note}</span>
+                </div>
+                <ul className="mt-1.5 space-y-1">
+                  {queue.items.map((it) => (
+                    <li key={it.id} className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-300">
+                      <span className="font-mono text-slate-500">#{it.id}</span>
+                      <span>{it.savedByName || "—"}</span>
+                      <span className="text-slate-500">{new Date(it.savedAt).toLocaleDateString("tr-TR")}</span>
+                      <span className={it.stale ? "text-amber-200" : "text-slate-500"}>{it.ageDays} gün</span>
+                      <span className="text-slate-500">· {it.changeCount} değişiklik</span>
+                      {it.canApprove ? (
+                        <button
+                          type="button"
+                          disabled={histBusy}
+                          onClick={() => void approveVersion(it.id, setQueueMsg)}
+                          title="Sürümü onayla ve canlı DRL'e yaz (ikinci kişi kuralı)."
+                          className="cursor-pointer rounded border border-emerald-400/50 bg-emerald-500/10 px-1.5 py-0.5 font-bold text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-40"
+                        >Onayla</button>
+                      ) : (
+                        <span className="text-slate-500">{it.blockedReason ?? "onay için ikinci kişi gerekir"}</span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                {queue.pending > queue.items.length && (
+                  <p className="mt-1 text-[10px] text-slate-500">İlk {queue.items.length} sürüm gösteriliyor; tamamı DRL sürüm geçmişinde.</p>
+                )}
               </div>
             )}
 

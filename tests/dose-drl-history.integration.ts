@@ -37,6 +37,7 @@ async function main() {
   const rejectRoute = await import("../src/app/api/dose/drl/history/[id]/reject/route");
   const drlRoute = await import("../src/app/api/dose/drl/route");
   const modeRoute = await import("../src/app/api/dose/drl/approval-mode/route");
+  const queueRoute = await import("../src/app/api/dose/drl/queue/route");
   const { loadDrl, loadApprovalMode, saveApprovalMode } = await import("../src/lib/server/doseDrlRepo");
   const { approvalModeSettingKey } = await import("../src/lib/doseDrl");
   const qualityRoute = await import("../src/app/api/dose/quality/route");
@@ -223,6 +224,33 @@ async function main() {
     const stale = await approve(gateRow!.id, cRad);
     assert.equal(stale.status, 409, "daha yeni onaylı sürüm varsa eskiyi onaylamak 409");
 
+    // 2e) Onay kuyruğu: bekleyen sürüm yaşıyla görünür, kendi kaydı onaylanamaz
+    // Kuyruk için kendi kaydettiğimiz bekleyen bir sürüm üret.
+    const ownPending = await drlRoute.PUT(new NextRequest("http://localhost/api/dose/drl", {
+      method: "PUT", headers: { ...cRad, "content-type": "application/json" },
+      body: JSON.stringify({ entries: [{ region: "head", dlp: 999 }] }),
+    }));
+    assert.equal(((await ownPending.json()) as { applied: boolean }).applied, false, "kendi kaydımız onaya gitti");
+    const kUrl = "http://localhost/api/dose/drl/queue";
+    assert.equal((await queueRoute.GET(new NextRequest(kUrl, { headers: {} }))).status, 401, "oturumsuz kuyruk 401");
+    assert.equal((await queueRoute.GET(new NextRequest(kUrl, { headers: cTek }))).status, 403, "teknisyen kuyruğu göremez");
+    const kResp = await queueRoute.GET(new NextRequest(kUrl, { headers: cRad }));
+    assert.equal(kResp.status, 200);
+    const kBody = (await kResp.json()) as {
+      pending: number; mine: number; others: number; mode?: string; oldestAt: string | null;
+      items: { id: number; canApprove: boolean; bySelf: boolean; ageDays: number; savedByName: string }[];
+      note: string | null;
+    };
+    assert.ok(kBody.pending >= 1, "bekleyen sürüm kuyrukta");
+    assert.equal(kBody.mode, "zorunlu", "kuyruk politika modunu taşır");
+    const kSelf = kBody.items.find((i) => i.savedByName && !i.canApprove);
+    assert.ok(kSelf && kSelf.bySelf, "kendi kaydettiği sürüm «onaylanamaz» görünür");
+    const kOther = await (await queueRoute.GET(new NextRequest(kUrl, { headers: cRad2 }))).json() as typeof kBody;
+    assert.ok(kOther.mine >= 1, "ikinci radyolog onaylayabileceği sürümü görür");
+    assert.ok(kOther.items.some((i) => i.canApprove), "kuyrukta onaylanabilir satır var");
+    assert.ok(typeof kOther.note === "string" && kOther.note.includes("onay bekliyor"), "kuyruk notu dürüst özet verir");
+    assert.ok(!/studyUid|patient|hasta/i.test(JSON.stringify(kOther)), "kuyruk yanıtı hasta/çalışma kimliği taşımaz");
+
     // 3) ?at= → o tarihte geçerli sürüm (bugünkü değil)
     const before = new Date(Date.parse(body.rows[1].savedAt) + 1).toISOString();
     const atRes = (await (await get(`?at=${encodeURIComponent(before)}&limit=10`)).json()) as {
@@ -243,7 +271,7 @@ async function main() {
     const raw = JSON.stringify(aOnly);
     assert.ok(!/TEST\^HASTA|P-/.test(raw), "yanıtta hasta kimliği yok");
 
-    console.log("PASS DRL geçmişi: 401 → 403 → 400 → iki sürüm → ?at= eski sürüm → kendi onayı 409 → ikinci kişi onayı → gerekçeli ret (canlı değişmez) → onay zorunlu modu (kayıt canlıya yazılmaz, onayla yazılır) → eski sürüm onayı 409 → kalite izi → kurum ayrımı → gizlilik.");
+    console.log("PASS DRL geçmişi: 401 → 403 → 400 → iki sürüm → ?at= eski sürüm → kendi onayı 409 → ikinci kişi onayı → gerekçeli ret (canlı değişmez) → onay zorunlu modu (kayıt canlıya yazılmaz, onayla yazılır) → eski sürüm onayı 409 → onay kuyruğu (yaş/kendi kaydı/rol) → kalite izi → kurum ayrımı → gizlilik.");
   } finally {
     await db.delete(doseDrlHistory).where(inArray(doseDrlHistory.org, [orgA, orgB])).catch(() => {});
     await db.delete(userMemberships).where(inArray(userMemberships.org, [orgA, orgB])).catch(() => {});
