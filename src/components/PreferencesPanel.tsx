@@ -19,6 +19,7 @@ import {
   DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, SHORTCUT_LABELS, formatKeyList, loadShortcuts, parseKeyList,
   resetShortcuts, saveShortcuts, shortcutConflicts, type ShortcutAction,
 } from "@/lib/shortcuts";
+import { sanitizeShortcuts } from "@/lib/shortcuts";
 import { apiFetch } from "@/lib/csrfClient";
 
 export default function PreferencesPanel() {
@@ -32,6 +33,8 @@ export default function PreferencesPanel() {
   const [source, setSource] = useState<PrefSource>("varsayılan");
   const [shortcuts, setShortcuts] = useState<Record<ShortcutAction, string[]>>(DEFAULT_SHORTCUTS);
   const [scMsg, setScMsg] = useState("");
+  const [scBusy, setScBusy] = useState(false);
+  const [scSource, setScSource] = useState<"hesap" | "cihaz">("cihaz");
   // Kendi parolasını değiştirme (w-auth). Dizin hesabında sunucu 409 döner.
   const [pw, setPw] = useState({ cur: "", next: "", again: "" });
   const [pwMsg, setPwMsg] = useState("");
@@ -39,11 +42,66 @@ export default function PreferencesPanel() {
 
   const setKeys = (action: ShortcutAction, text: string) =>
     setShortcuts((s) => ({ ...s, [action]: parseKeyList(text) }));
-  const saveSc = () => {
+  // Kısayol kaydı iki katmanlı: cihaz (her zaman) + hesap (girişliyse, cihazlar
+  // arası). Çakışan atama hesap katmanında 409 ile reddedilir; sessizce
+  // «ilk eylem kazanır» uygulanmaz.
+  const saveSc = async () => {
+    setScMsg(""); setScBusy(true);
     const ok = saveShortcuts(shortcuts);
-    setScMsg(ok ? "Kısayollar bu tarayıcıda kaydedildi." : "Kısayollar kalıcı yazılamadı; yalnız bu sekmede geçerli.");
+    let serverMsg = "";
+    let serverSaved = false;
+    try {
+      const r = await apiFetch("/api/profile/preferences", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ shortcuts }),
+      });
+      const d = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (r.ok && d.ok) { serverSaved = true; setScSource("hesap"); }
+      else serverMsg = d.error ?? `HTTP ${r.status}`;
+    } catch (e) {
+      serverMsg = e instanceof Error ? e.message : "sunucuya ulaşılamadı";
+    }
+    setScBusy(false);
+    if (!ok && !serverSaved) { setScMsg("Kısayollar kaydedilemedi: tarayıcı depolaması kapalı ve hesaba yazılamadı."); return; }
+    setScMsg(
+      ok && serverSaved
+        ? "Kısayollar kaydedildi: bu tarayıcı + hesabınız (diğer cihazlarda açılışta yüklenir)."
+        : ok
+          ? `Bu tarayıcıya kaydedildi. Hesap katmanı yazılamadı${serverMsg ? ` (${serverMsg})` : ""}.`
+          : "Yalnız hesaba kaydedildi (bu tarayıcıda depolama kapalı).",
+    );
   };
-  const resetSc = () => { setShortcuts(resetShortcuts()); setScMsg("Varsayılan kısayollara dönüldü."); };
+  const resetSc = () => {
+    setShortcuts(resetShortcuts());
+    setScSource("cihaz");
+    setScMsg("Varsayılan kısayollara dönüldü (bu tarayıcı). «Kısayolları kaydet» ile hesaba da yazılır.");
+  };
+  // Hesap kopyasını (varsa) çeker; yoksa cihaz kopyası gösterilir.
+  const pullSc = async () => {
+    setScMsg(""); setScBusy(true);
+    try {
+      const r = await apiFetch("/api/profile/preferences");
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const d = (await r.json()) as { shortcuts?: Record<ShortcutAction, string[]>; shortcutsSource?: string };
+      if (d.shortcuts && d.shortcutsSource === "hesap") {
+        const map = sanitizeShortcuts(d.shortcuts);
+        setShortcuts(map);
+        saveShortcuts(map);
+        setScSource("hesap");
+        setScMsg("Kısayollar hesabınızdan alındı ve bu tarayıcıya yazıldı.");
+      } else {
+        setShortcuts(loadShortcuts());
+        setScSource("cihaz");
+        setScMsg("Hesapta kayıtlı kısayol yok; bu tarayıcıdaki atamalar gösteriliyor.");
+      }
+    } catch (e) {
+      setShortcuts(loadShortcuts());
+      setScSource("cihaz");
+      setScMsg(`Hesaba ulaşılamadı (${e instanceof Error ? e.message : "hata"}); bu tarayıcıdaki atamalar gösteriliyor.`);
+    } finally {
+      setScBusy(false);
+    }
+  };
   const conflicts = shortcutConflicts(shortcuts);
 
   const changePassword = async () => {
@@ -73,13 +131,21 @@ export default function PreferencesPanel() {
   const load = useCallback(async () => {
     setBusy(true); setMsg("");
     let server: Partial<UserPrefs> | null = null;
+    let serverShortcuts: Record<ShortcutAction, string[]> | null = null;
     let serverErr = "";
     try {
       const r = await apiFetch("/api/profile/preferences");
       if (r.ok) {
-        const d = (await r.json()) as { prefs?: Partial<UserPrefs>; defaults?: UserPrefs };
+        const d = (await r.json()) as {
+          prefs?: Partial<UserPrefs>; defaults?: UserPrefs;
+          shortcuts?: Record<ShortcutAction, string[]>; shortcutsSource?: string;
+        };
         server = d.prefs ?? null;
         if (d.defaults) setDefaults(d.defaults);
+        if (d.shortcuts && d.shortcutsSource === "hesap") {
+          const map = sanitizeShortcuts(d.shortcuts);
+          serverShortcuts = map;
+        }
       } else {
         serverErr = ((await r.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${r.status}`;
       }
@@ -89,7 +155,15 @@ export default function PreferencesPanel() {
     const merged = mergeSources(server);
     setPrefs(merged.prefs);
     setSource(merged.source);
-    setShortcuts(loadShortcuts());
+    // Hesapta kayıtlı kısayol varsa o kazanır ve cihaza yazılır; yoksa cihaz kopyası.
+    if (serverShortcuts) {
+      setShortcuts(serverShortcuts);
+      saveShortcuts(serverShortcuts);
+      setScSource("hesap");
+    } else {
+      setShortcuts(loadShortcuts());
+      setScSource("cihaz");
+    }
     applyTheme(merged.prefs.theme);
     setBusy(false);
     const notes: string[] = [];
@@ -141,8 +215,16 @@ export default function PreferencesPanel() {
     let serverReset = false;
     try {
       const r = await apiFetch("/api/profile/preferences", { method: "DELETE" });
-      const d = (await r.json().catch(() => ({}))) as { prefs?: UserPrefs };
+      const d = (await r.json().catch(() => ({}))) as { prefs?: UserPrefs; shortcuts?: Record<ShortcutAction, string[]> };
       if (d.prefs) { setPrefs(d.prefs); serverReset = true; }
+      if (d.shortcuts) {
+        const map = sanitizeShortcuts(d.shortcuts);
+        setShortcuts(map);
+        saveShortcuts(map);
+      } else {
+        setShortcuts(resetShortcuts());
+      }
+      setScSource("cihaz");
     } catch { /* çevrimdışı: cihaz kopyası silindi, bu yeterli */ }
     setBusy(false);
     setMsg(serverReset ? "Varsayılanlara dönüldü (cihaz + hesap)." : "Varsayılanlara dönüldü (bu tarayıcı).");
@@ -239,7 +321,8 @@ export default function PreferencesPanel() {
         <h2 className="text-sm font-black text-[var(--ac-cyan300)]">Klavye kısayolları</h2>
         <p className="text-[11px] text-[var(--sl400)]">
           Görüntüleyici kısayollarını kendiniz atayabilirsiniz. Birden çok tuş için virgülle ayırın (ör. <code>r, R2</code>).
-          Boş bırakılan eylemde kısayol çalışmaz. Bu ayar <b>bu tarayıcıda</b> saklanır; hesaba bağlı değildir.
+          Boş bırakılan eylemde kısayol çalışmaz. Ayar <b>bu tarayıcıda</b> ve <b>hesabınızda</b> saklanır;
+          girişli kurulumda başka cihazda açtığınızda hesap kopyası yüklenir.
         </p>
         <div className="grid gap-2 sm:grid-cols-2">
           {SHORTCUT_ACTIONS.map((action) => (
@@ -257,14 +340,16 @@ export default function PreferencesPanel() {
         </div>
         {conflicts.length > 0 && (
           <p className="rounded border border-amber-400/40 bg-amber-400/10 px-2 py-1 text-[11px] text-[var(--ac-amber200)]">
-            Çakışma: {conflicts.map((c) => `${c.key} → ${c.actions.map((a) => SHORTCUT_LABELS[a]).join(" / ")}`).join(" · ")}. Çakışmada listedeki ilk eylem çalışır.
+            Çakışma: {conflicts.map((c) => `${c.key} → ${c.actions.map((a) => SHORTCUT_LABELS[a]).join(" / ")}`).join(" · ")}.
+            Bu tarayıcıda listedeki ilk eylem çalışır; <b>hesaba kayıt reddedilir</b> — çakışmayı düzeltin.
           </p>
         )}
         <div className="flex flex-wrap items-center gap-2 pt-1">
-          <button onClick={() => { setShortcuts(loadShortcuts()); setScMsg("Kayıtlı kısayollar yüklendi."); }} className="cursor-pointer rounded border border-[var(--sl500)]/40 px-3 py-1.5 text-xs font-bold text-[var(--ac-cyan200)] hover:bg-[var(--sl500)]/10">Kısayolları getir</button>
-          <button onClick={saveSc} className="cursor-pointer rounded bg-cyan-500 px-3 py-1.5 text-xs font-bold text-[var(--sl950)] hover:bg-cyan-400">Kısayolları kaydet</button>
+          <button onClick={() => void pullSc()} disabled={scBusy} className="cursor-pointer rounded border border-[var(--sl500)]/40 px-3 py-1.5 text-xs font-bold text-[var(--ac-cyan200)] hover:bg-[var(--sl500)]/10 disabled:opacity-50">Kısayolları getir (hesap + cihaz)</button>
+          <button onClick={() => void saveSc()} disabled={scBusy} className="cursor-pointer rounded bg-cyan-500 px-3 py-1.5 text-xs font-bold text-[var(--sl950)] hover:bg-cyan-400 disabled:opacity-50">Kısayolları kaydet</button>
           <button onClick={resetSc} className="cursor-pointer rounded border border-rose-400/40 px-3 py-1.5 text-xs font-bold text-[var(--ac-rose200)] hover:bg-rose-400/10">Varsayılana döndür</button>
-          {scMsg && <span className="text-xs text-[var(--sl400)]">{scMsg}</span>}
+          <span className="text-[11px] text-[var(--sl500)]">Kaynak: <b>{scSource === "hesap" ? "hesap" : "bu tarayıcı"}</b></span>
+          {scMsg && <span className="text-[var(--sl400)] text-xs">{scMsg}</span>}
         </div>
       </div>
 

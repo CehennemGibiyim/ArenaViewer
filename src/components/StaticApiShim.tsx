@@ -19,6 +19,8 @@ import { parseReportSnapshot } from "@/lib/reportDiff";
 import { evaluateAddendum } from "@/lib/reportAddendum";
 import { DEFAULT_PREFS, mergePrefs, sanitizePrefs, type UserPrefs } from "@/lib/prefs";
 import { loadStoredPrefs, saveStoredPrefs, clearStoredPrefs } from "@/lib/prefsStore";
+import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, loadShortcuts, saveShortcuts } from "@/lib/shortcuts";
+import { conflictMessage, mergeShortcutPatch, sanitizeShortcutPatch, shortcutMapConflicts } from "@/lib/prefsShortcuts";
 
 const OPERATOR = { fullName: "Demo Radyolog", title: "Uzm. Dr.", regNo: "" };
 const K_REPORTS = "atik-demo-reports";
@@ -290,19 +292,31 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
   if (p === "/api/profile/preferences") {
     if (method === "GET") {
       const stored = loadStoredPrefs();
-      return json({ prefs: stored ?? { ...DEFAULT_PREFS }, defaults: DEFAULT_PREFS, source: stored ? "cihaz" : "varsayılan" });
+      return json({
+        prefs: stored ?? { ...DEFAULT_PREFS }, defaults: DEFAULT_PREFS, source: stored ? "cihaz" : "varsayılan",
+        // Statik demoda «hesap» = bu tarayıcı; panel aynı sözleşmeyi görsün.
+        shortcuts: loadShortcuts(), shortcutsDefault: DEFAULT_SHORTCUTS, shortcutsSource: "hesap",
+      });
     }
     if (method === "PATCH" || method === "PUT") {
       const b = await body<Record<string, unknown>>();
       const patch = sanitizePrefs(b ?? {});
-      if (Object.keys(patch).length === 0) return fail("Geçerli tercih alanı yok");
+      const scPatch = b && "shortcuts" in b ? sanitizeShortcutPatch(b.shortcuts) : null;
+      if (b && "shortcuts" in b && !scPatch) return fail("Geçerli kısayol ataması yok");
+      if (Object.keys(patch).length === 0 && !scPatch) return fail("Geçerli tercih alanı yok");
+      if (scPatch) {
+        const merged = mergeShortcutPatch(loadShortcuts(), scPatch);
+        const conflicts = shortcutMapConflicts(merged);
+        if (conflicts.length > 0) return json({ error: `Kısayol çakışması: ${conflictMessage(conflicts)}`, conflicts }, 409);
+        saveShortcuts(merged);
+      }
       const next: UserPrefs = mergePrefs(loadStoredPrefs() ?? DEFAULT_PREFS, patch);
-      if (!saveStoredPrefs(next)) return fail("Tarayıcı depolaması kapalı: tercih kalıcı yazılamadı", 503);
-      return json({ ok: true, prefs: next, source: "cihaz" });
+      if (Object.keys(patch).length > 0 && !saveStoredPrefs(next)) return fail("Tarayıcı depolaması kapalı: tercih kalıcı yazılamadı", 503);
+      return json({ ok: true, prefs: next, shortcuts: loadShortcuts(), source: "cihaz" });
     }
     if (method === "DELETE") {
       clearStoredPrefs();
-      return json({ ok: true, prefs: { ...DEFAULT_PREFS }, source: "varsayılan" });
+      return json({ ok: true, prefs: { ...DEFAULT_PREFS }, shortcuts: DEFAULT_SHORTCUTS, source: "varsayılan" });
     }
   }
 
