@@ -63,9 +63,9 @@ export default function NotificationsBell() {
     try {
       const r = await apiFetch("/api/notifications/sweep", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
       if (r.status === 401) return; // oturum yok / yetki yok: sessizce geç
-      const d = (await r.json().catch(() => null)) as { escalated?: number; reminded?: number; followupAlerts?: number } | null;
+      const d = (await r.json().catch(() => null)) as { escalated?: number; reminded?: number; followupAlerts?: number; drlQueue?: { orgs: number; sent: number } } | null;
       if (!d) return;
-      const total = (d.escalated ?? 0) + (d.reminded ?? 0) + (d.followupAlerts ?? 0);
+      const total = (d.escalated ?? 0) + (d.reminded ?? 0) + (d.followupAlerts ?? 0) + (d.drlQueue?.sent ?? 0);
       if (total > 0) {
         // Masaüstü bildirimi: klinik yazılımda sekme arka planda olabilir.
         // İzin yoksa istek yapılmaz; sistem bildirimi gösterilmez (sessiz başarısızlık).
@@ -138,9 +138,11 @@ export default function NotificationsBell() {
     setSweepMsg("Taranıyor…");
     try {
       const r = await apiFetch("/api/notifications/sweep", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ escalationRole: "ikinci-hekim" }) });
-      const d = (await r.json().catch(() => ({}))) as { overdue?: number; escalated?: number; reminded?: number; followupAlerts?: number; error?: string };
+      const d = (await r.json().catch(() => ({}))) as { overdue?: number; escalated?: number; reminded?: number; followupAlerts?: number; drlQueue?: { orgs: number; sent: number; ok: number }; error?: string };
       setSweepMsg(r.ok
-        ? `${d.overdue ?? 0} gecikmiş · ${d.escalated ?? 0} eskalasyon · ${d.reminded ?? 0} hatırlatma · ${d.followupAlerts ?? 0} takip uyarısı.`
+        ? `${d.overdue ?? 0} gecikmiş · ${d.escalated ?? 0} eskalasyon · ${d.reminded ?? 0} hatırlatma · ${d.followupAlerts ?? 0} takip uyarısı`
+          + (d.drlQueue && d.drlQueue.orgs > 0 ? ` · DRL: ${d.drlQueue.sent} kanal (${d.drlQueue.ok} başarılı)` : " · DRL: bekleyen yok")
+          + "."
         : (d.error ?? "Tarama başarısız (yönetici/radyolog yetkisi gerekir)."));
       void load();
     } catch { setSweepMsg("Tarama başarısız (çevrimdışı)."); }

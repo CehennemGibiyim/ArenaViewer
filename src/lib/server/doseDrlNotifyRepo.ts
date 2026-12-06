@@ -1,3 +1,6 @@
+import { eq } from "drizzle-orm";
+import { db } from "@/db";
+import { doseDrlHistory } from "@/db/schema";
 import { audit } from "./audit";
 import { loadNotifyChannels, sendToChannels, summarizeSend } from "./notifyDispatch";
 import { getSetting, setSetting } from "./settings";
@@ -37,7 +40,7 @@ export async function loadDrlNotifyState(org?: string | null): Promise<DrlNotify
  */
 export async function notifyDrlQueue(p: {
   org?: string | null;
-  actor: { id: number; username: string; org?: string };
+  actor: { id: number | null; username: string; org?: string };
   now?: Date;
 }): Promise<DrlNotifyOutcome> {
   const now = p.now ?? new Date();
@@ -97,4 +100,58 @@ export async function notifyDrlQueue(p: {
     note: notifyResultNote({ send: true, sent: results.length, ok, channels: results.length }),
     lastAt: next.at,
   };
+}
+
+/** Zamanlanmış taramada bildirilecek kurum üst sınırı (tek turda iş sınırlı kalsın). */
+export const DRL_NOTIFY_SWEEP_MAX_ORGS = 50;
+
+/**
+ * Zamanlanmış tarama: **bekleyen DRL sürümü olan** kurumlar için kuyruk
+ * bildirimini dener.
+ *
+ * Neden kurum listesi veritabanından: tarama bir cron'dur, hangi kurumun
+ * bekleyen sürümü olduğunu istemci söylemez. Yalnız bekleyen satırı olan
+ * kurumlar taranır (boş kurumlara bildirim gitmez); tekrar koruması
+ * `planQueueNotify` içindedir — aynı küme 24 saat, her durumda 60 dakika.
+ *
+ * Hata yutulur ve `failed` sayılır: DRL bildirimi kapanış döngüsü taramasını
+ * **düşürmez** (bir kurumun kanal hatası diğerlerini engellemez).
+ */
+export async function sweepDrlQueueNotify(p?: { now?: Date }): Promise<{
+  orgs: number;
+  sent: number;
+  ok: number;
+  skipped: { org: string; skip: DrlNotifySkip }[];
+  failed: number;
+}> {
+  let orgs: string[] = [];
+  try {
+    const rows = await db
+      .select({ org: doseDrlHistory.org })
+      .from(doseDrlHistory)
+      .where(eq(doseDrlHistory.status, "bekliyor"))
+      .groupBy(doseDrlHistory.org);
+    orgs = rows.map((r) => r.org ?? "").slice(0, DRL_NOTIFY_SWEEP_MAX_ORGS);
+  } catch {
+    return { orgs: 0, sent: 0, ok: 0, skipped: [], failed: 0 };
+  }
+
+  let sent = 0;
+  let ok = 0;
+  let failed = 0;
+  const skipped: { org: string; skip: DrlNotifySkip }[] = [];
+  for (const org of orgs) {
+    try {
+      const out = await notifyDrlQueue({ org, actor: { id: null, username: "cron" }, now: p?.now });
+      if (out.send) {
+        sent += out.sent;
+        ok += out.ok;
+      } else if (out.skip) {
+        skipped.push({ org, skip: out.skip });
+      }
+    } catch {
+      failed++;
+    }
+  }
+  return { orgs: orgs.length, sent, ok, skipped, failed };
 }

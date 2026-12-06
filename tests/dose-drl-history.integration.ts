@@ -44,7 +44,7 @@ async function main() {
   const { loadDrl, loadApprovalMode, saveApprovalMode } = await import("../src/lib/server/doseDrlRepo");
   const { approvalModeSettingKey } = await import("../src/lib/doseDrl");
   const qualityRoute = await import("../src/app/api/dose/quality/route");
-  const { loadDrlNotifyState } = await import("../src/lib/server/doseDrlNotifyRepo");
+  const { loadDrlNotifyState, sweepDrlQueueNotify } = await import("../src/lib/server/doseDrlNotifyRepo");
 
   const tag = randomUUID().slice(0, 8);
   /** Testin geçici bildirim kanalı — bitince önceki değer geri yazılır. */
@@ -289,6 +289,19 @@ async function main() {
     const qAfter = (await (await queueRoute.GET(new NextRequest(kUrl, { headers: cRad }))).json()) as { lastNotifyAt?: string | null };
     assert.ok(!!qAfter.lastNotifyAt, "kuyruk yanıtı son bildirim zamanını taşır");
 
+    // 2g) Zamanlanmış tarama: bekleyen sürümü olan kurumları bulur, tekrar korumasına uyar
+    const swept1 = await sweepDrlQueueNotify();
+    assert.ok(swept1.orgs >= 1, "tarama bekleyen sürümü olan kurumu bulur");
+    assert.ok(
+      swept1.skipped.some((x) => x.org === orgA && (x.skip === "cok-sik" || x.skip === "ayni-kume")),
+      "az önce bildirilen kuyruk taramada tekrar gönderilmez",
+    );
+    // Durum kaydı silinirse (ya da 60 dk geçerse) tarama bildirir — «tek seferlik» değil.
+    await db.delete(appSettings).where(eq(appSettings.key, drlNotifyStateKey(orgA)));
+    const swept2 = await sweepDrlQueueNotify();
+    assert.ok(swept2.sent >= 1, "durum kaydı yokken tarama bildirir");
+    assert.equal(swept2.failed, 0, "kanal hatası taramayı düşürmez (failed sayılır)");
+
     // 3) ?at= → o tarihte geçerli sürüm (bugünkü değil)
     const before = new Date(Date.parse(body.rows[1].savedAt) + 1).toISOString();
     const atRes = (await (await get(`?at=${encodeURIComponent(before)}&limit=10`)).json()) as {
@@ -309,7 +322,7 @@ async function main() {
     const raw = JSON.stringify(aOnly);
     assert.ok(!/TEST\^HASTA|P-/.test(raw), "yanıtta hasta kimliği yok");
 
-    console.log("PASS DRL geçmişi: 401 → 403 → 400 → iki sürüm → ?at= eski sürüm → kendi onayı 409 → ikinci kişi onayı → gerekçeli ret (canlı değişmez) → onay zorunlu modu (kayıt canlıya yazılmaz, onayla yazılır) → eski sürüm onayı 409 → onay kuyruğu (yaş/kendi kaydı/rol) → dış bildirim (kanalsız dürüstlük, kanal + tekrar koruması) → kalite izi → kurum ayrımı → gizlilik.");
+    console.log("PASS DRL geçmişi: 401 → 403 → 400 → iki sürüm → ?at= eski sürüm → kendi onayı 409 → ikinci kişi onayı → gerekçeli ret (canlı değişmez) → onay zorunlu modu (kayıt canlıya yazılmaz, onayla yazılır) → eski sürüm onayı 409 → onay kuyruğu (yaş/kendi kaydı/rol) → dış bildirim (kanalsız dürüstlük, kanal + tekrar koruması) → zamanlanmış tarama → kalite izi → kurum ayrımı → gizlilik.");
   } finally {
     await db.delete(doseDrlHistory).where(inArray(doseDrlHistory.org, [orgA, orgB])).catch(() => {});
     await db.delete(userMemberships).where(inArray(userMemberships.org, [orgA, orgB])).catch(() => {});
