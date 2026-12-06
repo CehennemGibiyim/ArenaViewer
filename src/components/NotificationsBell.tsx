@@ -12,16 +12,34 @@ import { apiFetch } from "@/lib/csrfClient";
  * D2 — takip önerisi: onaylı rapordan gelen öneri burada yapılan bir görev listesi
  * olarak görünür; tamamlanana dek açık kalır, sonuç denetim izine yazılır.
  */
+/** `/api/dose/drl/queue` — onay bekleyen DRL sürümleri (kuyruk özeti). */
+interface DrlQueue {
+  pending: number; mine: number; stale: number; oldestDays: number;
+  items: { id: number; savedByName: string; savedAt: string; ageDays: number; stale: boolean; changeCount: number; canApprove: boolean; blockedReason?: string }[];
+  note: string | null;
+}
+
 export default function NotificationsBell() {
   const [items, setItems] = useState<NotificationRow[]>([]);
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<"bildirim" | "takip">("bildirim");
+  const [tab, setTab] = useState<"bildirim" | "takip" | "drl">("bildirim");
   const [sweepMsg, setSweepMsg] = useState("");
+  /** Onay kuyruğu: rol yetmiyorsa (403) null kalır ve sekme görünmez. */
+  const [queue, setQueue] = useState<DrlQueue | null>(null);
+  const [queueMsg, setQueueMsg] = useState("");
 
   const load = useCallback(async () => {
     try {
       const r = await apiFetch("/api/notifications");
       if (r.ok) setItems((await r.json()) as NotificationRow[]);
+    } catch {
+      /* çevrimdışı */
+    }
+    // DRL onay kuyruğu ayrı uçtan gelir: bildirim tablosuna yazılmaz, kapanış
+    // döngüsü kurallarına (eskalasyon/hatırlatma) karışmaz. Yetki yoksa sessizce geç.
+    try {
+      const q = await apiFetch("/api/dose/drl/queue");
+      if (q.ok) setQueue((await q.json()) as DrlQueue);
     } catch {
       /* çevrimdışı */
     }
@@ -76,6 +94,9 @@ export default function NotificationsBell() {
   const followups = items.filter((n) => n.kind === "followup");
   const unacked = findings.filter((n) => !n.ackAt).length;
   const openFollowups = followups.filter((n) => n.status === "acik").length;
+  /** Rozet: okunmamış bulgular + onaylayabileceğim DRL sürümleri. */
+  const drlMine = queue?.mine ?? 0;
+  const rozet = unacked + drlMine;
 
   const patch = async (id: number, body: Record<string, unknown>) => {
     await apiFetch("/api/notifications", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, ...body }) });
@@ -124,20 +145,32 @@ export default function NotificationsBell() {
   };
   const setFollowup = (id: number, status: string) => patch(id, { action: "status", status });
 
+  /** Kuyruktan doğrudan onay — doz panelindeki uçla aynı yol (ikinci kişi kuralı sunucuda). */
+  const approveDrl = async (id: number) => {
+    setQueueMsg("");
+    const r = await apiFetch(`/api/dose/drl/history/${id}/approve`, { method: "POST" });
+    const d = (await r.json().catch(() => ({}))) as { error?: string };
+    setQueueMsg(r.ok ? `#${id} onaylandı; canlı DRL güncellendi.` : `Onaylanamadı: ${d.error ?? `HTTP ${r.status}`}`);
+    void load();
+  };
+
   const kapanisMetni = (n: NotificationRow) =>
     n.relayedAt ? `${n.relayedTo || "Kanala"} · ${new Date(n.relayedAt).toLocaleTimeString("tr-TR")}` : "İletildi kaydı yok";
 
   return (
     <div className="relative">
-      <button onClick={() => setOpen((v) => !v)} title="Kritik bulgu bildirimleri ve takip görevleri" className={`relative cursor-pointer rounded-md px-2 py-1.5 text-sm ${(unacked || openFollowups) ? "text-[var(--ac-rose300)]" : "text-[var(--sl400)] hover:text-[var(--sl200)]"}`}>
+      <button onClick={() => setOpen((v) => !v)} title="Kritik bulgu bildirimleri, takip görevleri ve onay bekleyen DRL sürümleri" className={`relative cursor-pointer rounded-md px-2 py-1.5 text-sm ${(unacked || openFollowups || drlMine) ? "text-[var(--ac-rose300)]" : "text-[var(--sl400)] hover:text-[var(--sl200)]"}`}>
         🔔
-        {unacked > 0 && <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-rose-500 px-1 text-center text-[9px] font-black text-white">{unacked}</span>}
+        {rozet > 0 && <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-rose-500 px-1 text-center text-[9px] font-black text-white">{rozet}</span>}
       </button>
       {open && (
         <div className="absolute right-0 top-9 z-40 w-[26rem] overflow-hidden rounded-xl border border-[var(--t34)] bg-[var(--t05)] shadow-2xl">
           <div className="flex items-center gap-1 border-b border-[var(--t25)] px-3 py-2">
             <button onClick={() => setTab("bildirim")} className={`rounded px-2 py-1 text-[10px] font-bold ${tab === "bildirim" ? "bg-cyan-400/15 text-[var(--ac-cyan300)]" : "text-[var(--sl400)]"}`}>Bildirimler {unacked > 0 ? `(${unacked})` : ""}</button>
             <button onClick={() => setTab("takip")} className={`rounded px-2 py-1 text-[10px] font-bold ${tab === "takip" ? "bg-emerald-400/15 text-[var(--ac-emerald300)]" : "text-[var(--sl400)]"}`}>Takip önerileri {openFollowups > 0 ? `(${openFollowups})` : ""}</button>
+            {queue && (
+              <button onClick={() => setTab("drl")} title="Onay bekleyen DRL sürümleri («onay zorunlu» modda canlı DRL onayla yazılır)" className={`rounded px-2 py-1 text-[10px] font-bold ${tab === "drl" ? "bg-amber-400/15 text-[var(--ac-amber300)]" : "text-[var(--sl400)]"}`}>DRL onayı {queue.pending > 0 ? `(${drlMine}/${queue.pending})` : ""}</button>
+            )}
             <button onClick={() => { if (typeof Notification !== "undefined" && Notification.permission === "default") void Notification.requestPermission(); void sweep(); }} title="Süresi dolan bildirimleri tara, ikinci hekime eskale et, takip uyarılarını üret" className="cursor-pointer rounded border border-amber-500/40 px-2 py-1 text-[10px] font-bold text-[var(--ac-amber300)] hover:bg-amber-500/10">⏱ Süre taraması</button>
             <button onClick={() => void recordOutcome()} title="HBYS/RIS iadesindeki sonucu açık takip görevine bağla" className="cursor-pointer rounded border border-cyan-500/40 px-2 py-1 text-[10px] font-bold text-[var(--ac-cyan300)] hover:bg-cyan-500/10">📥 İade bağla</button>
           </div>
@@ -241,6 +274,43 @@ export default function NotificationsBell() {
                   )}
                 </div>
               ))}
+            </div>
+          )}
+
+          {tab === "drl" && queue && (
+            <div className="max-h-80 overflow-y-auto">
+              {queueMsg && <p className="border-b border-[var(--t18)] bg-[var(--t10)] px-3 py-1 text-[10px] text-[var(--ac-amber300)]">{queueMsg}</p>}
+              {queue.pending === 0 ? (
+                <p className="p-4 text-center text-xs text-[var(--sl500)]">Onay bekleyen DRL sürümü yok.</p>
+              ) : (
+                <>
+                  <p className="border-b border-[var(--t18)] px-3 py-1.5 text-[10px] text-[var(--sl400)]">
+                    {queue.note} Onay «ikinci kişi» kuralına bağlıdır; ayrıntı ve ret gerekçesi doz panelindedir.
+                  </p>
+                  {queue.items.map((it) => (
+                    <div key={it.id} className="border-b border-[var(--t18)] p-3 text-[11px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[9.5px] text-[var(--sl500)]">#{it.id}</span>
+                        <span className={`font-mono text-[9.5px] ${it.stale ? "text-[var(--ac-amber300)]" : "text-[var(--sl500)]"}`}>
+                          {it.ageDays} gün · {new Date(it.savedAt).toLocaleDateString("tr-TR")}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[var(--sl200)]">{it.savedByName || "—"} · {it.changeCount} değişiklik</p>
+                      <div className="mt-1 flex items-center gap-1.5">
+                        {it.canApprove ? (
+                          <button onClick={() => void approveDrl(it.id)} className="cursor-pointer rounded bg-emerald-500 px-2.5 py-1 text-[10.5px] font-bold text-[var(--sl950)] hover:bg-emerald-400">Onayla</button>
+                        ) : (
+                          <span className="text-[10px] text-[var(--sl500)]">{it.blockedReason ?? "onay için ikinci kişi gerekir"}</span>
+                        )}
+                        {it.stale && <span className="rounded bg-amber-500/20 px-1 py-0.5 text-[9px] text-[var(--ac-amber200)]">gecikmiş</span>}
+                      </div>
+                    </div>
+                  ))}
+                  {queue.pending > queue.items.length && (
+                    <p className="px-3 py-1.5 text-[10px] text-[var(--sl500)]">İlk {queue.items.length} sürüm gösteriliyor.</p>
+                  )}
+                </>
+              )}
             </div>
           )}
         </div>

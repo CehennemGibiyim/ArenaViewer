@@ -8,6 +8,7 @@ import {
   DRL_APPROVAL_DEFAULT, approvalModeSettingKey, canApproveDrl, canRejectDrl, parseApprovalMode,
   parseDrlHistoryRow, parseRejectReason, type DrlApprovalMode, type DrlHistoryRow, type DrlReviewStatus,
 } from "@/lib/doseDrl";
+import { buildDrlQueue, type DrlQueueSummary } from "@/lib/doseDrlQueue";
 import { getSetting, setSetting } from "./settings";
 import {
   DRL_SETTING_KEY,
@@ -431,4 +432,20 @@ export async function rejectDrlHistory(p: {
   });
   if (!row) return { ok: false, error: "Sürüm okunamadı", status: 503 };
   return { ok: true, row };
+}
+
+/**
+ * Onay kuyruğu: son 50 DRL sürümü içindeki `bekliyor` satırlar, yaşlarıyla.
+ *
+ * Neden son 50: geçmiş okuması zaten 50 ile sınırlı ve kuyruk bir *dikkat*
+ * yüzeyi — 50'den eski bekleyen sürüm zaten ayrı bir sorundur (pano sayaçları
+ * tam sayıyı verir). Sorgu hatasında `ready:false` döner, uydurma sıfır değil.
+ */
+export async function loadDrlQueue(p: { org?: string | null; actorId: number }): Promise<{
+  queue: DrlQueueSummary;
+  ready: boolean;
+}> {
+  const mode = await loadApprovalMode(p.org);
+  const hist = await loadDrlHistory({ org: p.org, limit: 50 });
+  return { queue: buildDrlQueue(hist.rows, { actorId: p.actorId, mode }), ready: hist.ready };
 }
