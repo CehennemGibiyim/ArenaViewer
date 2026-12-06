@@ -16,6 +16,45 @@ import { EFFECTIVE_DOSE_REGIONS, ORNEK_DRL, type DrlEntry, type EffectiveDoseReg
 /** Ayarlar tablosundaki anahtar (kurum kapsamı yoksa). */
 export const DRL_SETTING_KEY = "dose.drl";
 
+/**
+ * Onay politikası — kurum kararıdır.
+ *
+ * - `izin` (varsayılan): DRL kaydedildiği anda geçerlidir; onay yalnız
+ *   «ikinci radyolog gördü» izidir. Tek kişilik kurulumda kalite referansı
+ *   kilitlenmez.
+ * - `zorunlu`: kayıt **onaya gönderilir**, canlı DRL yalnız onayla yazılır.
+ *   Bu modda onay için **ikinci bir kişi şarttır** — panel bunu açıkça yazar.
+ */
+export type DrlApprovalMode = "izin" | "zorunlu";
+export const DRL_APPROVAL_MODES: DrlApprovalMode[] = ["izin", "zorunlu"];
+export const DRL_APPROVAL_DEFAULT: DrlApprovalMode = "izin";
+export const DRL_APPROVAL_LABEL: Record<DrlApprovalMode, string> = {
+  izin: "Kayıt hemen geçerli (onay = gözden geçirme izi)",
+  zorunlu: "Kayıt onaya gider (canlı DRL onayla yazılır)",
+};
+/** Ayarlar tablosundaki anahtar (kurum kapsamı `dose.drlApproval.<org>`). */
+export const DRL_APPROVAL_KEY = "dose.drlApproval";
+
+export function parseApprovalMode(raw: unknown): DrlApprovalMode | null {
+  const v = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  return (DRL_APPROVAL_MODES as string[]).includes(v) ? (v as DrlApprovalMode) : null;
+}
+
+export function approvalModeSettingKey(org?: string | null): string {
+  const clean = (org ?? "").trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "");
+  return clean ? `${DRL_APPROVAL_KEY}.${clean}` : DRL_APPROVAL_KEY;
+}
+
+/** Reddetme gerekçesi: boş gerekçe gözden geçirme kaydı üretmez. */
+export const DRL_REJECT_REASON_MIN = 3;
+export const DRL_REJECT_REASON_MAX = 300;
+export function parseRejectReason(raw: unknown): { ok: true; reason: string } | { ok: false; error: string } {
+  const reason = typeof raw === "string" ? raw.trim().replace(/\s+/g, " ") : "";
+  if (reason.length < DRL_REJECT_REASON_MIN) return { ok: false, error: `Gerekçe en az ${DRL_REJECT_REASON_MIN} karakter olmalı` };
+  if (reason.length > DRL_REJECT_REASON_MAX) return { ok: false, error: `Gerekçe en çok ${DRL_REJECT_REASON_MAX} karakter olabilir` };
+  return { ok: true, reason };
+}
+
 /** Kabul edilen üst sınırlar — yazım hatasını (ör. 60000 mGy) yakalar. */
 export const DRL_MAX = { ctdiVol: 500, dlp: 20000 } as const;
 
@@ -215,6 +254,9 @@ export interface DrlHistoryRow {
   savedById: number;
   approvedByName?: string;
   approvedAt?: string;
+  rejectReason?: string;
+  rejectedByName?: string;
+  rejectedAt?: string;
   entries: DrlEntry[];
   changes: DrlChange[];
   changeCount: number;
@@ -253,6 +295,7 @@ export function parseDrlHistoryRow(raw: {
   id: number; scope: unknown; entries: unknown; changes: unknown; changeCount: unknown;
   savedByName: unknown; savedAt: unknown;
   status?: unknown; savedById?: unknown; approvedByName?: unknown; approvedAt?: unknown;
+  rejectReason?: unknown; rejectedByName?: unknown; rejectedAt?: unknown;
 }): DrlHistoryRow | null {
   const parsed = parseDrlPayload(Array.isArray(raw.entries) ? raw.entries : { entries: raw.entries });
   if (!parsed.ok) return null;
@@ -273,6 +316,9 @@ export function parseDrlHistoryRow(raw: {
     savedById: Number(raw.savedById) > 0 ? Number(raw.savedById) : 0,
     ...(typeof raw.approvedByName === "string" && raw.approvedByName ? { approvedByName: raw.approvedByName.slice(0, 80) } : {}),
     ...(Number.isFinite(Date.parse(approvedAtRaw)) && approvedAtRaw ? { approvedAt: approvedAtRaw } : {}),
+    ...(typeof raw.rejectReason === "string" && raw.rejectReason ? { rejectReason: raw.rejectReason.slice(0, DRL_REJECT_REASON_MAX) } : {}),
+    ...(typeof raw.rejectedByName === "string" && raw.rejectedByName ? { rejectedByName: raw.rejectedByName.slice(0, 80) } : {}),
+    ...(Number.isFinite(Date.parse(typeof raw.rejectedAt === "string" ? raw.rejectedAt : "")) ? { rejectedAt: raw.rejectedAt as string } : {}),
     entries: parsed.entries,
     changes,
     changeCount: Number.isFinite(Number(raw.changeCount)) && Number(raw.changeCount) >= 0 ? Number(raw.changeCount) : changes.length,
@@ -289,6 +335,11 @@ export function parseDrlHistoryRow(raw: {
  * kurulumda onay bekler — bu bilinçli bir sınırdır, sessizce kendi kendini
  * onaylamaya düşülmez.
  */
+export function canRejectDrl(actorId: number, row: Pick<DrlHistoryRow, "status" | "savedById">): { ok: true } | { ok: false; error: string } {
+  const check = canApproveDrl(actorId, row);
+  return check.ok ? check : { ok: false, error: check.error.replace("onaylayamazsınız", "reddedemezsiniz") };
+}
+
 export function canApproveDrl(actorId: number, row: Pick<DrlHistoryRow, "status" | "savedById">): { ok: true } | { ok: false; error: string } {
   if (row.status !== "bekliyor") return { ok: false, error: "Bu sürüm onay beklemiyor" };
   if (!actorId) return { ok: false, error: "Kullanıcı kimliği okunamadı" };

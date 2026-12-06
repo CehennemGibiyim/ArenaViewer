@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorize } from "@/lib/server/auth";
-import { DRL_EDIT_ROLES, loadDrl, saveDrl } from "@/lib/server/doseDrlRepo";
+import { DRL_EDIT_ROLES, loadApprovalMode, loadDrl, saveDrl } from "@/lib/server/doseDrlRepo";
 import { parseDrlPayload } from "@/lib/doseDrl";
 
 export const dynamic = "force-dynamic";
@@ -23,6 +23,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json(
     {
       ...drl,
+      approvalMode: await loadApprovalMode(a.user.org),
       canEdit: (DRL_EDIT_ROLES as readonly string[]).includes(a.user.role),
       note: drl.scope === "yok" ? "Kurum DRL'si tanımlı değil; panel örnek/yerel değerleri kullanır." : undefined,
     },
@@ -41,5 +42,14 @@ export async function PUT(req: NextRequest) {
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
 
   const saved = await saveDrl({ entries: parsed.entries, actor: { id: a.user.id, username: a.user.username, org: a.user.org } });
-  return NextResponse.json({ ...saved, canEdit: true }, { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json(
+    {
+      ...saved,
+      canEdit: true,
+      note: saved.applied
+        ? "DRL kaydedildi ve hemen geçerli. Onay beklendiği sürece kalite panosu bu sürümü «onay bekliyor» diye işaretler."
+        : "DRL onaya gönderildi. Canlı DRL onaylanana kadar değişmez; onay için ikinci bir radyolog gerekir.",
+    },
+    { headers: { "Cache-Control": "no-store" } }
+  );
 }

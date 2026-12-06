@@ -60,6 +60,7 @@ interface QualityPayload {
   /** DRL onay izi (sürüm gözden geçirmesi). */
   drlReview?: {
     pending: number; approved: number; rejected: number; latestPending: boolean;
+    mode?: "izin" | "zorunlu";
     latest?: { id: number; savedByName: string; savedAt: string; status: string };
   };
   unmatched: { label: string; studies: number }[];
@@ -75,6 +76,7 @@ interface DrlHistoryPayload {
     changeCount: number; savedByName: string; savedAt: string;
     status: "bekliyor" | "onaylandi" | "reddedildi";
     savedById: number; approvedByName?: string; approvedAt?: string;
+    rejectReason?: string; rejectedByName?: string; rejectedAt?: string;
     canApprove: boolean;
   }[];
   skipped: number;
@@ -176,6 +178,11 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
   const [histBusy, setHistBusy] = useState(false);
   const [histMsg, setHistMsg] = useState("");
   const [histAt, setHistAt] = useState("");
+  /** Kurum onay politikası (`izin` hemen geçerli / `zorunlu` onay şart). */
+  const [approvalMode, setApprovalMode] = useState<"izin" | "zorunlu">("izin");
+  const [approvalBusy, setApprovalBusy] = useState(false);
+  /** Sürüm başına reddetme gerekçesi. */
+  const [rejectDraft, setRejectDraft] = useState<Record<number, string>>({});
   /** Eşlenemeyen satır için seçilen bölge (kaydetmeden). */
   const [mapDraft, setMapDraft] = useState<Record<string, EffectiveDoseRegion | "">>({});
   const [error, setError] = useState("");
@@ -204,7 +211,7 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
   const fetchDrl = useCallback(async () => {
     const r = await apiFetch("/api/dose/drl");
     if (!r.ok) return null;
-    return (await r.json()) as DrlSet & { scope?: "kurum" | "genel" | "yok"; canEdit?: boolean };
+    return (await r.json()) as DrlSet & { scope?: "kurum" | "genel" | "yok"; canEdit?: boolean; approvalMode?: "izin" | "zorunlu" };
   }, []);
 
   useEffect(() => {
@@ -214,6 +221,7 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
       const body = await fetchDrl().catch(() => null);
       if (!live || !body) return; // çevrimdışı: kişisel/örnek değerlerle devam
       setServerDrl({ entries: body.entries ?? [], updatedAt: body.updatedAt, updatedBy: body.updatedBy });
+      if (body.approvalMode === "izin" || body.approvalMode === "zorunlu") setApprovalMode(body.approvalMode);
       setDrlScope(body.scope ?? "yok");
       setCanEditDrl(Boolean(body.canEdit));
     })();
@@ -485,21 +493,35 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ entries }),
       });
-      const body = (await res.json().catch(() => ({}))) as { error?: string; entries?: DrlSet["entries"]; updatedAt?: string; updatedBy?: string };
+      const body = (await res.json().catch(() => ({}))) as {
+        error?: string; entries?: DrlSet["entries"]; updatedAt?: string; updatedBy?: string;
+        applied?: boolean; approvalMode?: "izin" | "zorunlu"; pendingId?: number; note?: string;
+      };
       if (!res.ok) {
         setDrlMsg(res.status === 403
           ? "Kurum DRL'sini yalnız radyolog veya yönetici kaydedebilir."
           : `Kaydedilemedi: ${body.error ?? `HTTP ${res.status}`}`);
         return;
       }
-      setServerDrl({ entries: body.entries ?? entries, updatedAt: body.updatedAt, updatedBy: body.updatedBy });
-      setDrlScope("kurum");
       setDraft({});
-      setQualityTick((n) => n + 1); // yeni DRL ile aşım oranı ve geçmiş değişir
-      setDrlMsg(
-        `Kurum DRL'si kaydedildi (${entries.length} bölge) — tüm kullanıcılar bu değerleri görür.` +
-        (skippedSample ? ` ${skippedSample} bölge örnek değerde kaldığı için yazılmadı.` : "")
-      );
+      setQualityTick((n) => n + 1); // geçmiş ve (izin modunda) oran değişir
+      if (body.applied === false) {
+        // Onay zorunlu: canlı DRL **değişmedi** — sunucu değeri olduğu gibi kalır.
+        setApprovalMode("zorunlu");
+        setHistOpen(true); // bekleyen sürüm hemen görünsün
+        setDrlMsg(
+          (body.note ?? "DRL onaya gönderildi.") +
+          ` (${entries.length} bölge)` +
+          (skippedSample ? ` ${skippedSample} bölge örnek değerde kaldığı için yazılmadı.` : "")
+        );
+      } else {
+        setServerDrl({ entries: body.entries ?? entries, updatedAt: body.updatedAt, updatedBy: body.updatedBy });
+        setDrlScope("kurum");
+        setDrlMsg(
+          `Kurum DRL'si kaydedildi (${entries.length} bölge) — tüm kullanıcılar bu değerleri görür.` +
+          (skippedSample ? ` ${skippedSample} bölge örnek değerde kaldığı için yazılmadı.` : "")
+        );
+      }
     } catch (e) {
       setDrlMsg(`Kaydedilemedi: ${e instanceof Error ? e.message : "bilinmeyen hata"}`);
     } finally {
@@ -583,6 +605,55 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
       setHistBusy(false);
     }
   }, []);
+
+  /** Onay politikasını değiştirir (radyolog/yönetici). */
+  const changeApprovalMode = useCallback(async (mode: "izin" | "zorunlu") => {
+    setApprovalBusy(true); setDrlMsg("");
+    try {
+      const res = await apiFetch("/api/dose/drl/approval-mode", {
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: string; note?: string };
+      if (!res.ok) {
+        setDrlMsg(res.status === 403 ? "Onay politikasını yalnız radyolog veya yönetici değiştirebilir." : `Değiştirilemedi: ${body.error ?? `HTTP ${res.status}`}`);
+        return;
+      }
+      setApprovalMode(mode);
+      setDrlMsg(body.note ?? "Onay politikası güncellendi.");
+      setQualityTick((n) => n + 1);
+    } catch (e) {
+      setDrlMsg(`Değiştirilemedi: ${e instanceof Error ? e.message : "bilinmeyen hata"}`);
+    } finally {
+      setApprovalBusy(false);
+    }
+  }, []);
+
+  /** Sürümü gerekçeyle reddeder (canlı DRL değişmez). */
+  const rejectVersion = useCallback(async (id: number) => {
+    const reason = (rejectDraft[id] ?? "").trim();
+    if (reason.length < 3) {
+      setHistMsg("Red için en az 3 karakterlik gerekçe yazın.");
+      return;
+    }
+    setHistBusy(true); setHistMsg("");
+    try {
+      const res = await apiFetch(`/api/dose/drl/history/${id}/reject`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: string; note?: string };
+      if (!res.ok) {
+        setHistMsg(res.status === 409 ? (body.error ?? "Bu sürüm reddedilemez.") : `Reddedilemedi: ${body.error ?? `HTTP ${res.status}`}`);
+        return;
+      }
+      setHistMsg(body.note ?? "Sürüm reddedildi.");
+      setRejectDraft((d) => ({ ...d, [id]: "" }));
+      setQualityTick((n) => n + 1);
+    } catch (e) {
+      setHistMsg(`Reddedilemedi: ${e instanceof Error ? e.message : "bilinmeyen hata"}`);
+    } finally {
+      setHistBusy(false);
+    }
+  }, [rejectDraft]);
 
   /** Eşleme listesini kaydeder (yalnız radyolog/yönetici; uç rolü kendisi denetler). */
   const saveMap = useCallback(async (entries: { match: string; region: EffectiveDoseRegion }[], msg: string) => {
@@ -822,6 +893,21 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                   >
                     {drlBusy ? "Kaydediliyor…" : "Kurum DRL'sine kaydet"}
                   </button>
+                  {canEditDrl && (
+                    <label className="flex items-center gap-1 text-[10px] text-slate-400">
+                      Onay politikası
+                      <select
+                        aria-label="DRL onay politikası"
+                        value={approvalMode}
+                        disabled={approvalBusy}
+                        onChange={(e) => void changeApprovalMode(e.target.value as "izin" | "zorunlu")}
+                        className="rounded border border-[#223047] bg-[#141b24] px-1 py-0.5 text-[10px] text-slate-200"
+                      >
+                        <option value="izin">Kayıt hemen geçerli</option>
+                        <option value="zorunlu">Onay zorunlu</option>
+                      </select>
+                    </label>
+                  )}
                   <span role="status" aria-live="polite" className="text-[10px] text-slate-400">
                     {drlMsg || (!canEditDrl && "Kurum DRL'sini yalnız radyolog/yönetici kaydedebilir; kişisel değerleriniz bu tarayıcıda kalır.")}
                   </span>
@@ -939,7 +1025,25 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                             >Onayla</button>
                           )}
                           {row.status === "bekliyor" && !row.canApprove && row.savedById > 0 && (
-                            <span className="text-[9.5px] text-slate-500">onayı başka radyolog verir</span>
+                            <span className="text-[9.5px] text-slate-500">onayı/reddi başka radyolog verir</span>
+                          )}
+                          {row.status === "bekliyor" && row.canApprove && (
+                            <span className="flex items-center gap-1">
+                              <input
+                                value={rejectDraft[row.id] ?? ""}
+                                onChange={(e) => setRejectDraft((d) => ({ ...d, [row.id]: e.target.value.slice(0, 300) }))}
+                                placeholder="ret gerekçesi"
+                                aria-label={`${row.id} numaralı sürüm için ret gerekçesi`}
+                                className="w-32 rounded border border-[#223047] bg-[#141b24] px-1 py-0.5 text-[10px] text-slate-200"
+                              />
+                              <button
+                                type="button"
+                                disabled={histBusy}
+                                onClick={() => void rejectVersion(row.id)}
+                                title="Ret gerekçesi zorunludur; canlı DRL değişmez. Red kaydı denetime ve geçmişe yazılır."
+                                className="cursor-pointer rounded border border-rose-400/50 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20 disabled:opacity-40"
+                              >Reddet</button>
+                            </span>
                           )}
                           <button
                             type="button"
@@ -950,6 +1054,11 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                             className="cursor-pointer rounded border border-slate-500/40 px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-white/10"
                           >Taslağa yükle</button>
                         </div>
+                        {row.status === "reddedildi" && row.rejectReason && (
+                          <p className="mt-1 rounded border border-rose-400/30 bg-rose-500/5 p-1 text-[10px] text-rose-200">
+                            Ret gerekçesi{row.rejectedByName ? ` (${row.rejectedByName})` : ""}: {row.rejectReason}
+                          </p>
+                        )}
                         {row.changes.length > 0 && (
                           <div className="mt-1 flex flex-wrap gap-1">
                             {row.changes.slice(0, 8).map((c, i) => (
@@ -966,7 +1075,8 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                 )}
                 <p className="mt-1 text-[10px] leading-snug text-slate-500">
                   Geçmiş, kayıt anındaki değerleri saklar; kalite oranı o gün bu eşiklerle hesaplandı.
-                  Sürüm yükleme yalnız <b className="text-slate-400">taslak</b> üretir — onay akışı yok, kaydetmeyi radyolog/yönetici yapar.
+                  Sürüm yükleme yalnız <b className="text-slate-400">taslak</b> üretir; «onay zorunlu» modda kaydetmek canlı değeri
+                  <b className="text-slate-400"> değiştirmez</b> — ikinci radyolog onaylayınca yazılır. Red canlı DRL&apos;i geri almaz.
                 </p>
               </details>
             )}
@@ -1084,7 +1194,9 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
           {quality?.drlReview?.latestPending && (
             <p className="mt-1 rounded border border-amber-400/30 bg-amber-400/5 p-1.5 text-[10px] leading-snug text-amber-200">
               Son DRL sürümü <b>onay bekliyor</b> ({quality.drlReview.latest?.savedByName || "—"}).
-              Oran bu sürümle hesaplanıyor; ikinci bir radyolog onayladığında uyarı kalkar.
+              {quality.drlReview.mode === "zorunlu"
+                ? " Onay zorunlu modda olduğu için oran hâlâ önceki onaylı DRL ile hesaplanıyor; ikinci radyolog onaylayınca yeni eşikler geçerli olur."
+                : " Oran bu sürümle hesaplanıyor (onay izinli mod); ikinci radyolog onayladığında iz kapanır."}
             </p>
           )}
           {!quality ? (

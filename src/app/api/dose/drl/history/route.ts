@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorize } from "@/lib/server/auth";
-import { loadDrlHistory } from "@/lib/server/doseDrlRepo";
+import { loadApprovalMode, loadDrlHistory } from "@/lib/server/doseDrlRepo";
 import { canApproveDrl, drlChangeCounts, drlReviewSummary, drlVersionAt } from "@/lib/doseDrl";
 
 export const dynamic = "force-dynamic";
@@ -54,7 +54,7 @@ export async function GET(req: NextRequest) {
         // Sunucu hesaplar: kaydeden kendi sürümünü onaylayamaz.
         canApprove: canApproveDrl(a.user.id, r).ok,
       })),
-      review: drlReviewSummary(hist.rows),
+      review: { ...drlReviewSummary(hist.rows), mode: await loadApprovalMode(a.user.org) },
       skipped: hist.skipped,
       ...(at ? { at, effective } : {}),
       note:

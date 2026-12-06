@@ -445,6 +445,11 @@ export const doseDrlHistory = pgTable("dose_drl_history", {
   approvedBy: integer("approved_by"),
   approvedByName: text("approved_by_name").notNull().default(""),
   approvedAt: timestamp("approved_at"),
+  /** Red gerekçesi zorunludur (boş gerekçe gözden geçirme kaydı üretmez). */
+  rejectReason: text("reject_reason").notNull().default(""),
+  rejectedBy: integer("rejected_by"),
+  rejectedByName: text("rejected_by_name").notNull().default(""),
+  rejectedAt: timestamp("rejected_at"),
 }, (t) => [
   index("dose_drl_history_org_idx").on(t.org, t.savedAt),
 ]);
