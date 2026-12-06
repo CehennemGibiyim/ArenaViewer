@@ -36,6 +36,23 @@ interface CumPayload {
   note: string;
 }
 
+/** `/api/dose/quality` yanıtı — yalnız sayaçlar, hasta kimliği yok. */
+interface QualityPayload {
+  windowDays: number;
+  studies: number;
+  withDrl: number;
+  exceeded: number;
+  ratePct: number;
+  noRegion: number;
+  noDrl: number;
+  invalid: number;
+  byRegion: {
+    region: string; label: string; studies: number; exceeded: number;
+    ratePct: number; medianDlp: number; maxDlp: number; drlDlp: number;
+  }[];
+  note: string;
+}
+
 const cumLevelStyle: Record<CumLevel, string> = {
   normal: "border-emerald-400/40 bg-emerald-500/10 text-emerald-200",
   bilgi: "border-amber-400/40 bg-amber-400/10 text-amber-200",
@@ -102,6 +119,11 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
   const [cum, setCum] = useState<CumPayload | null>(null);
   const [cumBusy, setCumBusy] = useState(false);
   const [cumMsg, setCumMsg] = useState("");
+  /** Kurum doz kalitesi (bölüm geneli DRL aşım oranı; hasta verisi yok). */
+  const [quality, setQuality] = useState<QualityPayload | null>(null);
+  const [qualityDays, setQualityDays] = useState(90);
+  const [qualityMsg, setQualityMsg] = useState("");
+  const [qualityTick, setQualityTick] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
@@ -419,6 +441,7 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
       setServerDrl({ entries: body.entries ?? entries, updatedAt: body.updatedAt, updatedBy: body.updatedBy });
       setDrlScope("kurum");
       setDraft({});
+      setQualityTick((n) => n + 1); // yeni DRL ile aşım oranı değişir
       setDrlMsg(
         `Kurum DRL'si kaydedildi (${entries.length} bölge) — tüm kullanıcılar bu değerleri görür.` +
         (skippedSample ? ` ${skippedSample} bölge örnek değerde kaldığı için yazılmadı.` : "")
@@ -429,6 +452,27 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
       setDrlBusy(false);
     }
   }, [effectiveDrl, originOf]);
+
+
+  /** Kurum doz kalitesi: pencere değişince ve DRL kaydedilince yenilenir. */
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    void (async () => {
+      const r = await apiFetch(`/api/dose/quality?days=${qualityDays}`).catch(() => null);
+      if (!live) return;
+      if (!r || !r.ok) {
+        const err = r ? ((await r.json().catch(() => ({}))) as { error?: string }).error : "";
+        if (live) setQualityMsg(err || "Kurum doz kalitesi alınamadı.");
+        return;
+      }
+      const body = (await r.json().catch(() => null)) as QualityPayload | null;
+      if (!live || !body) return;
+      setQuality(body);
+      setQualityMsg("");
+    })();
+    return () => { live = false; };
+  }, [open, qualityDays, qualityTick]);
 
   const copy = async () => {
     const text = summaryText();
@@ -763,6 +807,94 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
             )}
           </div>
         )}
+
+        {/* Kurum doz kalitesi: bölüm geneli DRL aşım oranı (yalnız sayaç). */}
+        <div className="mt-3 rounded-lg border border-[#223047] bg-[#0d141e] p-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[10px] font-black uppercase tracking-wider text-violet-300">
+              Kurum doz kalitesi (DRL aşımı)
+            </span>
+            <span className="flex items-center gap-2">
+              <select
+                aria-label="Kalite penceresi"
+                value={qualityDays}
+                onChange={(e) => setQualityDays(Number(e.target.value))}
+                className="rounded border border-[#223047] bg-[#141b24] px-2 py-0.5 text-[10px] text-slate-200"
+              >
+                <option value={30}>Son 30 gün</option>
+                <option value={90}>Son 90 gün</option>
+                <option value={365}>Son 365 gün</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => setQualityTick((n) => n + 1)}
+                title="Kayıtlı çalışmaları yeniden toplar (doz panelinden yeni kayıt eklendiyse)."
+                className="cursor-pointer rounded border border-slate-500/40 px-2 py-0.5 text-[10px] text-slate-300 hover:bg-white/10"
+              >Yenile</button>
+            </span>
+          </div>
+
+          {qualityMsg && <p role="status" aria-live="polite" className="mt-1 text-[10px] text-amber-200">{qualityMsg}</p>}
+          {!quality ? (
+            <p className="mt-2 text-[11px] text-slate-500">{qualityMsg ? "Kalite özeti yok." : "Kalite özeti yükleniyor…"}</p>
+          ) : (
+            <>
+              <div className="mt-2 grid grid-cols-3 gap-2">
+                <div className={card}>
+                  <div className={labelCls}>Çalışma</div>
+                  <div className="text-lg font-black text-slate-100">{quality.studies}</div>
+                </div>
+                <div className={card}>
+                  <div className={labelCls}>DRL üstü</div>
+                  <div className="text-lg font-black text-amber-200">{quality.exceeded}</div>
+                </div>
+                <div className={card}>
+                  <div className={labelCls}>Aşım oranı</div>
+                  <div className="text-lg font-black text-violet-200">%{quality.ratePct.toFixed(1).replace(".", ",")}</div>
+                </div>
+              </div>
+
+              {quality.byRegion.length === 0 ? (
+                <p className="mt-1.5 text-[10.5px] leading-snug text-slate-500">
+                  Bu pencerede DRL&apos;si tanımlı bölgede kayıtlı çalışma yok. Doz panelindeki «Bu raporu toplama ekle» ile çalışma ekleyin; oran yalnız DRL&apos;si tanımlı bölgeleri sayar.
+                </p>
+              ) : (
+                <table className="mt-2 w-full border-collapse text-[11px]">
+                  <caption className="sr-only">Bölge bazlı DRL aşım oranları</caption>
+                  <thead>
+                    <tr className="text-left text-slate-400">
+                      <th scope="col" className="py-1 font-bold">Bölge</th>
+                      <th scope="col" className="py-1 text-right font-bold">Çalışma</th>
+                      <th scope="col" className="py-1 text-right font-bold">DRL üstü</th>
+                      <th scope="col" className="py-1 text-right font-bold">Oran</th>
+                      <th scope="col" className="py-1 text-right font-bold">Medyan DLP</th>
+                      <th scope="col" className="py-1 text-right font-bold">DRL</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {quality.byRegion.map((r) => (
+                      <tr key={r.region} className="border-t border-[#182231]">
+                        <td className="py-1 text-slate-200">{r.label}</td>
+                        <td className="py-1 text-right font-mono text-slate-300">{r.studies}</td>
+                        <td className="py-1 text-right font-mono text-amber-200">{r.exceeded}</td>
+                        <td className={`py-1 text-right font-mono font-bold ${r.ratePct > 0 ? "text-amber-200" : "text-emerald-200"}`}>
+                          %{r.ratePct.toFixed(1).replace(".", ",")}
+                        </td>
+                        <td className="py-1 text-right font-mono text-slate-300">{r.medianDlp.toFixed(1).replace(".", ",")}</td>
+                        <td className="py-1 text-right font-mono text-slate-500">{r.drlDlp}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+
+              <p className="mt-1.5 text-[10px] leading-snug text-slate-500">
+                {quality.note}
+                {quality.noDrl > 0 ? ` ${quality.noDrl} çalışmanın bölgesi için kurum DRL'si tanımlanmalı.` : ""}
+              </p>
+            </>
+          )}
+        </div>
 
         <p id="dose-disclaimer" className="mt-3 rounded border border-amber-400/30 bg-amber-400/5 p-2 text-[10px] leading-relaxed text-amber-200">
           Bu panel bilgi amaçlıdır. Değerler yalnızca belgede yazılanlardır; eksik değer tahmin edilmez.
