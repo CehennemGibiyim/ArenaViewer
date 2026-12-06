@@ -195,7 +195,7 @@ Dört analiz modu (her biri yalnız **taslak** üretir):
 | Mod | Ne yapar |
 |---|---|
 | **Kapsamlı rapor** (`▤`) | Kesit bazlı bulgu adayları listesi |
-| **Acil triyaj** (`⚠`) | Kritik olabilecek adayların taranması (acil karar vermez) |
+| **Acil triyaj** (`⚠`) | Kritik olabilecek adayların taranması (acil karar vermez). «Kritik aday» ve «yüksek aday» eşikleri **kurum politikasıdır** — radyolog/yönetici ekrandan düzenler (0–1, kritik > yüksek, en az 0,05 ayrım); değişiklik denetime yazılır, bozuk kayıt varsayılan eşiklere düşer ve nedenini söyler |
 | **Ayırıcı tanı** (`⇄`) | Ayırıcı tanı "olabilir/olası/muhtemel" olasılık + gerekçe listesi |
 | **Hasta özeti** (`☺`) | Hastanın anlayacağı dilde özet |
 

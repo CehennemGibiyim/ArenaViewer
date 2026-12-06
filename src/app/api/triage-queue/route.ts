@@ -7,6 +7,8 @@ import { mapStudyRow } from "@/lib/server/studyRepo";
 import { sql } from "drizzle-orm";
 import { scopeForUser, studyOrgCondition } from "@/lib/server/tenantRepo";
 import { enterTenantScope } from "@/lib/server/tenantContext";
+import { loadTriagePolicy } from "@/lib/server/triagePolicyRepo";
+import { triagePolicyNote } from "@/lib/triagePolicy";
 
 export const dynamic = "force-dynamic";
 const LIMIT = 500;
@@ -18,7 +20,16 @@ export async function GET(req: NextRequest) {
   // Kurum izolasyonu: kuyruk da etkin kurumla sınırlı (liste ile tutarlı).
   const scope = scopeForUser(auth.user);
   enterTenantScope(scope); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
-  if (scope.mode === "yok") return NextResponse.json({ items: [], truncated: false }, { headers: { "Cache-Control": "no-store" } });
+  // Eşikler **kurum politikasından** gelir; istemci aynı politika ile gruplar.
+  const { policy, source, invalid } = await loadTriagePolicy(auth.user.org);
+  const policyBlock = {
+    policy, source, canEdit: ["yonetici", "radyolog"].includes(auth.user.role),
+    note: triagePolicyNote(policy, source),
+    ...(invalid ? { invalid } : {}),
+  };
+  if (scope.mode === "yok") {
+    return NextResponse.json({ items: [], truncated: false, policy: policyBlock }, { headers: { "Cache-Control": "no-store" } });
+  }
   const orgCond = studyOrgCondition(scope);
   // Filtre ve sıralama limitten önce uygulanır; onaylı iş durumu kuyruk dışıdır.
   const notApproved = ne(studies.workStatus, "onayli");
@@ -32,5 +43,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     items: rows.slice(0, LIMIT).map(r => mapStudyRow(r.s, r.assignedName, statuses.get(r.s.id) ?? null)),
     truncated: rows.length > LIMIT,
+    // Sıralama sunucuda skora göre; gruplama eşikleri istemciye **aynı** politikayla verilir.
+    policy: policyBlock,
   }, { headers: { "Cache-Control": "no-store" } });
 }

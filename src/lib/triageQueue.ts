@@ -1,15 +1,24 @@
 import type { StudyRow } from "./types";
+import {
+  DEFAULT_TRIAGE_POLICY, triageCountsWithPolicy, triageGroupWithPolicy,
+  type TriageGroup, type TriagePolicy,
+} from "./triagePolicy";
 
-/** Kategori adları analiz motorunun mevcut skorlarına dayanır; tanı değildir. */
-export function triageGroup(s: Pick<StudyRow, "triageLevel" | "triageScore" | "aiEngine">): "kritik" | "yuksek" | "diger" | "analiz-yok" {
-  if (!s.triageLevel || !s.aiEngine || s.aiEngine === "no-model" || s.aiEngine === "image-review" || !Number.isFinite(s.triageScore)) return "analiz-yok";
-  if (s.triageScore > 0.8) return "kritik";
-  if (s.triageScore > 0.6) return "yuksek";
-  return "diger";
+export type { TriageGroup, TriagePolicy };
+
+/**
+ * Kategori adları analiz motorunun mevcut skorlarına dayanır; tanı değildir.
+ *
+ * Eşikler artık **kurum politikasından** gelir (`triagePolicy.ts`); politika
+ * verilmezse sabit varsayılan (0,8 / 0,6) kullanılır — eski çağrılar bozulmaz.
+ */
+export function triageGroup(
+  s: Pick<StudyRow, "triageLevel" | "triageScore" | "aiEngine">,
+  policy: TriagePolicy = DEFAULT_TRIAGE_POLICY
+): TriageGroup {
+  return triageGroupWithPolicy(s, policy);
 }
 
-export function triageCounts(rows: StudyRow[]) {
-  const counts = { kritik: 0, yuksek: 0, diger: 0, "analiz-yok": 0 };
-  for (const row of rows) counts[triageGroup(row)]++;
-  return counts;
+export function triageCounts(rows: StudyRow[], policy: TriagePolicy = DEFAULT_TRIAGE_POLICY) {
+  return triageCountsWithPolicy(rows, policy);
 }
