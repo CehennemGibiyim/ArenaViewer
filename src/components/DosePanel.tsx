@@ -61,6 +61,21 @@ interface QualityPayload {
   note: string;
 }
 
+/** `/api/dose/drl/history` yanıtı — DRL sürüm geçmişi. */
+interface DrlHistoryPayload {
+  rows: {
+    id: number; scope: "kurum" | "genel";
+    entries: { region: EffectiveDoseRegion; ctdiVol?: number; dlp?: number }[];
+    changes: { region: string; field: "ctdiVol" | "dlp"; from?: number; to?: number }[];
+    changeCount: number; savedByName: string; savedAt: string;
+  }[];
+  skipped: number;
+  counts: { eklendi: number; degisti: number; kaldirildi: number };
+  at?: string;
+  effective?: { entries: { region: EffectiveDoseRegion; ctdiVol?: number; dlp?: number }[]; savedAt: string } | null;
+  note?: string;
+}
+
 /** `/api/dose/region-map` yanıtı (kurum eşlemeleri). */
 interface RegionMapPayload {
   entries: { match: string; region: EffectiveDoseRegion }[];
@@ -146,6 +161,12 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
   const [regionMap, setRegionMap] = useState<RegionMapPayload | null>(null);
   const [mapMsg, setMapMsg] = useState("");
   const [mapBusy, setMapBusy] = useState(false);
+  /** DRL sürüm geçmişi (yalnız radyolog/yönetici görür). */
+  const [history, setHistory] = useState<DrlHistoryPayload | null>(null);
+  const [histOpen, setHistOpen] = useState(false);
+  const [histBusy, setHistBusy] = useState(false);
+  const [histMsg, setHistMsg] = useState("");
+  const [histAt, setHistAt] = useState("");
   /** Eşlenemeyen satır için seçilen bölge (kaydetmeden). */
   const [mapDraft, setMapDraft] = useState<Record<string, EffectiveDoseRegion | "">>({});
   const [error, setError] = useState("");
@@ -465,7 +486,7 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
       setServerDrl({ entries: body.entries ?? entries, updatedAt: body.updatedAt, updatedBy: body.updatedBy });
       setDrlScope("kurum");
       setDraft({});
-      setQualityTick((n) => n + 1); // yeni DRL ile aşım oranı değişir
+      setQualityTick((n) => n + 1); // yeni DRL ile aşım oranı ve geçmiş değişir
       setDrlMsg(
         `Kurum DRL'si kaydedildi (${entries.length} bölge) — tüm kullanıcılar bu değerleri görür.` +
         (skippedSample ? ` ${skippedSample} bölge örnek değerde kaldığı için yazılmadı.` : "")
@@ -477,6 +498,30 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
     }
   }, [effectiveDrl, originOf]);
 
+
+  /** DRL sürüm geçmişi: açıldığında ve her DRL kaydından sonra tazelenir. */
+  useEffect(() => {
+    if (!open || !histOpen || !canEditDrl) return;
+    let live = true;
+    void (async () => {
+      setHistBusy(true);
+      const qs = new URLSearchParams({ limit: "20", ...(histAt ? { at: histAt } : {}) });
+      const r = await apiFetch(`/api/dose/drl/history?${qs.toString()}`).catch(() => null);
+      if (!live) return;
+      if (!r || !r.ok) {
+        const err = r ? ((await r.json().catch(() => ({}))) as { error?: string }).error : "";
+        if (live) setHistMsg(err || "DRL geçmişi alınamadı.");
+        setHistBusy(false);
+        return;
+      }
+      const body = (await r.json().catch(() => null)) as DrlHistoryPayload | null;
+      if (!live || !body) { setHistBusy(false); return; }
+      setHistory(body);
+      setHistMsg("");
+      setHistBusy(false);
+    })();
+    return () => { live = false; };
+  }, [open, histOpen, canEditDrl, histAt, qualityTick]);
 
   /** Kurum bölge eşlemesi (panel + kalite aynı kaynağı kullanır). */
   useEffect(() => {
@@ -785,6 +830,96 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                     : "Değerler kurumun girdiği DRL setidir; doğrulanmış dozimetri sonucu olduğu varsayılmaz, uygunluk kanıtı sayılmaz."}
                 </p>
               </div>
+            )}
+
+            {/* DRL sürüm geçmişi: «eşiği kim ne zaman değiştirdi» ve eski sürüme bakma. */}
+            {canEditDrl && (
+              <details
+                className="rounded-lg border border-[#223047] bg-[#0d141e] p-2.5"
+                open={histOpen}
+                onToggle={(e) => setHistOpen((e.currentTarget as HTMLDetailsElement).open)}
+              >
+                <summary className="cursor-pointer text-[10px] font-black uppercase tracking-wider text-slate-300">
+                  DRL sürüm geçmişi
+                  {history && history.rows.length > 0 ? ` (${history.rows.length})` : ""}
+                </summary>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[10px]">
+                  <label className="flex items-center gap-1 text-slate-400">
+                    Bu tarihte geçerli DRL
+                    <input
+                      type="datetime-local"
+                      aria-label="Geçmiş tarihte geçerli DRL"
+                      value={histAt}
+                      onChange={(e) => setHistAt(e.target.value)}
+                      className="rounded border border-[#223047] bg-[#141b24] px-1 py-0.5 text-[10px] text-slate-200"
+                    />
+                  </label>
+                  {histAt && (
+                    <button type="button" onClick={() => setHistAt("")} className="cursor-pointer rounded border border-slate-500/40 px-1.5 py-0.5 text-slate-300 hover:bg-white/10">Bugüne dön</button>
+                  )}
+                  <span role="status" aria-live="polite" className="text-slate-500">
+                    {histBusy ? "Yükleniyor…" : histMsg}
+                  </span>
+                </div>
+
+                {histAt && history?.effective && (
+                  <div className="mt-1.5 rounded border border-cyan-400/30 bg-cyan-400/5 p-1.5 text-[10.5px] text-cyan-100">
+                    <b>O tarihte geçerli sürüm</b> ({new Date(history.effective.savedAt).toLocaleString("tr-TR")}):
+                    {" "}
+                    {history.effective.entries.map((e) => `${e.region}${e.dlp !== undefined ? ` DLP ${e.dlp}` : ""}${e.ctdiVol !== undefined ? ` CTDIvol ${e.ctdiVol}` : ""}`).join(" · ") || "boş"}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraft(Object.fromEntries(history.effective!.entries.map((e) => [e.region, { ctdiVol: e.ctdiVol, dlp: e.dlp }])));
+                        setDrlMsg("Eski sürüm taslağa yüklendi; «Kurum DRL'sine kaydet» demeden kurum değeri değişmez.");
+                      }}
+                      className="ml-2 cursor-pointer rounded border border-cyan-400/40 px-1.5 py-0.5 font-bold text-cyan-200 hover:bg-cyan-400/10"
+                    >Taslağa yükle</button>
+                  </div>
+                )}
+                {histAt && history && !history.effective && (
+                  <p className="mt-1 text-[10px] text-amber-200">Bu tarihte kayıtlı DRL sürümü yok (geçmiş ilk kaydetmeyle başlar).</p>
+                )}
+
+                {history && history.rows.length === 0 ? (
+                  <p className="mt-1.5 text-[10.5px] text-slate-500">{history.note}</p>
+                ) : (
+                  <ul className="mt-1.5 space-y-1">
+                    {history?.rows.map((row) => (
+                      <li key={row.id} className="rounded border border-[#182231] bg-[#101823] p-1.5 text-[10.5px] text-slate-300">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-mono text-slate-400">{new Date(row.savedAt).toLocaleString("tr-TR")}</span>
+                          <span className="text-slate-500">
+                            {row.savedByName || "—"} · {row.scope === "genel" ? "genel" : "kurum"} · {row.changeCount} değişiklik
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDraft(Object.fromEntries(row.entries.map((e) => [e.region, { ctdiVol: e.ctdiVol, dlp: e.dlp }])));
+                              setDrlMsg("Sürüm taslağa yüklendi; kaydetmedikçe kurum değeri değişmez.");
+                            }}
+                            className="cursor-pointer rounded border border-slate-500/40 px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-white/10"
+                          >Taslağa yükle</button>
+                        </div>
+                        {row.changes.length > 0 && (
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {row.changes.slice(0, 8).map((c, i) => (
+                              <span key={`${c.region}-${c.field}-${i}`} className="rounded border border-slate-500/30 bg-white/5 px-1 py-0.5 font-mono text-[9.5px] text-slate-300">
+                                {c.region}.{c.field}: {c.from ?? "—"} → {c.to ?? "—"}
+                              </span>
+                            ))}
+                            {row.changes.length > 8 && <span className="text-[9.5px] text-slate-500">+{row.changes.length - 8}</span>}
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <p className="mt-1 text-[10px] leading-snug text-slate-500">
+                  Geçmiş, kayıt anındaki değerleri saklar; kalite oranı o gün bu eşiklerle hesaplandı.
+                  Sürüm yükleme yalnız <b className="text-slate-400">taslak</b> üretir — onay akışı yok, kaydetmeyi radyolog/yönetici yapar.
+                </p>
+              </details>
             )}
 
             {current.report.warnings.length > 0 && (
