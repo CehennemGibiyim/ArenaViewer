@@ -29,6 +29,8 @@ import { apiFetch } from "@/lib/csrfClient";
 import { doseNoteLine, hasDoseNote, mergeDoseNote } from "@/lib/doseReportNote";
 import { CUM_LEVEL_LABEL, type CumLevel, type CumThresholds } from "@/lib/doseCumulative";
 import { INTENDED_USE, SHORT_DISCLAIMER, versionLine } from "@/lib/intendedUse";
+import { buildLinkSnapshot, relinkSentence, resolveReportLinks, type StoredReportLink } from "@/lib/reportLinks";
+import type { LinkedSentence } from "@/lib/sentenceLinks";
 
 export interface ReportData {
   id?: number;
@@ -54,6 +56,8 @@ export interface ReportData {
   findingsApproval: Record<string, FindingApprovalStatus>;
   /** Reddedilen/düzenlenen bulgu gerekçeleri (bulgu id → metin); onay için zorunlu. */
   findingsReason: Record<string, string>;
+  /** Cümle → bulgu bağları (r-link): kayıtlı anlık görüntü + elle düzeltmeler. */
+  findingLinks?: StoredReportLink[];
   engine: string;
   aiModel: string;
   modelCard: string;
@@ -185,6 +189,21 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
   const dialogRef = useRef<HTMLDivElement>(null);
   const confirmRef = useRef<HTMLDivElement>(null);
   const [report, setReport] = useState<ReportData>(initial);
+  // r-link: bağlar metinden otomatik hesaplanır, kayıtlı **elle** düzeltmeler
+  // yeniden uygulanır. Kaydetmede tam anlık görüntü rapora yazılır.
+  const linkTargets = useMemo(
+    () => report.findings.map((f) => ({
+      id: f.id, label: `${f.label} ${f.anatomicalLocation}`.trim(),
+      keySliceNumber: f.keySliceNumber, sliceIndex: f.sliceIndex,
+    })),
+    [report.findings],
+  );
+  // Tek kaynak `report.findingLinks`: otomatik bağ metinden türetilir, elle
+  // düzeltmeler kayıttan uygulanır — ayrı ekran durumu tutulmaz (kayma olmaz).
+  const links: LinkedSentence[] = useMemo(
+    () => resolveReportLinks(report.findingsText, linkTargets, report.findingLinks ?? []).links,
+    [report.findingsText, linkTargets, report.findingLinks],
+  );
   const [editing, setEditing] = useState(false);
   const [dialog, setDialog] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -440,6 +459,12 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
     set("findingsApproval", { ...report.findingsApproval, [id]: order[(order.indexOf(cur) + 1) % order.length] });
   };
 
+  /** Elle bağ düzeltmesi: tek kaynak rapor nesnesidir (ekran türetilir). */
+  const relink = (index: number, findingId: string | null) => {
+    const next = relinkSentence(links, index, findingId, linkTargets);
+    setReport((r) => ({ ...r, findingLinks: buildLinkSnapshot(next) }));
+  };
+
   const save = async (action: "save" | "approve") => {
     setBusy(true); setError("");
     const res = await onSave(report, action, action === "approve" ? { sendMeasurementSr: srAutoSend } : undefined);
@@ -661,7 +686,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
       const d = (await r.json().catch(() => ({}))) as {
         error?: string; version?: number; restoredFrom?: number; technique?: string; findingsText?: string;
         impression?: string; recommendation?: string; findingsJson?: Finding[]; findingsApproval?: Record<string, FindingApprovalStatus>;
-        findingsReason?: Record<string, string>; engine?: string; findingsPreserved?: boolean;
+        findingsReason?: Record<string, string>; findingLinks?: StoredReportLink[]; engine?: string; findingsPreserved?: boolean;
       };
       if (!r.ok) { setRestoreMsg(d.error ?? "Geri yükleme başarısız"); return; }
       const patch: Partial<ReportData> = {
@@ -670,6 +695,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
         ...(Array.isArray(d.findingsJson) ? { findings: d.findingsJson } : {}),
         ...(d.findingsApproval ? { findingsApproval: d.findingsApproval } : {}),
         ...(d.findingsReason ? { findingsReason: d.findingsReason } : {}),
+        ...(Array.isArray(d.findingLinks) ? { findingLinks: d.findingLinks } : {}),
         ...(d.engine ? { engine: d.engine } : {}),
         contentHash: "", approvedAt: null, approvedBy: "", doctorTitle: "", doctorRegNo: "", measurementsText: "",
       };
@@ -924,9 +950,17 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                       {onGotoFinding && (
                         <LinkedFindingsText
                           text={report.findingsText}
-                          findings={report.findings.map((f) => ({ id: f.id, label: `${f.label} ${f.anatomicalLocation}`, keySliceNumber: f.keySliceNumber, sliceIndex: f.sliceIndex }))}
+                          findings={linkTargets}
+                          links={links}
+                          onRelink={editing ? relink : undefined}
                           onGoto={(id, n) => { onGotoFinding(id, n); onClose(); }}
                         />
+                      )}
+                      {links.some((l) => l.manual) && (
+                        <p className="hidden text-[10px] text-[var(--sl600)] print:block">
+                          Cümle → bulgu bağlantısı: {links.filter((l) => l.findingId).length}/{links.length} cümle bağlı
+                          ({links.filter((l) => l.manual).length} elle düzeltme).
+                        </p>
                       )}
                       <ReportField name="Sonuç/İzlenim" rows={3} value={report.impression} editing={editing} onChange={(v) => set("impression", v)} onMic={append("impression")} onClear={() => set("impression", "")} onGotoSlice={onGotoSlice} onClose={onClose} />
                       <ReportField name="Öneri" rows={2} value={report.recommendation} editing={editing} onChange={(v) => set("recommendation", v)} onMic={append("recommendation")} onClear={() => set("recommendation", "")} onGotoSlice={onGotoSlice} onClose={onClose} />

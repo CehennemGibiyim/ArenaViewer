@@ -4,6 +4,7 @@ import { studies, type Report, type Study } from "@/db/schema";
 import { decryptText, encryptText } from "./crypto";
 import { canRunDdl } from "./schemaDdl";
 import type { Finding, FindingApprovalStatus, SavedReport, StudyRow } from "@/lib/types";
+import { sanitizeReportLinks } from "@/lib/reportLinks";
 
 export interface StudyMeta {
   studyUid: string;
@@ -202,6 +203,7 @@ export function mapReport(r: Report, s: Study): SavedReport {
     findingsJson: (r.findingsJson as Finding[]) ?? [],
     findingsApproval: (r.findingsApproval as Record<string, FindingApprovalStatus>) ?? {},
     findingsReason: (r.findingsReason as Record<string, string>) ?? {},
+    findingLinks: sanitizeReportLinks(r.findingLinks),
     triageLevel: r.triageLevel,
     triageScore: r.triageScore,
     aiModel: r.aiModel,

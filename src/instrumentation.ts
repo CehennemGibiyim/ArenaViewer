@@ -25,6 +25,11 @@ export async function register() {
 
       // RLS (3. adım): TENANT_RLS kapalıysa hiçbir şey yapılmaz — varsayılan
       // bilinçli olarak kapalı, çünkü kapsamı bildirmeyen yollar boş döner.
+      // r-link: `reports.finding_links` sütunu — eski kurulumlarda `drizzle push`
+      // çalıştırılmadan rapor okuma düşmesin diye açılışta hazırlanır.
+      const { ensureReportLinksColumn } = await import("./lib/server/reportLinksRepo");
+      await ensureReportLinksColumn();
+
       const { ensureTenantRls } = await import("./lib/server/tenantRls");
       const rls = await ensureTenantRls();
       if (rls.applied) log().info("tenant", `RLS politikası kuruldu (${rls.mode}: studies, reports)`);

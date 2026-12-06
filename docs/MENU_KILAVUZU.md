@@ -211,6 +211,23 @@ Dört analiz modu (her biri yalnız **taslak** üretir):
 - Üstte durum bandı: `⚠ ONAYLANMAMIŞ TASLAK` veya `✓ ONAYLI · KİLİTLİ`.
 - **📄 Raporu aç** / **onayla** → kilitlenir; SR/yazdırma akışı buradan ilerler; sürüm geçmişi tutulur.
 
+#### Cümle → bulgu bağlantısı (kalıcı)
+
+Rapor penceresinde bulguların altında **«Cümle → bulgu bağlantısı»** listesi çıkar: serbest metin
+cümlelere bölünür, her cümle önce açık **«Kesit N»** ifadesine, yoksa bulgu etiketiyle ortak sözcüğe
+göre bir bulguya bağlanır. Kapsam «3/4 cümle bağlı (%75)» olarak yazılır; eşleme kural tabanlıdır,
+LLM kullanılmaz.
+
+- Cümleye tıklamak ilgili **kesiti açar ve bulguyu vurgular**.
+- **Düzenle** kipinde her cümlenin altındaki açılır listeden bağ **elle** düzeltilebilir
+  (`bağ yok` seçimi otomatik bağı susturur). Elle düzeltmeler `elle` rozetiyle işaretlenir.
+- **Kaydet/onayla** dendiğinde bağların anlık görüntüsü rapora ve sürüm geçmişine yazılır;
+  bağlantı yeniden açılışta kaybolmaz. Otomatik bağlar metinden **yeniden** hesaplanır (metin
+  değiştiyse bayat bağ gösterilmez), **elle** düzeltmeler yalnız cümle metni aynı kaldıysa
+  yeniden uygulanır. Raporda olmayan bir bulguya bağ sunucuda reddedilir.
+- Yazdırmada elle düzeltme varsa tek satırlık **bağ özeti** (kaç cümle bağlı, kaçı elle) basılır;
+  cümle listesi ekranda kalır, kâğıda dökülmez.
+
 ### Ölçüm sekmesi
 
 - **MSK ölçüm protokolü** kartı: adlandırılmış anatomik noktalar, parametreler ve aralık yorumu

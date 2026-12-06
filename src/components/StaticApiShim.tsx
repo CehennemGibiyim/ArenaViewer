@@ -15,6 +15,7 @@
 import type { AnalyzeBody } from "@/lib/analyze";
 import { missingReviewReasons, sanitizeReviewReasons } from "@/lib/findingReview";
 import type { Finding, FindingApprovalStatus, SavedReport } from "@/lib/types";
+import { sanitizeReportLinks } from "@/lib/reportLinks";
 import { parseReportSnapshot } from "@/lib/reportDiff";
 import { evaluateAddendum } from "@/lib/reportAddendum";
 import { DEFAULT_PREFS, mergePrefs, sanitizePrefs, type UserPrefs } from "@/lib/prefs";
@@ -68,6 +69,8 @@ interface SaveBody {
     mode: string; clinicalInfo: string; technique: string; findingsText: string; impression: string; recommendation: string;
     findingsJson: Finding[]; findingsApproval: Record<string, FindingApprovalStatus>;
     findingsReason?: Record<string, string>;
+    /** Cümle → bulgu bağları (r-link); demo da sunucu gibi doğrular. */
+    findingLinks?: unknown;
     triageLevel: string; triageScore: number; aiModel: string; engine: string; modelCard: string; keyImageDataUrl: string; institution?: string;
   };
 }
@@ -78,6 +81,7 @@ async function handleReportSave(body: SaveBody): Promise<Response> {
   const findings = Array.isArray(r.findingsJson) ? r.findingsJson : [];
   const approvals = r.findingsApproval ?? {};
   const reasons = sanitizeReviewReasons(r.findingsReason, approvals);
+  const findingLinks = sanitizeReportLinks(r.findingLinks, { findingIds: new Set(findings.map((f) => f.id)) });
   const approve = body.action === "approve";
   const all = load<SavedReport[]>(K_REPORTS, []);
   const current = body.reportId ? all.find((x) => x.id === body.reportId) : undefined;
@@ -104,7 +108,7 @@ async function handleReportSave(body: SaveBody): Promise<Response> {
   const row: SavedReport = {
     id, studyId: id, status: approve ? "onaylandi" : "taslak", version, mode: r.mode,
     clinicalInfo: r.clinicalInfo ?? "", technique: r.technique, findingsText: r.findingsText, impression: r.impression, recommendation: r.recommendation,
-    findingsJson: findings, findingsApproval: approvals, findingsReason: reasons, triageLevel: r.triageLevel, triageScore: r.triageScore, aiModel: r.aiModel, engine: r.engine, modelCard: r.modelCard,
+    findingsJson: findings, findingsApproval: approvals, findingsReason: reasons, findingLinks, triageLevel: r.triageLevel, triageScore: r.triageScore, aiModel: r.aiModel, engine: r.engine, modelCard: r.modelCard,
     approvedBy: approve ? OPERATOR.fullName : "", doctorTitle: approve ? OPERATOR.title : "", doctorRegNo: approve ? OPERATOR.regNo : "",
     institution: r.institution ?? body.study.institution ?? "", approvedAt, contentHash, signatureMeta,
     keyImageDataUrl: r.keyImageDataUrl ?? "", createdAt: current?.createdAt ?? now, updatedAt: now,
@@ -123,7 +127,7 @@ async function handleReportSave(body: SaveBody): Promise<Response> {
     snapshot: JSON.stringify({
       status: row.status, technique: r.technique, findingsText: r.findingsText, impression: r.impression,
       recommendation: r.recommendation, findings: findings.map((f) => ({ id: f.id, label: f.label, slice: f.keySliceNumber, severity: f.severity })),
-      approvals, reasons, engine: r.engine, findingsJson: findings,
+      approvals, reasons, engine: r.engine, findingsJson: findings, findingLinks,
     }),
   });
   versions[id] = list.slice(-50);
@@ -224,13 +228,17 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
       const findingsJson = (hasFindings ? snap.findingsJson : rep.findingsJson) as Finding[];
       const approvals = (snap.approvals && typeof snap.approvals === "object" && !Array.isArray(snap.approvals) ? snap.approvals : rep.findingsApproval) as Record<string, FindingApprovalStatus>;
       const reasons = (snap.reasons && typeof snap.reasons === "object" && !Array.isArray(snap.reasons) ? snap.reasons : rep.findingsReason) as Record<string, string>;
+      // r-link: sürümdeki bağlar geri gelir; bulgu kümesi değiştiyse geçersiz hedefler düşer.
+      const findingLinks = Array.isArray(snap.findingLinks)
+        ? sanitizeReportLinks(snap.findingLinks, { findingIds: new Set(findingsJson.map((f) => f.id)) })
+        : rep.findingLinks ?? [];
       const now2 = new Date().toISOString();
       const newVersion = (rep.version ?? 0) + 1;
       const updated: SavedReport = {
         ...rep, status: "taslak", version: newVersion,
         technique: String(snap.technique ?? ""), findingsText: String(snap.findingsText ?? ""),
         impression: String(snap.impression ?? ""), recommendation: String(snap.recommendation ?? ""),
-        findingsJson, findingsApproval: approvals, findingsReason: reasons,
+        findingsJson, findingsApproval: approvals, findingsReason: reasons, findingLinks,
         engine: String(snap.engine ?? rep.engine),
         approvedBy: "", doctorTitle: "", doctorRegNo: "", approvedAt: null, contentHash: "", signatureMeta: "",
         updatedAt: now2,
@@ -244,7 +252,7 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
           status: "taslak", technique: updated.technique, findingsText: updated.findingsText,
           impression: updated.impression, recommendation: updated.recommendation,
           findings: findingsJson.map((f) => ({ id: f.id, label: f.label, slice: f.keySliceNumber, severity: f.severity })),
-          approvals, reasons, engine: updated.engine, findingsJson, restoredFrom: versionNo,
+          approvals, reasons, engine: updated.engine, findingsJson, findingLinks, restoredFrom: versionNo,
         }),
       });
       const versionsNow = load<Record<string, DemoVersion[]>>(K_VERSIONS, {});
@@ -253,7 +261,7 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
       return json({
         ok: true, version: newVersion, restoredFrom: versionNo,
         technique: updated.technique, findingsText: updated.findingsText, impression: updated.impression, recommendation: updated.recommendation,
-        findingsJson, findingsApproval: approvals, findingsReason: reasons, engine: updated.engine,
+        findingsJson, findingsApproval: approvals, findingsReason: reasons, engine: updated.engine, findingLinks,
         findingsPreserved: !hasFindings,
       });
     }
