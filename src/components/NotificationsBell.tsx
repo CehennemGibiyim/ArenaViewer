@@ -17,6 +17,7 @@ interface DrlQueue {
   pending: number; mine: number; stale: number; oldestDays: number;
   items: { id: number; savedByName: string; savedAt: string; ageDays: number; stale: boolean; changeCount: number; canApprove: boolean; blockedReason?: string }[];
   note: string | null;
+  lastNotifyAt?: string | null;
 }
 
 export default function NotificationsBell() {
@@ -27,6 +28,7 @@ export default function NotificationsBell() {
   /** Onay kuyruğu: rol yetmiyorsa (403) null kalır ve sekme görünmez. */
   const [queue, setQueue] = useState<DrlQueue | null>(null);
   const [queueMsg, setQueueMsg] = useState("");
+  const [notifyBusy, setNotifyBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -144,6 +146,16 @@ export default function NotificationsBell() {
     } catch { setSweepMsg("Tarama başarısız (çevrimdışı)."); }
   };
   const setFollowup = (id: number, status: string) => patch(id, { action: "status", status });
+
+  /** Kuyruğu kurumun bildirim kanallarına iletir (tekrar koruması sunucuda). */
+  const notifyQueue = async () => {
+    setNotifyBusy(true); setQueueMsg("");
+    const r = await apiFetch("/api/dose/drl/queue/notify", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    const d = (await r.json().catch(() => ({}))) as { note?: string; error?: string };
+    setQueueMsg(r.ok ? (d.note ?? "Bildirim sonucu alınamadı.") : `Bildirilemedi: ${d.error ?? `HTTP ${r.status}`}`);
+    setNotifyBusy(false);
+    void load();
+  };
 
   /** Kuyruktan doğrudan onay — doz panelindeki uçla aynı yol (ikinci kişi kuralı sunucuda). */
   const approveDrl = async (id: number) => {
@@ -284,9 +296,15 @@ export default function NotificationsBell() {
                 <p className="p-4 text-center text-xs text-[var(--sl500)]">Onay bekleyen DRL sürümü yok.</p>
               ) : (
                 <>
-                  <p className="border-b border-[var(--t18)] px-3 py-1.5 text-[10px] text-[var(--sl400)]">
-                    {queue.note} Onay «ikinci kişi» kuralına bağlıdır; ayrıntı ve ret gerekçesi doz panelindedir.
-                  </p>
+                  <div className="border-b border-[var(--t18)] px-3 py-1.5">
+                    <p className="text-[10px] text-[var(--sl400)]">
+                      {queue.note} Onay «ikinci kişi» kuralına bağlıdır; ayrıntı ve ret gerekçesi doz panelindedir.
+                    </p>
+                    <div className="mt-1 flex items-center gap-2">
+                      <button onClick={() => void notifyQueue()} disabled={notifyBusy} title="Onay bekleyen sürümleri kurumun bildirim kanallarına iletir (sürümü onaylamaz; tekrar koruması sunucuda)" className="cursor-pointer rounded border border-cyan-500/40 px-2 py-0.5 text-[9.5px] font-bold text-[var(--ac-cyan300)] hover:bg-cyan-500/10 disabled:opacity-40">📣 Kanallara bildir</button>
+                      {queue.lastNotifyAt && <span className="text-[9.5px] text-[var(--sl500)]">son: {new Date(queue.lastNotifyAt).toLocaleString("tr-TR")}</span>}
+                    </div>
+                  </div>
                   {queue.items.map((it) => (
                     <div key={it.id} className="border-b border-[var(--t18)] p-3 text-[11px]">
                       <div className="flex items-center justify-between gap-2">
