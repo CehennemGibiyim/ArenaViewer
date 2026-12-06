@@ -279,6 +279,20 @@ ancak sayfa yenilendiğinde kullanır.
 | `/paylas/<token>` | Salt okunur paylaşım | Süre sınırlı bağlantı; her erişim denetlenir |
 | `/giris` | Oturum | `AUTH_MODE=hesap` ise kurulum/giriş; MFA. Altında **Yardım / S.S.S.**, **🖼 Resimli anlatım** ve **📦 Kurulum** bağlantıları (giriş yapmadan ulaşılır) |
 
+### Yönetim → Entegrasyon: sonuç çekimi zamanlaması
+
+`/yonetim` → **Entegrasyon** sekmesinin en üstündeki kart, HBYS/RIS sonuç çekimini
+zamanlar: **açık/kapalı** ve **aralık (5–1440 dk)** kaydedilir, son turun sayaçları
+(`kaç sonuç · kaç görev kapandı · kaç eşleşmedi`) ve **sonraki vade** gösterilir.
+«Önizleme» kuyruğa yazmadan kaç sonuç çekileceğini söyler, «Şimdi çek» vadeyi
+beklemeden çalıştırır. Zamanlayıcı sunucuda `POST /api/his/results/sweep` çağırır
+(Bearer `CRON_SECRET` ya da radyolog/yönetici oturumu); FHIR adresi ve anahtarı
+**sunucu ortamında** tanımlanır (`FHIR_URL`, `FHIR_TOKEN` ya da `FHIR_USER`+`FHIR_PASSWORD`).
+FHIR yapılandırılmamışsa tur **503** döner ve eksik değişkenlerin **adlarını** yazar;
+başarısız tur kaydedilir ve bir sonraki deneme aralık kadar bekler. Sonuç metni ve
+hasta kimliği bu kartta/tur kaydında tutulmaz. Zamanlama **kurulum düzeyindedir**;
+kurum başına ayrı aralık yoktur.
+
 ### Resimli anlatım tam olarak nerede? (dört yer)
 
 Kullanıcılar en çok bunu soruyor; bu yüzden sayfa **dört ayrı yerden** açılıyor:

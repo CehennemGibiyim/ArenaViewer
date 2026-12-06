@@ -169,7 +169,10 @@ export function matchReturnedResult(r: ReturnedResult, tasks: FollowupTask[]): {
 
 /** Sonuç kaydıyla görevi kapatma (metin + zaman). */
 export function closeWithOutcome(t: FollowupTask, r: ReturnedResult, now = Date.now()): FollowupTask {
-  const stamp = r.at ?? new Date(now).toISOString();
+  // `at` boş metin/geçersiz olabilir (FHIR'de zorunlu değil): o zaman kapanış
+  // zamanı «şimdi»dir; geçersiz damga görev kaydına yazılmaz.
+  const at = (r.at ?? "").trim();
+  const stamp = at && Number.isFinite(Date.parse(at)) ? at : new Date(now).toISOString();
   return {
     ...t,
     status: "tamamlandi",

@@ -181,6 +181,7 @@ const json = (method: string, body: unknown): RequestInit => ({ method, headers:
 import { formatHours } from "@/lib/workflowStats";
 import { apiFetch } from "@/lib/csrfClient";
 import IntegrationProviders from "./IntegrationProviders";
+import ResultPullSchedulePanel from "./ResultPullSchedulePanel";
 import { riskDossierSummary } from "@/lib/mdrRisk";
 import { RISK_REGISTER } from "@/lib/riskRegister";
 
@@ -2050,6 +2051,9 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
 
         {tab === "integration" && settings && (
           <div className="mt-4 grid gap-4 md:grid-cols-2">
+            <div className="md:col-span-2">
+              <ResultPullSchedulePanel />
+            </div>
             <div className={card}>
               <h2 className="text-sm font-bold text-[var(--sl100)]">PACS — DICOMweb (QIDO-RS / WADO-RS)</h2>
               {pacs && (

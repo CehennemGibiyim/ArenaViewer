@@ -16,7 +16,7 @@
  * Çıkış kodu: 0 = başarılı çekim, 2 = yapılandırma hatası, 3 = çekim hatası.
  */
 import { fetchFhirRaw, fhirQueryUrl, type FhirConfig } from "../src/lib/server/fhirRepo";
-import { diagnosticReportToResult, validateResultConfig, type ResultPullConfig, type ResultRecordInput } from "../src/lib/resultPull";
+import { bundleToResults, diagnosticReportToResult, validateResultConfig, type ResultPullConfig, type ResultRecordInput } from "../src/lib/resultPull";
 
 /** Uç adresi + anahtar: her çekimde env'den okunur (testler env'i değiştirebilir). */
 const baseUrl = () => (process.env.HIS_BASE_URL || "http://127.0.0.1:3000").replace(/\/$/, "");
@@ -45,38 +45,6 @@ export function toFhirConfig(cfg: ResultPullConfig): FhirConfig {
 
 export function validateEnv(cfg: ResultPullConfig): string | null {
   return validateResultConfig(cfg);
-}
-
-/** DiagnosticReport bundle'ı → sonuç yükü listesi (saf çıkarma, ucun kabulü). */
-export function bundleToResults(bundle: unknown): { results: ResultRecordInput[]; skipped: string[] } {
-  const results: ResultRecordInput[] = [];
-  const skipped: string[] = [];
-  const b = bundle as { entry?: { resource?: Record<string, unknown> }[] };
-  if (!b || typeof b !== "object" || !Array.isArray(b.entry)) {
-    return { results, skipped: ["Bundle.entry dizisi yok"] };
-  }
-  for (const entry of b.entry) {
-    const res = entry?.resource;
-    if (!res || res.resourceType !== "DiagnosticReport") continue;
-    const out = diagnosticReportToResult(res);
-    if (!out) {
-      skipped.push(`DiagnosticReport/${String(res.id ?? "?")}: conclusion eksik`);
-      continue;
-    }
-    results.push({
-      source: "fhir",
-      patientId: out.patientId,
-      accessionNumber: out.accessionNumber,
-      modality: out.modality,
-      bodyPart: out.bodyPart,
-      description: out.description,
-      text: out.text,
-      at: out.at,
-      studyUid: out.studyUid,
-      fhirSource: out.fhirSource,
-    });
-  }
-  return { results, skipped };
 }
 
 /** Tek çekim döngüsü; DiagnosticReport serilerini ucun eşlemesine bırakır. */

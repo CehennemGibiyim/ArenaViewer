@@ -320,6 +320,12 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
     }
   }
 
+  // Zamanlanmış sonuç çekimi sunucu tarafı bir iştir (FHIR kimliği + cron):
+  // statik demoda sessizce «başarılı» denmez, nedeni yazılır.
+  if (p === "/api/his/results/sweep") {
+    return fail("Statik demoda sonuç çekimi zamanlaması çalışmaz: sunucu + FHIR ortamı gerekir.", 503);
+  }
+
   if (p === "/api/state") {
     const key = K_STATE + (url.searchParams.get("studyUid") ?? "") + "|" + (url.searchParams.get("seriesKey") ?? "");
     if (method === "GET") return json(load(key, { annotations: [], keyImages: [] }));

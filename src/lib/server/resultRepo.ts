@@ -174,7 +174,10 @@ export async function applyResultMatches(
 
   // Kapatılan görevler: durum + sonuç tarihçesi + denetim.
   for (const m of plan.matches) {
-    const stamp = new Date(m.task.completedAt ?? Date.now());
+    // Boş/geçersiz sonuç zamanı (FHIR'de `effectiveDateTime` opsiyonel) tüm
+    // turu düşürmemeli: geçersiz damga «şimdi» sayılır, nedeni kayda geçmez.
+    const rawStamp = m.task.completedAt ?? "";
+    const stamp = rawStamp && Number.isFinite(Date.parse(rawStamp)) ? new Date(rawStamp) : new Date();
     await d.update(t.notifications)
       .set({
         status: "tamamlandi",
