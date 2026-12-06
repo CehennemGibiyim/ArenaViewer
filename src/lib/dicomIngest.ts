@@ -31,6 +31,10 @@ export interface IngestInstanceInfo {
   studyDate: string;
   institution: string;
   bodyPart: string;
+  /** DICOM 0008,1010 — cihaz adı (doz kalitesi kırılımı; hasta kimliği değil). */
+  stationName: string;
+  /** DICOM 0018,1030 — protokol adı. */
+  protocolName: string;
   accession: string;
 }
 
@@ -72,6 +76,9 @@ export function validateIngestInstance(bytes: Uint8Array): IngestValidation {
         studyDate: (ds.string("x00080020") ?? "").trim().slice(0, 16),
         institution: (ds.string("x00080080") ?? "").trim().slice(0, 120),
         bodyPart: (ds.string("x00180015") ?? "").trim().slice(0, 32),
+        // Cihaz/protokol: doz kalitesi kırılımı için (hasta kimliği değil).
+        stationName: (ds.string("x00081010") ?? "").trim().slice(0, 64),
+        protocolName: (ds.string("x00181030") ?? "").trim().slice(0, 64),
         accession: (ds.string("x00080050") ?? "").trim().slice(0, 64),
       },
     };

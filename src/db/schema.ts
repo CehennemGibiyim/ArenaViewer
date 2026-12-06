@@ -237,6 +237,13 @@ export const studies = pgTable("studies", {
   bodyPart: text("body_part").notNull(),
   studyDate: text("study_date").notNull().default(""),
   seriesDescription: text("series_description").notNull(),
+  /**
+   * Cihaz (DICOM 0008,1010 StationName) ve protokol (0018,1030 ProtocolName).
+   * Doz kalitesi kırılımı için tutulur; hasta kimliği değil, **cihaz/protokol**
+   * adıdır. Eski satırlarda boş; kolon çalışma anında da eklenir (`studyRepo`).
+   */
+  stationName: text("station_name").notNull().default(""),
+  protocolName: text("protocol_name").notNull().default(""),
   institution: text("institution").notNull().default(""),
   sliceCount: integer("slice_count").notNull().default(1),
   workStatus: text("work_status").notNull().default("bekliyor"), // bekliyor | okunuyor | taslak | onayli
@@ -421,6 +428,13 @@ export const doseRecords = pgTable(
     eventCount: integer("event_count").notNull().default(0),
     /** pacs | dosya | ornek */
     source: text("source").notNull().default("dosya"),
+    /**
+     * Kayıt anındaki cihaz/protokol — çalışma satırından **kopyalanır**.
+     * Neden kopya: çalışma sonradan silinse/taşınsa da kalite kırılımı kayıtlı
+     * dozla tutarlı kalır; ayrıca çalışma yoksa (kayıtsız UID) boş kalır.
+     */
+    stationName: text("station_name").notNull().default(""),
+    protocolName: text("protocol_name").notNull().default(""),
     capturedAt: timestamp("captured_at").notNull().defaultNow(),
     capturedBy: integer("captured_by"),
     capturedByName: text("captured_by_name").notNull().default(""),

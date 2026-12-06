@@ -50,6 +50,12 @@ interface QualityPayload {
     region: string; label: string; studies: number; exceeded: number;
     ratePct: number; medianDlp: number; maxDlp: number; drlDlp: number;
   }[];
+  byStation: {
+    station: string; protocol: string; studies: number; exceeded: number;
+    ratePct: number; medianDlp: number; named: number;
+  }[];
+  byStationTotal: number;
+  stationUnknown: number;
   note: string;
 }
 
@@ -892,6 +898,46 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                 {quality.note}
                 {quality.noDrl > 0 ? ` ${quality.noDrl} çalışmanın bölgesi için kurum DRL'si tanımlanmalı.` : ""}
               </p>
+
+              {quality.byStation.length > 0 && (
+                <details className="mt-2 rounded border border-[#223047] bg-[#101823] p-2" open={quality.byStation.some((x) => x.ratePct > 0)}>
+                  <summary className="cursor-pointer text-[10px] font-black uppercase tracking-wider text-slate-300">
+                    Cihaz / protokol kırılımı ({quality.byStationTotal}
+                    {quality.byStationTotal > quality.byStation.length ? `, ilk ${quality.byStation.length}` : ""})
+                  </summary>
+                  <table className="mt-1.5 w-full border-collapse text-[11px]">
+                    <caption className="sr-only">Cihaz ve protokol bazlı DRL aşım oranları</caption>
+                    <thead>
+                      <tr className="text-left text-slate-400">
+                        <th scope="col" className="py-1 font-bold">Cihaz</th>
+                        <th scope="col" className="py-1 font-bold">Protokol</th>
+                        <th scope="col" className="py-1 text-right font-bold">Çalışma</th>
+                        <th scope="col" className="py-1 text-right font-bold">DRL üstü</th>
+                        <th scope="col" className="py-1 text-right font-bold">Oran</th>
+                        <th scope="col" className="py-1 text-right font-bold">Medyan DLP</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {quality.byStation.map((x) => (
+                        <tr key={`${x.station}|${x.protocol}`} className="border-t border-[#182231]">
+                          <td className="py-1 text-slate-200">{x.station}</td>
+                          <td className="py-1 text-slate-300">{x.protocol}</td>
+                          <td className="py-1 text-right font-mono text-slate-300">{x.studies}</td>
+                          <td className="py-1 text-right font-mono text-amber-200">{x.exceeded}</td>
+                          <td className={`py-1 text-right font-mono font-bold ${x.ratePct > 0 ? "text-amber-200" : "text-emerald-200"}`}>
+                            %{x.ratePct.toFixed(1).replace(".", ",")}
+                          </td>
+                          <td className="py-1 text-right font-mono text-slate-300">{x.medianDlp.toFixed(1).replace(".", ",")}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <p className="mt-1 text-[10px] leading-snug text-slate-500">
+                    Cihaz adı çalışma kaydından gelir (DICOM StationName / ProtocolName); adı olmayan {quality.stationUnknown} çalışma «—» altında toplanır.
+                    Bölgeye eşlenemeyen çalışma bu kırılıma da girmez; cihaz adı hasta kimliği değildir.
+                  </p>
+                </details>
+              )}
             </>
           )}
         </div>

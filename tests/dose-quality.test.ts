@@ -49,10 +49,10 @@ const drl: DrlEntry[] = [
 ];
 
 const records: QualityStudyInput[] = [
-  rec({ studyUid: "s1", totalDlp: 900 }),
-  rec({ studyUid: "s2", totalDlp: 1100 }),
-  rec({ studyUid: "s3", totalDlp: 1200 }),
-  rec({ studyUid: "s4", totalDlp: 3000 }),
+  rec({ studyUid: "s1", totalDlp: 900, stationName: "BT-1", protocolName: "TORAKS RUTIN" }),
+  rec({ studyUid: "s2", totalDlp: 1100, stationName: "BT-1", protocolName: "TORAKS RUTIN" }),
+  rec({ studyUid: "s3", totalDlp: 1200, stationName: "BT-2", protocolName: "TORAKS YUKSEK" }),
+  rec({ studyUid: "s4", totalDlp: 3000, stationName: "BT-2", protocolName: "TORAKS YUKSEK" }),
   rec({ studyUid: "h1", totalDlp: 500, bodyPart: "BEYİN" }),
   rec({ studyUid: "h2", totalDlp: 600, bodyPart: "KRANİYAL" }),
   rec({ studyUid: "m1", totalDlp: 5000, modality: "MR" }),
@@ -61,7 +61,7 @@ const records: QualityStudyInput[] = [
   rec({ studyUid: "z1", totalDlp: 0 }), // geçersiz
   rec({ studyUid: "old", totalDlp: 9000, capturedAt: iso(200) }), // pencere dışı
   // aynı çalışma: eski kayıt önce, yeni kayıt sonra → yeni değer geçerli
-  rec({ studyUid: "s1", totalDlp: 700, capturedAt: iso(2) }),
+  rec({ studyUid: "s1", totalDlp: 700, capturedAt: iso(2), stationName: "BT-1", protocolName: "TORAKS RUTIN" }),
 ];
 
 const q = doseQuality({ records, drl, windowDays: 90, now });
@@ -103,5 +103,34 @@ const w7 = doseQuality({ records: windowed, drl, windowDays: 7, now });
 const w30 = doseQuality({ records: windowed, drl, windowDays: 30, now });
 ok(w7.studies === 1 && w7.exceeded === 0, "7 gün: 10 gün önceki kayıt pencereye girmez");
 ok(w30.studies === 2 && w30.exceeded === 1, "30 gün: iki kayıt, biri DRL üstü");
+
+// ── 5) Cihaz / protokol kırılımı ──
+// BT-1/TORAKS RUTIN: s1 en yeni 700 + s2 1100 → biri aşım → %50
+const bt1 = q.byStation.find((x) => x.station === "BT-1" && x.protocol === "TORAKS RUTIN");
+const bt2 = q.byStation.find((x) => x.station === "BT-2" && x.protocol === "TORAKS YUKSEK");
+ok(!!bt1 && bt1.studies === 2 && bt1.exceeded === 1 && bt1.ratePct === 50, "aynı cihaz+protokol tek satırda toplanır (s1 en yeni kaydıyla)");
+ok(!!bt2 && bt2.studies === 2 && bt2.exceeded === 2 && bt2.ratePct === 100, "ikinci cihaz/protokol %100 aşım");
+ok(q.byStation[0].station === "BT-2", "sıralama aşım oranına göre (BT-2 önce)");
+ok(bt1?.named === 2, "cihaz adı olan kayıt sayısı taşınır");
+
+// Cihaz adı olmayan kayıtlar «—» altında; bölge eşlenemeyen kırılıma girmez.
+const noName = doseQuality({
+  records: [
+    rec({ studyUid: "n1", totalDlp: 2000 }), // ad yok
+    rec({ studyUid: "m2", totalDlp: 2000, modality: "MR", stationName: "MR-1" }), // bölge yok
+  ],
+  drl, windowDays: 90, now,
+});
+ok(noName.byStation.length === 1 && noName.byStation[0].station === "—", "adsız kayıtlar «—» satırında");
+ok(noName.byStation[0].named === 0 && noName.byStation[0].studies === 1, "MR kaydı cihaz kırılımına girmez");
+ok(noName.stationUnknown === 1, "cihaz adı olmayan çalışma sayılır");
+ok(noName.note.includes("cihaz adı yok"), "not cihaz kapsamını yazar");
+
+// Aynı cihaz, farklı protokol → ayrı satır; liste kırpılır ama toplam sayı bildirilir.
+const many = Array.from({ length: 14 }, (_, i) =>
+  rec({ studyUid: `k${i}`, totalDlp: 1500, stationName: "BT-X", protocolName: `PROT-${i}` }));
+const manyQ = doseQuality({ records: many, drl, windowDays: 90, now });
+ok(manyQ.byStationTotal === 14 && manyQ.byStation.length === 10, "cihaz listesi 10 satırla kırpılır, toplam ayrı sayılır");
+ok(manyQ.byStation.every((x) => x.ratePct === 100), "her protokol kendi oranını taşır");
 
 console.log(`Doz kalitesi kuralları geçti (${n} madde).`);
