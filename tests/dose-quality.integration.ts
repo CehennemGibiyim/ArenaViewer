@@ -30,11 +30,13 @@ async function main() {
 
   const { db, pool } = await import("../src/db/index");
   const { and, eq, inArray } = await import("drizzle-orm");
-  const { users, studies, doseRecords, appSettings, userMemberships } = await import("../src/db/schema");
+  const { users, studies, doseRecords, appSettings, userMemberships, auditLogs } = await import("../src/db/schema");
   const { createSession } = await import("../src/lib/server/sessionStore");
   const { issueSessionCookie, SESSION_COOKIE } = await import("../src/lib/server/session");
   const { ensureDoseRecordSchema } = await import("../src/lib/server/doseRecordRepo");
   const { ensureStudyMetaColumns } = await import("../src/lib/server/studyRepo");
+  const { regionMapSettingKey } = await import("../src/lib/regionMap");
+  const mapRoute = await import("../src/app/api/dose/region-map/route");
   const { setActiveOrg } = await import("../src/lib/server/membershipRepo");
   const { drlSettingKey } = await import("../src/lib/doseDrl");
   const route = await import("../src/app/api/dose/quality/route");
@@ -193,6 +195,44 @@ async function main() {
     // beklenti: 90 gün = 7, 7 gün = 7 (200 günlük hariç, diğerleri son 7 gün içinde).
     assert.equal(narrow.studies, 7, "7 günlük pencerede 200 günlük kayıt dışı, 7 kayıt içeride");
 
+    // 4b) Bölge eşlemesi: eşlenemeyen CT çalışması eşlemeyle orana girer
+    await mkStudy(uid("9"), orgA, "CT", "AYAK", "BT-A", "AYAK RUTIN");
+    await mkDose(uid("9"), orgA, 800);
+    const preMap = (await (await get("?days=90")).json()) as {
+      unmatched: { label: string; studies: number }[]; byRegion: { region: string; studies: number }[];
+      regionSource: { kurum: number; sozluk: number; yok: number };
+    };
+    assert.ok(preMap.unmatched.some((u) => u.label === "AYAK"), "eşlenemeyen bölüm listede");
+    assert.equal(preMap.regionSource.kurum, 0, "başlangıçta kurum eşlemesi yok");
+    assert.equal(preMap.byRegion.find((r) => r.region === "chest")?.studies, 5, "eşlenemeyen çalışma orana girmiyor (5 kayıtlı toraks)");
+
+    // Rol/doğrulama
+    const putMap = (body: unknown, h: Record<string, string> = cRad) =>
+      mapRoute.PUT(new NextRequest("http://localhost/api/dose/region-map", {
+        method: "PUT", headers: { ...h, "content-type": "application/json" }, body: JSON.stringify(body),
+      }));
+    assert.equal((await putMap({ entries: [] }, {})).status, 401, "oturumsuz PUT 401");
+    assert.equal((await putMap({ entries: [{ match: "ayak", region: "chest" }] }, cTek)).status, 403, "teknisyen eşleme yazamaz");
+    assert.equal((await putMap({ entries: [{ match: "ayak", region: "kalp" }] })).status, 400, "bilinmeyen bölge 400");
+
+    const savedMap = await putMap({ entries: [{ match: "AYAK", region: "chest" }] });
+    assert.equal(savedMap.status, 200, "radyolog eşlemeyi kaydeder");
+    const afterMap = (await (await get("?days=90")).json()) as {
+      unmatched: { label: string }[]; byRegion: { region: string; studies: number; drlDlp: number }[];
+      regionSource: { kurum: number; sozluk: number; yok: number }; ratePct: number;
+    };
+    assert.equal(afterMap.byRegion.find((r) => r.region === "chest")?.studies, 6, "eşleme sonrası çalışma orana girer");
+    assert.ok(afterMap.regionSource.kurum >= 1, "bölge kurum eşlemesinden geldi");
+    assert.ok(!afterMap.unmatched.some((u) => u.label === "AYAK"), "eşlenen bölüm listeden çıktı");
+    const mapRes = await mapRoute.GET(new NextRequest("http://localhost/api/dose/region-map", { headers: cRad }));
+    const mapBody = (await mapRes.json()) as { entries: { match: string; region: string }[]; scope: string; canEdit: boolean };
+    assert.equal(mapBody.entries[0]?.match, "ayak", "eşleme normalize edilerek saklandı");
+    assert.equal(mapBody.scope, "kurum", "kurum kapsamlı eşleme");
+    assert.equal(mapBody.canEdit, true, "radyolog düzenleyebilir");
+    const mapAudits = await db.select().from(auditLogs).where(eq(auditLogs.action, "dose.region_map_save"));
+    assert.ok(mapAudits.length >= 1, "dose.region_map_save denetimi yazıldı");
+    assert.ok(!/TEST\^HASTA|P-/.test(JSON.stringify(mapAudits.at(-1)?.details ?? {})), "denetimde hasta kimliği yok");
+
     // 5) Teknisyen de okuyabilir; gizlilik
     const tekRes = await get("?days=90", cTek);
     assert.equal(tekRes.status, 200, "teknisyen kalite oranını okuyabilir");
@@ -200,13 +240,13 @@ async function main() {
     assert.ok(!/TEST\^HASTA|P-/.test(raw), "yanıtta hasta kimliği yok");
     assert.ok(!raw.includes(root), "yanıtta çalışma UID'si yok");
 
-    console.log("PASS doz kalitesi: 401 → 400 → bölge eşleme → kesin aşım → oran/medyan → cihaz/protokol kırılımı → kurum ayrımı → pencere → gizlilik.");
+    console.log("PASS doz kalitesi: 401 → 400 → bölge eşleme → kesin aşım → oran/medyan → cihaz/protokol → kurumsal bölge eşlemesi → kurum ayrımı → gizlilik.");
   } finally {
     await db.delete(doseRecords).where(inArray(doseRecords.org, [orgA, orgB])).catch(() => {});
     await db.delete(userMemberships).where(inArray(userMemberships.org, [orgA, orgB])).catch(() => {});
     if (createdStudies.length) await db.delete(studies).where(inArray(studies.id, createdStudies)).catch(() => {});
     if (created.length) await db.delete(users).where(inArray(users.id, created)).catch(() => {});
-    for (const k of createdSettings) await db.delete(appSettings).where(eq(appSettings.key, k)).catch(() => {});
+    for (const k of [...createdSettings, regionMapSettingKey(orgA)]) await db.delete(appSettings).where(eq(appSettings.key, k)).catch(() => {});
     await pool.end().catch(() => {});
   }
 }

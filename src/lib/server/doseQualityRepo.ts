@@ -10,6 +10,7 @@ import { db } from "@/db";
 import { doseRecords, studies } from "@/db/schema";
 import { dbDownRecently } from "./dbGuard";
 import { loadDrl } from "./doseDrlRepo";
+import { loadRegionMap } from "./regionMapRepo";
 import { ensureDoseRecordSchema } from "./doseRecordRepo";
 import { doseQuality, QUALITY_MAX_RECORDS, type DoseQuality, type QualityStudyInput } from "@/lib/doseQuality";
 
@@ -39,6 +40,7 @@ export async function loadDoseQuality(p: { org?: string | null; days: number }):
         studyProtocol: studies.protocolName,
         modality: studies.modality,
         bodyPart: studies.bodyPart,
+        seriesDescription: studies.seriesDescription,
       })
       .from(doseRecords)
       .leftJoin(studies, and(eq(studies.studyUid, doseRecords.studyUid), eq(studies.org, doseRecords.org)))
@@ -51,6 +53,7 @@ export async function loadDoseQuality(p: { org?: string | null; days: number }):
       maxCtdiVol: Number(r.maxCtdiVol ?? 0),
       modality: r.modality ?? undefined,
       bodyPart: r.bodyPart ?? undefined,
+      seriesDescription: r.seriesDescription ?? undefined,
       // Kayıttaki kopya esastır (çalışma sonradan değişse de tutarlı); boşsa
       // çalışma satırından okunur — eski kayıtlar cihaz kırılımına girsin.
       stationName: (r.stationName || r.studyStation || "").trim() || undefined,
@@ -59,7 +62,9 @@ export async function loadDoseQuality(p: { org?: string | null; days: number }):
     }));
 
     const drl = await loadDrl(org);
-    return doseQuality({ records, drl: drl.entries, windowDays: p.days });
+    // Kurum eşlemeleri sözlükten önce denenir (radyolog yazımını sabitler).
+    const map = await loadRegionMap(org);
+    return doseQuality({ records, drl: drl.entries, windowDays: p.days, regionMap: map.entries });
   } catch {
     return null;
   }

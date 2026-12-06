@@ -56,7 +56,19 @@ interface QualityPayload {
   }[];
   byStationTotal: number;
   stationUnknown: number;
+  regionSource: { kurum: number; sozluk: number; yok: number };
+  unmatched: { label: string; studies: number }[];
   note: string;
+}
+
+/** `/api/dose/region-map` yanıtı (kurum eşlemeleri). */
+interface RegionMapPayload {
+  entries: { match: string; region: EffectiveDoseRegion }[];
+  scope: "kurum" | "genel" | "yok";
+  canEdit: boolean;
+  updatedBy?: string;
+  updatedAt?: string;
+  note?: string;
 }
 
 const cumLevelStyle: Record<CumLevel, string> = {
@@ -130,6 +142,12 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
   const [qualityDays, setQualityDays] = useState(90);
   const [qualityMsg, setQualityMsg] = useState("");
   const [qualityTick, setQualityTick] = useState(0);
+  /** Kurum bölge eşlemeleri (gövde bölümü metni → DRL bölgesi). */
+  const [regionMap, setRegionMap] = useState<RegionMapPayload | null>(null);
+  const [mapMsg, setMapMsg] = useState("");
+  const [mapBusy, setMapBusy] = useState(false);
+  /** Eşlenemeyen satır için seçilen bölge (kaydetmeden). */
+  const [mapDraft, setMapDraft] = useState<Record<string, EffectiveDoseRegion | "">>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
@@ -460,6 +478,19 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
   }, [effectiveDrl, originOf]);
 
 
+  /** Kurum bölge eşlemesi (panel + kalite aynı kaynağı kullanır). */
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    void (async () => {
+      const r = await apiFetch("/api/dose/region-map").catch(() => null);
+      if (!r || !r.ok) return;
+      const body = (await r.json().catch(() => null)) as RegionMapPayload | null;
+      if (live && body) setRegionMap(body);
+    })();
+    return () => { live = false; };
+  }, [open, qualityTick]);
+
   /** Kurum doz kalitesi: pencere değişince ve DRL kaydedilince yenilenir. */
   useEffect(() => {
     if (!open) return;
@@ -479,6 +510,31 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
     })();
     return () => { live = false; };
   }, [open, qualityDays, qualityTick]);
+
+  /** Eşleme listesini kaydeder (yalnız radyolog/yönetici; uç rolü kendisi denetler). */
+  const saveMap = useCallback(async (entries: { match: string; region: EffectiveDoseRegion }[], msg: string) => {
+    setMapBusy(true); setMapMsg("");
+    try {
+      const res = await apiFetch("/api/dose/region-map", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ entries }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: string; entries?: RegionMapPayload["entries"]; scope?: RegionMapPayload["scope"] };
+      if (!res.ok) {
+        setMapMsg(res.status === 403 ? "Bölge eşlemesini yalnız radyolog veya yönetici kaydedebilir." : `Kaydedilemedi: ${body.error ?? `HTTP ${res.status}`}`);
+        return;
+      }
+      setRegionMap((m) => ({ ...(m ?? { entries: [], scope: "kurum", canEdit: true }), entries: body.entries ?? entries, scope: body.scope ?? "kurum" }));
+      setMapDraft({});
+      setMapMsg(msg);
+      setQualityTick((n) => n + 1); // yeni eşleme oranı değiştirir
+    } catch (e) {
+      setMapMsg(`Kaydedilemedi: ${e instanceof Error ? e.message : "bilinmeyen hata"}`);
+    } finally {
+      setMapBusy(false);
+    }
+  }, []);
 
   const copy = async () => {
     const text = summaryText();
@@ -938,6 +994,89 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                   </p>
                 </details>
               )}
+
+              {/* Bölge eşlemesi: sözlük yetmediğinde kurum kendi yazımını sabitler. */}
+              <div className="mt-2 rounded border border-[#223047] bg-[#101823] p-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-300">Bölge eşlemesi</span>
+                  <span className="text-[10px] text-slate-500">
+                    {quality.regionSource.kurum} kurum · {quality.regionSource.sozluk} sözlük · {quality.regionSource.yok} eşlenemedi
+                  </span>
+                </div>
+
+                {quality.unmatched.length > 0 ? (
+                  <>
+                    <p className="mt-1 text-[10px] leading-snug text-slate-400">
+                      Bu bölümler DRL bölgesine eşlenemedi ve <b className="text-slate-300">orana girmiyor</b>. Kurum yazımını eşleyin (yalnız CT çalışmaları sayılır).
+                    </p>
+                    <ul className="mt-1 space-y-1">
+                      {quality.unmatched.map((u) => (
+                        <li key={u.label} className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-300">
+                          <span className="min-w-24 font-mono">{u.label}</span>
+                          <span className="text-slate-500">{u.studies} çalışma</span>
+                          {regionMap?.canEdit ? (
+                            <>
+                              <select
+                                aria-label={`${u.label} için DRL bölgesi`}
+                                value={mapDraft[u.label] ?? ""}
+                                onChange={(e) => setMapDraft((d) => ({ ...d, [u.label]: e.target.value as EffectiveDoseRegion | "" }))}
+                                className="rounded border border-[#223047] bg-[#141b24] px-1 py-0.5 text-[10px] text-slate-200"
+                              >
+                                <option value="">Bölge seç…</option>
+                                {EFFECTIVE_DOSE_REGIONS.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
+                              </select>
+                              <button
+                                type="button"
+                                disabled={mapBusy || !mapDraft[u.label]}
+                                onClick={() => {
+                                  const region = mapDraft[u.label];
+                                  if (!region) return;
+                                  void saveMap(
+                                    [...(regionMap?.entries ?? []), { match: u.label, region }],
+                                    `«${u.label}» → ${region} eşlemesi kaydedildi (tüm kullanıcılar bu eşlemeyi görür).`
+                                  );
+                                }}
+                                className="cursor-pointer rounded border border-emerald-400/50 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200 hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+                              >Eşle</button>
+                            </>
+                          ) : (
+                            <span className="text-slate-500">(eşlemeyi radyolog/yönetici ekler)</span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                ) : (
+                  <p className="mt-1 text-[10px] leading-snug text-slate-500">
+                    Penceredeki tüm CT çalışmaları bir bölgeye eşlendi.
+                  </p>
+                )}
+
+                {regionMap && regionMap.entries.length > 0 && (
+                  <ul className="mt-1.5 flex flex-wrap gap-1">
+                    {regionMap.entries.map((e) => (
+                      <li key={e.match} className="flex items-center gap-1 rounded border border-slate-500/40 bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-300">
+                        <span className="font-mono">{e.match}</span>
+                        <span className="text-slate-500">→</span>
+                        <span>{EFFECTIVE_DOSE_REGIONS.find((r) => r.id === e.region)?.label ?? e.region}</span>
+                        {regionMap.canEdit && (
+                          <button
+                            type="button"
+                            aria-label={`${e.match} eşlemesini sil`}
+                            disabled={mapBusy}
+                            onClick={() => void saveMap(regionMap.entries.filter((x) => x.match !== e.match), `«${e.match}» eşlemesi silindi.`)}
+                            className="cursor-pointer px-0.5 text-rose-300 hover:text-rose-200 disabled:opacity-40"
+                          >×</button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {mapMsg && <p role="status" aria-live="polite" className="mt-1 text-[10px] text-slate-400">{mapMsg}</p>}
+                {regionMap?.scope === "yok" && !regionMap.canEdit && (
+                  <p className="mt-1 text-[10px] text-slate-500">Kurum eşlemesi tanımlı değil; sözlük anahtarları kullanılıyor.</p>
+                )}
+              </div>
             </>
           )}
         </div>
