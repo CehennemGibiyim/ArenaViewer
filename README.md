@@ -57,9 +57,11 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   `test:photometric-colormap`).
   **Sıkıştırılmamış renkli çerçeveler Web Worker'da çözülür** (`colorDecode.ts`
   saf çekirdek + `colorWorker.ts`): 4:2:2/4:2:0 yukarı örnekleme, planar
-  birleştirme, YBR→RGB ve 16-bit endian ana iş parçacığını meşgul etmez; worker
-  yoksa eşzamanlı yola düşer. Bit eşdeğerliği `test:color-worker` (37) ve
-  uçtan uca `test:color-decode-e2e` (17) ile sabit.
+  birleştirme, YBR→RGB, 16-bit endian ve **PALETTE COLOR** (8/16-bit LUT,
+  `firstMapped` kayması, `bitsStored` maskeleme) ana iş parçacığını meşgul
+  etmez; LUT yoksa/kapsam dışıysa eşzamanlı yola düşer. Palet RGBA'sı
+  `paletteToRgba`, gri değeri `toPixels` ile birebir aynıdır. Bit eşdeğerliği
+  `test:color-worker` (54) ve uçtan uca `test:color-decode-e2e` (26) ile sabit.
 - **Kıyaslama tablosu ve kaynak politikası (`/kiyaslama`):** tablodaki durumlar
   `src/lib/gapAnalysis.ts` + `gapProgress` üzerinden **kodla senkron** hesaplanır
   (sayfada sabit yüzde yok). Her satırın dayanağı `src/lib/gapSources.ts` kayıt

@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { colorFrameBytes, colorWorkerEligible, decodeColorFrame, deplanar8, deplanar16, type ColorFrameParams } from "../src/lib/colorDecode";
 import { COLOR_WORKER_SOURCE } from "../src/lib/colorWorker";
-import { colorToRgba, upsampleSubsampled } from "../src/lib/photometric";
+import { colorToRgba, paletteToRgba, upsampleSubsampled } from "../src/lib/photometric";
 
 let pass = 0, fail = 0;
 const ok = (c: boolean, m: string) => { if (c) { pass++; console.log(`PASS ${m}`); } else { fail++; console.log(`FAIL ${m}`); } };
@@ -61,7 +61,9 @@ function sameF32(exp: Float32Array, buf: ArrayBuffer | undefined): boolean {
 // ── 1. Kapsam kapısı ve bayt uzunluğu ──
 ok(colorWorkerEligible(base()), "RGB 8-bit renkli çerçeve worker'a uygun");
 ok(!colorWorkerEligible(base({ samples: 1 })), "gri çerçeve renk yolundan geçmez (kapsam dışı)");
-ok(!colorWorkerEligible(base({ photometric: "PALETTE COLOR" })), "palet renkli ayrı yol (kapsam dışı)");
+const paletteLut = { numEntries: 3, firstMapped: 0, bits: 8, r: Uint8Array.from([255, 0, 0]), g: Uint8Array.from([0, 255, 0]), b: Uint8Array.from([0, 0, 255]) };
+ok(!colorWorkerEligible(base({ photometric: "PALETTE COLOR", samples: 1 })), "LUT'suz palet kapsam dışı");
+ok(colorWorkerEligible(base({ photometric: "PALETTE COLOR", samples: 1, palette: paletteLut })), "LUT'lu palet renk worker'a uygun");
 ok(!colorWorkerEligible(base({ bitsAllocated: 12 })), "12 bit desteklenmiyor");
 ok(colorFrameBytes(base()) === 4 * 6 * 3, "RGB bayt uzunluğu = piksel × 3");
 const p422 = base({ photometric: "YBR_FULL_422" });
@@ -76,6 +78,11 @@ const scenarios: [string, ColorFrameParams][] = [
   ["YBR_PARTIAL_422", base({ photometric: "YBR_PARTIAL_422" })],
   ["YBR_PARTIAL_420", base({ photometric: "YBR_PARTIAL_420" })],
   ["16-bit RGB (big-endian değil)", base({ photometric: "RGB", bitsAllocated: 16, bitsStored: 12 })],
+  ["PALETTE COLOR 8-bit", base({ photometric: "PALETTE COLOR", samples: 1, palette: paletteLut })],
+  ["PALETTE COLOR 16-bit", base({
+    photometric: "PALETTE COLOR", samples: 1, bitsAllocated: 16, bitsStored: 16,
+    palette: { numEntries: 3, firstMapped: 0, bits: 16, r: Uint16Array.from([65280, 0, 0]), g: Uint16Array.from([0, 65280, 0]), b: Uint16Array.from([0, 0, 65280]) },
+  })],
 ];
 for (const [name, p] of scenarios) {
   const frames = 2;
@@ -87,6 +94,50 @@ for (const [name, p] of scenarios) {
   const { msg } = runWorker(bytes, offset, p);
   ok(sameRgba(expected!.rgba, msg.rgba), `${name}: worker RGBA birebir aynı`);
   ok(sameF32(expected!.gray, msg.gray), `${name}: worker gri (Float32) birebir aynı`);
+}
+
+// ── 2b. Palet renk: `paletteToRgba` ve eski `toPixels` kuralıyla birebir ──
+{
+  const lut = { numEntries: 3, firstMapped: 0, bits: 8, r: Uint8Array.from([255, 0, 0]), g: Uint8Array.from([0, 255, 0]), b: Uint8Array.from([0, 0, 255]) };
+  const indices = [0, 1, 2, 1];
+  const p = base({ rows: 2, cols: 2, samples: 1, photometric: "PALETTE COLOR", palette: lut });
+  const bytes = Uint8Array.from(indices);
+  const got = decodeColorFrame(bytes, 0, p)!;
+  const ref = paletteToRgba(indices, lut);
+  ok(got.rgba.every((v, i) => v === ref[i]), "8-bit palet: RGBA `paletteToRgba` ile birebir");
+  ok(got.gray.every((v, i) => Object.is(v, indices[i])), "8-bit palet: gri = indeks (slope 1, intercept 0)");
+  ok(sameRgba(got.rgba, runWorker(bytes, 0, p).msg.rgba), "8-bit palet: worker RGBA birebir aynı");
+  const w = runWorker(bytes, 0, p).msg;
+  ok(sameF32(got.gray, w.gray), "8-bit palet: worker gri birebir aynı");
+
+  // firstMapped kayması ve sınırlar: 1..2 aralığı, 0 ve 3 kırpılır.
+  const shifted = { numEntries: 2, firstMapped: 1, bits: 8, r: Uint8Array.from([10, 20]), g: Uint8Array.from([30, 40]), b: Uint8Array.from([50, 60]) };
+  const sp = { ...p, palette: shifted };
+  const sgot = decodeColorFrame(Uint8Array.from([0, 1, 2, 3]), 0, sp)!;
+  const sref = paletteToRgba([0, 1, 2, 3], shifted);
+  ok(sgot.rgba.every((v, i) => v === sref[i]), "firstMapped kayması + kırpma `paletteToRgba` ile birebir");
+  ok(sameRgba(sgot.rgba, runWorker(Uint8Array.from([0, 1, 2, 3]), 0, sp).msg.rgba), "firstMapped: worker birebir");
+}
+{
+  // 16-bit LUT (bits=16): değer / 256, 255'te kırpılır.
+  const lut = { numEntries: 2, firstMapped: 0, bits: 16, r: Uint16Array.from([65535, 1024]), g: Uint16Array.from([256, 65792]), b: Uint16Array.from([0, 512]) };
+  const p = base({ rows: 2, cols: 1, samples: 1, bitsAllocated: 16, bitsStored: 16, photometric: "PALETTE COLOR", palette: lut });
+  const indices = [0, 1];
+  const bytes = new Uint8Array(new Uint16Array(indices).buffer);
+  const got = decodeColorFrame(bytes, 0, p)!;
+  const ref = paletteToRgba(indices, lut);
+  ok(got.rgba.every((v, i) => v === ref[i]), "16-bit LUT: RGBA `paletteToRgba` ile birebir");
+  ok(sameRgba(got.rgba, runWorker(bytes, 0, p).msg.rgba), "16-bit LUT: worker birebir");
+}
+{
+  // 16-bit indeks + bitsStored<16: gri, `toPixels` maskesiyle aynı olmalı (işaret biti korunur).
+  const lut = { numEntries: 2, firstMapped: 0, bits: 8, r: Uint8Array.from([1, 2]), g: Uint8Array.from([3, 4]), b: Uint8Array.from([5, 6]) };
+  const p = base({ rows: 2, cols: 1, samples: 1, bitsAllocated: 16, bitsStored: 12, pixelRep: 1, photometric: "PALETTE COLOR", palette: lut });
+  const raw = [0x07ff, 0x0800];
+  const bytes = new Uint8Array(new Uint16Array(raw).buffer);
+  const got = decodeColorFrame(bytes, 0, p)!;
+  ok(got.gray[0] === 2047 && got.gray[1] === -2048, "16-bit indeks: bitsStored maskesi + işaret genişletme `toPixels` ile aynı");
+  ok(sameF32(got.gray, runWorker(bytes, 0, p).msg.gray), "16-bit indeks: worker gri birebir");
 }
 
 // ── 3. Planar ve YBR dönüşümü kapalı ──

@@ -13,7 +13,12 @@
  *   3) YBR ise RGB'ye çevir (`colorToRgba`)
  *   4) gri karşılık: Y (YBR) veya BT.601 parlaklık, `slope × v + intercept`
  *
- * Çıktı: 32-bit RGBA (`0xAABBGGRR`) + gri `Float32Array`. Kapsam dışı girişte
+ * **Palet renk:** `PALETTE COLOR` (tek örnek) de aynı yoldan geçer; indeksler
+ * LUT ile RGBA'ya çevrilir, gri değer `indeks × slope + intercept` olur (eski
+ * `toPixels` kuralıyla birebir). LUT çağırandan gelir; worker'a structured clone
+ * ile taşınır.
+ *
+ * Çıktı: 32-bit RGBA (`0xAABBBGGRR`) + gri `Float32Array`. Kapsam dışı girişte
  * `null` — çağıran eşzamanlı yola düşer (davranış değişmez).
  */
 import { colorToRgba, isSubsampled, isYbr, upsampleSubsampled } from "./photometric";
@@ -33,6 +38,20 @@ export interface ColorFrameParams {
   intercept: number;
   /** 16-bit örneklerde bayt sırası büyük sonlu mu */
   bigEndian?: boolean;
+  /** Palet renk LUT'u (`photometric === "PALETTE COLOR"` için zorunlu). */
+  palette?: ColorPaletteLUT | null;
+  /** Palet gri değerinde 16-bit işaret yorumu (Pixel Representation = 1). */
+  pixelRep?: number;
+}
+
+/** `PaletteColorLUT` ile aynı alanlar; worker'a kopyalanabilsin diye sade tip. */
+export interface ColorPaletteLUT {
+  numEntries: number;
+  firstMapped: number;
+  bits: number;
+  r: ArrayLike<number>;
+  g: ArrayLike<number>;
+  b: ArrayLike<number>;
 }
 
 export interface ColorFrameResult {
@@ -47,6 +66,7 @@ export function colorFrameBytes(p: ColorFrameParams): number {
   const pixels = p.rows * p.cols;
   if (pixels <= 0) return 0;
   const bytesPer = p.bitsAllocated >> 3;
+  if (p.photometric === "PALETTE COLOR" && p.samples === 1) return pixels * bytesPer;
   if (bytesPer === 1 && p.samples === 3 && isSubsampled(p.photometric)) {
     const sub420 = /_420$/.test(p.photometric);
     return sub420 ? Math.ceil(pixels / 4) * 6 : Math.ceil(pixels / 2) * 4;
@@ -64,9 +84,13 @@ export function decodeColorFrame(bytes: Uint8Array, offset: number, p: ColorFram
   if (pixels <= 0 || bytesPerFrame <= 0) return null;
   if (offset < 0 || offset + bytesPerFrame > bytes.length) return null;
   if (p.bitsAllocated !== 8 && p.bitsAllocated !== 16) return null;
-  if (p.samples < 3) return null;
 
   const bytesPer = p.bitsAllocated >> 3;
+  if (p.photometric === "PALETTE COLOR") {
+    if (p.samples !== 1 || !p.palette) return null;
+    return decodePaletteFrame(bytes, offset, p, p.palette);
+  }
+  if (p.samples < 3) return null;
   const sub = bytesPer === 1 && isSubsampled(p.photometric);
   let raw: Uint8Array | Uint16Array;
   if (sub) {
@@ -101,6 +125,50 @@ export function decodeColorFrame(bytes: Uint8Array, offset: number, p: ColorFram
   return { rgba, gray, bytesPerFrame };
 }
 
+/**
+ * Palet renk çerçevesi: indeksleri LUT ile RGBA'ya çevirir; gri değer indeksin
+ * kendisidir (`indeks × slope + intercept`). `paletteToRgba` ve `toPixels`
+ * aritmetiğiyle birebir aynıdır (bit eşdeğerliği testlerle sabitlenir).
+ */
+function decodePaletteFrame(
+  bytes: Uint8Array, offset: number, p: ColorFrameParams, lut: ColorPaletteLUT,
+): ColorFrameResult {
+  const pixels = p.rows * p.cols;
+  const bytesPerFrame = pixels * (p.bitsAllocated >> 3);
+  const idx = new Uint32Array(pixels);
+  if (p.bitsAllocated === 8) {
+    for (let i = 0; i < pixels; i++) idx[i] = bytes[offset + i] ?? 0;
+  } else {
+    const view = new DataView(bytes.buffer, bytes.byteOffset + offset, pixels * 2);
+    const le = !p.bigEndian;
+    for (let i = 0; i < pixels; i++) idx[i] = view.getUint16(i * 2, le);
+  }
+  const n = Math.max(1, lut.numEntries);
+  const rgba = new Uint32Array(pixels);
+  for (let i = 0; i < pixels; i++) {
+    const mapped = Math.max(0, Math.min(n - 1, (idx[i] | 0) - lut.firstMapped));
+    const r = lut.r[mapped] ?? 0, g = lut.g[mapped] ?? 0, b = lut.b[mapped] ?? 0;
+    const r8 = lut.bits === 16 ? Math.min(255, Math.round(r / 256)) : r;
+    const g8 = lut.bits === 16 ? Math.min(255, Math.round(g / 256)) : g;
+    const b8 = lut.bits === 16 ? Math.min(255, Math.round(b / 256)) : b;
+    rgba[i] = (0xff000000 | (b8 << 16) | (g8 << 8) | r8) >>> 0;
+  }
+  // `toPixels` palet yolunda bit maskesi/işaret yalnız 16-bit ve eksik bitte uygulanır.
+  const gray = new Float32Array(pixels);
+  if (p.bitsAllocated === 16 && p.bitsStored < 16) {
+    const shift = 32 - p.bitsStored;
+    const mask = (1 << p.bitsStored) - 1;
+    const signed = p.pixelRep === 1;
+    for (let i = 0; i < pixels; i++) {
+      const v = signed ? (idx[i] << shift) >> shift : idx[i] & mask;
+      gray[i] = v * p.slope + p.intercept;
+    }
+  } else {
+    for (let i = 0; i < pixels; i++) gray[i] = idx[i] * p.slope + p.intercept;
+  }
+  return { rgba, gray, bytesPerFrame };
+}
+
 /** Planar Configuration 1 (8 bit): RRR…GGG…BBB… → RGBRGB… */
 export function deplanar8(src: Uint8Array, pixels: number): Uint8Array {
   const out = new Uint8Array(pixels * 3);
@@ -127,8 +195,8 @@ export function deplanar16(src: Uint16Array, pixels: number): Uint16Array {
 export function colorWorkerEligible(p: ColorFrameParams): boolean {
   if (p.rows * p.cols <= 0) return false;
   if (p.bitsAllocated !== 8 && p.bitsAllocated !== 16) return false;
+  if (p.photometric === "PALETTE COLOR") return p.samples === 1 && !!p.palette && colorFrameBytes(p) > 0;
   if (p.samples < 3) return false;
-  if (p.photometric === "PALETTE COLOR") return false;
   if (!isYbr(p.photometric) && p.photometric !== "RGB") return false;
   return colorFrameBytes(p) > 0;
 }

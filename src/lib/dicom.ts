@@ -304,9 +304,10 @@ async function decodeGrayFrames(
 }
 
 /**
- * Renkli (RGB / YBR ailesi / 4:2:2–4:2:0) **sıkıştırılmamış** çerçeveleri worker'da
- * (yoksa eşzamanlı) çözer — v-perf. Kapsam dışı (palet, kapsüllenmiş, planarsız
- * olmayan) durumda `null` döner ve çağıran eski yola düşer; davranış değişmez.
+ * Renkli (RGB / YBR ailesi / 4:2:2–4:2:0) ve **palet renkli** (PALETTE COLOR)
+ * sıkıştırılmamış çerçeveleri worker'da (yoksa eşzamanlı) çözer — v-perf.
+ * Kapsam dışı (kapsüllenmiş, LUT'suz palet) durumda `null` döner ve çağıran eski
+ * yola düşer; davranış değişmez.
  */
 async function decodeColorFrames(
   ds: DicomDataSet,
@@ -317,14 +318,19 @@ async function decodeColorFrames(
   paletteLut?: PaletteColorLUT | null,
 ): Promise<{ frames: Pixels[]; rgbaFrames: Uint32Array[] } | null> {
   const el = ds.elements["x7fe00010"];
-  if (!el || paletteLut) return null;
+  if (!el) return null;
+  const palette = info.photometric === "PALETTE COLOR" ? paletteLut ?? null : null;
+  // Palet yolu yalnız tek örnek + LUT ile; LUT yoksa eski eşzamanlı yola düşülür.
+  if (info.photometric === "PALETTE COLOR" && !palette) return null;
+  if (palette && info.samples !== 1) return null;
   const params: ColorFrameParams = {
     rows: info.rows, cols: info.cols, samples: info.samples,
     bitsAllocated: info.bitsAllocated, bitsStored: info.bitsStored,
     planar: info.planar, photometric: info.photometric,
     // Native (sıkıştırılmamış) renk verisi: YBR ise RGB'ye çevrilir. `dicom.ts`
     // renkli yolu da bunu yapar (`ybrRaw = !encapsulated || JLS`).
-    convertYbr: true, slope, intercept, bigEndian,
+    convertYbr: info.photometric !== "PALETTE COLOR", slope, intercept, bigEndian,
+    palette, pixelRep: info.pixelRep,
   };
   if (!colorWorkerEligible(params)) return null;
   const len = colorFrameBytes(params);
@@ -363,8 +369,8 @@ async function decodePixels(
     const grayFrames = await decodeGrayFrames(ds, info, ts === TS_EXPLICIT_BE, slope, intercept);
     if (grayFrames) return { frames: grayFrames, rgbaFrames: undefined, isColor: false, width: info.cols, height: info.rows };
   }
-  // Renkli (RGB/YBR, sıkıştırılmamış): çözme + YBR→RGB worker'da.
-  if (!encapsulated && info.samples >= 3) {
+  // Renkli (RGB/YBR) ve palet renk: çözme + YBR→RGB/LUT worker'da.
+  if (!encapsulated && (info.samples >= 3 || (info.photometric === "PALETTE COLOR" && paletteLut))) {
     const colorFrames = await decodeColorFrames(ds, info, ts === TS_EXPLICIT_BE, slope, intercept, paletteLut);
     if (colorFrames) {
       return { frames: colorFrames.frames, rgbaFrames: colorFrames.rgbaFrames, isColor: true, width: info.cols, height: info.rows };

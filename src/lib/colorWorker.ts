@@ -72,10 +72,49 @@ function bytesOf(p) {
   var pixels = p.rows * p.cols;
   if (pixels <= 0) return 0;
   var per = p.bitsAllocated >> 3;
+  if (p.photometric === "PALETTE COLOR" && p.samples === 1) return pixels * per;
   if (per === 1 && p.samples === 3 && isSubsampled(p.photometric)) {
     return /_420$/.test(p.photometric) ? Math.ceil(pixels / 4) * 6 : Math.ceil(pixels / 2) * 4;
   }
   return pixels * p.samples * per;
+}
+function decodePalette(bytes, offset, p) {
+  var pixels = p.rows * p.cols, lut = p.palette, i, idx, view, le;
+  var per = p.bitsAllocated >> 3;
+  var bytesPerFrame = pixels * per;
+  idx = new Uint32Array(pixels);
+  if (per === 1) {
+    for (i = 0; i < pixels; i++) idx[i] = bytes[offset + i] === undefined ? 0 : bytes[offset + i];
+  } else {
+    view = new DataView(bytes.buffer, bytes.byteOffset + offset, pixels * 2);
+    le = !p.bigEndian;
+    for (i = 0; i < pixels; i++) idx[i] = view.getUint16(i * 2, le);
+  }
+  var n = Math.max(1, lut.numEntries);
+  var rgba = new Uint32Array(pixels);
+  for (i = 0; i < pixels; i++) {
+    var mapped = Math.max(0, Math.min(n - 1, (idx[i] | 0) - lut.firstMapped));
+    var r = lut.r[mapped] === undefined ? 0 : lut.r[mapped];
+    var g = lut.g[mapped] === undefined ? 0 : lut.g[mapped];
+    var b = lut.b[mapped] === undefined ? 0 : lut.b[mapped];
+    var r8 = lut.bits === 16 ? Math.min(255, Math.round(r / 256)) : r;
+    var g8 = lut.bits === 16 ? Math.min(255, Math.round(g / 256)) : g;
+    var b8 = lut.bits === 16 ? Math.min(255, Math.round(b / 256)) : b;
+    rgba[i] = (0xff000000 | (b8 << 16) | (g8 << 8) | r8) >>> 0;
+  }
+  var gray = new Float32Array(pixels);
+  if (p.bitsAllocated === 16 && p.bitsStored < 16) {
+    var shift = 32 - p.bitsStored;
+    var mask = (1 << p.bitsStored) - 1;
+    var signed = p.pixelRep === 1;
+    for (i = 0; i < pixels; i++) {
+      var v = signed ? (idx[i] << shift) >> shift : idx[i] & mask;
+      gray[i] = v * p.slope + p.intercept;
+    }
+  } else {
+    for (i = 0; i < pixels; i++) gray[i] = idx[i] * p.slope + p.intercept;
+  }
+  return { rgba: rgba, gray: gray, bytesPerFrame: bytesPerFrame };
 }
 function decode(bytes, offset, p) {
   var pixels = p.rows * p.cols;
@@ -83,8 +122,11 @@ function decode(bytes, offset, p) {
   if (pixels <= 0 || bytesPerFrame <= 0) return null;
   if (offset < 0 || offset + bytesPerFrame > bytes.length) return null;
   if (p.bitsAllocated !== 8 && p.bitsAllocated !== 16) return null;
+  if (p.photometric === "PALETTE COLOR") {
+    if (p.samples !== 1 || !p.palette) return null;
+    return decodePalette(bytes, offset, p);
+  }
   if (p.samples < 3) return null;
-  if (p.photometric === "PALETTE COLOR") return null;
   var per = p.bitsAllocated >> 3, raw, i, n, k, out16, dv, le;
   if (per === 1 && isSubsampled(p.photometric)) {
     raw = upsample(bytes.subarray(offset, offset + bytesPerFrame), pixels, /_420$/.test(p.photometric));
