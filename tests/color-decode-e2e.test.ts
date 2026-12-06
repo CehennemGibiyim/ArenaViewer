@@ -11,7 +11,7 @@
 import vm from "node:vm";
 import { loadMedicalFiles } from "../src/lib/dicom";
 import { el, pad, uidEl, us } from "../src/lib/dicomWrite";
-import { decodeColorFrame, type ColorFrameParams } from "../src/lib/colorDecode";
+import { colorWorkerEligible, decodeColorFrame, type ColorFrameParams } from "../src/lib/colorDecode";
 import { COLOR_WORKER_SOURCE } from "../src/lib/colorWorker";
 import type { SeriesData } from "../src/lib/types";
 
@@ -153,17 +153,69 @@ async function main() {
   ok(!!multi && same(rgba(multi, 0)[0], 255, 0, 0) && same(rgba(multi, 0)[1], 0, 255, 0), "kare 0: kırmızı, yeşil (sıra korunur)");
   ok(!!multi && same(rgba(multi, 1)[0], 0, 0, 255) && same(rgba(multi, 1)[1], 255, 255, 255), "kare 1: mavi, beyaz (kare sınırı kaymıyor)");
 
-  // ── 6. PALETTE COLOR etkilenmedi (ayrı yol) ──
+  // ── 6. PALETTE COLOR: LUT artık worker'da; RGBA/gri eşzamanlı yolla birebir ──
+  // 8-bit LUT değerleri OW içinde alt bayta yazılır (çift bayt hizalama kuralı).
+  const lutBytes = (vals: number[]) => {
+    const b = new Uint8Array(vals.length * 2);
+    vals.forEach((v, i) => { b[i * 2] = v & 0xff; b[i * 2 + 1] = (v >> 8) & 0xff; });
+    return b;
+  };
+  const descriptors = (n: number, first: number, bits: number) =>
+    [0x1101, 0x1102, 0x1103].map((tag) => el(0x0028, tag, "US", new Uint8Array([n & 0xff, n >> 8, first & 0xff, first >> 8, bits & 0xff, bits >> 8])));
+
   const pal = await importOne("pal.dcm", buildDicom({
+    rows: 2, cols: 2, samples: 1, photo: "PALETTE COLOR", bits: 8,
+    pixels: new Uint8Array([0, 1, 2, 1]),
+    extra: [
+      ...descriptors(3, 0, 8),
+      el(0x0028, 0x1201, "OW", lutBytes([255, 0, 0])),
+      el(0x0028, 0x1202, "OW", lutBytes([0, 255, 0])),
+      el(0x0028, 0x1203, "OW", lutBytes([0, 0, 255])),
+    ],
+  }));
+  ok(!!pal && pal.isColor === true, "PALETTE COLOR renkli açılır");
+  ok(!!pal && same(rgba(pal)[0], 255, 0, 0) && same(rgba(pal)[1], 0, 255, 0), "8-bit LUT: kırmızı/yeşil doğru");
+  ok(!!pal && same(rgba(pal)[2], 0, 0, 255) && same(rgba(pal)[3], 0, 255, 0), "8-bit LUT: mavi ve tekrar yeşil doğru");
+  ok(!!pal && pal.slices[0]![0] === 0 && pal.slices[0]![1] === 1 && pal.slices[0]![2] === 2, "gri = indeks (pencere kaynağı)");
+
+  const palLut = { numEntries: 3, firstMapped: 0, bits: 8, r: Uint8Array.from([255, 0, 0]), g: Uint8Array.from([0, 255, 0]), b: Uint8Array.from([0, 0, 255]) };
+  const palParams: ColorFrameParams = {
+    rows: 2, cols: 2, samples: 1, bitsAllocated: 8, bitsStored: 8, planar: false,
+    photometric: "PALETTE COLOR", convertYbr: false, slope: 1, intercept: 0, palette: palLut, pixelRep: 0,
+  };
+  ok(colorWorkerEligible(palParams), "palet parametreleri worker'a uygun (eşzamanlı yola düşmez)");
+  const palBytes = new Uint8Array([0, 1, 2, 1]);
+  const pw = workerRgba(palBytes, 0, palParams);
+  ok(!!pw && pw.every((v, i) => v === decodeColorFrame(palBytes, 0, palParams)!.rgba[i]), "palet: worker RGBA ≡ eşzamanlı çekirdek");
+  ok(!!pw && pw.every((v, i) => v === rgba(pal)[i]), "palet: worker RGBA ≡ loadMedicalFiles çıktısı");
+
+  // firstMapped = 1: indeks 0 alt sınıra, 3 üst sınıra kırpılır.
+  const shifted = { numEntries: 2, firstMapped: 1, bits: 8, r: [10, 20], g: [30, 40], b: [50, 60] };
+  const pal2 = await importOne("pal-shift.dcm", buildDicom({
+    rows: 1, cols: 4, samples: 1, photo: "PALETTE COLOR", bits: 8,
+    pixels: new Uint8Array([0, 1, 2, 3]),
+    extra: [
+      ...descriptors(2, 1, 8),
+      el(0x0028, 0x1201, "OW", lutBytes([10, 20])),
+      el(0x0028, 0x1202, "OW", lutBytes([30, 40])),
+      el(0x0028, 0x1203, "OW", lutBytes([50, 60])),
+    ],
+  }));
+  ok(!!pal2 && same(rgba(pal2)[0], 10, 30, 50), "firstMapped=1: indeks 0 alt sınıra kırpılır");
+  ok(!!pal2 && same(rgba(pal2)[1], 10, 30, 50) && same(rgba(pal2)[3], 20, 40, 60), "firstMapped=1: 1→ilk, 3→son giriş");
+
+  // 16-bit LUT: değer / 256 (255'te kırpılır).
+  const pal16 = await importOne("pal16.dcm", buildDicom({
     rows: 1, cols: 2, samples: 1, photo: "PALETTE COLOR", bits: 8,
     pixels: new Uint8Array([0, 1]),
     extra: [
-      el(0x0028, 0x1101, "US", new Uint8Array([3, 0, 8, 0])), el(0x0028, 0x1102, "US", new Uint8Array([3, 0, 8, 0])), el(0x0028, 0x1103, "US", new Uint8Array([3, 0, 8, 0])),
-      el(0x0028, 0x1201, "OW", new Uint8Array([255, 0, 0, 0])), el(0x0028, 0x1202, "OW", new Uint8Array([0, 255, 0, 0])), el(0x0028, 0x1203, "OW", new Uint8Array([0, 0, 255, 0])),
-      el(0x0028, 0x1102 - 0x0001 + 0x0001 - 0x0001 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000 + 0x0000, "US", new Uint8Array([0, 0])),
+      ...descriptors(2, 0, 16),
+      el(0x0028, 0x1201, "OW", lutBytes([65535, 0])),
+      el(0x0028, 0x1202, "OW", lutBytes([256, 0])),
+      el(0x0028, 0x1203, "OW", lutBytes([0, 512])),
     ],
   }));
-  ok(!!pal && pal.isColor === true, "PALETTE COLOR hâlâ renkli açılır (ayrı yol korunur)");
+  ok(!!pal16 && same(rgba(pal16)[0], 255, 1, 0) && same(rgba(pal16)[1], 0, 0, 2), "16-bit LUT 8 bite ölçeklenir");
 
   if (failed) { console.error(`${failed} renk uçtan uca testi başarısız`); process.exit(1); }
   console.log("Tüm v-perf renkli çözüm (uçtan uca) testleri geçti.");
