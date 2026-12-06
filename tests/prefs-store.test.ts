@@ -125,6 +125,7 @@ ok(shim.includes('p === "/api/profile/preferences"'), "shim tercih ucunu karşı
 ok(/GET[\s\S]{0,400}DEFAULT_PREFS/.test(shim), "GET kayıt yokken varsayılanları döner");
 ok(/saveStoredPrefs\(next\)\) return fail\([^)]*503\)/.test(shim), "yazma başarısızsa 503 (kaydedildi taklidi yok)");
 ok(/clearStoredPrefs\(\)/.test(shim), "DELETE cihaz kopyasını siler");
+ok(/shortcutsSource/.test(shim) && /sanitizeShortcutPatch/.test(shim), "shim kısayol sözleşmesini de karşılar (kaynak + doğrulama)");
 const panel = read("src/components/PreferencesPanel.tsx");
 // Panel açılışta kendiliğinden yüklenir: ilk boyama cihaz katmanından (lazy
 // state), sunucu kopyası ref korumalı effect ile birleştirilir.
@@ -134,6 +135,8 @@ ok(/Kaynak:/.test(panel), "hangi katmandan okunduğu kullanıcıya yazılır");
 ok(/saveStoredPrefs\(next\)/.test(panel) && /applyTheme\(next\.theme\)/.test(panel), "kaydet hem cihaza yazar hem temayı uygular");
 ok(/kaydedilemedi|Kaydedilemedi/i.test(panel), "başarısızlık açıkça bildirilir");
 ok(/Görünüm teması/.test(panel), "panelde tema seçici var (tercih hesaba da yazılır)");
+ok(/JSON\.stringify\(\{ shortcuts \}\)/.test(panel), "panel kısayolları hesap katmanına da yazar (PATCH): " + String(/JSON\.stringify\(\{ shortcuts \}\)/.test(panel)));
+ok(/shortcutsSource === "hesap"/.test(panel), "panel hesap kopyasını cihaz kopyasından ayırt eder: " + String(/shortcutsSource === "hesap"/.test(panel)));
 
 if (failed) { console.error(`${failed} tercih katmanı testi başarısız`); process.exit(1); }
 console.log("Cihaz tercih katmanı + /tercihler demo sayfası testleri geçti.");

@@ -246,6 +246,13 @@ Varsayılanlar (Tercihler → `Klavye kısayolları` ile değiştirilebilir, ça
 
 Metin kutusu/select içindeyken kısayollar çalışmaz.
 
+**Hesaba bağlama:** `Tercihler → Klavye kısayolları → Kısayolları kaydet` atamaları hem bu tarayıcıya
+hem hesabınıza yazar (`/api/profile/preferences`, `shortcuts` anahtarı); başka cihazda giriş yaptığınızda
+hesap kopyası yüklenir ve kaynak «hesap» olarak gösterilir. Çakışan tuş ataması **hesaba kaydedilmez**
+(409) — panel hangi tuşun çakıştığını yazar; bu tarayıcıda listedeki ilk eylem çalışır. Bir eylemin
+tuşlarını tamamen silmek «o eylemde kısayol yok» demektir ve geçerlidir. Açık görüntüleyici yeni tuşu
+ancak sayfa yenilendiğinde kullanır.
+
 ## 13. Fare ve tekerlek
 
 | Girdi | Etki |
