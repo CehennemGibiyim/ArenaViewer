@@ -184,3 +184,78 @@ export function drlChanges(prev: DrlSet | null, next: DrlEntry[]): DrlChange[] {
   }
   return out;
 }
+
+/** Değişiklik türü: değer eklendi / değişti / kaldırıldı. */
+export function drlChangeKind(c: DrlChange): "eklendi" | "degisti" | "kaldirildi" {
+  if (c.from === undefined && c.to !== undefined) return "eklendi";
+  if (c.to === undefined && c.from !== undefined) return "kaldirildi";
+  return "degisti";
+}
+
+/** Pano için değişiklik sayıları (alan bazında). */
+export function drlChangeCounts(changes: DrlChange[]): { eklendi: number; degisti: number; kaldirildi: number } {
+  const out = { eklendi: 0, degisti: 0, kaldirildi: 0 };
+  for (const c of changes) out[drlChangeKind(c)]++;
+  return out;
+}
+
+export interface DrlHistoryRow {
+  id: number;
+  scope: "kurum" | "genel";
+  entries: DrlEntry[];
+  changes: DrlChange[];
+  changeCount: number;
+  savedByName: string;
+  /** ISO 8601. */
+  savedAt: string;
+}
+
+/**
+ * Belirli bir tarihte **geçerli** DRL sürümü.
+ *
+ * Neden: kalite oranı o gün hangi eşikle hesaplandıysa o değerle okunmalı;
+ * bugünkü DRL ile geçmişi yorumlamak «eşiği düşürünce eski aşımlar buharlaştı»
+ * yanılgısı üretir. Kayıt yoksa `null` (uydurma sürüm yok).
+ */
+export function drlVersionAt(history: DrlHistoryRow[], at: string | Date): { entries: DrlEntry[]; savedAt: string } | null {
+  const t = typeof at === "string" ? Date.parse(at) : at.getTime();
+  if (!Number.isFinite(t)) return null;
+  let best: DrlHistoryRow | null = null;
+  for (const row of history) {
+    const rt = Date.parse(row.savedAt ?? "");
+    if (!Number.isFinite(rt) || rt > t) continue;
+    if (!best || Date.parse(best.savedAt) <= rt) best = row;
+  }
+  return best ? { entries: best.entries, savedAt: best.savedAt } : null;
+}
+
+/**
+ * Geçmiş satırını güvenle çözer.
+ *
+ * Bozuk satır **sessizce atılmaz**: `entries` doğrulanamazsa satır
+ * `ok=false` döner ve uç bunu `skipped` olarak sayar (kullanıcı «kayıt yok»
+ * ile «kayıt bozuk» arasındaki farkı görsün).
+ */
+export function parseDrlHistoryRow(raw: {
+  id: number; scope: unknown; entries: unknown; changes: unknown; changeCount: unknown;
+  savedByName: unknown; savedAt: unknown;
+}): DrlHistoryRow | null {
+  const parsed = parseDrlPayload(Array.isArray(raw.entries) ? raw.entries : { entries: raw.entries });
+  if (!parsed.ok) return null;
+  const ts = typeof raw.savedAt === "string" ? raw.savedAt : raw.savedAt instanceof Date ? raw.savedAt.toISOString() : "";
+  if (!Number.isFinite(Date.parse(ts))) return null;
+  const changes = Array.isArray(raw.changes)
+    ? (raw.changes as DrlChange[]).filter((c) =>
+        c && typeof c === "object" && typeof c.region === "string" && (c.field === "ctdiVol" || c.field === "dlp") &&
+        (typeof c.from === "number" || c.from === undefined) && (typeof c.to === "number" || c.to === undefined))
+    : [];
+  return {
+    id: Number(raw.id) || 0,
+    scope: raw.scope === "genel" ? "genel" : "kurum",
+    entries: parsed.entries,
+    changes,
+    changeCount: Number.isFinite(Number(raw.changeCount)) && Number(raw.changeCount) >= 0 ? Number(raw.changeCount) : changes.length,
+    savedByName: typeof raw.savedByName === "string" ? raw.savedByName.slice(0, 80) : "",
+    savedAt: ts,
+  };
+}

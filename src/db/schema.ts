@@ -413,6 +413,30 @@ export const peerReviews = pgTable("peer_reviews", {
  * `(org, study_uid)` benzersizdir: yeniden çekilen RDSR aynı satırı günceller
  * (mükerrer toplam olmaz).
  */
+/**
+ * DRL **sürüm geçmişi**: her kurum DRL kaydı buraya bir satır yazar.
+ *
+ * Neden: kalite oranı hangi eşikle hesaplandıysa o değerle okunmalı. Bugünkü
+ * DRL ile geçmişi yorumlamak «eşiği düşürünce eski aşımlar buharlaştı»
+ * yanılgısı üretir. Satırlar **sayısal** değerler ve değişiklik özetidir;
+ * hasta verisi yoktur.
+ */
+export const doseDrlHistory = pgTable("dose_drl_history", {
+  id: serial("id").primaryKey(),
+  /** Kurum kodu; boş = genel (tek kurumlu) kayıt. */
+  org: text("org").notNull().default(""),
+  /** kurum | genel — kaydın hangi anahtara yazıldığı. */
+  scope: text("scope").notNull().default("kurum"),
+  entries: jsonb("entries").notNull().default([]),
+  changes: jsonb("changes").notNull().default([]),
+  changeCount: integer("change_count").notNull().default(0),
+  savedBy: integer("saved_by"),
+  savedByName: text("saved_by_name").notNull().default(""),
+  savedAt: timestamp("saved_at").notNull().defaultNow(),
+}, (t) => [
+  index("dose_drl_history_org_idx").on(t.org, t.savedAt),
+]);
+
 export const doseRecords = pgTable(
   "dose_records",
   {
