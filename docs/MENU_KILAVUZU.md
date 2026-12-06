@@ -279,6 +279,17 @@ ancak sayfa yenilendiğinde kullanır.
 | `/paylas/<token>` | Salt okunur paylaşım | Süre sınırlı bağlantı; her erişim denetlenir |
 | `/giris` | Oturum | `AUTH_MODE=hesap` ise kurulum/giriş; MFA. Altında **Yardım / S.S.S.**, **🖼 Resimli anlatım** ve **📦 Kurulum** bağlantıları (giriş yapmadan ulaşılır) |
 
+### Çalışma listesi görünümü hesabınızda
+
+`📋 Liste` ile açılan çalışma listesinde **sekme** (Yerel/HBYS · AI Triaj · PACS · MWL),
+**durum süzgeci**, **arama metni** ve MWL tarafında **modalite / yalnız açık işler**
+seçimi hesabınıza yazılır (`/api/profile/preferences`, `worklist` anahtarı) ve 700 ms
+sonra kaydedilir; başka cihazda açtığınızda aynı görünüm yüklenir («Görünüm
+hesabınızdan yüklendi»). Kaydedilemezse (oturum yok/çevrimdışı) filtreler yine
+çalışır, yalnız bu oturumda geçerli olduğu yazılır. **Hasta kimliği saklanmaz**;
+arama metni sizin yazdığınız serbest metindir ve 80 karakterle sınırlanır.
+**Sütun görünürlüğü henüz kişiselleştirilemez** (liste sütunları sabittir).
+
 ### Yönetim → Entegrasyon: sonuç çekimi zamanlaması
 
 `/yonetim` → **Entegrasyon** sekmesinin en üstündeki kart, HBYS/RIS sonuç çekimini

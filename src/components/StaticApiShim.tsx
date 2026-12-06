@@ -21,6 +21,8 @@ import { DEFAULT_PREFS, mergePrefs, sanitizePrefs, type UserPrefs } from "@/lib/
 import { loadStoredPrefs, saveStoredPrefs, clearStoredPrefs } from "@/lib/prefsStore";
 import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, loadShortcuts, saveShortcuts } from "@/lib/shortcuts";
 import { conflictMessage, mergeShortcutPatch, sanitizeShortcutPatch, shortcutMapConflicts } from "@/lib/prefsShortcuts";
+import { DEFAULT_WORKLIST_PREFS, WORKLIST_KEY, mergeWorklistPrefs, sanitizeWorklistPrefs, worklistPrefsFromStored } from "@/lib/worklistPrefs";
+import { readPreference, writePreference } from "@/lib/browserPreferences";
 
 const OPERATOR = { fullName: "Demo Radyolog", title: "Uzm. Dr.", regNo: "" };
 const K_REPORTS = "atik-demo-reports";
@@ -296,6 +298,10 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
         prefs: stored ?? { ...DEFAULT_PREFS }, defaults: DEFAULT_PREFS, source: stored ? "cihaz" : "varsayılan",
         // Statik demoda «hesap» = bu tarayıcı; panel aynı sözleşmeyi görsün.
         shortcuts: loadShortcuts(), shortcutsDefault: DEFAULT_SHORTCUTS, shortcutsSource: "hesap",
+        // Statik demoda «hesap» = bu tarayıcı; görünüm yine kalıcıdır.
+        worklist: worklistPrefsFromStored(readPreference(`atik_${WORKLIST_KEY}`)),
+        worklistDefault: DEFAULT_WORKLIST_PREFS,
+        worklistSource: "hesap",
       });
     }
     if (method === "PATCH" || method === "PUT") {
@@ -303,7 +309,9 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
       const patch = sanitizePrefs(b ?? {});
       const scPatch = b && "shortcuts" in b ? sanitizeShortcutPatch(b.shortcuts) : null;
       if (b && "shortcuts" in b && !scPatch) return fail("Geçerli kısayol ataması yok");
-      if (Object.keys(patch).length === 0 && !scPatch) return fail("Geçerli tercih alanı yok");
+      const wlPatch = b && "worklist" in b ? sanitizeWorklistPrefs(b.worklist) : null;
+      if (b && "worklist" in b && !wlPatch) return fail("Geçerli çalışma listesi tercihi yok");
+      if (Object.keys(patch).length === 0 && !scPatch && !wlPatch) return fail("Geçerli tercih alanı yok");
       if (scPatch) {
         const merged = mergeShortcutPatch(loadShortcuts(), scPatch);
         const conflicts = shortcutMapConflicts(merged);
@@ -312,11 +320,22 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
       }
       const next: UserPrefs = mergePrefs(loadStoredPrefs() ?? DEFAULT_PREFS, patch);
       if (Object.keys(patch).length > 0 && !saveStoredPrefs(next)) return fail("Tarayıcı depolaması kapalı: tercih kalıcı yazılamadı", 503);
-      return json({ ok: true, prefs: next, shortcuts: loadShortcuts(), source: "cihaz" });
+      if (wlPatch) {
+        const merged = mergeWorklistPrefs(worklistPrefsFromStored(readPreference(`atik_${WORKLIST_KEY}`)), wlPatch);
+        if (!writePreference(`atik_${WORKLIST_KEY}`, merged)) return fail("Tarayıcı depolaması kapalı: görünüm kalıcı yazılamadı", 503);
+      }
+      return json({
+        ok: true, prefs: next, shortcuts: loadShortcuts(),
+        worklist: worklistPrefsFromStored(readPreference(`atik_${WORKLIST_KEY}`)), source: "cihaz",
+      });
     }
     if (method === "DELETE") {
       clearStoredPrefs();
-      return json({ ok: true, prefs: { ...DEFAULT_PREFS }, shortcuts: DEFAULT_SHORTCUTS, source: "varsayılan" });
+      writePreference(`atik_${WORKLIST_KEY}`, null);
+      return json({
+        ok: true, prefs: { ...DEFAULT_PREFS }, shortcuts: DEFAULT_SHORTCUTS,
+        worklist: DEFAULT_WORKLIST_PREFS, source: "varsayılan",
+      });
     }
   }
 
