@@ -38,11 +38,18 @@ async function main() {
   const drlRoute = await import("../src/app/api/dose/drl/route");
   const modeRoute = await import("../src/app/api/dose/drl/approval-mode/route");
   const queueRoute = await import("../src/app/api/dose/drl/queue/route");
+  const notifyRoute = await import("../src/app/api/dose/drl/queue/notify/route");
+  const { getSetting, setSetting } = await import("../src/lib/server/settings");
+  const { drlNotifyStateKey } = await import("../src/lib/doseDrlNotify");
   const { loadDrl, loadApprovalMode, saveApprovalMode } = await import("../src/lib/server/doseDrlRepo");
   const { approvalModeSettingKey } = await import("../src/lib/doseDrl");
   const qualityRoute = await import("../src/app/api/dose/quality/route");
+  const { loadDrlNotifyState } = await import("../src/lib/server/doseDrlNotifyRepo");
 
   const tag = randomUUID().slice(0, 8);
+  /** Testin geçici bildirim kanalı — bitince önceki değer geri yazılır. */
+  let prevChannels: string | null = null;
+  let channelsTouched = false;
   const orgA = `dha-${tag}`;
   const orgB = `dhb-${tag}`;
   const created: number[] = [];
@@ -251,6 +258,37 @@ async function main() {
     assert.ok(typeof kOther.note === "string" && kOther.note.includes("onay bekliyor"), "kuyruk notu dürüst özet verir");
     assert.ok(!/studyUid|patient|hasta/i.test(JSON.stringify(kOther)), "kuyruk yanıtı hasta/çalışma kimliği taşımaz");
 
+    // 2f) Dış bildirim: kanal yokken «gönderildi» denmez, tekrar koruması çalışır
+    const nUrl = "http://localhost/api/dose/drl/queue/notify";
+    const postNotify = (h: Record<string, string>) => notifyRoute.POST(new NextRequest(nUrl, { method: "POST", headers: h, body: "{}" }));
+    assert.equal((await postNotify({})).status, 401, "oturumsuz bildirim 401");
+    assert.equal((await postNotify(cTek)).status, 403, "teknisyen bildirim tetikleyemez");
+    keys.push(drlNotifyStateKey(orgA));
+    const noChan = await postNotify(cRad);
+    assert.equal(noChan.status, 200);
+    const noChanBody = (await noChan.json()) as { send: boolean; channels: number; note: string };
+    assert.equal(noChanBody.channels, 0, "kanal yapılandırılmamış");
+    assert.ok(noChanBody.note.includes("yapılandırılmamış"), "kanal yokken dürüst metin");
+    assert.equal((await loadDrlNotifyState(orgA)), null, "kanal yokken durum kaydı yazılmaz");
+
+    prevChannels = (await getSetting("notifyChannels")) || null;
+    channelsTouched = true;
+    await setSetting("notifyChannels", JSON.stringify([
+      { id: "it-hook", kind: "webhook", url: "http://127.0.0.1:9/drl-notify-test", minSeverity: "orta", enabled: true },
+    ]));
+    const sent = await postNotify(cRad);
+    const sentBody = (await sent.json()) as { send: boolean; channels: number; ok: number; note: string; lastAt: string | null };
+    assert.equal(sentBody.send, true, "kanal varken bildirim denenir");
+    assert.equal(sentBody.channels, 1, "bir kanala denendi");
+    assert.ok(sentBody.note.includes("1 kanala denendi"), "sonuç metni kanal sayısını yazar");
+    assert.ok(!!sentBody.lastAt, "son bildirim zamanı döner");
+    const repeat = (await (await postNotify(cRad)).json()) as { send: boolean; skip?: string; sent: number };
+    assert.equal(repeat.send, false, "hemen tekrar gönderilmez");
+    assert.equal(repeat.skip, "cok-sik", "tekrar koruması nedeni bildirilir");
+    assert.equal(repeat.sent, 0, "tekrarda kanal çağrısı yok");
+    const qAfter = (await (await queueRoute.GET(new NextRequest(kUrl, { headers: cRad }))).json()) as { lastNotifyAt?: string | null };
+    assert.ok(!!qAfter.lastNotifyAt, "kuyruk yanıtı son bildirim zamanını taşır");
+
     // 3) ?at= → o tarihte geçerli sürüm (bugünkü değil)
     const before = new Date(Date.parse(body.rows[1].savedAt) + 1).toISOString();
     const atRes = (await (await get(`?at=${encodeURIComponent(before)}&limit=10`)).json()) as {
@@ -271,11 +309,16 @@ async function main() {
     const raw = JSON.stringify(aOnly);
     assert.ok(!/TEST\^HASTA|P-/.test(raw), "yanıtta hasta kimliği yok");
 
-    console.log("PASS DRL geçmişi: 401 → 403 → 400 → iki sürüm → ?at= eski sürüm → kendi onayı 409 → ikinci kişi onayı → gerekçeli ret (canlı değişmez) → onay zorunlu modu (kayıt canlıya yazılmaz, onayla yazılır) → eski sürüm onayı 409 → onay kuyruğu (yaş/kendi kaydı/rol) → kalite izi → kurum ayrımı → gizlilik.");
+    console.log("PASS DRL geçmişi: 401 → 403 → 400 → iki sürüm → ?at= eski sürüm → kendi onayı 409 → ikinci kişi onayı → gerekçeli ret (canlı değişmez) → onay zorunlu modu (kayıt canlıya yazılmaz, onayla yazılır) → eski sürüm onayı 409 → onay kuyruğu (yaş/kendi kaydı/rol) → dış bildirim (kanalsız dürüstlük, kanal + tekrar koruması) → kalite izi → kurum ayrımı → gizlilik.");
   } finally {
     await db.delete(doseDrlHistory).where(inArray(doseDrlHistory.org, [orgA, orgB])).catch(() => {});
     await db.delete(userMemberships).where(inArray(userMemberships.org, [orgA, orgB])).catch(() => {});
     if (keys.length) await db.delete(appSettings).where(inArray(appSettings.key, keys)).catch(() => {});
+    // Geçici bildirim kanalı: testin dokunduğu global ayarı eski hâline döndür.
+    if (channelsTouched) {
+      if (prevChannels !== null) await setSetting("notifyChannels", prevChannels).catch(() => {});
+      else await db.delete(appSettings).where(eq(appSettings.key, "notifyChannels")).catch(() => {});
+    }
     if (created.length) await db.delete(users).where(inArray(users.id, created)).catch(() => {});
     await pool.end().catch(() => {});
   }

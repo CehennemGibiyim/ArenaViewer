@@ -135,7 +135,7 @@ export interface NotifyEvent {
    * critical_finding (varsayılan) | ai_disagreement | security_anomaly |
    * peer_assignment — gövde/başlık etiketini belirler.
    */
-  kind?: "critical_finding" | "ai_disagreement" | "security_anomaly" | "peer_assignment";
+  kind?: "critical_finding" | "ai_disagreement" | "security_anomaly" | "peer_assignment" | "drl_approval";
   severity: Severity;
   /** DICOM StudyInstanceUID — hasta kimliği değildir (ai_disagreement'ta boş olabilir). */
   studyUid: string;
@@ -150,11 +150,14 @@ export function dispatchTargets(channels: NotifyChannel[], ev: NotifyEvent): Not
   return channels.filter((c) => c.enabled && severityAtLeast(ev.severity, c.minSeverity));
 }
 
-/** SMS/çağrı metni: tek satır, en çok `max` karakter (GSM-7 varsayımı). */
+/**
+ * SMS/çağrı metni: tek satır, en çok `max` karakter (GSM-7 varsayımı).
+ * Çalışma UID'si olmayan olaylarda (ör. DRL onayı) kuyruk «UID» eki yazılmaz.
+ */
 export function smsText(ev: NotifyEvent, max = 160): string {
   const sev = ev.severity.toUpperCase();
   const head = `${sev} ${ev.modality ? ev.modality + " " : ""}`.trim();
-  const tail = `UID ${ev.studyUid.slice(0, 24)}`;
+  const tail = ev.studyUid ? `UID ${ev.studyUid.slice(0, 24)}` : "";
   const room = Math.max(0, max - head.length - tail.length - 2);
   const msg = ev.message.length > room ? ev.message.slice(0, Math.max(0, room - 1)) + "…" : ev.message;
   return `${head} ${msg} ${tail}`.replace(/\s+/g, " ").trim().slice(0, max);
@@ -165,6 +168,7 @@ export function emailSubject(ev: NotifyEvent): string {
   if (ev.kind === "ai_disagreement") return `[${ev.severity.toUpperCase()}] AI uyuşmazlık uyarısı · ${ev.message.slice(0, 60)}`;
   if (ev.kind === "security_anomaly") return `[${ev.severity.toUpperCase()}] Erişim anomalisi · ${ev.message.slice(0, 60)}`;
   if (ev.kind === "peer_assignment") return `[${ev.severity.toUpperCase()}] İkinci okuma ataması · ${ev.message.slice(0, 60)}`;
+  if (ev.kind === "drl_approval") return `[${ev.severity.toUpperCase()}] DRL sürümü onay bekliyor · ${ev.message.slice(0, 60)}`;
   return `[${ev.severity.toUpperCase()}] Kritik bulgu · ${mod}${ev.studyUid.slice(0, 32)}`;
 }
 
@@ -194,6 +198,20 @@ function emailBody(ev: NotifyEvent): string {
       "Bu ileti, örneklenen bir raporun ikinci okuma için size atandığını bildirir.",
       "Raporu açın, ikinci okuma kaydını girin (uyumlu / kısmen uyumlu / uyumsuz); kayıt girilince atama kendiliğinden kapanır.",
       "Mesajda hasta kimliği yoktur; rapor numarasıyla çalışın.",
+    ].join("\n");
+  }
+  if (ev.kind === "drl_approval") {
+    return [
+      "ArenaViewer — DRL sürümü onay bekliyor",
+      "",
+      `Önem: ${ev.severity}`,
+      `Zaman: ${ev.at ?? new Date().toISOString()}`,
+      "",
+      ev.message,
+      "",
+      "«Onay zorunlu» modda yeni DRL eşikleri canlıya ancak ikinci bir radyolog onaylayınca yazılır.",
+      "Onay bekleyen sürüm doz panelindeki «Onay kuyruğu» kartında ve bildirim zilinin DRL sekmesinde görünür.",
+      "Bu ileti hasta/çalışma kimliği taşımaz; onay ve ret gerekçesi uygulamaya giriş yapılarak verilir.",
     ].join("\n");
   }
   if (ev.kind === "security_anomaly") {
@@ -236,7 +254,8 @@ export interface DispatchRequest {
  */
 export function buildRequest(ch: NotifyChannel, ev: NotifyEvent): DispatchRequest {
   const event =
-    ev.kind === "ai_disagreement" ? "ai_disagreement"
+    ev.kind === "drl_approval" ? "drl_approval"
+      : ev.kind === "ai_disagreement" ? "ai_disagreement"
       : ev.kind === "security_anomaly" ? "security_anomaly"
         : ev.kind === "peer_assignment" ? "peer_assignment"
           : "critical_finding";

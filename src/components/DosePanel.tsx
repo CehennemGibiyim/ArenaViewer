@@ -99,6 +99,8 @@ interface DrlQueuePayload {
   mode?: "izin" | "zorunlu";
   ready: boolean;
   note: string | null;
+  lastNotifyAt?: string | null;
+  notifyChannels?: number;
 }
 
 /** `/api/dose/region-map` yanıtı (kurum eşlemeleri). */
@@ -200,6 +202,7 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
   /** Onay kuyruğu (yalnız radyolog/yönetici; uç rolü kendisi denetler). */
   const [queue, setQueue] = useState<DrlQueuePayload | null>(null);
   const [queueMsg, setQueueMsg] = useState("");
+  const [notifyBusy, setNotifyBusy] = useState(false);
   /** Eşlenemeyen satır için seçilen bölge (kaydetmeden). */
   const [mapDraft, setMapDraft] = useState<Record<string, EffectiveDoseRegion | "">>({});
   const [error, setError] = useState("");
@@ -559,6 +562,25 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
     })();
     return () => { live = false; };
   }, [open, canEditDrl, qualityTick]);
+
+  /** Kuyruğu kurumun bildirim kanallarına iletir (tekrar koruması sunucuda). */
+  const notifyQueue = useCallback(async () => {
+    setNotifyBusy(true); setQueueMsg("");
+    try {
+      const r = await apiFetch("/api/dose/drl/queue/notify", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const body = (await r.json().catch(() => ({}))) as { note?: string; error?: string; lastAt?: string | null };
+      if (!r.ok) {
+        setQueueMsg(`Bildirilemedi: ${body.error ?? `HTTP ${r.status}`}`);
+        return;
+      }
+      setQueueMsg(body.note ?? "Bildirim sonucu alınamadı.");
+      if (body.lastAt) setQueue((q) => (q ? { ...q, lastNotifyAt: body.lastAt ?? null } : q));
+    } catch (e) {
+      setQueueMsg(`Bildirilemedi: ${e instanceof Error ? e.message : "bilinmeyen hata"}`);
+    } finally {
+      setNotifyBusy(false);
+    }
+  }, []);
 
   /** DRL sürüm geçmişi: açıldığında ve her DRL kaydından sonra tazelenir. */
   useEffect(() => {
@@ -987,6 +1009,16 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                     <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200">
                       {queue.stale} sürüm {queue.oldestDays} gündür bekliyor
                     </span>
+                  )}
+                  <button
+                    type="button"
+                    disabled={notifyBusy}
+                    onClick={() => void notifyQueue()}
+                    title="Onay bekleyen sürümleri kurumun bildirim kanallarına (e-posta/SMS/pager/webhook) iletir. Tekrar koruması: aynı sürümler 24 saat, her durumda 60 dakika. Bildirim sürümü onaylamaz."
+                    className="cursor-pointer rounded border border-cyan-400/40 px-1.5 py-0.5 text-[10px] font-bold text-cyan-200 hover:bg-cyan-400/10 disabled:opacity-40"
+                  >Kanallara bildir</button>
+                  {queue.lastNotifyAt && (
+                    <span className="text-[9.5px] text-slate-500">son bildirim: {new Date(queue.lastNotifyAt).toLocaleString("tr-TR")}</span>
                   )}
                   <span role="status" aria-live="polite" className="text-[10px] text-slate-400">{queueMsg || queue.note}</span>
                 </div>
