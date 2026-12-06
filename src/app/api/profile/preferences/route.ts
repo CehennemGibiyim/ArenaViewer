@@ -10,6 +10,10 @@ import {
   conflictMessage, mergeShortcutPatch, sanitizeShortcutPatch, shortcutMapConflicts, shortcutMapFromStored,
   type ShortcutMap,
 } from "@/lib/prefsShortcuts";
+import {
+  DEFAULT_WORKLIST_PREFS, mergeWorklistPrefs, sanitizeWorklistPrefs, worklistPrefsFromStored,
+  type WorklistPrefs,
+} from "@/lib/worklistPrefs";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +21,12 @@ export const dynamic = "force-dynamic";
 function readShortcuts(prefs: unknown): ShortcutMap {
   const rec = prefs && typeof prefs === "object" ? (prefs as Record<string, unknown>) : {};
   return shortcutMapFromStored(rec.shortcuts);
+}
+
+/** Çalışma listesi görünüm tercihi (prefs JSON'unda ayrı anahtar). */
+function readWorklist(prefs: unknown): WorklistPrefs {
+  const rec = prefs && typeof prefs === "object" ? (prefs as Record<string, unknown>) : {};
+  return worklistPrefsFromStored(rec.worklist);
 }
 
 /** Oturumdaki kullanıcının tercihleri; kayıt yoksa varsayılanlar döner. */
@@ -28,12 +38,17 @@ export async function GET(req: NextRequest) {
   const stored = row?.prefs as Record<string, unknown> | undefined;
   const shortcuts = readShortcuts(stored);
   const hasStoredShortcuts = Boolean(stored && typeof stored === "object" && "shortcuts" in stored);
+  const worklist = readWorklist(stored);
+  const hasStoredWorklist = Boolean(stored && typeof stored === "object" && "worklist" in stored);
   return NextResponse.json({
     prefs,
     defaults: DEFAULT_PREFS,
     shortcuts,
     shortcutsDefault: DEFAULT_SHORTCUTS,
     shortcutsSource: hasStoredShortcuts ? "hesap" : "varsayilan",
+    worklist,
+    worklistDefault: DEFAULT_WORKLIST_PREFS,
+    worklistSource: hasStoredWorklist ? "hesap" : "varsayilan",
   });
 }
 
@@ -63,7 +78,18 @@ export async function PATCH(req: NextRequest) {
     }
   }
 
-  if (Object.keys(patch).length === 0 && !shortcutPatch) {
+  let worklistPatch: Partial<WorklistPrefs> | null = null;
+  if ("worklist" in body) {
+    worklistPatch = sanitizeWorklistPrefs(body.worklist);
+    if (!worklistPatch) {
+      return NextResponse.json(
+        { error: "Geçerli çalışma listesi tercihi yok", allowed: { tabs: ["liste", "triaj", "mwl", "pacs"], statuses: ["", "bekliyor", "okunuyor", "taslak", "onayli"] } },
+        { status: 400 },
+      );
+    }
+  }
+
+  if (Object.keys(patch).length === 0 && !shortcutPatch && !worklistPatch) {
     return NextResponse.json({ error: "Geçerli tercih alanı yok" }, { status: 400 });
   }
 
@@ -81,8 +107,11 @@ export async function PATCH(req: NextRequest) {
     }
   }
 
+  const currentWorklist = readWorklist(current?.prefs);
+  const nextWorklist = worklistPatch ? mergeWorklistPrefs(currentWorklist, worklistPatch) : currentWorklist;
+
   const next = mergePrefs(base, patch);
-  const payload = { ...next, shortcuts: nextShortcuts };
+  const payload = { ...next, shortcuts: nextShortcuts, worklist: nextWorklist };
   if (current) {
     await db.update(userPreferences).set({ prefs: payload, updatedAt: new Date() }).where(eq(userPreferences.userId, a.user.id));
   } else {
@@ -97,7 +126,18 @@ export async function PATCH(req: NextRequest) {
       values: shortcutPatch,
     });
   }
-  return NextResponse.json({ ok: true, prefs: next, shortcuts: nextShortcuts });
+  if (worklistPatch) {
+    // Yalnız görünüm alanları; arama metni uzunluğu dışında içerik yazılmaz.
+    await audit(a.user, "profile.worklist", "user", a.user.id, {
+      fields: Object.keys(worklistPatch),
+      tab: nextWorklist.tab,
+      status: nextWorklist.status,
+      searchChars: nextWorklist.q.length,
+      mwlModality: nextWorklist.mwlModality,
+      mwlOpen: nextWorklist.mwlOpen,
+    });
+  }
+  return NextResponse.json({ ok: true, prefs: next, shortcuts: nextShortcuts, worklist: nextWorklist });
 }
 
 /** Varsayılanlara dön (tercih satırı silinir; kısayollar da hesap kopyasından silinir). */
@@ -106,5 +146,5 @@ export async function DELETE(req: NextRequest) {
   if ("error" in a) return a.error;
   await db.delete(userPreferences).where(eq(userPreferences.userId, a.user.id));
   await audit(a.user, "profile.preferences.reset", "user", a.user.id, {});
-  return NextResponse.json({ ok: true, prefs: { ...DEFAULT_PREFS }, shortcuts: DEFAULT_SHORTCUTS });
+  return NextResponse.json({ ok: true, prefs: { ...DEFAULT_PREFS }, shortcuts: DEFAULT_SHORTCUTS, worklist: DEFAULT_WORKLIST_PREFS });
 }

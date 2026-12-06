@@ -126,6 +126,7 @@ ok(/GET[\s\S]{0,400}DEFAULT_PREFS/.test(shim), "GET kayıt yokken varsayılanlar
 ok(/saveStoredPrefs\(next\)\) return fail\([^)]*503\)/.test(shim), "yazma başarısızsa 503 (kaydedildi taklidi yok)");
 ok(/clearStoredPrefs\(\)/.test(shim), "DELETE cihaz kopyasını siler");
 ok(/shortcutsSource/.test(shim) && /sanitizeShortcutPatch/.test(shim), "shim kısayol sözleşmesini de karşılar (kaynak + doğrulama)");
+ok(/worklistSource/.test(shim) && /sanitizeWorklistPrefs/.test(shim), "shim çalışma listesi görünümü sözleşmesini de karşılar");
 const panel = read("src/components/PreferencesPanel.tsx");
 // Panel açılışta kendiliğinden yüklenir: ilk boyama cihaz katmanından (lazy
 // state), sunucu kopyası ref korumalı effect ile birleştirilir.
@@ -137,6 +138,9 @@ ok(/kaydedilemedi|Kaydedilemedi/i.test(panel), "başarısızlık açıkça bildi
 ok(/Görünüm teması/.test(panel), "panelde tema seçici var (tercih hesaba da yazılır)");
 ok(/JSON\.stringify\(\{ shortcuts \}\)/.test(panel), "panel kısayolları hesap katmanına da yazar (PATCH): " + String(/JSON\.stringify\(\{ shortcuts \}\)/.test(panel)));
 ok(/shortcutsSource === "hesap"/.test(panel), "panel hesap kopyasını cihaz kopyasından ayırt eder: " + String(/shortcutsSource === "hesap"/.test(panel)));
+const worklistModal = read("src/components/WorklistModal.tsx");
+ok(/JSON\.stringify\(\{ worklist: snapshot \}\)/.test(worklistModal), "çalışma listesi görünümü hesaba yazılır (PATCH worklist)");
+ok(/worklistSource === "hesap"/.test(worklistModal), "görünüm açılışta hesap kopyasından yüklenir");
 
 if (failed) { console.error(`${failed} tercih katmanı testi başarısız`); process.exit(1); }
 console.log("Cihaz tercih katmanı + /tercihler demo sayfası testleri geçti.");

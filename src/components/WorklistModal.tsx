@@ -6,6 +6,7 @@ import type { StudyRow, UserInfo } from "@/lib/types";
 import { apiFetch } from "@/lib/csrfClient";
 import TriageQueue from "./TriageQueue";
 import { parsePreviewMeta, decodeFrameToRgba } from "@/lib/pacsPreview";
+import { DEFAULT_WORKLIST_PREFS, mergeWorklistPrefs, worklistPrefsFromStored, type WorklistPrefs } from "@/lib/worklistPrefs";
 
 interface PacsStudy {
   studyUid: string;
@@ -88,6 +89,12 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const canAssign = true;
 
+  // Çalışma listesi görünümü hesapta (w-worklist): sekme + filtreler açılışta
+  // yüklenir, değişiklik 700 ms sonra hesaba yazılır. Hasta kimliği saklanmaz;
+  // arama metni kullanıcı yazdığı serbest metindir (≤80 karakter).
+  const [worklistMsg, setWorklistMsg] = useState("");
+  const wlHydrated = useRef(false);
+
   const load = useCallback(async () => {
     setLoading(true);
     const r = await apiFetch(`/api/studies?${new URLSearchParams({ q, status })}`);
@@ -97,6 +104,44 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
   useEffect(() => {
     if (open && tab === "liste") void (async () => { await load(); })();
   }, [open, tab, load]);
+
+  useEffect(() => {
+    if (!open || wlHydrated.current) return;
+    void (async () => {
+      try {
+        const r = await apiFetch("/api/profile/preferences");
+        if (!r.ok) { wlHydrated.current = true; return; }
+        const d = (await r.json()) as { worklist?: unknown; worklistSource?: string };
+        if (d.worklist && d.worklistSource === "hesap") {
+          const p: WorklistPrefs = worklistPrefsFromStored(d.worklist);
+          setTab(p.tab); setQ(p.q); setStatus(p.status); setMwlModality(p.mwlModality); setMwlOpen(p.mwlOpen);
+          setWorklistMsg("Görünüm hesabınızdan yüklendi (cihazlar arası).");
+        }
+      } catch { /* çevrimdışı: varsayılan görünüm */ }
+      finally { wlHydrated.current = true; }
+    })();
+  }, [open]);
+
+  // Değişiklikleri hesaba yaz (debounce). Oturum yoksa sessizce yalnız bu oturum.
+  useEffect(() => {
+    if (!open || !wlHydrated.current) return;
+    const snapshot: WorklistPrefs = mergeWorklistPrefs(DEFAULT_WORKLIST_PREFS, { tab, status, q, mwlModality, mwlOpen });
+    const timer = setTimeout(() => {
+      void (async () => {
+        try {
+          const r = await apiFetch("/api/profile/preferences", {
+            method: "PATCH", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ worklist: snapshot }),
+          });
+          if (!r.ok && r.status !== 401) {
+            const d = (await r.json().catch(() => ({}))) as { error?: string };
+            setWorklistMsg(`Görünüm kaydedilemedi (${d.error ?? `HTTP ${r.status}`}); yalnız bu oturumda geçerli.`);
+          }
+        } catch { setWorklistMsg("Görünüm kaydedilemedi (çevrimdışı); yalnız bu oturumda geçerli."); }
+      })();
+    }, 700);
+    return () => clearTimeout(timer);
+  }, [open, tab, status, q, mwlModality, mwlOpen]);
 
   const patch = async (id: number, body: Record<string, unknown>) => {
     await apiFetch(`/api/studies/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -219,6 +264,7 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
                 {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
               <span className="text-[var(--sl500)]">Triyaj önceliğine göre sıralıdır (en acil üstte).</span>
+              {worklistMsg && <span className="text-[10px] text-[var(--sl400)]">{worklistMsg}</span>}
               <button onClick={() => void load()} className="ml-auto cursor-pointer text-[var(--ac-cyan400)]">⟳ yenile</button>
             </div>
             <div className="min-h-0 flex-1 overflow-auto">
