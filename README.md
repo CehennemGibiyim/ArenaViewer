@@ -27,11 +27,13 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   `VolumeView`). Kaynak seri salt okunur tutulur.
 - **Önceki tetkik karşılaştırması + görsel hizalama:** Geçmiş çalışma ikinci panele
   anatomik senkronla (IPP/kesit konumu) açılır; bulgu kartında çap/hacim farkı
-  yazılır. Karşılaştırma panelindeki 🎯 **Hizala**, iki kesidi normalize çapraz
-  korelasyonla **öteleme + izotropik ölçek** olarak hizalar; Δx/Δy/ölçek/skor
-  gösterilir, skor < 0,55 ise sonuç "güvenilir değil" sayılır ve uygulanmaz.
-  Hizalama yalnız görüntü katmanını kaydırır — ölçüm koordinatları değişmez
-  (`src/lib/registration.ts`). Döndürme/deformable/3B kayıt yoktur.
+  yazılır. Önceki seri panelde seçilince hizalama **otomatik** denenir (`Oto` ile
+  kapatılır); 🎯 **Hizala** yeniden çalıştırır. Normalize çapraz korelasyonla
+  **öteleme + izotropik ölçek + küçük düzlem içi döndürme (±12°)** kestirilir;
+  Δx/Δy/ölçek/döndürme/skor gösterilir, skor < 0,55 ise sonuç "güvenilir değil"
+  sayılır ve uygulanmaz. Döndürme yalnız görüntü katmanına uygulanır — ölçüm
+  koordinatları değişmez (`src/lib/registration.ts`). Elastik/deformable kayıt ve
+  3B hacim hizalaması yoktur.
 - **Takip görevleri:** Onaylı raporun önerisi göreve dönüşür; sonuç tarihine göre
   **geciken / bugün / yaklaşan (14 gün) / ileri / tarihsiz** kovaları, öncelik
   sıralaması, görev tarihçesi CSV'si ve HBYS/RIS **iade eşleme** (rapor kimliği →

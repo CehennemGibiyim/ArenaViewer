@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Viewport from "./Viewport";
 import ViewerErrorBoundary from "./ViewerErrorBoundary";
 import { mapSliceByPosition } from "@/lib/geometry";
@@ -53,6 +53,10 @@ export default function RefPanel(p: Props) {
   const [align, setAlign] = useState<(AlignmentResult & { trusted: boolean }) | null>(null);
   const [alignBusy, setAlignBusy] = useState(false);
   const [alignMsg, setAlignMsg] = useState<string>("");
+  // v-compare: önceki tetkik seçilince **düğmesiz** bir kez hizala (maliyet
+  // sınırlı: 192 px'e indirgenmiş görüntüde ~0,3 sn). Kullanıcı kapatabilir.
+  const [autoAlign, setAutoAlign] = useState(true);
+  const [alignAuto, setAlignAuto] = useState(false);
 
   // Seri veya pencere ayarı değişince görüntüyü sıfırla: effect yerine render sırasında
   // korumalı durum güncellemesi (React "You Might Not Need an Effect" deseni).
@@ -81,21 +85,25 @@ export default function RefPanel(p: Props) {
    * Hesaplama birkaç yüz ms sürebilir; bu yüzden bir sonraki kareye ertelenir
    * ("hizalanıyor…" göstergesi boyanabilsin) ve ana iş parçacığı bloke edilmez.
    */
-  const runAlign = () => {
+  const runAlign = (auto = false) => {
     const a = p.primary;
-    if (!a || !series) return;
+    if (!a || !series || a.id === series.id) return;
     const refSlice = a.slices[Math.min(p.primarySlice, a.slices.length - 1)];
     const movSlice = series.slices[slice];
     if (!refSlice || !movSlice) { setAlignMsg("Hizalama için iki görüntü kesidi gerekir."); return; }
     setAlignBusy(true);
-    setAlignMsg("");
+    setAlignMsg(auto ? "Oto hizalanıyor…" : "");
     setTimeout(() => {
       try {
         const maxShift = Math.max(6, Math.round(Math.min(a.width, a.height) * 0.12));
-        const res = estimateAlignment(refSlice, a.width, a.height, movSlice, series.width, series.height, { maxShift });
+        // Otomatik yolda daha küçük çalışma boyutu: ana iş parçacığı kısa süre bloke olur.
+        const res = estimateAlignment(refSlice, a.width, a.height, movSlice, series.width, series.height, {
+          maxShift, maxWorkingDim: auto ? 192 : 384,
+        });
         const trusted = alignmentTrusted(res);
         setAlign({ ...res, trusted });
-        setAlignMsg(alignmentNote(res, trusted));
+        setAlignAuto(auto);
+        setAlignMsg(`${auto ? "Oto hizalama: " : ""}${alignmentNote(res, trusted)}`);
       } catch (e) {
         setAlign(null);
         setAlignMsg(`Hizalama başarısız: ${e instanceof Error ? e.message : "bilinmeyen hata"}`);
@@ -104,6 +112,17 @@ export default function RefPanel(p: Props) {
       }
     }, 0);
   };
+  // En güncel hizalayı effect'ten çağırmak için (kesit değişimiyle yeniden
+  // tetiklenmeden): yalnız seri/ana seri değişince otomatik çalışır.
+  const seriesKey = series?.id ?? "";
+  const primaryKey = p.primary?.id ?? "";
+  const runAlignRef = useRef(runAlign);
+  useEffect(() => { runAlignRef.current = runAlign; });
+  useEffect(() => {
+    if (!autoAlign || !seriesKey || !primaryKey || seriesKey === primaryKey) return;
+    const t = setTimeout(() => runAlignRef.current(true), 120);
+    return () => clearTimeout(t);
+  }, [autoAlign, seriesKey, primaryKey]);
 
   return (
     <div className="relative h-full w-full border border-[var(--t25)]" data-testid="reference-panel">
@@ -113,8 +132,9 @@ export default function RefPanel(p: Props) {
           zoom={baseZoom * (align?.trusted ? align.scale : 1)}
           pan={effPan} tool={tool}
           alignPx={align?.trusted ? { dx: align.dx, dy: align.dy } : null}
+          alignAngle={align?.trusted ? align.angleDeg ?? 0 : null}
           rotation={p.rotation} flipH={p.flipH} flipV={p.flipV} pxMm={series?.pixelSpacing ?? 1} readOnly panelId={p.panelId}
-          label={series ? `${p.label}${synced ? " · senkron" : ""} · Kesit ${slice + 1}/${series.slices.length}` : p.label}
+          label={series ? `${p.label}${synced ? " · senkron" : ""}${alignAuto && align?.trusted ? " · oto hizalı" : ""} · Kesit ${slice + 1}/${series.slices.length}` : p.label}
           onSlice={(s) => {
             if (s === slice) return;
             if (synced) p.onPrimarySlice(p.primarySlice + (s > slice ? 1 : -1));
@@ -137,14 +157,24 @@ export default function RefPanel(p: Props) {
         <div className="absolute bottom-1 right-2 flex max-w-[78%] flex-col items-end gap-1 text-[10px]">
           <div className="flex gap-1">
             <button
-              onClick={runAlign}
+              onClick={() => runAlign(false)}
               disabled={alignBusy}
-              title="Bu kesidi ana penceredeki kesitle hizala (normalize çapraz korelasyon; öteleme + ölçek)"
+              title="Bu kesidi ana penceredeki kesitle hizala (NCC; öteleme + ölçek + küçük döndürme; 384 px'e indirgenmiş)"
               className="rounded border border-[var(--t35)] bg-[var(--t10)]/90 px-1.5 py-0.5 text-[var(--sl200)] hover:border-cyan-400/60 hover:text-[var(--ac-cyan200)] disabled:opacity-50"
             >🎯 {alignBusy ? "hizalanıyor…" : "Hizala"}</button>
+            <button
+              onClick={() => {
+                const next = !autoAlign;
+                setAutoAlign(next);
+                if (next) runAlign(true);
+              }}
+              aria-pressed={autoAlign}
+              title={autoAlign ? "Oto hizalama açık: önceki seri seçilince bir kez hizalanır" : "Oto hizalama kapalı"}
+              className={`rounded border px-1.5 py-0.5 ${autoAlign ? "border-cyan-400/60 bg-cyan-500/15 text-[var(--ac-cyan200)]" : "border-[var(--t35)] bg-[var(--t10)]/90 text-[var(--sl400)] hover:text-[var(--sl200)]"}`}
+            >Oto</button>
             {align && (
               <button
-                onClick={() => { setAlign(null); setAlignMsg(""); }}
+                onClick={() => { setAlign(null); setAlignAuto(false); setAlignMsg(""); }}
                 title="Hizalamayı kaldır"
                 className="rounded border border-[var(--t35)] bg-[var(--t10)]/90 px-1.5 py-0.5 text-[var(--sl300)] hover:border-rose-400/60 hover:text-[var(--ac-rose200)]"
               >↺</button>

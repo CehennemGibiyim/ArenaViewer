@@ -80,6 +80,12 @@ interface ViewportProps {
    * yalnız görüntüleme kaydırılır.
    */
   alignPx?: { dx: number; dy: number } | null;
+  /**
+   * a-prior hizalamasının düzlem içi döndürmesi (derece). Yalnız görüntü
+   * katmanını ve üstüne çizilen katmanları döndürür; kesit/WL etkileşimi
+   * değişmez (referans paneli salt okunurdur).
+   */
+  alignAngle?: number | null;
   /** PET-BT vb. füzyon katmanı (bu seri üzerine bindirilir). */
   fusion?: FusionParams | null;
   onSlice: (s: number) => void;
@@ -218,7 +224,7 @@ export default function Viewport(props: ViewportProps) {
     findings = EMPTY_FINDINGS, revealedIds = EMPTY_SET, activeFindingId = null, overlay = null,
     showDicomOverlays = true, annotations = EMPTY_ANN, readOnly = false, label, panelId, fusion = null,
     onSlice, onWL, onZoom, onPan, onAddAnnotation, onUpdateAnnotation, onCalibrate, onHover,
-    mskPointCount = 0, onMskPoints, snapRadius = 0, alignPx = null,
+    mskPointCount = 0, onMskPoints, snapRadius = 0, alignPx = null, alignAngle = null,
   } = props;
 
   const slice = series ? Math.max(0, Math.min(requestedSlice, series.slices.length - 1)) : 0;
@@ -505,6 +511,8 @@ export default function Viewport(props: ViewportProps) {
       ctx.translate(dispW / 2, dispH / 2);
       ctx.scale(flipH ? -1 : 1, flipV ? -1 : 1);
       ctx.rotate((rotation * Math.PI) / 180);
+      // a-prior döndürme telafisi (küçük açı); saat yönü pozitif.
+      if (alignAngle) ctx.rotate((alignAngle * Math.PI) / 180);
       ctx.drawImage(cv, -W / 2, -H / 2, W, H);
       ctx.restore();
     };
@@ -519,6 +527,12 @@ export default function Viewport(props: ViewportProps) {
 
     const toC = (p: Pt) => {
       const d = imgToDisp(p);
+      if (alignAngle) {
+        // Üst katmanlar görüntüyle aynı merkez çevresinde döner (görsel tutarlılık).
+        const th = (alignAngle * Math.PI) / 180, ca = Math.cos(th), sa = Math.sin(th);
+        const dx0 = d.x - dispW / 2, dy0 = d.y - dispH / 2;
+        return { x: ox + (dispW / 2 + dx0 * ca - dy0 * sa) * scale, y: oy + (dispH / 2 + dx0 * sa + dy0 * ca) * scale };
+      }
       return { x: ox + d.x * scale, y: oy + d.y * scale };
     };
     const now = performance.now();
@@ -739,7 +753,7 @@ export default function Viewport(props: ViewportProps) {
       ctx.beginPath(); ctx.moveTo(ox, lineY); ctx.lineTo(ox + dispW * scale, lineY); ctx.stroke();
       ctx.restore();
     }
-  }, [series, slice, wl, ww, invert, size, getTransform, imgToDisp, fusion, panelId, registryVersion, suvFactor, findings, revealedIds, activeFindingId, overlay, showDicomOverlays, annotations, draft, scan, rotation, flipH, flipV, pxMm, renderTick]);
+  }, [series, slice, wl, ww, invert, size, getTransform, imgToDisp, fusion, panelId, registryVersion, suvFactor, findings, revealedIds, activeFindingId, overlay, showDicomOverlays, annotations, draft, scan, rotation, flipH, flipV, pxMm, alignAngle, renderTick]);
 
   // Nabız animasyonu
   const animate = !!scan?.active || (!!series && findings.some((f) => f.bbox && revealedIds.has(f.id) && slice >= f.sliceStart && slice <= f.sliceEnd));
