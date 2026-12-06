@@ -199,9 +199,22 @@ export function drlChangeCounts(changes: DrlChange[]): { eklendi: number; degist
   return out;
 }
 
+export type DrlReviewStatus = "bekliyor" | "onaylandi" | "reddedildi";
+export const DRL_REVIEW_STATUSES: DrlReviewStatus[] = ["bekliyor", "onaylandi", "reddedildi"];
+export const DRL_REVIEW_LABEL: Record<DrlReviewStatus, string> = {
+  bekliyor: "Onay bekliyor",
+  onaylandi: "Onaylandı",
+  reddedildi: "Reddedildi",
+};
+
 export interface DrlHistoryRow {
   id: number;
   scope: "kurum" | "genel";
+  status: DrlReviewStatus;
+  /** Kaydeden kullanıcı id'si (0 = bilinmiyor). */
+  savedById: number;
+  approvedByName?: string;
+  approvedAt?: string;
   entries: DrlEntry[];
   changes: DrlChange[];
   changeCount: number;
@@ -239,6 +252,7 @@ export function drlVersionAt(history: DrlHistoryRow[], at: string | Date): { ent
 export function parseDrlHistoryRow(raw: {
   id: number; scope: unknown; entries: unknown; changes: unknown; changeCount: unknown;
   savedByName: unknown; savedAt: unknown;
+  status?: unknown; savedById?: unknown; approvedByName?: unknown; approvedAt?: unknown;
 }): DrlHistoryRow | null {
   const parsed = parseDrlPayload(Array.isArray(raw.entries) ? raw.entries : { entries: raw.entries });
   if (!parsed.ok) return null;
@@ -249,13 +263,58 @@ export function parseDrlHistoryRow(raw: {
         c && typeof c === "object" && typeof c.region === "string" && (c.field === "ctdiVol" || c.field === "dlp") &&
         (typeof c.from === "number" || c.from === undefined) && (typeof c.to === "number" || c.to === undefined))
     : [];
+  const approvedAtRaw = raw.approvedAt instanceof Date
+    ? raw.approvedAt.toISOString()
+    : typeof raw.approvedAt === "string" ? raw.approvedAt : "";
   return {
     id: Number(raw.id) || 0,
     scope: raw.scope === "genel" ? "genel" : "kurum",
+    status: (DRL_REVIEW_STATUSES as string[]).includes(String(raw.status)) ? (raw.status as DrlReviewStatus) : "bekliyor",
+    savedById: Number(raw.savedById) > 0 ? Number(raw.savedById) : 0,
+    ...(typeof raw.approvedByName === "string" && raw.approvedByName ? { approvedByName: raw.approvedByName.slice(0, 80) } : {}),
+    ...(Number.isFinite(Date.parse(approvedAtRaw)) && approvedAtRaw ? { approvedAt: approvedAtRaw } : {}),
     entries: parsed.entries,
     changes,
     changeCount: Number.isFinite(Number(raw.changeCount)) && Number(raw.changeCount) >= 0 ? Number(raw.changeCount) : changes.length,
     savedByName: typeof raw.savedByName === "string" ? raw.savedByName.slice(0, 80) : "",
     savedAt: ts,
+  };
+}
+
+/**
+ * Onay yetkisi kuralı — **saf**: kaydeden kendi sürümünü onaylayamaz.
+ *
+ * Neden iki kişi: DRL kurumun kalite eşiğidir; tek kişinin sayıyı yazıp
+ * «onaylandı» damgası vurması gözden geçirme izi üretmez. Tek kişilik
+ * kurulumda onay bekler — bu bilinçli bir sınırdır, sessizce kendi kendini
+ * onaylamaya düşülmez.
+ */
+export function canApproveDrl(actorId: number, row: Pick<DrlHistoryRow, "status" | "savedById">): { ok: true } | { ok: false; error: string } {
+  if (row.status !== "bekliyor") return { ok: false, error: "Bu sürüm onay beklemiyor" };
+  if (!actorId) return { ok: false, error: "Kullanıcı kimliği okunamadı" };
+  if (row.savedById && row.savedById === actorId) {
+    return { ok: false, error: "Kendi kaydettiğiniz DRL sürümünü onaylayamazsınız (ikinci kişi gerekir)" };
+  }
+  return { ok: true };
+}
+
+/** Panoda gösterilen gözden geçirme özeti (son sürüm + bekleyen sayısı). */
+export function drlReviewSummary(rows: DrlHistoryRow[]): {
+  pending: number; approved: number; rejected: number;
+  latest?: { id: number; status: DrlReviewStatus; savedByName: string; savedAt: string };
+  /** En son kaydedilen sürüm onay bekliyorsa true — pano amber uyarı gösterir. */
+  latestPending: boolean;
+} {
+  const counts = { pending: 0, approved: 0, rejected: 0 };
+  for (const r of rows) {
+    if (r.status === "onaylandi") counts.approved++;
+    else if (r.status === "reddedildi") counts.rejected++;
+    else counts.pending++;
+  }
+  const latestRow = [...rows].sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt) || b.id - a.id)[0];
+  return {
+    ...counts,
+    ...(latestRow ? { latest: { id: latestRow.id, status: latestRow.status, savedByName: latestRow.savedByName, savedAt: latestRow.savedAt } } : {}),
+    latestPending: latestRow?.status === "bekliyor",
   };
 }

@@ -433,6 +433,18 @@ export const doseDrlHistory = pgTable("dose_drl_history", {
   savedBy: integer("saved_by"),
   savedByName: text("saved_by_name").notNull().default(""),
   savedAt: timestamp("saved_at").notNull().defaultNow(),
+  /**
+   * İki kişilik gözden geçirme izi: `bekliyor` | `onaylandi` | `reddedildi`.
+   *
+   * Dürüst sınır: onay **teknik kapı değildir** — kaydedilen DRL hemen
+   * geçerlidir (tek kişilik kurulumda kalite referansı kilitlenmesin).
+   * Onay, «başka bir radyolog gördü» kanıtıdır; panoda bekleyen sürüm uyarısı
+   * olarak görünür. Kaydeden kendi sürümünü onaylayamaz.
+   */
+  status: text("status").notNull().default("bekliyor"),
+  approvedBy: integer("approved_by"),
+  approvedByName: text("approved_by_name").notNull().default(""),
+  approvedAt: timestamp("approved_at"),
 }, (t) => [
   index("dose_drl_history_org_idx").on(t.org, t.savedAt),
 ]);

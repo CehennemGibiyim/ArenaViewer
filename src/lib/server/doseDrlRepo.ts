@@ -4,7 +4,7 @@ import { doseDrlHistory } from "@/db/schema";
 import { audit } from "./audit";
 import { canRunDdl } from "./schemaDdl";
 import { dbDownRecently } from "./dbGuard";
-import { parseDrlHistoryRow, type DrlHistoryRow } from "@/lib/doseDrl";
+import { canApproveDrl, parseDrlHistoryRow, type DrlHistoryRow, type DrlReviewStatus } from "@/lib/doseDrl";
 import { getSetting, setSetting } from "./settings";
 import {
   DRL_SETTING_KEY,
@@ -30,7 +30,21 @@ export async function ensureDrlHistorySchema(): Promise<boolean> {
   try {
     const probe = await db.execute(sql`select to_regclass('public.dose_drl_history') is not null as ok`);
     const row = ((probe as unknown as { rows?: { ok?: boolean }[] }).rows ?? [])[0] ?? {};
-    if (row.ok === true) { historySchema = true; return true; }
+    if (row.ok === true) {
+      // Eski kurulum: tablo var, onay kolonları olmayabilir.
+      const cols = await db.execute(sql`
+        select count(*)::int as n from information_schema.columns
+        where table_name = 'dose_drl_history' and column_name in ('status','approved_by','approved_by_name','approved_at')`);
+      const c = ((cols as unknown as { rows?: { n?: number }[] }).rows ?? [])[0] ?? {};
+      if (Number(c.n ?? 0) >= 4) { historySchema = true; return true; }
+      if (!(await canRunDdl())) return false;
+      await db.execute(sql.raw(`ALTER TABLE dose_drl_history ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'bekliyor'`));
+      await db.execute(sql.raw(`ALTER TABLE dose_drl_history ADD COLUMN IF NOT EXISTS approved_by integer`));
+      await db.execute(sql.raw(`ALTER TABLE dose_drl_history ADD COLUMN IF NOT EXISTS approved_by_name text NOT NULL DEFAULT ''`));
+      await db.execute(sql.raw(`ALTER TABLE dose_drl_history ADD COLUMN IF NOT EXISTS approved_at timestamptz`));
+      historySchema = true;
+      return true;
+    }
   } catch {
     return false;
   }
@@ -46,7 +60,11 @@ export async function ensureDrlHistorySchema(): Promise<boolean> {
         change_count integer NOT NULL DEFAULT 0,
         saved_by integer,
         saved_by_name text NOT NULL DEFAULT '',
-        saved_at timestamptz NOT NULL DEFAULT now()
+        saved_at timestamptz NOT NULL DEFAULT now(),
+        status text NOT NULL DEFAULT 'bekliyor',
+        approved_by integer,
+        approved_by_name text NOT NULL DEFAULT '',
+        approved_at timestamptz
       )`));
     await db.execute(sql.raw(`CREATE INDEX IF NOT EXISTS dose_drl_history_org_idx ON dose_drl_history (org, saved_at)`));
     historySchema = true;
@@ -116,6 +134,7 @@ export async function saveDrl(p: {
         savedBy: p.actor.id,
         savedByName: p.actor.username.slice(0, 80),
         savedAt: new Date(),
+        status: "bekliyor",
       });
     } catch {
       /* geçmiş yazılamadı — sessizce devam, kayıt başarılı */
@@ -162,6 +181,10 @@ export async function loadDrlHistory(p: { org?: string | null; limit?: number; a
         changeCount: doseDrlHistory.changeCount,
         savedByName: doseDrlHistory.savedByName,
         savedAt: doseDrlHistory.savedAt,
+        status: doseDrlHistory.status,
+        savedById: doseDrlHistory.savedBy,
+        approvedByName: doseDrlHistory.approvedByName,
+        approvedAt: doseDrlHistory.approvedAt,
       })
       .from(doseDrlHistory);
     const where = and(...[scopeCond, atCond].filter(Boolean));
@@ -177,6 +200,10 @@ export async function loadDrlHistory(p: { org?: string | null; limit?: number; a
         changeCount: r.changeCount,
         savedByName: r.savedByName,
         savedAt: r.savedAt ? r.savedAt.toISOString() : "",
+        status: r.status,
+        savedById: r.savedById ?? 0,
+        approvedByName: r.approvedByName,
+        approvedAt: r.approvedAt ? r.approvedAt.toISOString() : "",
       });
       if (row) parsed.push(row);
       else skipped++;
@@ -185,4 +212,74 @@ export async function loadDrlHistory(p: { org?: string | null; limit?: number; a
   } catch {
     return { rows: [], skipped: 0, ready: false };
   }
+}
+
+/**
+ * Bir DRL sürümünü **onaylar** (ikinci kişi).
+ *
+ * Kurallar saf modülde (`canApproveDrl`): yalnız `bekliyor` sürüm, kaydeden
+ * onaylayamaz. Kurum kapsamı: satır kullanıcının kurumuna ya da `genel`
+ * kapsama ait olmalı. Onay **denetime** yazılır (`dose.drl_approve`, sayılar
+ * ve kimlikler — hasta verisi yok).
+ */
+export async function approveDrlHistory(p: {
+  id: number;
+  actor: { id: number; username: string; org?: string };
+  org?: string | null;
+}): Promise<{ ok: true; row: DrlHistoryRow } | { ok: false; error: string; status: number }> {
+  if (!(await ensureDrlHistorySchema())) {
+    return { ok: false, error: "DRL geçmişi deposu hazır değil", status: 503 };
+  }
+  const org = (p.org ?? p.actor.org ?? "").trim();
+  const scopeCond = org ? or(eq(doseDrlHistory.org, org), eq(doseDrlHistory.scope, "genel")) : undefined;
+  let found: typeof doseDrlHistory.$inferSelect | undefined;
+  try {
+    const rows = await db
+      .select()
+      .from(doseDrlHistory)
+      .where(and(eq(doseDrlHistory.id, p.id), ...(scopeCond ? [scopeCond] : [])))
+      .limit(1);
+    found = rows[0];
+  } catch {
+    return { ok: false, error: "DRL geçmişi okunamadı", status: 503 };
+  }
+  // Bulunamayan satır için 404: başka kurumun sürümü **varlığını sızdırmaz**.
+  if (!found) return { ok: false, error: "Sürüm bulunamadı", status: 404 };
+
+  const check = canApproveDrl(p.actor.id, { status: found.status as DrlReviewStatus, savedById: found.savedBy ?? 0 });
+  if (!check.ok) return { ok: false, error: check.error, status: 409 };
+
+  const now = new Date();
+  try {
+    await db
+      .update(doseDrlHistory)
+      .set({ status: "onaylandi", approvedBy: p.actor.id, approvedByName: p.actor.username.slice(0, 80), approvedAt: now })
+      .where(eq(doseDrlHistory.id, p.id));
+  } catch {
+    return { ok: false, error: "Onay yazılamadı", status: 503 };
+  }
+
+  await audit(p.actor, "dose.drl_approve", "setting", String(p.id), {
+    org: found.org,
+    scope: found.scope,
+    savedByName: found.savedByName,
+    changeCount: found.changeCount,
+    approvedByName: p.actor.username,
+  });
+
+  const row = parseDrlHistoryRow({
+    id: found.id,
+    scope: found.scope,
+    entries: found.entries,
+    changes: found.changes,
+    changeCount: found.changeCount,
+    savedByName: found.savedByName,
+    savedAt: found.savedAt.toISOString(),
+    status: "onaylandi",
+    savedById: found.savedBy ?? 0,
+    approvedByName: p.actor.username,
+    approvedAt: now.toISOString(),
+  });
+  if (!row) return { ok: false, error: "Sürüm okunamadı", status: 503 };
+  return { ok: true, row };
 }

@@ -33,6 +33,8 @@ async function main() {
   const { ensureDrlHistorySchema, saveDrl } = await import("../src/lib/server/doseDrlRepo");
   const { drlSettingKey } = await import("../src/lib/doseDrl");
   const route = await import("../src/app/api/dose/drl/history/route");
+  const approveRoute = await import("../src/app/api/dose/drl/history/[id]/approve/route");
+  const qualityRoute = await import("../src/app/api/dose/quality/route");
 
   const tag = randomUUID().slice(0, 8);
   const orgA = `dha-${tag}`;
@@ -58,8 +60,10 @@ async function main() {
   try {
     assert.ok(await ensureDrlHistorySchema(), "dose_drl_history şeması hazır");
     const rad = await mkUser(`dh-rad-${tag}`, "radyolog");
+    const rad2 = await mkUser(`dh-rad2-${tag}`, "radyolog");
     const tek = await mkUser(`dh-tek-${tag}`, "teknisyen");
     const cRad = { cookie: await cookieFor(rad, orgA, "radyolog") };
+    const cRad2 = { cookie: await cookieFor(rad2, orgA, "radyolog") };
     const cTek = { cookie: await cookieFor(tek, orgA, "teknisyen") };
     keys.push(drlSettingKey(orgA), drlSettingKey(orgB));
 
@@ -85,8 +89,12 @@ async function main() {
     const res = await get("?limit=10");
     assert.equal(res.status, 200);
     const body = (await res.json()) as {
-      rows: { id: number; scope: string; entries: { region: string; dlp?: number }[]; changeCount: number; savedByName: string; savedAt: string }[];
+      rows: {
+        id: number; scope: string; entries: { region: string; dlp?: number }[]; changeCount: number;
+        savedByName: string; savedAt: string; status: string; savedById: number; canApprove: boolean;
+      }[];
       skipped: number; counts: { eklendi: number; degisti: number; kaldirildi: number }; note: string;
+      review: { pending: number; approved: number; rejected: number; latestPending: boolean };
     };
     assert.equal(body.rows.length, 2, "her kaydetme bir sürüm yazar");
     assert.equal(body.skipped, 0, "bozuk satır yok");
@@ -96,6 +104,44 @@ async function main() {
     assert.equal(body.rows[0].savedByName, "dr-a", "kaydeden kullanıcı");
     assert.ok(body.rows[0].savedAt >= body.rows[1].savedAt, "sıra tarihe göre azalan");
     assert.ok(body.counts.degisti >= 1 && body.counts.eklendi >= 1, "değişiklik sayıları türlere ayrılır");
+
+    // 2b) İki kişilik onay: kaydeden kendi sürümünü onaylayamaz
+    const approve = (id: unknown, h: Record<string, string> = cRad) =>
+      approveRoute.POST(new NextRequest(`http://localhost/api/dose/drl/history/${String(id)}/approve`, { method: "POST", headers: h }), {
+        params: Promise.resolve({ id: String(id) }),
+      });
+    assert.equal((await approve(body.rows[0].id, {})).status, 401, "oturumsuz onay 401");
+    assert.equal((await approve(body.rows[0].id, cTek)).status, 403, "teknisyen onaylayamaz (403)");
+    assert.equal((await approve("abc")).status, 400, "sayı olmayan sürüm kimliği 400");
+    assert.equal((await approve(999999)).status, 404, "başka/bulunmayan sürüm 404");
+    const selfApprove = await approve(body.rows[0].id);
+    assert.equal(selfApprove.status, 409, "kaydeden kendi sürümünü onaylayamaz (409)");
+    assert.match(((await selfApprove.json()) as { error: string }).error, /Kendi kaydettiğiniz/);
+    assert.equal(body.review.pending, 2, "iki sürüm onay bekliyor");
+    assert.equal(body.rows[0].canApprove, false, "kaydeden için onay düğmesi kapalı");
+
+    // İkinci radyolog onaylar
+    const approved = await approve(body.rows[0].id, cRad2);
+    assert.equal(approved.status, 200, "ikinci radyolog onayladı");
+    const approvedBody = (await approved.json()) as { row: { status: string; approvedByName?: string } };
+    assert.equal(approvedBody.row.status, "onaylandi", "durum onaylandı");
+    assert.ok(approvedBody.row.approvedByName, "onaylayan adı yazıldı");
+    assert.equal((await approve(body.rows[0].id, cRad2)).status, 409, "aynı sürüm ikinci kez onaylanmaz");
+
+    const afterApprove = (await (await get("?limit=10", cRad2)).json()) as {
+      rows: { id: number; status: string; canApprove: boolean }[];
+      review: { pending: number; approved: number };
+    };
+    assert.equal(afterApprove.rows.find((r) => r.id === body.rows[0].id)?.status, "onaylandi", "geçmişte durum güncellendi");
+    assert.equal(afterApprove.review.approved, 1, "bir sürüm onaylı");
+    assert.equal(afterApprove.review.pending, 1, "eski sürüm hâlâ bekliyor");
+    assert.equal(afterApprove.rows.find((r) => r.id === body.rows[0].id)?.canApprove, false, "onaylı sürümde düğme kapalı");
+
+    const qRes = await qualityRoute.GET(new NextRequest("http://localhost/api/dose/quality?days=90", { headers: cRad }));
+    assert.equal(qRes.status, 200, "kalite ucu çalışır");
+    const qBody = (await qRes.json()) as { drlReview: { pending: number; latestPending: boolean } };
+    assert.ok(qBody.drlReview, "kalite yanıtı onay izi taşır");
+    assert.equal(qBody.drlReview.latestPending, false, "en yeni sürüm onaylı → uyarı yok");
 
     // 3) ?at= → o tarihte geçerli sürüm (bugünkü değil)
     const before = new Date(Date.parse(body.rows[1].savedAt) + 1).toISOString();
@@ -117,7 +163,7 @@ async function main() {
     const raw = JSON.stringify(aOnly);
     assert.ok(!/TEST\^HASTA|P-/.test(raw), "yanıtta hasta kimliği yok");
 
-    console.log("PASS DRL geçmişi: 401 → teknisyen 403 → 400 → iki sürüm → değişiklik özeti → ?at= eski sürüm → kurum ayrımı → gizlilik.");
+    console.log("PASS DRL geçmişi: 401 → 403 → 400 → iki sürüm → ?at= eski sürüm → kendi onayı 409 → ikinci kişi onayı → kalite izi → kurum ayrımı → gizlilik.");
   } finally {
     await db.delete(doseDrlHistory).where(inArray(doseDrlHistory.org, [orgA, orgB])).catch(() => {});
     await db.delete(userMemberships).where(inArray(userMemberships.org, [orgA, orgB])).catch(() => {});

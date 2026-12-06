@@ -57,6 +57,11 @@ interface QualityPayload {
   byStationTotal: number;
   stationUnknown: number;
   regionSource: { kurum: number; sozluk: number; yok: number };
+  /** DRL onay izi (sürüm gözden geçirmesi). */
+  drlReview?: {
+    pending: number; approved: number; rejected: number; latestPending: boolean;
+    latest?: { id: number; savedByName: string; savedAt: string; status: string };
+  };
   unmatched: { label: string; studies: number }[];
   note: string;
 }
@@ -68,9 +73,13 @@ interface DrlHistoryPayload {
     entries: { region: EffectiveDoseRegion; ctdiVol?: number; dlp?: number }[];
     changes: { region: string; field: "ctdiVol" | "dlp"; from?: number; to?: number }[];
     changeCount: number; savedByName: string; savedAt: string;
+    status: "bekliyor" | "onaylandi" | "reddedildi";
+    savedById: number; approvedByName?: string; approvedAt?: string;
+    canApprove: boolean;
   }[];
   skipped: number;
   counts: { eklendi: number; degisti: number; kaldirildi: number };
+  review?: { pending: number; approved: number; rejected: number; latestPending: boolean };
   at?: string;
   effective?: { entries: { region: EffectiveDoseRegion; ctdiVol?: number; dlp?: number }[]; savedAt: string } | null;
   note?: string;
@@ -556,6 +565,25 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
     return () => { live = false; };
   }, [open, qualityDays, qualityTick]);
 
+  /** DRL sürümünü onaylar (ikinci kişi; kaydeden kendi sürümünü onaylayamaz). */
+  const approveVersion = useCallback(async (id: number) => {
+    setHistBusy(true); setHistMsg("");
+    try {
+      const res = await apiFetch(`/api/dose/drl/history/${id}/approve`, { method: "POST" });
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setHistMsg(res.status === 409 ? (body.error ?? "Bu sürüm onaylanamaz.") : `Onaylanamadı: ${body.error ?? `HTTP ${res.status}`}`);
+        return;
+      }
+      setHistMsg("Sürüm onaylandı — onay kaydı denetime yazıldı.");
+      setQualityTick((n) => n + 1);
+    } catch (e) {
+      setHistMsg(`Onaylanamadı: ${e instanceof Error ? e.message : "bilinmeyen hata"}`);
+    } finally {
+      setHistBusy(false);
+    }
+  }, []);
+
   /** Eşleme listesini kaydeder (yalnız radyolog/yönetici; uç rolü kendisi denetler). */
   const saveMap = useCallback(async (entries: { match: string; region: EffectiveDoseRegion }[], msg: string) => {
     setMapBusy(true); setMapMsg("");
@@ -889,9 +917,30 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                       <li key={row.id} className="rounded border border-[#182231] bg-[#101823] p-1.5 text-[10.5px] text-slate-300">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="font-mono text-slate-400">{new Date(row.savedAt).toLocaleString("tr-TR")}</span>
-                          <span className="text-slate-500">
+                          <span className="flex flex-wrap items-center gap-1 text-slate-500">
+                            <span className={`rounded border px-1 py-0.5 text-[9.5px] font-bold ${
+                              row.status === "onaylandi"
+                                ? "border-emerald-400/40 bg-emerald-500/10 text-emerald-200"
+                                : row.status === "reddedildi"
+                                  ? "border-rose-400/40 bg-rose-500/10 text-rose-200"
+                                  : "border-amber-400/40 bg-amber-400/10 text-amber-200"
+                            }`}>
+                              {row.status === "onaylandi" ? "Onaylandı" : row.status === "reddedildi" ? "Reddedildi" : "Onay bekliyor"}
+                            </span>
                             {row.savedByName || "—"} · {row.scope === "genel" ? "genel" : "kurum"} · {row.changeCount} değişiklik
                           </span>
+                          {row.status === "bekliyor" && row.canApprove && (
+                            <button
+                              type="button"
+                              disabled={histBusy}
+                              onClick={() => void approveVersion(row.id)}
+                              title="İkinci kişi onayı: kaydeden kendi sürümünü onaylayamaz. Onay denetime yazılır."
+                              className="cursor-pointer rounded border border-emerald-400/50 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-40"
+                            >Onayla</button>
+                          )}
+                          {row.status === "bekliyor" && !row.canApprove && row.savedById > 0 && (
+                            <span className="text-[9.5px] text-slate-500">onayı başka radyolog verir</span>
+                          )}
                           <button
                             type="button"
                             onClick={() => {
@@ -1032,6 +1081,12 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
           </div>
 
           {qualityMsg && <p role="status" aria-live="polite" className="mt-1 text-[10px] text-amber-200">{qualityMsg}</p>}
+          {quality?.drlReview?.latestPending && (
+            <p className="mt-1 rounded border border-amber-400/30 bg-amber-400/5 p-1.5 text-[10px] leading-snug text-amber-200">
+              Son DRL sürümü <b>onay bekliyor</b> ({quality.drlReview.latest?.savedByName || "—"}).
+              Oran bu sürümle hesaplanıyor; ikinci bir radyolog onayladığında uyarı kalkar.
+            </p>
+          )}
           {!quality ? (
             <p className="mt-2 text-[11px] text-slate-500">{qualityMsg ? "Kalite özeti yok." : "Kalite özeti yükleniyor…"}</p>
           ) : (

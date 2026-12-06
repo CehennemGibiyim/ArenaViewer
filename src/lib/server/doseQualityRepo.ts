@@ -9,7 +9,8 @@ import { and, eq, gte } from "drizzle-orm";
 import { db } from "@/db";
 import { doseRecords, studies } from "@/db/schema";
 import { dbDownRecently } from "./dbGuard";
-import { loadDrl } from "./doseDrlRepo";
+import { loadDrl, loadDrlHistory } from "./doseDrlRepo";
+import { drlReviewSummary } from "@/lib/doseDrl";
 import { loadRegionMap } from "./regionMapRepo";
 import { ensureDoseRecordSchema } from "./doseRecordRepo";
 import { doseQuality, QUALITY_MAX_RECORDS, type DoseQuality, type QualityStudyInput } from "@/lib/doseQuality";
@@ -21,7 +22,7 @@ import { doseQuality, QUALITY_MAX_RECORDS, type DoseQuality, type QualityStudyIn
  * kurumda bulunabilir; kurum eşitliği olmadan gövde bölümü başka kurumdan
  * okunabilirdi (çalışma satırı da oradan gelir).
  */
-export async function loadDoseQuality(p: { org?: string | null; days: number }): Promise<DoseQuality | null> {
+export async function loadDoseQuality(p: { org?: string | null; days: number }): Promise<(DoseQuality & { drlReview: ReturnType<typeof drlReviewSummary> }) | null> {
   if (dbDownRecently()) return null;
   if (!(await ensureDoseRecordSchema())) return null;
   const org = (p.org ?? "").trim();
@@ -64,7 +65,10 @@ export async function loadDoseQuality(p: { org?: string | null; days: number }):
     const drl = await loadDrl(org);
     // Kurum eşlemeleri sözlükten önce denenir (radyolog yazımını sabitler).
     const map = await loadRegionMap(org);
-    return doseQuality({ records, drl: drl.entries, windowDays: p.days, regionMap: map.entries });
+    // Onay izi: kalite oranı **onaysız** DRL ile hesaplanıyor olabilir — söylenir.
+    const hist = await loadDrlHistory({ org, limit: 50 });
+    const drlReview = drlReviewSummary(hist.rows);
+    return { ...doseQuality({ records, drl: drl.entries, windowDays: p.days, regionMap: map.entries }), drlReview };
   } catch {
     return null;
   }
