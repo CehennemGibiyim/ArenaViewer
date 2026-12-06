@@ -15,6 +15,12 @@
  *    kurumun kendi politikasıdır.
  */
 import { EFFECTIVE_DOSE_REGIONS, type DrlEntry, type EffectiveDoseRegion } from "./dose";
+import {
+  resolveRegion, unmatchedBodyParts, type RegionMapEntry, type RegionMapSet,
+} from "./regionMap";
+
+/** Geriye dönük: bölge eşleme tek kaynaktan (`regionMap`) gelir. */
+export { regionForStudy } from "./regionMap";
 
 export const QUALITY_DEFAULT_DAYS = 90;
 export const QUALITY_MIN_DAYS = 7;
@@ -34,50 +40,6 @@ export function parseQualityDays(raw: string | null | undefined): number | null 
   return n;
 }
 
-/** Türkçe karakterleri sadeleştirir (gövde bölümü metni Türkçe/İngilizce karışık). */
-const fold = (s: string) =>
-  s
-    // Noktalı İ küçültünce «i + birleşik nokta» olur; önce sadeleştirilir ki
-    // «KRANİYAL» → «kraniyal» eşleşsin (Türkçe büyük harf metni yaygın).
-    .replace(/İ/g, "i").replace(/I/g, "i")
-    .toLowerCase()
-    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-    .replace(/ı/g, "i")
-    .replace(/ş/g, "s").replace(/ğ/g, "g")
-    .replace(/ü/g, "u").replace(/ö/g, "o").replace(/ç/g, "c");
-
-const REGION_KEYS: { region: EffectiveDoseRegion; keys: string[] }[] = [
-  { region: "head", keys: ["beyin", "kafa", "kranyal", "kraniyal", "head", "skull", "serebral", "sinus", "kbb"] },
-  { region: "neck", keys: ["boyun", "neck", "larenks", "larinks", "tiroid"] },
-  { region: "spine", keys: ["omurga", "lomber", "lumbar", "torakal", "vertebra", "spine", "servikal", "cervical", "sakral"] },
-  { region: "pelvis", keys: ["pelvis", "pelvik", "pelvic", "kalca"] },
-  // Abdomen chest'ten **önce** denenir: «TORAKS+ABDOMEN» birleşik metninde
-  // daha geniş alan (abdomen) kazanır; «TORAKS» tek başına yine chest olur.
-  { region: "abdomen", keys: ["abdomen", "abdominal", "abdomin", "karin", "batin", "batın"] },
-  { region: "chest", keys: ["toraks", "thorax", "akciger", "pulmoner", "chest", "gogus"] },
-];
-
-/**
- * Çalışmayı DRL bölgesine eşler — **tahmin**.
- *
- * Yalnız iyonlaştırıcı modaliteler (CT) eşlenir; tanınmayan gövde bölümünde
- * `null` döner (uydurma bölge ataması yapılmaz). Kalıplar **sıralı** denenir:
- * «TORAKS+ABDOMEN» gibi birleşik metinlerde abdomen kazanır (daha geniş alan).
- */
-export function regionForStudy(modality: string | undefined | null, bodyPart: string | undefined | null): EffectiveDoseRegion | null {
-  const mod = fold((modality ?? "").trim());
-  // "BT" Türkçe kısaltmadır (bilgisayarlı tomografi); MR/US iyonlaştırıcı değil.
-  if (!(mod.startsWith("ct") || mod.startsWith("bt"))) return null;
-  const part = fold((bodyPart ?? "").trim());
-  if (!part) return null;
-  for (const { region, keys } of REGION_KEYS) {
-    // Sıra önemli: pelvis/chest/abdomen birleşik metinlerde abdomen kazansın diye
-    // abdomen en sonda; ama "abdomen" içeren "torakoabdominal" da abdomen olur.
-    if (keys.some((k) => part.includes(k))) return region;
-  }
-  return null;
-}
-
 export interface QualityStudyInput {
   studyUid: string;
   totalDlp: number;
@@ -88,6 +50,8 @@ export interface QualityStudyInput {
   stationName?: string;
   /** DICOM ProtocolName — protokol kırılımı. */
   protocolName?: string;
+  /** Seri açıklaması — bölge eşlemesinde ek ipucu. */
+  seriesDescription?: string;
   /** ISO 8601; okunamazsa kayıt `invalid` sayılır. */
   capturedAt: string;
 }
@@ -148,6 +112,10 @@ export interface DoseQuality {
   byStationTotal: number;
   /** Cihaz adı olmayan (eski/aleyhte kayıt) çalışma sayısı — kırılımın kapsamı. */
   stationUnknown: number;
+  /** Bölgenin nereden geldiği: kurum eşlemesi / sözlük / eşlenemedi. */
+  regionSource: { kurum: number; sozluk: number; yok: number };
+  /** Eşlenemeyen gövde bölümleri (en çok görülen önce) — kullanıcı eşleme ekleyebilir. */
+  unmatched: { label: string; studies: number }[];
   note: string;
 }
 
@@ -173,11 +141,17 @@ export function doseQuality(p: {
   drl: DrlEntry[];
   windowDays: number;
   now?: number;
+  /** Kurum eşlemeleri (varsa sözlükten **önce** denenir). */
+  regionMap?: RegionMapEntry[] | RegionMapSet | null;
 }): DoseQuality {
   const days = Math.max(QUALITY_MIN_DAYS, Math.min(QUALITY_MAX_DAYS, Math.floor(p.windowDays)));
   const now = p.now ?? Date.now();
   const sinceMs = now - days * 86_400_000;
   const since = new Date(sinceMs).toISOString();
+
+  const map: RegionMapEntry[] = Array.isArray(p.regionMap)
+    ? p.regionMap
+    : ((p.regionMap as RegionMapSet | null | undefined)?.entries ?? []);
 
   const drlDlp = new Map<EffectiveDoseRegion, number>();
   for (const e of p.drl) {
@@ -201,11 +175,22 @@ export function doseQuality(p: {
   let noRegion = 0;
   let noDrl = 0;
   let stationUnknown = 0;
+  const regionSource = { kurum: 0, sozluk: 0, yok: 0 };
+  const unmatchedRows: QualityStudyInput[] = [];
   const buckets = new Map<EffectiveDoseRegion, { dlps: number[]; drl: number }>();
   const stations = new Map<string, { station: string; protocol: string; dlps: number[]; named: number; drl: number }>();
   for (const rec of latest.values()) {
-    const region = regionForStudy(rec.modality, rec.bodyPart);
-    if (!region) { noRegion++; continue; }
+    const resolved = resolveRegion(
+      { modality: rec.modality, bodyPart: rec.bodyPart, seriesDescription: rec.seriesDescription, protocolName: rec.protocolName },
+      map
+    );
+    regionSource[resolved.source === "yok" ? "yok" : resolved.source]++;
+    const region = resolved.region;
+    if (!region) {
+      noRegion++;
+      unmatchedRows.push(rec);
+      continue;
+    }
     const drl = drlDlp.get(region);
     if (drl === undefined) { noDrl++; continue; }
     const b = buckets.get(region) ?? { dlps: [], drl };
@@ -263,6 +248,7 @@ export function doseQuality(p: {
     noRegion ? `${noRegion} çalışma bölgeye eşlenemedi (yalnız CT)` : "",
     invalid ? `${invalid} kayıt geçersiz (DLP/tarih)` : "",
     stationUnknown ? `${stationUnknown} çalışmada cihaz adı yok (DICOM StationName)` : "",
+    regionSource.kurum ? `${regionSource.kurum} bölge kurum eşlemesinden` : "",
   ].filter(Boolean);
 
   return {
@@ -280,6 +266,8 @@ export function doseQuality(p: {
     byStation: allStations.slice(0, QUALITY_STATION_LIMIT),
     byStationTotal: allStations.length,
     stationUnknown,
+    regionSource,
+    unmatched: unmatchedBodyParts(unmatchedRows, map),
     note: `${parts.join("; ")}. Aşım = DLP kurum DRL'sinin üstünde. DRL değerleri doğrulanmış kalite kanıtı değil, kurum politikasıdır.`,
   };
 }
