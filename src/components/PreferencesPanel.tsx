@@ -34,7 +34,10 @@ export default function PreferencesPanel() {
   const [shortcuts, setShortcuts] = useState<Record<ShortcutAction, string[]>>(DEFAULT_SHORTCUTS);
   const [scMsg, setScMsg] = useState("");
   const [scBusy, setScBusy] = useState(false);
-  const [scSource, setScSource] = useState<"hesap" | "cihaz">("cihaz");
+  const [scSource, setScSource] = useState<"hesap" | "kurum" | "cihaz">("cihaz");
+  /** Kurum politikası bilgisi (varsa); yalnız bilgilendirme amaçlı gösterilir. */
+  const [scPolicyName, setScPolicyName] = useState("");
+  const [scPolicyActive, setScPolicyActive] = useState(false);
   // Kendi parolasını değiştirme (w-auth). Dizin hesabında sunucu 409 döner.
   const [pw, setPw] = useState({ cur: "", next: "", again: "" });
   const [pwMsg, setPwMsg] = useState("");
@@ -82,17 +85,24 @@ export default function PreferencesPanel() {
     try {
       const r = await apiFetch("/api/profile/preferences");
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const d = (await r.json()) as { shortcuts?: Record<ShortcutAction, string[]>; shortcutsSource?: string };
-      if (d.shortcuts && d.shortcutsSource === "hesap") {
+      const d = (await r.json()) as {
+        shortcuts?: Record<ShortcutAction, string[]>; shortcutsSource?: string;
+        shortcutsPolicy?: { updatedByName?: string } | null;
+      };
+      setScPolicyActive(Boolean(d.shortcutsPolicy));
+      setScPolicyName(d.shortcutsPolicy?.updatedByName ?? "");
+      if (d.shortcuts && (d.shortcutsSource === "hesap" || d.shortcutsSource === "kurum")) {
         const map = sanitizeShortcuts(d.shortcuts);
         setShortcuts(map);
         saveShortcuts(map);
-        setScSource("hesap");
-        setScMsg("Kısayollar hesabınızdan alındı ve bu tarayıcıya yazıldı.");
+        setScSource(d.shortcutsSource);
+        setScMsg(d.shortcutsSource === "hesap"
+          ? "Kısayollar hesabınızdan alındı ve bu tarayıcıya yazıldı."
+          : "Hesabınızda kısayol kaydı yok; kurum politikasındaki varsayılanlar alındı.");
       } else {
         setShortcuts(loadShortcuts());
         setScSource("cihaz");
-        setScMsg("Hesapta kayıtlı kısayol yok; bu tarayıcıdaki atamalar gösteriliyor.");
+        setScMsg("Hesapta ve kurum politikasında kayıtlı kısayol yok; bu tarayıcıdaki atamalar gösteriliyor.");
       }
     } catch (e) {
       setShortcuts(loadShortcuts());
@@ -132,6 +142,7 @@ export default function PreferencesPanel() {
     setBusy(true); setMsg("");
     let server: Partial<UserPrefs> | null = null;
     let serverShortcuts: Record<ShortcutAction, string[]> | null = null;
+    let serverShortcutSource: "hesap" | "kurum" | "" = "";
     let serverErr = "";
     try {
       const r = await apiFetch("/api/profile/preferences");
@@ -139,12 +150,16 @@ export default function PreferencesPanel() {
         const d = (await r.json()) as {
           prefs?: Partial<UserPrefs>; defaults?: UserPrefs;
           shortcuts?: Record<ShortcutAction, string[]>; shortcutsSource?: string;
+          shortcutsPolicy?: { updatedByName?: string } | null;
         };
         server = d.prefs ?? null;
         if (d.defaults) setDefaults(d.defaults);
-        if (d.shortcuts && d.shortcutsSource === "hesap") {
+        setScPolicyActive(Boolean(d.shortcutsPolicy));
+        setScPolicyName(d.shortcutsPolicy?.updatedByName ?? "");
+        if (d.shortcuts && (d.shortcutsSource === "hesap" || d.shortcutsSource === "kurum")) {
           const map = sanitizeShortcuts(d.shortcuts);
           serverShortcuts = map;
+          serverShortcutSource = d.shortcutsSource === "kurum" ? "kurum" : "hesap";
         }
       } else {
         serverErr = ((await r.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${r.status}`;
@@ -159,7 +174,7 @@ export default function PreferencesPanel() {
     if (serverShortcuts) {
       setShortcuts(serverShortcuts);
       saveShortcuts(serverShortcuts);
-      setScSource("hesap");
+      setScSource(serverShortcutSource === "kurum" ? "kurum" : "hesap");
     } else {
       setShortcuts(loadShortcuts());
       setScSource("cihaz");
@@ -323,6 +338,10 @@ export default function PreferencesPanel() {
           Görüntüleyici kısayollarını kendiniz atayabilirsiniz. Birden çok tuş için virgülle ayırın (ör. <code>r, R2</code>).
           Boş bırakılan eylemde kısayol çalışmaz. Ayar <b>bu tarayıcıda</b> ve <b>hesabınızda</b> saklanır;
           girişli kurulumda başka cihazda açtığınızda hesap kopyası yüklenir.
+          {scPolicyActive && (
+            <> Kurumunuzun bir <b>varsayılan kısayol politikası</b> var{scPolicyName ? ` (son düzenleyen: ${scPolicyName})` : ""};
+              kendi kaydınız yoksa bu varsayılanlar yüklenir. <b>Kaydettiğinizde kişisel atamalarınız kurum politikasını ezer.</b></>
+          )}
         </p>
         <div className="grid gap-2 sm:grid-cols-2">
           {SHORTCUT_ACTIONS.map((action) => (
@@ -345,10 +364,10 @@ export default function PreferencesPanel() {
           </p>
         )}
         <div className="flex flex-wrap items-center gap-2 pt-1">
-          <button onClick={() => void pullSc()} disabled={scBusy} className="cursor-pointer rounded border border-[var(--sl500)]/40 px-3 py-1.5 text-xs font-bold text-[var(--ac-cyan200)] hover:bg-[var(--sl500)]/10 disabled:opacity-50">Kısayolları getir (hesap + cihaz)</button>
+          <button onClick={() => void pullSc()} disabled={scBusy} className="cursor-pointer rounded border border-[var(--sl500)]/40 px-3 py-1.5 text-xs font-bold text-[var(--ac-cyan200)] hover:bg-[var(--sl500)]/10 disabled:opacity-50">Kısayolları getir (hesap + kurum + cihaz)</button>
           <button onClick={() => void saveSc()} disabled={scBusy} className="cursor-pointer rounded bg-cyan-500 px-3 py-1.5 text-xs font-bold text-[var(--sl950)] hover:bg-cyan-400 disabled:opacity-50">Kısayolları kaydet</button>
           <button onClick={resetSc} className="cursor-pointer rounded border border-rose-400/40 px-3 py-1.5 text-xs font-bold text-[var(--ac-rose200)] hover:bg-rose-400/10">Varsayılana döndür</button>
-          <span className="text-[11px] text-[var(--sl500)]">Kaynak: <b>{scSource === "hesap" ? "hesap" : "bu tarayıcı"}</b></span>
+          <span className="text-[11px] text-[var(--sl500)]">Kaynak: <b>{scSource === "hesap" ? "hesabınız" : scSource === "kurum" ? "kurum politikası" : "bu tarayıcı"}</b></span>
           {scMsg && <span className="text-[var(--sl400)] text-xs">{scMsg}</span>}
         </div>
       </div>

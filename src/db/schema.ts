@@ -725,6 +725,27 @@ export const userPreferences = pgTable("user_preferences", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
+/**
+ * Kurum düzeyinde tercih politikaları (f-prefs). Bugün `shortcuts` anahtarı
+ * kullanılır: yönetici etkin kurumun **varsayılan** kısayol haritasını tanımlar.
+ * Kullanıcının kendi kaydı politikayı ezer (kilit değil, varsayılan).
+ */
+export const orgPreferencePolicies = pgTable(
+  "org_preference_policies",
+  {
+    id: serial("id").primaryKey(),
+    /** Etkin kurum kodu; boş = kurum atanmamış hesaplar. */
+    org: text("org").notNull().default(""),
+    /** Politika anahtarı (şimdilik yalnız "shortcuts"). */
+    key: text("key").notNull(),
+    value: jsonb("value").notNull().default({}),
+    updatedBy: integer("updated_by").notNull().default(0),
+    updatedByName: text("updated_by_name").notNull().default(""),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("org_pref_policy_org_key_uq").on(t.org, t.key)],
+);
+
 export const appSettings = pgTable("app_settings", {
   key: text("key").primaryKey(),
   value: text("value").notNull().default(""),

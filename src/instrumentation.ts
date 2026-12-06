@@ -30,6 +30,10 @@ export async function register() {
       const { ensureReportLinksColumn } = await import("./lib/server/reportLinksRepo");
       await ensureReportLinksColumn();
 
+      // f-prefs: kurum düzeyi tercih politikası tablosu (yönetici varsayılanları).
+      const { ensureOrgPolicyTable } = await import("./lib/server/orgPolicyRepo");
+      await ensureOrgPolicyTable();
+
       const { ensureTenantRls } = await import("./lib/server/tenantRls");
       const rls = await ensureTenantRls();
       if (rls.applied) log().info("tenant", `RLS politikası kuruldu (${rls.mode}: studies, reports)`);

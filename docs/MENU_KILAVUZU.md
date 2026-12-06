@@ -307,6 +307,23 @@ hesabınızdan yüklendi»). Kaydedilemezse (oturum yok/çevrimdışı) filtrele
 arama metni sizin yazdığınız serbest metindir ve 80 karakterle sınırlanır.
 **Sütun görünürlüğü henüz kişiselleştirilemez** (liste sütunları sabittir).
 
+### Kurum kısayol politikası (yönetici)
+
+**Yönetim → Kurum politikası** sekmesinde, etkin kurumun **varsayılan** görüntüleyici kısayolları
+tanımlanır (kesit ileri/geri, döndür, yatay/dikey çevir, anahtar kesit; eylem başına en çok 4 tuş,
+boş alan «kısayol yok»). Çakışan tuş **kaydedilmez** (409).
+
+- Politika **kilit değildir**: kullanıcı **Tercihler → Klavye kısayolları**'nda kendi atamasını
+  kaydederse kişisel kayıt kazanır. Kişisel kaydı olmayan kullanıcılar (ve yeni hesaplar) bir
+  sonraki açılışta kurum varsayılanlarını alır; Tercihler sayfasında kaynak **«kurum politikası»**
+  olarak yazılır.
+- **Politikayı sil** kişisel kayıtları silmez; kaydı olmayanları yerleşik varsayılana döndürür.
+- Kapsam, oturumun **etkin kurumudur**. Kurum atanmamış hesaplarda (org boş) politika bu grup için
+  geçerlidir ve panel bunu açıkça yazar. Statik demoda kurum deposu yoktur; bu sekme sunucu ister
+  ve bunu söyler.
+- Değişiklikler denetim kaydına (`admin.shortcut_policy`, silmede `admin.shortcut_policy.reset`)
+  yalnız eylem adları ve sayaçlarla yazılır; tuş içerikleri denetime kopyalanmaz.
+
 ### Yönetim → Entegrasyon: sonuç çekimi zamanlaması
 
 `/yonetim` → **Entegrasyon** sekmesinin en üstündeki kart, HBYS/RIS sonuç çekimini
