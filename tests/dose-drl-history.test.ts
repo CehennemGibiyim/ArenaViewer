@@ -8,7 +8,8 @@
  */
 import assert from "node:assert/strict";
 import {
-  drlChangeCounts, drlChangeKind, drlChanges, drlVersionAt, parseDrlHistoryRow, type DrlHistoryRow,
+  canApproveDrl, drlChangeCounts, drlChangeKind, drlChanges, drlReviewSummary, drlVersionAt,
+  parseDrlHistoryRow, type DrlHistoryRow,
 } from "../src/lib/doseDrl";
 
 let n = 0;
@@ -27,7 +28,7 @@ ok(counts.eklendi === 1 && counts.degisti === 1 && counts.kaldirildi === 1, "say
 
 // ── 2) Sürüm seçimi ──
 const row = (id: number, savedAt: string, dlp: number): DrlHistoryRow => ({
-  id, scope: "kurum", entries: [{ region: "chest", dlp }], changes: [], changeCount: 0,
+  id, scope: "kurum", status: "onaylandi", savedById: 1, entries: [{ region: "chest", dlp }], changes: [], changeCount: 0,
   savedByName: "dr", savedAt,
 });
 const history: DrlHistoryRow[] = [
@@ -72,5 +73,40 @@ ok(diff.some((c) => c.region === "head" && c.to === 1200 && c.from === undefined
 ok(diff.some((c) => c.region === "chest" && c.from === 1000 && c.to === 900), "değer değişikliği");
 const removed = drlChanges({ entries: [{ region: "neck", ctdiVol: 20 }] }, []);
 ok(removed.length === 1 && drlChangeKind(removed[0]) === "kaldirildi", "çıkarılan bölge kaldırıldı olarak");
+
+// ── 5) Onay kuralları ──
+const pending: DrlHistoryRow = { ...history[0], status: "bekliyor", savedById: 5 };
+ok(canApproveDrl(9, pending).ok, "başka radyolog onaylayabilir");
+const self = canApproveDrl(5, pending);
+ok(!self.ok && /Kendi kaydettiğiniz/.test(self.error), "kaydeden kendi sürümünü onaylayamaz");
+ok(!canApproveDrl(9, { ...pending, status: "onaylandi" }).ok, "onaylanmış sürüm yeniden onaylanmaz");
+ok(!canApproveDrl(9, { ...pending, status: "reddedildi" }).ok, "reddedilmiş sürüm onaylanmaz");
+ok(!canApproveDrl(0, pending).ok, "kimliksiz onay reddedilir");
+ok(canApproveDrl(9, { ...pending, savedById: 0 }).ok, "kaydedeni bilinmeyen sürüm onaylanabilir");
+
+const summary = drlReviewSummary([
+  { ...history[0], id: 4, savedAt: "2026-03-05T10:00:00.000Z", status: "bekliyor" },
+  { ...history[0], id: 3, savedAt: "2026-03-04T10:00:00.000Z", status: "onaylandi" },
+  { ...history[0], id: 2, savedAt: "2026-03-03T10:00:00.000Z", status: "reddedildi" },
+  { ...history[0], id: 1, savedAt: "2026-03-02T10:00:00.000Z", status: "bekliyor" },
+]);
+ok(summary.pending === 2 && summary.approved === 1 && summary.rejected === 1, "durum sayıları");
+ok(summary.latest?.id === 4 && summary.latestPending, "en yeni sürüm onay bekliyor");
+ok(!drlReviewSummary([{ ...history[0], status: "onaylandi" }]).latestPending, "onaylı sürümde uyarı yok");
+ok(drlReviewSummary([]).latest === undefined, "boş geçmişte latest yok");
+
+// Satır çözümlemede durum alanları
+const parsedPending = parseDrlHistoryRow({
+  id: 11, scope: "kurum", entries: [{ region: "chest", dlp: 1000 }], changes: [], changeCount: 0,
+  savedByName: "dr", savedAt: "2026-03-01T10:00:00.000Z", status: "onaylandi", savedById: 7,
+  approvedByName: "dr.b", approvedAt: "2026-03-02T10:00:00.000Z",
+});
+ok(parsedPending?.status === "onaylandi" && parsedPending.savedById === 7, "durum/kaydeden kimliği çözülür");
+ok(parsedPending?.approvedByName === "dr.b" && !!parsedPending.approvedAt, "onaylayan bilgisi taşınır");
+const parsedUnknown = parseDrlHistoryRow({
+  id: 12, scope: "kurum", entries: [{ region: "chest", dlp: 1000 }], changes: [], changeCount: 0,
+  savedByName: "dr", savedAt: "2026-03-01T10:00:00.000Z", status: "saçma",
+});
+ok(parsedUnknown?.status === "bekliyor", "bilinmeyen durum «bekliyor» sayılır (sessiz onay yok)");
 
 console.log(`DRL geçmişi kuralları geçti (${n} madde).`);

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorize } from "@/lib/server/auth";
 import { loadDrlHistory } from "@/lib/server/doseDrlRepo";
-import { drlChangeCounts, drlVersionAt } from "@/lib/doseDrl";
+import { canApproveDrl, drlChangeCounts, drlReviewSummary, drlVersionAt } from "@/lib/doseDrl";
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +49,12 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json(
     {
-      rows: hist.rows,
+      rows: hist.rows.map((r) => ({
+        ...r,
+        // Sunucu hesaplar: kaydeden kendi sürümünü onaylayamaz.
+        canApprove: canApproveDrl(a.user.id, r).ok,
+      })),
+      review: drlReviewSummary(hist.rows),
       skipped: hist.skipped,
       ...(at ? { at, effective } : {}),
       note:
