@@ -58,6 +58,12 @@ jobs:
       - name: Birim testleri
         run: npm test
 
+      # h-model-eval: değerlendirme hattının regresyon kapısı (sentetik fixture).
+      # Gerçek klinik performans/dış kohort doğrulaması DEĞİLDİR; `npm test`
+      # içinde de koşar, burada ayrı adım olarak görünür kılınır.
+      - name: Model değerlendirme kapısı (sentetik fixture)
+        run: npm run test:model-eval
+
       - name: PostgreSQL kimlik ve MFA giriş testi
         env:
           AUTH_INTEGRATION_TEST: "1"
