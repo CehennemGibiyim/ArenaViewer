@@ -2,7 +2,7 @@
  * Tam lazy-pixel Adım 1: QIDO instance ayrıştırma + kesit sıralaması + iskelet dizi tahsisi.
  * Bu adım görüntüleyici davranışını DEĞİŞTİRMEZ; saf birim testleri.
  */
-import { groupInstancesBySeries, orderInstances, buildSeriesSkeleton, SKELETON_MAX_BYTES } from "../src/lib/lazySeries";
+import { groupInstancesBySeries, orderInstances, buildSeriesSkeleton, planLazySkeletons, SKELETON_MAX_BYTES } from "../src/lib/lazySeries";
 import { parseQidoInstances } from "../src/lib/server/pacs";
 
 let failed = 0;
@@ -91,6 +91,39 @@ catch (e) { ok(String((e as Error).message).includes("Rows/Columns"), "boyutsuz 
 try { buildSeriesSkeleton({ instances: [{ seriesUid: "S", sopUid: "1", rows: 512, cols: 512 }], studyUid: "ST", maxBytes: 1024 }); ok(false, "bellek tavanı hatası fırlatmalı"); }
 catch (e) { ok(String((e as Error).message).includes("çok büyük"), "bellek tavanı açık hata"); }
 ok(SKELETON_MAX_BYTES > 0, "varsayılan tavan tanımlı");
+
+// ── çok serili iskelet planı (e-wado-frame: tüm seriler lazy) ──
+const mk = (seriesUid: string, n: number, rows = 4, cols = 4) =>
+  Array.from({ length: n }, (_, i) => ({ seriesUid, sopUid: `${seriesUid}-${i}`, instanceNumber: i + 1, sliceLocation: i * 1.5, rows, cols }));
+const plan2 = planLazySkeletons({ instances: [...mk("A", 4), ...mk("B", 2)], studyUid: "ST" });
+ok(plan2.entries.length === 2 && plan2.fallback === false, "iki seri için iki iskelet");
+ok(plan2.entries[0].skeleton.seriesUid === "A" && plan2.entries[0].primary, "en büyük seri birincil");
+ok(plan2.entries[1].skeleton.seriesUid === "B" && !plan2.entries[1].primary, "küçük seri de iskelet alır");
+ok(plan2.totalInstances === 6 && plan2.seriesCount === 2, "toplam örnek ve seri sayısı");
+ok(plan2.allocatedBytes === (4 + 2) * 16 * 2 && plan2.skipped.length === 0, "bellek muhasebesi toplam üzerinden");
+
+const planMissing = planLazySkeletons({ instances: [
+  { seriesUid: "X", sopUid: "x1" }, { seriesUid: "X", sopUid: "x2" },
+  ...mk("Y", 2),
+], studyUid: "ST" });
+ok(planMissing.entries.length === 1 && planMissing.entries[0].skeleton.seriesUid === "Y", "boyutsuz seri diğerlerini düşürmez");
+ok(planMissing.skipped.length === 1 && planMissing.skipped[0].seriesUid === "X" && /Rows\/Columns/.test(planMissing.skipped[0].reason), "atlanan seri gerekçesiyle raporlanır");
+
+const planCap = planLazySkeletons({ instances: [...mk("A", 4), ...mk("B", 4)], studyUid: "ST", maxBytes: 200 });
+ok(planCap.entries.length === 1 && planCap.skipped.length === 1, "toplam bellek tavanı ikinci seriyi atlar");
+ok(/bellek tavanı/.test(planCap.skipped[0].reason) && planCap.skipped[0].seriesUid === "B", "tavan gerekçesi seriyle birlikte açık");
+
+const planPx = planLazySkeletons({
+  instances: [
+    { seriesUid: "A", sopUid: "a1", rows: 2, cols: 2, pixelSpacing: 0.5 },
+    { seriesUid: "B", sopUid: "b1", rows: 2, cols: 2, pixelSpacing: 1.25 },
+  ],
+  studyUid: "ST", pixelSpacing: 9,
+});
+ok(planPx.entries[0].skeleton.pixelSpacing === 0.5 && planPx.entries[1].skeleton.pixelSpacing === 1.25, "her seri kendi piksel aralığını korur (çalışma yedeği ezmez)");
+
+const planNone = planLazySkeletons({ instances: [{ seriesUid: "Z", sopUid: "z1" }], studyUid: "ST" });
+ok(planNone.fallback && planNone.entries.length === 0, "hiç iskelet kurulamazsa eski yola düşülür (fallback)");
 
 if (failed) { console.error(`${failed} lazy-series testi başarısız`); process.exit(1); }
 console.log("Tüm lazy-series (Adım 1) testleri geçti.");

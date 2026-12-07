@@ -309,15 +309,18 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   RGB/palet karelerde açık uyarı verir.
 - **PACS lazy-pixel açılış (iskelet + dalgalı indirme):** PACS çalışmasını açarken
   görüntüleyici önce yalnız QIDO künye listesini çeker (InstanceNumber, IPP z,
-  kalınlık, Rows/Columns, PixelSpacing), en büyük serinin **sıfır Int16Array
-  iskeletini** tahsis edip görüntüyü **indirme bitmeden** açar; pikseller 4'lü
-  eşzamanlı dalgalar hâlinde yerinde doldurulur (`fillSkeletonSlice`). İndirme
+  kalınlık, Rows/Columns, PixelSpacing), **tüm serilerin** sıfır Int16Array
+  iskeletini tahsis edip görüntüyü **indirme bitmeden** açar; pikseller 4'lü
+  eşzamanlı dalgalar hâlinde yerinde doldurulur (`fillSkeletonSlice`). Bellek
+  tavanı (2 GiB) toplam üzerinden uygulanır; iskeleti kurulamayan seri
+  gerekçesiyle atlanır ve kullanıcıya bildirilir (sessiz eksik seri yok). İndirme
   sürerken HUD'da «◉ Kesitler indiriliyor — X/N» rozeti görünür; ölçüm/anotasyon,
   cine, MPR, segmentasyon, analiz ve tüm dışa aktarım işlemleri kilitlidir (eksik
   kesit üzerinde yanıltıcı ölçüm önlenir). GPU pencereleme ve komşu-kesit
-  ön-işlemesi indirme bitene kadar kapalıdır. Çok serili/%20+ karışık çalışmada ya
-  da iskelette hata (Rows/Columns yok, 2 GiB bellek tavanı) durumunda eski kademeli
-  tam indirme yoluna düşülür. Sınırlar: çok kareli örnekler doldurulamaz (bozuk
+  ön-işlemesi indirme bitene kadar kapalıdır. Yalnız **hiçbir** iskelet
+  kurulamazsa (Rows/Columns yok, bellek tavanı) eski kademeli tam indirme yoluna
+  düşülür. MPR/cine lazy seride bilinçli olarak kapalıdır: eksik kesitlerle
+  hesaplanan hacim/ölçüm yanıltıcıdır. Sınırlar: çok kareli örnekler doldurulamaz (bozuk
   sayılır, kesit siyah kalır); analiz/export yalnız tüm kesitler inene dek
   kilitlidir; CI'daki Orthanc'a karşı `test:pacs-lazy` (STOW→QIDO→iskelet→WADO→doldurma) koruması vardır; tarayıcı içi tam akış gerçek bir PACS ile ayrıca doğrulanmalıdır.
 - **PACS gönderimi (STOW-RS):** Onaylanmış rapor DICOM SR olarak, anahtar
