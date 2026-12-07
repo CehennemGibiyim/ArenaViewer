@@ -418,8 +418,17 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   "yaklaşık eşleme; radyolog onayı şart" olarak etiketlenir.
 - **Mobil/PWA:** `public/manifest.webmanifest` (tr-TR, tek başına ekran), 192/512 simgeler
   ve hizmet işçisi (`public/sw.js`). İşçi yalnızca statik varlıkları önbelleğe alır;
-  klinik veri ve API yanıtları asla önbelleğe girmez, çevrimdışıda eski hasta bilgisi
-  gösterilmez (`public/offline.html`).
+  API yanıtları ve paylaşım sayfaları önbelleğe girmez (`public/offline.html`).
+  **Çevrimdışı çalışma listesi (opt-in):** Çalışma listesindeki «çevrimdışı kopya»
+  anahtarı açılırsa, filtresiz liste bu cihazda **maskeli ve süreli** olarak saklanır
+  (`src/lib/offlineWorklist.ts`): ad baş harflere, hasta no son 2 haneye indirgenir;
+  görüntü, rapor metni, kurum ve çalışma UID'si **saklanmaz**; en çok 200 satır ve
+  24 saat geçerlidir. Sunucuya/PACS'a hiçbir şey yazılmaz; çevrimdışıyken tablo
+  salt-okunurdur (çalışma açılamaz) ve «📴 çevrimdışı kopya» şeridi kayıt zamanını
+  gösterir. «kopyayı sil» veya çıkış (`logoutWithSso`) kopyayı cihazdan siler.
+  **Sınır:** maskeleme kimlik sızıntısını azaltır ama kopya yine kişisel veridir;
+  paylaşılan cihazda yalnız oturum süresince açık tutulmalı, cihaz saati yanlışsa
+  TTL yanıltıcı olabilir.
 - **Sesle dikte:** Rapor alanlarında Türkçe dikte (Web Speech API). Sayı sözcükleri
   ("yirmi beş" → 25), noktalama komutları (virgül / iki nokta / yeni satır / yeni
   paragraf / temizle), ölçü birimleri (milimetre → mm) ve tıbbi sözlük düzeltmeleri
