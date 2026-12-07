@@ -19,6 +19,13 @@ export interface SegMask {
 
 export const SEG_LABEL_MAX = 64;
 
+/**
+ * Segmentasyon maskesinin tarayıcıdaki anahtarı. Düzenleyici (`SegEditor`) ve
+ * 3B yüzey üreticisi (`segSurface`) **aynı** anahtarı kullanmalı; ayrı yazılırsa
+ * hekimin çizdiği maske sessizce "yok" sayılır.
+ */
+export const maskStorageKey = (seriesId: string) => `segmask:${seriesId}`;
+
 export function emptyMask(width: number, height: number): SegMask {
   return { slices: new Map(), width, height };
 }

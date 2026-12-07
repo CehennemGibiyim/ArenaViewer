@@ -104,30 +104,22 @@ export function voxelToRas(s: SeriesData, g: VolGeo): (x: number, y: number, z: 
 }
 
 /**
- * Eşik yüzeyi (marching tetrahedra). `maxDim`: en uzun eksendeki en çok örnek sayısı (kalite/hız ayarı).
- * Eşik üstü "iç" kabul edilir; üçgen yönü dıştan bakışa göre tutarlıdır.
+ * Marching tetrahedra çekirdeği. `grid` gx×gy×gz skaler alanı, `threshold`
+ * üstü "iç" sayılır; ızgara adımları voksel biriminde (`fx/fy/fz`). `toRas`
+ * voksel koordinatını mm'ye taşır. Eşik hacmi (`isoSurface`) ve segmentasyon
+ * maskesi (`segSurface.ts`) **aynı** yüzey aritmetiğini kullanır.
  */
-export function isoSurface(s: SeriesData, threshold: number, maxDim = 128, onTick?: () => void): Mesh {
-  const g = volGeo(s);
-  const f = Math.max(1, Math.ceil(Math.max(g.w, g.h) / maxDim));
-  const fz = Math.max(1, Math.ceil(g.n / maxDim));
-  const gx = Math.floor((g.w - 1) / f) + 1, gy = Math.floor((g.h - 1) / f) + 1, gz = Math.floor((g.n - 1) / fz) + 1;
-  const grid = new Float32Array(gx * gy * gz);
-  for (let z = 0; z < gz; z++) {
-    const sl = s.slices[Math.min(g.n - 1, z * fz)];
-    for (let y = 0; y < gy; y++) for (let x = 0; x < gx; x++) grid[(z * gy + y) * gx + x] = sl[Math.min(g.h - 1, y * f) * g.w + Math.min(g.w - 1, x * f)];
-  }
-  // dış sınırı kapat (açık yüzey kalmasın): kenarlara düşük değer
-  const LOW = -1e30;
-  for (let z = 0; z < gz; z++) for (let y = 0; y < gy; y++) for (let x = 0; x < gx; x++) {
-    if (x === 0 || y === 0 || z === 0 || x === gx - 1 || y === gy - 1 || z === gz - 1) grid[(z * gy + y) * gx + x] = Math.min(grid[(z * gy + y) * gx + x], LOW);
-  }
-  const toRas = voxelToRas(s, g);
+export function marchingTets(
+  grid: Float32Array, gx: number, gy: number, gz: number,
+  fx: number, fy: number, fz: number,
+  toRas: (x: number, y: number, z: number) => [number, number, number],
+  threshold: number, onTick?: () => void,
+): Mesh {
   const out: number[] = [];
   const TETS = [[0, 5, 1, 6], [0, 1, 2, 6], [0, 2, 3, 6], [0, 3, 7, 6], [0, 7, 4, 6], [0, 4, 5, 6]];
   const CORNER: [number, number, number][] = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]];
   const val = new Float64Array(8);
-  const pos = (cx: number, cy: number, cz: number, k: number): [number, number, number] => [(cx + CORNER[k][0]) * f, (cy + CORNER[k][1]) * f, (cz + CORNER[k][2]) * fz];
+  const pos = (cx: number, cy: number, cz: number, k: number): [number, number, number] => [(cx + CORNER[k][0]) * fx, (cy + CORNER[k][1]) * fy, (cz + CORNER[k][2]) * fz];
   const lerp = (pa: [number, number, number], pb: [number, number, number], va: number, vb: number): [number, number, number] => {
     const t = (threshold - va) / (vb - va || 1e-12);
     return [pa[0] + (pb[0] - pa[0]) * t, pa[1] + (pb[1] - pa[1]) * t, pa[2] + (pb[2] - pa[2]) * t];
@@ -168,6 +160,28 @@ export function isoSurface(s: SeriesData, threshold: number, maxDim = 128, onTic
     }
   }
   return { tris: new Float32Array(out), count: out.length / 9 };
+}
+
+/**
+ * Eşik yüzeyi (marching tetrahedra). `maxDim`: en uzun eksendeki en çok örnek sayısı (kalite/hız ayarı).
+ * Eşik üstü "iç" kabul edilir; üçgen yönü dıştan bakışa göre tutarlıdır.
+ */
+export function isoSurface(s: SeriesData, threshold: number, maxDim = 128, onTick?: () => void): Mesh {
+  const g = volGeo(s);
+  const f = Math.max(1, Math.ceil(Math.max(g.w, g.h) / maxDim));
+  const fz = Math.max(1, Math.ceil(g.n / maxDim));
+  const gx = Math.floor((g.w - 1) / f) + 1, gy = Math.floor((g.h - 1) / f) + 1, gz = Math.floor((g.n - 1) / fz) + 1;
+  const grid = new Float32Array(gx * gy * gz);
+  for (let z = 0; z < gz; z++) {
+    const sl = s.slices[Math.min(g.n - 1, z * fz)];
+    for (let y = 0; y < gy; y++) for (let x = 0; x < gx; x++) grid[(z * gy + y) * gx + x] = sl[Math.min(g.h - 1, y * f) * g.w + Math.min(g.w - 1, x * f)];
+  }
+  // dış sınırı kapat (açık yüzey kalmasın): kenarlara düşük değer
+  const LOW = -1e30;
+  for (let z = 0; z < gz; z++) for (let y = 0; y < gy; y++) for (let x = 0; x < gx; x++) {
+    if (x === 0 || y === 0 || z === 0 || x === gx - 1 || y === gy - 1 || z === gz - 1) grid[(z * gy + y) * gx + x] = Math.min(grid[(z * gy + y) * gx + x], LOW);
+  }
+  return marchingTets(grid, gx, gy, gz, f, f, fz, voxelToRas(s, g), threshold, onTick);
 }
 
 /** İkili STL (80 bayt başlık + üçgen sayısı + üçgen başına 50 bayt). Birim: mm. */
