@@ -21,6 +21,7 @@ import { measureSummary, measureSummaryText, parseMeasurements } from "@/lib/mea
 import { checkReportConsistency } from "@/lib/reportConsistency";
 import { PEER_RESULTS, RESULT_LABELS, type PeerResult } from "@/lib/peerReview";
 import { SHARE_TTL_HOURS, shareState } from "@/lib/share";
+import ShareQrCard from "./ShareQrCard";
 import { MACRO_GROUPS, macroById, macrosByGroup, type MacroGroup } from "@/lib/macros";
 import type {
   Finding, FindingApprovalStatus, KeyImage, ModelCard, ReportAddendum, ReportVersion, SavedReport, TemplateRow, UserInfo,
@@ -266,6 +267,8 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
   // Alıcı erişim kodu (f-share): boş bırakılırsa bağlantı eski davranışla açıktır.
   const [shareCode, setShareCode] = useState("");
   const [shareMsg, setShareMsg] = useState("");
+  // Son oluşturulan bağlantının QR'ı (kod QR'a gömülmez; kart ayrı gösterir).
+  const [shareQr, setShareQr] = useState<{ url: string; code: string } | null>(null);
   // createdAt yoksa yazdırma başlığında tutulacak yedik zaman damgası (mount anında bir kez).
   const [createdFallback] = useState(() => Date.now());
 
@@ -558,12 +561,13 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
   /** Süreli paylaşım bağlantısı oluşturur ve panoya kopyalar. */
   const createShare = async () => {
     if (!report.id) return;
-    setBusy(true); setShareMsg(""); setError("");
+    setBusy(true); setShareMsg(""); setError(""); setShareQr(null);
     try {
       const r = await apiFetch("/api/shares", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "report", reportId: report.id, ttlHours: shareTtl, accessCode: shareCode.trim() || undefined }) });
       const d = (await r.json().catch(() => ({}))) as { ok?: boolean; url?: string; error?: string; protected?: boolean };
       if (!r.ok || !d.url) throw new Error(d.error ?? "Bağlantı oluşturulamadı");
       const note = d.protected ? " Bağlantı kodla korunuyor; kodu alıcıya ayrı kanaldan iletin." : "";
+      setShareQr({ url: d.url, code: d.protected ? shareCode.trim() : "" });
       try { await navigator.clipboard.writeText(`${window.location.origin}${d.url}`); setShareMsg(`Bağlantı kopyalandı.${note}`); }
       catch { setShareMsg(`Bağlantı: ${d.url}${note}`); }
       await loadDetail(report.id);
@@ -1226,6 +1230,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                   <button disabled={busy} onClick={() => void createShare()} className="cursor-pointer rounded bg-cyan-500 px-3 py-1 text-xs font-bold text-[var(--sl950)] hover:bg-cyan-400 disabled:opacity-40">Bağlantı oluştur + kopyala</button>
                 </div>
                 {shareMsg && <div className="mt-2 text-[var(--ac-emerald300)]">✓ {shareMsg}</div>}
+                {shareQr && <div className="mt-2"><ShareQrCard key={shareQr.url} url={shareQr.url} code={shareQr.code} compact /></div>}
                 <ul className="mt-2 space-y-1.5">
                   {shares.length === 0 && <li className="text-[var(--sl500)]">Bu rapor için bağlantı yok.</li>}
                   {shares.map((sh) => {
