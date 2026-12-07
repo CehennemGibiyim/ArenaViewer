@@ -5,6 +5,7 @@ import { useFocusTrap } from "@/lib/useFocusTrap";
 import type { StudyRow, UserInfo } from "@/lib/types";
 import { apiFetch } from "@/lib/csrfClient";
 import TriageQueue from "./TriageQueue";
+import StudyLabelsDialog from "./StudyLabelsDialog";
 import { parsePreviewMeta, decodeFrameToRgba } from "@/lib/pacsPreview";
 import { DEFAULT_WORKLIST_PREFS, mergeWorklistPrefs, worklistPrefsFromStored, type WorklistPrefs } from "@/lib/worklistPrefs";
 import {
@@ -111,6 +112,8 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
   const [offlineCache, setOfflineCache] = useState<OfflineWorklistCache | null>(null);
   const [offlineMeta, setOfflineMeta] = useState<{ savedAt: number; count: number } | null>(null);
   const [offlineErr, setOfflineErr] = useState("");
+  // Ekip etiketleri (h-label): yalnız sunucu listesinde, satır başına açılır.
+  const [labelRow, setLabelRow] = useState<StudyRow | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -437,7 +440,16 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
                       <td className="hidden border-b border-[var(--t18)] px-3 py-2 text-[var(--sl300)] md:table-cell">{s.assignedToName || (canAssign ? <button onClick={() => void patch(s.id, { assignTo: "me" })} className="cursor-pointer text-[var(--ac-cyan400)] hover:underline">bana ata</button> : "—")}</td>
                       <td className="hidden border-b border-[var(--t18)] px-3 py-2 md:table-cell">{s.reportStatus ? <span className={s.reportStatus === "onaylandi" ? "text-[var(--ac-emerald300)]" : "text-[var(--ac-rose300)]"}>{s.reportStatus === "onaylandi" ? "onaylı" : "taslak"}</span> : <span className="text-[var(--sl600)]">—</span>}</td>
                       <td className="border-b border-[var(--t18)] px-3 py-2 text-right">
-                        {s.hasFiles ? <button onClick={() => { onOpenStudy(s); onClose(); }} className="min-h-9 cursor-pointer rounded bg-cyan-500 px-3 py-1 font-bold text-[var(--sl950)] hover:bg-cyan-400">Aç</button> : <span className="text-[10px] text-[var(--sl600)]">görüntü yok</span>}
+                        <span className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setLabelRow(s)}
+                            title="Ekip etiketleri (tümör konseyi, ikinci okuma…)"
+                            aria-label={`Ekip etiketleri: ${s.patientName}`}
+                            className="min-h-9 cursor-pointer rounded border border-[var(--t30)] px-2 py-1 text-xs text-[var(--sl300)] hover:border-cyan-400/50 hover:text-[var(--ac-cyan300)]"
+                          >🏷</button>
+                          {s.hasFiles ? <button onClick={() => { onOpenStudy(s); onClose(); }} className="min-h-9 cursor-pointer rounded bg-cyan-500 px-3 py-1 font-bold text-[var(--sl950)] hover:bg-cyan-400">Aç</button> : <span className="text-[10px] text-[var(--sl600)]">görüntü yok</span>}
+                        </span>
                       </td>
                     </tr>
                   ))}
@@ -516,6 +528,14 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
               </table>
             </div>
           </>
+        )}
+        {labelRow && (
+          <StudyLabelsDialog
+            studyId={labelRow.id}
+            studyName={`${labelRow.modality || "—"} · ${labelRow.studyDate || "—"} · ${labelRow.patientName || "—"}`}
+            canEdit={user.role === "radyolog" || user.role === "yonetici"}
+            onClose={() => setLabelRow(null)}
+          />
         )}
         {preview && (
           <div ref={previewRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="PACS önizlemesi" className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70">

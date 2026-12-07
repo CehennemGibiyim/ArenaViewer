@@ -895,5 +895,33 @@ export const pacsRetrievalJobs = pgTable(
   (t) => [index("pacs_retrieval_batch_idx").on(t.batchId, t.status)],
 );
 
+/**
+ * Ekip çalışma etiketleri (h-label) — **append-only** olay tablosu.
+ *
+ * Satır silinmez: ekleme/kaldırma yeni olaydır. Görünen etiket kümesi ve sürüm
+ * `src/lib/studyLabels.ts::foldStudyLabelEvents` ile türetilir. `seq` çalışma
+ * başına 1'den başlar; eşzamanlı yazım çalışma satırı kilitlenerek serileştirilir
+ * ve `(study_id, seq)` benzersizliği yarışı veritabanında da keser.
+ */
+export const studyLabelEvents = pgTable(
+  "study_label_events",
+  {
+    id: serial("id").primaryKey(),
+    studyId: integer("study_id")
+      .notNull()
+      .references(() => studies.id, { onDelete: "cascade" }),
+    seq: integer("seq").notNull(),
+    labelId: text("label_id").notNull(),
+    action: text("action").notNull(), // ekle | kaldir
+    authorId: integer("author_id").references(() => users.id, { onDelete: "set null" }),
+    authorName: text("author_name").notNull().default(""),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("study_label_events_study_seq_uq").on(t.studyId, t.seq),
+    index("study_label_events_study_idx").on(t.studyId),
+  ],
+);
+
 export type Study = typeof studies.$inferSelect;
 export type Report = typeof reports.$inferSelect;
