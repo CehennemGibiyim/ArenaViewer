@@ -11,7 +11,7 @@ import ReportPrintModal, { type ReportData, type SaveResult } from "./ReportPrin
 import WorklistModal from "./WorklistModal";
 import NotificationsBell from "./NotificationsBell";
 import VolumeView from "./VolumeView";
-import { groupInstancesBySeries, orderInstances, buildSeriesSkeleton, skeletonToSeriesData, type LazyPacsInstance } from "@/lib/lazySeries";
+import { planLazySkeletons, skeletonToSeriesData, type LazyPacsInstance } from "@/lib/lazySeries";
 import { fillSkeletonSlice } from "@/lib/lazyFill";
 import ExportMenu from "./ExportMenu";
 import NoduleTracker from "./NoduleTracker";
@@ -942,6 +942,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
     const controller = beginImport();
     const signal = controller.signal;
     setProgress({ count: 0, total: 1 });
+    let openedIds: string[] = [];
     try {
       const li = await withImportTimeout(apiFetch(`/api/pacs/instances?studyUid=${encodeURIComponent(s.studyUid)}`, { signal }), signal);
       const list = (await li.json()) as { seriesUid: string; sopUid: string }[] | { error: string };
@@ -1014,99 +1015,124 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
   /**
    * PACS açılışı (metadata-first iskelet yolu, lazy-pixel Adım 2):
    * QIDO listesi + sıfır Int16Array iskeletiyle görüntü ANINDA açılır,
-   * pikseller dalgalar hâlinde yerinde doldurulur. Çok serili/karışık çalışmada
-   * ya da iskelet kurulamazsa eski kademeli yola düşülür.
+   * pikseller dalgalar hâlinde yerinde doldurulur. **Tüm seriler** için iskelet
+   * kurulur (çok serili çalışma artık eski yola düşmez); yalnız iskelet
+   * kurulamayan seriler gerekçesiyle atlanır ve bildirilir.
    */
   const openPacs = async (s: { studyUid: string; modality?: string; modalities?: string; description?: string; patientName?: string; patientId?: string; studyDate?: string }) => {
     const controller = beginImport();
     const signal = controller.signal;
     setProgress({ count: 0, total: 1 });
+    let openedIds: string[] = [];
     try {
       const li = await withImportTimeout(apiFetch(`/api/pacs/instances?studyUid=${encodeURIComponent(s.studyUid)}`, { signal }), signal);
       const list = (await li.json().catch(() => null)) as LazyPacsInstance[] | { error?: string } | null;
       if (!li.ok || !Array.isArray(list) || !list.length) throw new Error((list as { error?: string } | null)?.error ?? "PACS hatası");
-      const groups = groupInstancesBySeries(list);
-      const biggest = [...groups.entries()].sort((a, b) => b[1].length - a[1].length)[0];
-      const biggestInstances = biggest?.[1] ?? [];
-      if (groups.size > 1 && biggestInstances.length / list.length < 0.8) {
-        toast("Çok serili/karışık çalışma — kademeli tam yükleme kullanılıyor.", 5000);
+      try {
+      // Tüm seriler için iskelet: karışık çalışmada bile görüntü anında açılır.
+      // Bellek tavanı toplam üzerinden uygulanır (planLazySkeletons).
+      const plan = planLazySkeletons({
+        instances: list,
+        studyUid: s.studyUid,
+        modality: (s.modality || s.modalities?.split("\\")[0] || "CT").slice(0, 16),
+        description: s.description || "PACS serisi",
+        pixelSpacing: list.find((i) => i.pixelSpacing)?.pixelSpacing,
+      });
+      if (plan.fallback) {
+        toast("Hızlı açılış kurulamadı (QIDO'da Rows/Columns yok) — kademeli tam yükleme kullanılıyor.", 5000);
         return await openPacsLegacy(s);
       }
-      const ordered = orderInstances(biggestInstances);
-      let openedId: string | null = null;
-      try {
-        const skeleton = buildSeriesSkeleton({
-          instances: ordered,
-          studyUid: s.studyUid,
-          modality: (s.modality || s.modalities?.split("\\")[0] || "CT").slice(0, 16),
-          description: s.description || "PACS serisi",
-          rows: ordered[0]?.rows,
-          cols: ordered[0]?.cols,
-          pixelSpacing: ordered.find((i) => i.pixelSpacing)?.pixelSpacing,
-          defaultWL: 40,
-          defaultWW: 400,
+      if (plan.skipped.length) {
+        // Sessiz eksik seri yok: açılmayanlar gerekçesiyle bildirilir.
+        const ilk = plan.skipped.slice(0, 2).map((k) => `${k.seriesUid.slice(-8)} (${k.reason})`).join("; ");
+        toast(`${plan.skipped.length} seri hızlı açılamadı, atlandı: ${ilk}${plan.skipped.length > 2 ? "…" : ""}`, 10000);
+      }
+      const made = plan.entries.map((e) => ({
+        sk: e.skeleton,
+        sd: skeletonToSeriesData(e.skeleton, { patientName: s.patientName, patientId: s.patientId, studyDate: s.studyDate }),
+        instances: e.instances,
+        pending: e.instances.length,
+      }));
+      const primary = made[0];
+      openedIds = made.map((m) => m.sd.id);
+      setLoaded((p) => [...made.map((m) => m.sd), ...p]);
+      selectSeries(primary.sd, [primary.sd]);
+      // Tüm serilerin kesitleri tek dalga akışında dolar; SOP → (seri, kesit) eşlemesi.
+      const sopTargets = new Map<string, { m: number; i: number }>();
+      const akis: { m: number; inst: LazyPacsInstance }[] = [];
+      made.forEach((x, m) => {
+        x.instances.forEach((inst, i) => {
+          sopTargets.set(inst.sopUid, { m, i });
+          akis.push({ m, inst });
         });
-        const seriesData = skeletonToSeriesData(skeleton, { patientName: s.patientName, patientId: s.patientId, studyDate: s.studyDate });
-        openedId = seriesData.id;
-        setLoaded((p) => [seriesData, ...p]);
-        selectSeries(seriesData, [seriesData]);
-        setProgress({ count: 0, total: ordered.length });
-        toast(`Çalışma açıldı — ${ordered.length} kesit yükleniyor…`, 4000);
-        const sopIndex = new Map((seriesData.sopUids ?? []).map((u, i) => [u, i]));
-        const filled = new Set<number>();
-        let pending = ordered.length;
-        let bad = 0;
-        const res = await loadInWaves<File>({
-          total: ordered.length,
-          concurrency: 4,
-          first: 12,
-          factor: 4,
-          maxWaves: 4,
-          signal,
-          fetchOne: async (i) => {
-            const x = ordered[i];
-            const r = await withImportTimeout(apiFetch(`/api/pacs/instance?${new URLSearchParams({ studyUid: s.studyUid, seriesUid: x.seriesUid, sopUid: x.sopUid })}`, { signal }), signal, 60000);
-            if (!r.ok) throw new Error("Görüntü alınamadı");
-            return new File([await r.blob()], `${x.sopUid}.dcm`);
-          },
-          onWave: async ({ items, loaded }) => {
-            if (importRef.current !== controller || signal.aborted) return;
-            setProgress({ count: loaded, total: ordered.length });
-            let changed = false;
-            // items kümülatif dizidir (dalga 2, dalga 1'i yeniden içerir): yalnız YENİ gelenleri parse et.
-            for (let i = 0; i < items.length; i++) {
-              const f = items[i];
-              if (!f || filled.has(i)) continue;
-              filled.add(i);
-              try {
-                const parsed = await loadMedicalFiles([f], undefined, undefined, { signal, timeoutMs: 30000 });
-                const ps = parsed[0];
-                if (!ps) { bad++; continue; }
-                const sop = ps.sopUids?.[0];
-                const idx = sop ? sopIndex.get(sop) : undefined;
-                // Çok kareli örnek ya da eşleşmeyen SOP → kesit doldurulamaz; uyumsuz sayılır
-                if (idx === undefined || ps.slices.length !== 1) { bad++; continue; }
-                if (ps.width !== skeleton.width || ps.height !== skeleton.height) { bad++; continue; }
-                const out = fillSkeletonSlice(seriesData.slices, idx, ps.slices[0]);
-                if (out === "incompatible") bad++;
-                else { pending--; changed = true; }
-              } catch { /* tek dosya hatası kesit atlanır, sayaç pending'de kalır */ bad++; }
-            }
-            if (changed) {
-              const remaining = pending;
-              setLoaded((prev) => prev.map((x) => (x.id === seriesData.id ? { ...x, lazyPending: remaining } : x)));
-            }
-          },
-        });
-        if (res.aborted || importRef.current !== controller) return;
-        setLoaded((prev) => prev.map((x) => (x.id === seriesData.id ? { ...x, lazyPending: pending } : x)));
-        if (pending > 0) toast(`${pending} kesit indirilip doldurulamadı${bad ? ` (${bad} uyumsuz kesit)` : ""}; eksik kesitler siyah kalır, analiz/dışa aktarım kilitlidir. Çalışmayı yeniden açmayı deneyin.`, 9000);
-        else toast("Çalışma tamamen yüklendi.", 4000);
-        return;
+      });
+      setProgress({ count: 0, total: akis.length });
+      toast(
+        made.length > 1
+          ? `Çalışma açıldı — ${made.length} seri, ${akis.length} kesit yükleniyor…`
+          : `Çalışma açıldı — ${akis.length} kesit yükleniyor…`,
+        4000,
+      );
+      const filled = new Set<number>();
+      let bad = 0;
+      const res = await loadInWaves<File>({
+        total: akis.length,
+        concurrency: 4,
+        first: 12,
+        factor: 4,
+        maxWaves: 4,
+        signal,
+        fetchOne: async (i) => {
+          const x = akis[i];
+          const r = await withImportTimeout(apiFetch(`/api/pacs/instance?${new URLSearchParams({ studyUid: s.studyUid, seriesUid: x.inst.seriesUid, sopUid: x.inst.sopUid })}`, { signal }), signal, 60000);
+          if (!r.ok) throw new Error("Görüntü alınamadı");
+          return new File([await r.blob()], `${x.inst.sopUid}.dcm`);
+        },
+        onWave: async ({ items, loaded }) => {
+          if (importRef.current !== controller || signal.aborted) return;
+          setProgress({ count: loaded, total: akis.length });
+          const changed = new Set<number>();
+          // items kümülatif dizidir (dalga 2, dalga 1'i yeniden içerir): yalnız YENİ gelenleri parse et.
+          for (let i = 0; i < items.length; i++) {
+            const f = items[i];
+            if (!f || filled.has(i)) continue;
+            filled.add(i);
+            try {
+              const parsed = await loadMedicalFiles([f], undefined, undefined, { signal, timeoutMs: 30000 });
+              const ps = parsed[0];
+              if (!ps) { bad++; continue; }
+              const sop = ps.sopUids?.[0];
+              const hedef = sop ? sopTargets.get(sop) : undefined;
+              // Çok kareli örnek ya da eşleşmeyen SOP → kesit doldurulamaz; uyumsuz sayılır
+              if (!hedef || ps.slices.length !== 1) { bad++; continue; }
+              const x = made[hedef.m];
+              if (ps.width !== x.sk.width || ps.height !== x.sk.height) { bad++; continue; }
+              const out = fillSkeletonSlice(x.sd.slices, hedef.i, ps.slices[0]);
+              if (out === "incompatible") bad++;
+              else { x.pending--; changed.add(hedef.m); }
+            } catch { /* tek dosya hatası kesit atlanır, sayaç pending'de kalır */ bad++; }
+          }
+          if (changed.size) {
+            setLoaded((prev) => prev.map((seri) => {
+              const m = made.findIndex((x) => x.sd.id === seri.id);
+              return m >= 0 ? { ...seri, lazyPending: made[m].pending } : seri;
+            }));
+          }
+        },
+      });
+      if (res.aborted || importRef.current !== controller) return;
+      setLoaded((prev) => prev.map((seri) => {
+        const m = made.findIndex((x) => x.sd.id === seri.id);
+        return m >= 0 ? { ...seri, lazyPending: made[m].pending } : seri;
+      }));
+      const kalan = made.reduce((a, x) => a + x.pending, 0);
+      if (kalan > 0) toast(`${kalan} kesit indirilip doldurulamadı${bad ? ` (${bad} uyumsuz kesit)` : ""}; eksik kesitler siyah kalır, analiz/dışa aktarım kilitlidir. Çalışmayı yeniden açmayı deneyin.`, 9000);
+      else toast(made.length > 1 ? `${made.length} seri tamamen yüklendi.` : "Çalışma tamamen yüklendi.", 4000);
+      return;
       } catch (skelErr) {
         console.warn("[lazy] iskelet yolu başarısız, eski yola düşülüyor:", skelErr);
-        // İskelet seri ekrana açıldıysa eski yolun serisiyle çift kayıt oluşmasın
-        if (openedId) setLoaded((prev) => prev.filter((x) => x.id !== openedId));
+        // İskelet serileri ekrana açıldıysa eski yolun serileriyle çift kayıt oluşmasın
+        if (openedIds.length) setLoaded((prev) => prev.filter((x) => !openedIds.includes(x.id)));
         toast("Hızlı açılış kurulamadı (örn. QIDO'da Rows/Columns yok) — kademeli tam yükleme kullanılıyor.", 5000);
         return await openPacsLegacy(s);
       }
