@@ -1,11 +1,14 @@
 "use client";
 
-import { useMemo, useState, useRef } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
+import Image from "next/image";
 import type { SeriesData } from "@/lib/types";
 import { renderSliceCanvas } from "@/lib/exportMedia";
 import { apiFetch } from "@/lib/csrfClient";
 import { useI18n } from "@/lib/i18n";
 import { SHARE_IMAGE_MAX_SIDE, SHARE_IMAGE_QUALITY, formatBytes, sampleSelection } from "@/lib/shareImage";
+import { normalizeAccessCode } from "@/lib/shareAccess";
+import { absoluteShareUrl, shareCodeLabel, shareQrPayload } from "@/lib/shareLink";
 import { useFocusTrap } from "@/lib/useFocusTrap";
 
 const TTLS = [24, 72, 168, 720] as const;
@@ -36,8 +39,12 @@ export default function ShareImageDialog({
   const [ttl, setTtl] = useState<number>(24);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
-  const [result, setResult] = useState<{ url: string; expiresAt: string; frames: number; totalLabel: string } | null>(null);
+  const [result, setResult] = useState<{ url: string; expiresAt: string; frames: number; totalLabel: string; protected: boolean; code: string } | null>(null);
   const [error, setError] = useState("");
+  // Alıcı erişim kodu (boş = kod yok). Kod QR'a gömülmez; ayrı kanaldan iletilir.
+  const [code, setCode] = useState("");
+  const [qr, setQr] = useState("");
+  const [qrError, setQrError] = useState("");
 
   // Geniş aralık seyreltilir (her n. kesit) — kullanıcı diyalogda kaç kesit gideceğini görür.
   const plan = useMemo(() => sampleSelection(n, from, to), [n, from, to]);
@@ -49,9 +56,34 @@ export default function ShareImageDialog({
     return { b64, width: canvas.width, height: canvas.height };
   };
 
+  const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
+  const absUrl = (u: string) => absoluteShareUrl(window.location.origin, u, basePath);
+
+  // QR yalnız bağlantıyı taşır; kod ayrı gösterilir (iki faktör tek kareye inmez).
+  useEffect(() => {
+    if (!result) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const QR = (await import("qrcode")).default;
+        const png = await QR.toDataURL(shareQrPayload({ url: absUrl(result.url), code: result.code }), {
+          margin: 1, width: 190, errorCorrectionLevel: "M",
+        });
+        if (!cancelled) { setQr(png); setQrError(""); }
+      } catch {
+        if (!cancelled) { setQr(""); setQrError("QR üretilemedi; bağlantı metni kullanılabilir."); }
+      }
+    })();
+    return () => { cancelled = true; };
+    // absUrl yalnız window/basePath'e bağlı; sonuç değişince yeniden üretilir.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result]);
+
   const create = async () => {
     if (plan.error || plan.slices.length === 0) { setError(plan.error || t("share.noFrames")); return; }
-    setBusy(true); setError(""); setResult(null);
+    const cleaned = code.trim();
+    if (cleaned && normalizeAccessCode(cleaned) === null) { setError("Erişim kodu 6 haneli rakam olmalı (boş bırakılırsa kod istenmez)."); return; }
+    setBusy(true); setError(""); setResult(null); setQr(""); setQrError("");
     try {
       const frames: { slice: number; width: number; height: number; b64: string }[] = [];
       for (let i = 0; i < plan.slices.length; i++) {
@@ -70,12 +102,16 @@ export default function ShareImageDialog({
           label: series.description,
           modality: series.modality,
           studyDate: series.studyDate,
+          accessCode: cleaned || undefined,
           frames,
         }),
       });
-      const d = (await r.json().catch(() => ({}))) as { ok?: boolean; url?: string; expiresAt?: string; frames?: number; totalLabel?: string; error?: string };
+      const d = (await r.json().catch(() => ({}))) as { ok?: boolean; url?: string; expiresAt?: string; frames?: number; totalLabel?: string; protected?: boolean; error?: string };
       if (!r.ok || !d.ok) throw new Error(d.error || `HTTP ${r.status}`);
-      setResult({ url: d.url!, expiresAt: d.expiresAt!, frames: d.frames ?? frames.length, totalLabel: d.totalLabel ?? formatBytes(0) });
+      setResult({
+        url: d.url!, expiresAt: d.expiresAt!, frames: d.frames ?? frames.length,
+        totalLabel: d.totalLabel ?? formatBytes(0), protected: !!d.protected, code: d.protected ? cleaned : "",
+      });
       toast(t("share.created"), 5000);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -86,7 +122,7 @@ export default function ShareImageDialog({
   };
 
   const copy = async (url: string) => {
-    const abs = `${window.location.origin}${url}`;
+    const abs = absUrl(url);
     try {
       await navigator.clipboard.writeText(abs);
       toast(t("share.copied"), 3000);
@@ -106,6 +142,22 @@ export default function ShareImageDialog({
               {t("share.createdBody", { frames: result.frames, size: result.totalLabel })}
             </p>
             <div className="rounded border border-[var(--t30)] bg-[var(--t10)] px-2 py-1.5 font-mono text-[11px] break-all text-[var(--sl200)]">{result.url}</div>
+            <div className="flex items-start gap-3 rounded border border-[var(--t25)] p-2">
+              {qr
+                ? <Image src={qr} alt="Paylaşım bağlantısı QR kodu" width={110} height={110} unoptimized className="shrink-0 rounded bg-white p-1" />
+                : <div className="flex h-[110px] w-[110px] shrink-0 items-center justify-center rounded bg-[var(--t10)] p-1 text-center text-[9.5px] text-[var(--sl500)]">{qrError || "QR hazırlanıyor…"}</div>}
+              <div className="min-w-0 space-y-1 text-[10.5px] leading-relaxed text-[var(--sl400)]">
+                <div className="font-bold text-[var(--sl200)]">Telefonda açmak için QR</div>
+                <div>QR yalnız bağlantıyı taşır; erişim kodu kareye <b>gömülmez</b>.</div>
+                {shareCodeLabel(result.code) && (
+                  <div className="rounded border border-amber-400/40 bg-amber-400/10 px-2 py-1">
+                    <div className="font-bold text-[var(--ac-amber200)]">Erişim kodu: <span className="font-mono text-sm">{shareCodeLabel(result.code)}</span></div>
+                    <div className="text-[10px] text-[var(--ac-amber200)]/90">Kodu bağlantıdan <b>ayrı</b> kanaldan iletin; ikisini birlikte göndermek korumayı kaldırır.</div>
+                  </div>
+                )}
+                {!result.protected && <div>Kod verilmedi: bağlantıyı bilen herkes açar.</div>}
+              </div>
+            </div>
             <p className="text-[10.5px] text-[var(--sl500)]">
               {t("share.expiresAt")}: {new Date(result.expiresAt).toLocaleString()}
             </p>
@@ -129,6 +181,20 @@ export default function ShareImageDialog({
                   {TTLS.map((h) => <option key={h} value={h}>{ttlLabel(h)}</option>)}
                 </select>
               </label>
+              <label className="flex items-center justify-between">Erişim kodu (isteğe bağlı)
+                <input
+                  aria-label="Erişim kodu (6 hane, isteğe bağlı)"
+                  inputMode="numeric"
+                  maxLength={8}
+                  placeholder="6 hane"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  className="w-28 rounded border border-[var(--t30)] bg-[var(--t10)] px-1 py-0.5 font-mono"
+                />
+              </label>
+              <div className="text-[10px] leading-relaxed text-[var(--sl500)]">
+                Kod verirseniz alıcı önce kodu girer (5 yanlış denemede 15 dk kilit). Boş bırakılırsa bağlantıyı bilen herkes açar.
+              </div>
               <div className="text-[10.5px] leading-relaxed text-[var(--sl500)]">
                 {plan.error
                   ? <span className="text-[var(--ac-rose300)]">{plan.error}</span>

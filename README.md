@@ -550,6 +550,11 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   çizimi paylaşılmaz; bağlantı kapatılınca ya da süresi dolunca görüntü blob'u sunucuda
   **silinir**. Paketteki JPEG'ler uygulama anahtarıyla şifreli nesne deposunda tutulur;
   indirme/zoom engeli yalnız tarayıcı düzeyindedir (ekran görüntüsü alınabilir).
+  **Erişim kodu + QR:** aynı diyalogda isteğe bağlı 6 haneli kod verilir (istemci ve
+  sunucu aynı kuralla doğrular); bağlantı oluşunca **QR** tarayıcıda üretilir
+  (`src/lib/shareLink.ts`, `test:share-link`). QR **yalnız bağlantıyı** taşır; kod
+  kareye gömülmez ve ayrı kanaldan iletilmesi uyarısı gösterilir. Kod verilmezse
+  «bağlantıyı bilen herkes açar» yazılır.
 - **İş akışı:** çalışma listesi, PACS (DICOMweb QIDO/WADO — hazır sistem ayarları, şifreli kimlik, bağlantı testi), HBYS istem alımı,
   kritik bulgu bildirimleri, şifreli sunucu depolaması, hash zincirli denetim kaydı
 
