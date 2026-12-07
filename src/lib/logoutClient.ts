@@ -9,6 +9,7 @@
  * kullanıcı asla "yarı çıkış" durumunda bırakılmaz.
  */
 import { apiFetch } from "@/lib/csrfClient";
+import { clearAllOfflineCaches } from "@/lib/offlineWorklist";
 
 export async function logoutWithSso(): Promise<void> {
   let target = "";
@@ -21,6 +22,9 @@ export async function logoutWithSso(): Promise<void> {
   } catch {
     /* ağ hatası: yerel çıkış yine yapılır */
   }
+  // Cihaz hijyeni (i-mobile): çevrimdışı çalışma listesi kopyaları oturumla
+  // birlikte silinir; paylaşılan cihazda bir sonraki kullanıcıya kalmasın.
+  try { clearAllOfflineCaches(window.localStorage); } catch { /* depolama kapalı */ }
   if (target) {
     window.location.href = target;
     return;

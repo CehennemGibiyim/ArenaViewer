@@ -7,6 +7,15 @@ import { apiFetch } from "@/lib/csrfClient";
 import TriageQueue from "./TriageQueue";
 import { parsePreviewMeta, decodeFrameToRgba } from "@/lib/pacsPreview";
 import { DEFAULT_WORKLIST_PREFS, mergeWorklistPrefs, worklistPrefsFromStored, type WorklistPrefs } from "@/lib/worklistPrefs";
+import {
+  clearOfflineCache, offlineOptInKey, readOfflineCache, writeOfflineCache,
+  type OfflineWorklistCache,
+} from "@/lib/offlineWorklist";
+
+/** localStorage erişimi kapalıysa (gizli mod/politika) çökmeden `null` döner. */
+function safeStorage(): Storage | null {
+  try { return typeof window === "undefined" ? null : window.localStorage; } catch { return null; }
+}
 
 interface PacsStudy {
   studyUid: string;
@@ -94,13 +103,52 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
   // arama metni kullanıcı yazdığı serbest metindir (≤80 karakter).
   const [worklistMsg, setWorklistMsg] = useState("");
   const wlHydrated = useRef(false);
+  // Çevrimdışı çalışma listesi (i-mobile): varsayılan KAPALI, cihazda süreli ve
+  // maskeli kopya. Yalnız görüntüleme içindir; çalışma açma/paylaşım çevrimdışı
+  // çalışmaz. Sunucuya ya da PACS'a hiçbir şey yazılmaz.
+  const [offlineOn, setOfflineOn] = useState(false);
+  const offlineOnRef = useRef(false);
+  const [offlineCache, setOfflineCache] = useState<OfflineWorklistCache | null>(null);
+  const [offlineMeta, setOfflineMeta] = useState<{ savedAt: number; count: number } | null>(null);
+  const [offlineErr, setOfflineErr] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
-    const r = await apiFetch(`/api/studies?${new URLSearchParams({ q, status })}`);
-    if (r.ok) setRows((await r.json()) as StudyRow[]);
-    setLoading(false);
-  }, [q, status]);
+    try {
+      const r = await apiFetch(`/api/studies?${new URLSearchParams({ q, status })}`);
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const data = (await r.json()) as StudyRow[];
+      setRows(data);
+      setOfflineCache(null);
+      // Kopya yalnız filtresiz tam listeden alınır: filtrelenmiş bir alt küme
+      // "çevrimdışıyken tüm işler" yanılgısı yaratırdı.
+      const st = safeStorage();
+      if (st && offlineOnRef.current && !q && !status) {
+        try {
+          const c = writeOfflineCache(st, user.id, data);
+          setOfflineMeta({ savedAt: c.savedAt, count: c.items.length });
+          setOfflineErr("");
+        } catch {
+          setOfflineErr("Çevrimdışı kopya yazılamadı (tarayıcı depolaması dolu veya kapalı).");
+        }
+      } else if (!offlineOnRef.current) {
+        setOfflineErr("");
+      }
+    } catch {
+      let cache: OfflineWorklistCache | null = null;
+      try {
+        const st = safeStorage();
+        cache = st ? readOfflineCache(st, user.id) : null;
+      } catch { cache = null; }
+      setRows([]);
+      setOfflineCache(cache);
+      setOfflineErr(cache
+        ? "Sunucuya ulaşılamadı — aşağıdaki **çevrimdışı kopya** gösteriliyor (salt okunur)."
+        : "Sunucuya ulaşılamadı; bu cihazda geçerli çevrimdışı kopya yok.");
+    } finally {
+      setLoading(false);
+    }
+  }, [q, status, user.id]);
   useEffect(() => {
     if (open && tab === "liste") void (async () => { await load(); })();
   }, [open, tab, load]);
@@ -121,6 +169,64 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
       finally { wlHydrated.current = true; }
     })();
   }, [open]);
+
+  // Çevrimdışı kopya tercihi cihazda tutulur (hesap tercihine yazılmaz: cihaz
+  // başına bir karardır). Modal açılınca hidrasyon asenkron yapılır.
+  useEffect(() => {
+    if (!open) return;
+    void (async () => {
+      await Promise.resolve();
+      try {
+        const st = safeStorage();
+        if (!st) return;
+        const on = st.getItem(offlineOptInKey(user.id)) === "1";
+        offlineOnRef.current = on;
+        setOfflineOn(on);
+        const c = on ? readOfflineCache(st, user.id) : null;
+        setOfflineMeta(c ? { savedAt: c.savedAt, count: c.items.length } : null);
+      } catch { /* depolama kapalı: çevrimdışı kopya kullanılamaz */ }
+    })();
+  }, [open, user.id]);
+
+  const toggleOffline = () => {
+    const st = safeStorage();
+    if (!st) { setOfflineErr("Tarayıcı depolaması kullanılamıyor; çevrimdışı kopya açılamaz."); return; }
+    const next = !offlineOn;
+    try {
+      if (next) {
+        st.setItem(offlineOptInKey(user.id), "1");
+        offlineOnRef.current = true;
+        if (rows.length && !q && !status) {
+          const c = writeOfflineCache(st, user.id, rows);
+          setOfflineMeta({ savedAt: c.savedAt, count: c.items.length });
+          setWorklistMsg("Çevrimdışı kopya bu cihaza kaydedildi (maskeli, 24 saat).");
+        } else {
+          setWorklistMsg("Çevrimdışı kopya açıldı; filtre temizken liste bir sonraki yüklemede saklanır.");
+        }
+        setOfflineErr("");
+      } else {
+        offlineOnRef.current = false;
+        st.removeItem(offlineOptInKey(user.id));
+        clearOfflineCache(st, user.id);
+        setOfflineCache(null);
+        setOfflineMeta(null);
+        setWorklistMsg("Çevrimdışı kopya kapatıldı ve bu cihazdan silindi.");
+        setOfflineErr("");
+      }
+      setOfflineOn(next);
+    } catch {
+      setOfflineErr("Çevrimdışı kopya ayarı yazılamadı (depolama kapalı/dolu).");
+    }
+  };
+
+  const clearOfflineCopy = () => {
+    const st = safeStorage();
+    try { if (st) clearOfflineCache(st, user.id); } catch { /* yoksay */ }
+    setOfflineCache(null);
+    setOfflineMeta(null);
+    setWorklistMsg("Çevrimdışı kopya bu cihazdan silindi.");
+    setOfflineErr("");
+  };
 
   // Değişiklikleri hesaba yaz (debounce). Oturum yoksa sessizce yalnız bu oturum.
   useEffect(() => {
@@ -243,6 +349,14 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
     setMwlBusy(false);
   };
 
+  const offlineRows = (offlineCache?.items ?? []).filter((it) => {
+    const needle = q.trim().toLocaleLowerCase("tr-TR");
+    if (!needle) return status === "" || it.workStatus === status;
+    const hay = `${it.patientLabel} ${it.patientRef} ${it.description} ${it.modality}`.toLocaleLowerCase("tr-TR");
+    return hay.includes(needle) && (status === "" || it.workStatus === status);
+  });
+  const offlineAge = offlineCache ? new Date(offlineCache.savedAt).toLocaleString("tr-TR") : "";
+
   if (!open) return null;
   return (
     <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Çalışma listesi" className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
@@ -250,47 +364,80 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
         <div className="flex items-center gap-3 border-b border-[var(--t25)] px-4 py-3">
           <h2 className="text-sm font-black tracking-wide text-[var(--sl100)]">Çalışma listesi</h2>
           {(["liste", "triaj", "pacs", "mwl"] as const).map((t) => (
-            <button key={t} onClick={() => setTab(t)} className={`cursor-pointer rounded px-3 py-1 text-xs font-bold ${tab === t ? "bg-cyan-400/15 text-[var(--ac-cyan300)] ring-1 ring-cyan-400/40" : "text-[var(--sl400)] hover:text-[var(--sl200)]"}`}>{t === "liste" ? "Yerel / HBYS" : t === "triaj" ? "AI Triaj" : t === "pacs" ? "PACS (DICOMweb)" : "İş listesi (MWL)"}</button>
+            <button key={t} onClick={() => setTab(t)} className={`cursor-pointer min-h-9 rounded px-3 py-1.5 text-xs font-bold ${tab === t ? "bg-cyan-400/15 text-[var(--ac-cyan300)] ring-1 ring-cyan-400/40" : "text-[var(--sl400)] hover:text-[var(--sl200)]"}`}>{t === "liste" ? "Yerel / HBYS" : t === "triaj" ? "AI Triaj" : t === "pacs" ? "PACS (DICOMweb)" : "İş listesi (MWL)"}</button>
           ))}
-          <button type="button" onClick={onClose} aria-label="Çalışma listesini kapat" className="ml-auto cursor-pointer rounded border border-[var(--t39)] bg-[var(--t17)] px-2.5 py-1 text-xs text-[var(--sl300)] hover:text-white">✕</button>
+          <button type="button" onClick={onClose} aria-label="Çalışma listesini kapat" className="ml-auto min-h-9 cursor-pointer rounded border border-[var(--t39)] bg-[var(--t17)] px-2.5 py-1 text-xs text-[var(--sl300)] hover:text-white">✕</button>
         </div>
 
         {tab === "liste" && (
           <>
             <div className="flex flex-wrap items-center gap-2 border-b border-[var(--t25)] px-4 py-2 text-xs">
-              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Hasta, ID, açıklama ara…" className="w-64 rounded border border-[var(--t30)] bg-[var(--t10)] px-2 py-1.5 text-[var(--sl200)] placeholder:text-[var(--sl600)] focus:outline-none" />
-              <select value={status} onChange={(e) => setStatus(e.target.value)} className="rounded border border-[var(--t30)] bg-[var(--t10)] px-2 py-1.5 text-[var(--sl200)]">
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Hasta, ID, açıklama ara…" aria-label="Çalışma listesinde ara" className="min-h-9 w-full rounded border border-[var(--t30)] bg-[var(--t10)] px-2 py-1.5 text-[var(--sl200)] placeholder:text-[var(--sl600)] focus:outline-none sm:w-64" />
+              <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Durum filtresi" className="min-h-9 rounded border border-[var(--t30)] bg-[var(--t10)] px-2 py-1.5 text-[var(--sl200)]">
                 <option value="">Tüm durumlar</option>
                 {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
-              <span className="text-[var(--sl500)]">Triyaj önceliğine göre sıralıdır (en acil üstte).</span>
+              <span className="hidden text-[var(--sl500)] sm:inline">Triyaj önceliğine göre sıralıdır (en acil üstte).</span>
+              <label className="flex min-h-9 cursor-pointer items-center gap-1.5 rounded border border-[var(--t30)] bg-[var(--t10)] px-2 text-[var(--sl300)]" title="Yalnız bu cihazda, maskeli ve 24 saat geçerli salt-okunur kopya. Sunucuya/PACS'a yazılmaz; çıkışta silinir.">
+                <input type="checkbox" checked={offlineOn} onChange={toggleOffline} className="h-4 w-4" />
+                çevrimdışı kopya
+              </label>
+              {offlineMeta && (
+                <button type="button" onClick={clearOfflineCopy} className="min-h-9 cursor-pointer rounded border border-[var(--t30)] px-2 text-[10px] text-[var(--sl400)] hover:text-[var(--ac-rose300)]" title={`Son kopya: ${new Date(offlineMeta.savedAt).toLocaleString("tr-TR")} · ${offlineMeta.count} satır`}>kopyayı sil</button>
+              )}
               {worklistMsg && <span className="text-[10px] text-[var(--sl400)]">{worklistMsg}</span>}
-              <button onClick={() => void load()} className="ml-auto cursor-pointer text-[var(--ac-cyan400)]">⟳ yenile</button>
+              <button onClick={() => void load()} className="ml-auto min-h-9 cursor-pointer px-1 text-[var(--ac-cyan400)]">⟳ yenile</button>
             </div>
+            {offlineOn && !offlineCache && (
+              <div className="border-b border-[var(--t25)] px-4 py-1.5 text-[10px] text-[var(--sl500)]">
+                Çevrimdışı kopya yalnız bu cihazda tutulur: ad baş harflere, hasta no son 2 haneye indirgenir; görüntü, rapor metni ve çalışma UID’si saklanmaz. 24 saat sonra veya çıkışta silinir; çevrimdışıyken çalışma açılamaz.
+              </div>
+            )}
+            {offlineErr && <div className="border-b border-[var(--t25)] bg-amber-500/10 px-4 py-1.5 text-[11px] font-semibold text-[var(--ac-yellow200)]">{offlineErr}</div>}
+            {offlineCache && (
+              <div className="border-b border-[var(--t25)] bg-cyan-500/10 px-4 py-1.5 text-[11px] font-semibold text-[var(--ac-cyan300)]">
+                📴 Çevrimdışı kopya — {offlineAge} · {offlineCache.items.length} satır · yalnız görüntüleme, hasta bilgileri maskeli.
+              </div>
+            )}
             <div className="min-h-0 flex-1 overflow-auto">
               <table className="w-full border-collapse text-[11px]">
                 <thead className="sticky top-0 bg-[var(--t05)] text-left text-[var(--sl500)]">
-                  <tr>{["Triyaj ▼", "Hasta", "ID", "Modalite", "Açıklama", "Tarih", "Durum", "Atanan", "Rapor", ""].map((h) => <th key={h} className="border-b border-[var(--t25)] px-3 py-2 font-semibold">{h}</th>)}</tr>
+                  <tr>{["Triyaj ▼", "Hasta", "ID", "Modalite", "Açıklama", "Tarih", "Durum", "Atanan", "Rapor", ""].map((h) => <th key={h} className={`border-b border-[var(--t25)] px-3 py-2 font-semibold ${h === "Atanan" || h === "Rapor" ? "hidden md:table-cell" : h === "Tarih" ? "hidden sm:table-cell" : ""}`}>{h}</th>)}</tr>
                 </thead>
                 <tbody>
-                  {rows.length === 0 && <tr><td colSpan={10} className="px-3 py-8 text-center text-[var(--sl500)]">{loading ? "Yükleniyor…" : "Kayıt yok. Görüntü açıp ☁ ile sunucuya kaydedin veya HBYS/PACS'tan getirin."}</td></tr>}
-                  {rows.map((s) => (
+                  {offlineCache && offlineRows.length === 0 && <tr><td colSpan={10} className="px-3 py-8 text-center text-[var(--sl500)]">Çevrimdışı kopyada eşleşen kayıt yok.</td></tr>}
+                  {!offlineCache && rows.length === 0 && <tr><td colSpan={10} className="px-3 py-8 text-center text-[var(--sl500)]">{loading ? "Yükleniyor…" : "Kayıt yok. Görüntü açıp ☁ ile sunucuya kaydedin veya HBYS/PACS'tan getirin."}</td></tr>}
+                  {offlineCache && offlineRows.map((it) => (
+                    <tr key={`off-${it.id}`} className="hover:bg-[var(--t14)]">
+                      <td className="border-b border-[var(--t18)] px-3 py-2 text-[var(--sl600)]">—</td>
+                      <td className="border-b border-[var(--t18)] px-3 py-2 font-semibold text-[var(--sl100)]">{it.patientLabel}</td>
+                      <td className="border-b border-[var(--t18)] px-3 py-2 font-mono text-[var(--sl400)]">{it.patientRef}</td>
+                      <td className="border-b border-[var(--t18)] px-3 py-2 font-bold text-[var(--ac-cyan300)]">{it.modality || "—"}</td>
+                      <td className="max-w-[220px] truncate border-b border-[var(--t18)] px-3 py-2 text-[var(--sl300)]">{it.description || "—"}<span className="ml-1 text-[var(--sl600)]">({it.sliceCount})</span></td>
+                      <td className="hidden border-b border-[var(--t18)] px-3 py-2 text-[var(--sl400)] sm:table-cell">{it.studyDate}</td>
+                      <td className="border-b border-[var(--t18)] px-3 py-2 text-[var(--sl300)]">{STATUS_LABEL[it.workStatus] ?? it.workStatus ?? "—"}</td>
+                      <td className="hidden border-b border-[var(--t18)] px-3 py-2 text-[var(--sl600)] md:table-cell">—</td>
+                      <td className="hidden border-b border-[var(--t18)] px-3 py-2 md:table-cell">{it.reportStatus ? <span className={it.reportStatus === "onaylandi" ? "text-[var(--ac-emerald300)]" : "text-[var(--ac-rose300)]"}>{it.reportStatus === "onaylandi" ? "onaylı" : "taslak"}</span> : <span className="text-[var(--sl600)]">—</span>}</td>
+                      <td className="border-b border-[var(--t18)] px-3 py-2 text-right text-[10px] text-[var(--sl600)]">çevrimdışı</td>
+                    </tr>
+                  ))}
+                  {!offlineCache && rows.map((s) => (
                     <tr key={s.id} className="hover:bg-[var(--t14)]">
                       <td className="border-b border-[var(--t18)] px-3 py-2">{triageChip(s.triageLevel, s.triageScore)}{criticalBadge(s.triageScore)}</td>
                       <td className="border-b border-[var(--t18)] px-3 py-2 font-semibold text-[var(--sl100)]">{s.patientName}</td>
                       <td className="border-b border-[var(--t18)] px-3 py-2 font-mono text-[var(--sl400)]">{s.patientId}</td>
                       <td className="border-b border-[var(--t18)] px-3 py-2 font-bold text-[var(--ac-cyan300)]">{s.modality}</td>
                       <td className="border-b border-[var(--t18)] px-3 py-2 text-[var(--sl300)]">{s.seriesDescription}<span className="ml-1 text-[var(--sl600)]">({s.sliceCount})</span></td>
-                      <td className="border-b border-[var(--t18)] px-3 py-2 text-[var(--sl400)]">{s.studyDate}</td>
+                      <td className="hidden border-b border-[var(--t18)] px-3 py-2 text-[var(--sl400)] sm:table-cell">{s.studyDate}</td>
                       <td className="border-b border-[var(--t18)] px-3 py-2">
                         <select value={s.workStatus} disabled={!canAssign && s.workStatus === "onayli"} onChange={(e) => void patch(s.id, { workStatus: e.target.value })} className="rounded border border-[var(--t30)] bg-[var(--t10)] px-1 py-0.5 text-[var(--sl200)]">
                           {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k} disabled={k === "onayli" && !canAssign}>{v}</option>)}
                         </select>
                       </td>
-                      <td className="border-b border-[var(--t18)] px-3 py-2 text-[var(--sl300)]">{s.assignedToName || (canAssign ? <button onClick={() => void patch(s.id, { assignTo: "me" })} className="cursor-pointer text-[var(--ac-cyan400)] hover:underline">bana ata</button> : "—")}</td>
-                      <td className="border-b border-[var(--t18)] px-3 py-2">{s.reportStatus ? <span className={s.reportStatus === "onaylandi" ? "text-[var(--ac-emerald300)]" : "text-[var(--ac-rose300)]"}>{s.reportStatus === "onaylandi" ? "onaylı" : "taslak"}</span> : <span className="text-[var(--sl600)]">—</span>}</td>
+                      <td className="hidden border-b border-[var(--t18)] px-3 py-2 text-[var(--sl300)] md:table-cell">{s.assignedToName || (canAssign ? <button onClick={() => void patch(s.id, { assignTo: "me" })} className="cursor-pointer text-[var(--ac-cyan400)] hover:underline">bana ata</button> : "—")}</td>
+                      <td className="hidden border-b border-[var(--t18)] px-3 py-2 md:table-cell">{s.reportStatus ? <span className={s.reportStatus === "onaylandi" ? "text-[var(--ac-emerald300)]" : "text-[var(--ac-rose300)]"}>{s.reportStatus === "onaylandi" ? "onaylı" : "taslak"}</span> : <span className="text-[var(--sl600)]">—</span>}</td>
                       <td className="border-b border-[var(--t18)] px-3 py-2 text-right">
-                        {s.hasFiles ? <button onClick={() => { onOpenStudy(s); onClose(); }} className="cursor-pointer rounded bg-cyan-500 px-2.5 py-1 font-bold text-[var(--sl950)] hover:bg-cyan-400">Aç</button> : <span className="text-[10px] text-[var(--sl600)]">görüntü yok</span>}
+                        {s.hasFiles ? <button onClick={() => { onOpenStudy(s); onClose(); }} className="min-h-9 cursor-pointer rounded bg-cyan-500 px-3 py-1 font-bold text-[var(--sl950)] hover:bg-cyan-400">Aç</button> : <span className="text-[10px] text-[var(--sl600)]">görüntü yok</span>}
                       </td>
                     </tr>
                   ))}
@@ -358,11 +505,11 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
                     <tr key={s.studyUid} className="hover:bg-[var(--t14)]">
                       <td className="border-b border-[var(--t18)] px-3 py-2 font-semibold text-[var(--sl100)]">{s.patientName}</td>
                       <td className="border-b border-[var(--t18)] px-3 py-2 font-mono text-[var(--sl400)]">{s.patientId}</td>
-                      <td className="border-b border-[var(--t18)] px-3 py-2 text-[var(--sl400)]">{s.studyDate}</td>
+                      <td className="hidden border-b border-[var(--t18)] px-3 py-2 text-[var(--sl400)] sm:table-cell">{s.studyDate}</td>
                       <td className="border-b border-[var(--t18)] px-3 py-2 font-bold text-[var(--ac-cyan300)]">{s.modalities}</td>
                       <td className="border-b border-[var(--t18)] px-3 py-2 text-[var(--sl300)]">{s.description}</td>
                       <td className="border-b border-[var(--t18)] px-3 py-2 text-[var(--sl400)]">{s.instances}</td>
-                      <td className="border-b border-[var(--t18)] px-3 py-2 text-right"><button onClick={() => void openPreview(s)} title="İlk kare önizleme — yalnız 1 kesit indirilir (tanılama için seriyi açın)" className="mr-1 cursor-pointer rounded border border-[var(--t39)] bg-[var(--t17)] px-2 py-1 text-[var(--sl200)] hover:border-cyan-400 hover:text-[var(--ac-cyan300)]">👁</button><button onClick={() => { onOpenPacs(s); onClose(); }} className="cursor-pointer rounded bg-cyan-500 px-2.5 py-1 font-bold text-[var(--sl950)] hover:bg-cyan-400">Getir ve aç</button></td>
+                      <td className="border-b border-[var(--t18)] px-3 py-2 text-right"><button onClick={() => void openPreview(s)} title="İlk kare önizleme — yalnız 1 kesit indirilir (tanılama için seriyi açın)" className="mr-1 cursor-pointer rounded border border-[var(--t39)] bg-[var(--t17)] px-2 py-1 text-[var(--sl200)] hover:border-cyan-400 hover:text-[var(--ac-cyan300)]">👁</button><button onClick={() => { onOpenPacs(s); onClose(); }} className="min-h-9 cursor-pointer rounded bg-cyan-500 px-3 py-1 font-bold text-[var(--sl950)] hover:bg-cyan-400">Getir ve aç</button></td>
                     </tr>
                   ))}
                 </tbody>
