@@ -176,6 +176,15 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   n<20'de karta yazılmaz. Çıkarımın kendisi bu uçta çalışmaz; skorları
   ai-worker doğrulama betikleri / etiketli batch üretir. Örneklem-içi
   metriktir, dış doğrulama yerine geçmez.
+- **Kümülatif doz notunun otomatik eklenmesi (r-dose):** kurum politikası
+  `GET/PUT /api/dose/cum-note-auto` (`dose.cumNoteAuto[.<org>]`, **varsayılan
+  kapalı**; yazan radyolog/yönetici, değişiklik `dose.cum_note_auto` denetimine).
+  Açıkken rapor penceresi açıldığında cümle yalnız **taslak** raporda, kayıtlı
+  doz varsa ve raporda doz cümlesi yoksa **bir kez** eklenir; mevcut cümle
+  otomatik güncellenmez, onaylı rapora dokunulmaz. Durum arayüzde yazılır
+  (sessiz ekleme yok). Test: `test:dose-note-auto` (28 assert). **Sınır:** otomatik
+  ekleme istemcide, pencere açılırken çalışır; kaydetmeden kapatılırsa metin
+  kaybolur — dozimetri kaydı değil, kalite hatırlatıcısıdır.
 - **Şablon endikasyon seçim listeleri (r-template):** rapor penceresindeki
   şablon seçici modalite + gövde bölgesine göre **önerilen endikasyon**
   listesi sunar (`src/lib/templateIndications.ts`): bölgeye özel maddeler →

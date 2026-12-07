@@ -10,6 +10,7 @@ import { evaluateAddendum, summarizeAddendumSignatures } from "@/lib/reportAdden
 import ReportDiffView from "@/components/ReportDiffView";
 import { reportPlaceholders } from "@/lib/templateMacro";
 import { filterTemplates, groupByIndication, indicationPicks, indicationSummary } from "@/lib/templateIndications";
+import { cumNoteAutoMessage, decideCumNoteAuto, type CumNoteAutoMode } from "@/lib/doseNoteAuto";
 import { pickStyleSample } from "@/lib/styleProfile";
 import { REVIEW_REASON_MAX, missingReviewReasons, needsReviewReason, normalizeReviewReason, reviewReasonLines } from "@/lib/findingReview";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -220,6 +221,10 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
   const [cumDose, setCumDose] = useState<ReportDosePayload | null>(null);
   const [cumBusy, setCumBusy] = useState(false);
   const [cumMsg, setCumMsg] = useState("");
+  /** Kurum politikası: kümülatif doz cümlesi taslağa otomatik eklensin mi? */
+  const [cumAuto, setCumAuto] = useState<CumNoteAutoMode>("kapali");
+  /** Otomatik ekleme rapor başına **bir kez** (aynı raporda döngü yok). */
+  const cumAutoDone = useRef<string>("");
   // Klinik soru (a-vlm): varsayılan KAPALI; açılırsa sunucu kimlik kalıplarını
   // reddeder ve yalnız ekranlanmış metin LLM istemine girer.
   const [useClinicalQuestion, setUseClinicalQuestion] = useState(false);
@@ -239,6 +244,56 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
     })();
     return () => { live = false; };
   }, [open, initial.studyUid]);
+
+  // Kurum politikası: rapor penceresi açılınca bir kez okunur.
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    void (async () => {
+      const r = await apiFetch("/api/dose/cum-note-auto").catch(() => null);
+      if (!r || !r.ok) return;
+      const b = (await r.json().catch(() => null)) as { mode?: CumNoteAutoMode } | null;
+      if (live && b?.mode) setCumAuto(b.mode);
+    })();
+    return () => { live = false; };
+  }, [open]);
+
+  /**
+   * Politika açıksa ve kayıtlı doz varsa cümleyi **taslağa** ekler. Rapor
+   * başına bir kez çalışır; raporda zaten cümle varsa dokunmaz ve bunu yazar
+   * (sessiz değişiklik yok). Toplam değişince güncelleme hekimin düğmesindedir.
+   */
+  useEffect(() => {
+    if (!open || !cumDose || cumAuto !== "acik") return;
+    const key = `${initial.studyUid}:${report.id ?? "yeni"}:${report.version ?? ""}`;
+    if (cumAutoDone.current === key) return;
+    const d = decideCumNoteAuto({
+      mode: cumAuto,
+      status: report.status,
+      studyCount: cumDose.summary.studyCount,
+      recommendation: report.recommendation,
+    });
+    cumAutoDone.current = key;
+    const dose = cumDose.summary;
+    const thresholds = cumDose.thresholds;
+    const recommendation = report.recommendation;
+    // Durum güncellemeleri mikro-görevde: effect gövdesinde eşzamanlı setState yok.
+    void Promise.resolve().then(() => {
+      if (!d.insert) {
+        if (d.reason === "zaten-var" || d.reason === "doz-yok") setCumMsg(cumNoteAutoMessage(d.reason));
+        return;
+      }
+      const line = doseNoteLine({
+        totalDlp: dose.totalDlp,
+        studyCount: dose.studyCount,
+        level: dose.level,
+        thresholds,
+      });
+      setReport((r) => ({ ...r, recommendation: mergeDoseNote(recommendation, line) }));
+      setCumMsg(cumNoteAutoMessage("hazir"));
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, cumDose, cumAuto, report.status, report.recommendation, report.studyUid, report.id, report.version]);
 
   const [templates, setTemplates] = useState<TemplateRow[]>([]);
   /** Eklenen ICD-10 kodları (rapora yazılan öneriler; kodlama hekime aittir). */
@@ -921,6 +976,36 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
             >
               ☢ Kümülatif doz notu
             </button>
+            {(user.role === "radyolog" || user.role === "yonetici") && (
+              <label
+                className="flex min-h-9 items-center gap-1 rounded border border-[var(--t30)] px-2 text-[10px] text-[var(--sl400)]"
+                title="Kurum politikası (varsayılan kapalı): yalnız taslak raporda, kayıtlı doz varsa ve raporda doz cümlesi yoksa cümle otomatik eklenir. Onaylı rapor değiştirilmez."
+              >
+                <input
+                  type="checkbox"
+                  checked={cumAuto === "acik"}
+                  disabled={cumBusy}
+                  onChange={async (e) => {
+                    const next: CumNoteAutoMode = e.target.checked ? "acik" : "kapali";
+                    setCumBusy(true);
+                    try {
+                      const r = await apiFetch("/api/dose/cum-note-auto", {
+                        method: "PUT",
+                        headers: { "content-type": "application/json" },
+                        body: JSON.stringify({ mode: next }),
+                      });
+                      const b = (await r.json().catch(() => ({}))) as { error?: string; note?: string };
+                      if (!r.ok) { setCumMsg(`Politika yazılamadı: ${b.error ?? `HTTP ${r.status}`}`); return; }
+                      setCumAuto(next);
+                      setCumMsg(b.note ?? "Politika güncellendi.");
+                    } finally {
+                      setCumBusy(false);
+                    }
+                  }}
+                />
+                Otomatik ekle (kurum)
+              </label>
+            )}
             {cumDose && cumDose.summary.studyCount > 0 && (
               <span className={cumDose.summary.level === "normal" ? "text-[var(--sl500)]" : "text-[var(--ac-amber200)]"}>
                 Hastanın kayıtlı dozu: {cumDose.summary.totalDlp.toFixed(1).replace(".", ",")} mGy·cm ({cumDose.summary.studyCount} çalışma · {CUM_LEVEL_LABEL[cumDose.summary.level]})
