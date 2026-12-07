@@ -5,6 +5,7 @@ import { reportTemplates } from "@/db/schema";
 import { audit } from "@/lib/server/audit";
 import { authorize } from "@/lib/server/auth";
 import { SEED } from "@/lib/templates";
+import { indicationKey, normalizeIndication } from "@/lib/templateIndications";
 
 export const dynamic = "force-dynamic";
 
@@ -22,9 +23,16 @@ export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
   const modality = (sp.get("modality") ?? "").trim().toUpperCase();
   const q = (sp.get("q") ?? "").trim().toLocaleLowerCase("tr-TR");
+  // Endikasyon süzgeci: yazım/boşluk farkı eşleşmeyi bozmaz; aşırı uzun metin
+  // sessizce kırpılmaz (400).
+  const indRaw = sp.get("indication") ?? "";
+  const ind = normalizeIndication(indRaw);
+  if (!ind.ok) return NextResponse.json({ error: ind.error, code: ind.code }, { status: 400 });
+  const indKey = indicationKey(ind.value);
 
   let rows = await db.select().from(reportTemplates).orderBy(asc(reportTemplates.id));
   rows = rows.filter((r) => !modality || r.modality.toUpperCase() === modality);
+  if (indKey) rows = rows.filter((r) => indicationKey(r.indication) === indKey);
   if (q) {
     rows = rows.filter((r) =>
       [r.name, r.bodyPart, r.indication, r.protocol].join(" ").toLocaleLowerCase("tr-TR").includes(q)
@@ -40,11 +48,13 @@ export async function POST(req: NextRequest) {
   if ("error" in a) return a.error;
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   if (!clean(b.name, 120)) return NextResponse.json({ error: "Şablon adı gerekli" }, { status: 400 });
+  const ind = normalizeIndication(b.indication);
+  if (!ind.ok) return NextResponse.json({ error: ind.error, code: ind.code }, { status: 400 });
   const ins = await db.insert(reportTemplates).values({
     name: clean(b.name, 120),
     modality: clean(b.modality, 16),
     bodyPart: clean(b.bodyPart, 120),
-    indication: clean(b.indication, 200),
+    indication: ind.value,
     protocol: clean(b.protocol, 500),
     technique: clean(b.technique),
     findings: clean(b.findings),
@@ -65,7 +75,13 @@ export async function PATCH(req: NextRequest) {
   if (!cur) return NextResponse.json({ error: "Bulunamadı" }, { status: 404 });
 
   const set: Record<string, string> = {};
-  for (const k of ["name", "modality", "bodyPart", "indication", "protocol", "technique", "findings", "impression", "recommendation"] as const) {
+  // Endikasyon sınırı aşılırsa **kırpma yok**: istek reddedilir.
+  if (typeof b.indication === "string") {
+    const ind = normalizeIndication(b.indication);
+    if (!ind.ok) return NextResponse.json({ error: ind.error, code: ind.code }, { status: 400 });
+    set.indication = ind.value;
+  }
+  for (const k of ["name", "modality", "bodyPart", "protocol", "technique", "findings", "impression", "recommendation"] as const) {
     if (typeof b[k] === "string") set[k] = b[k].trim().slice(0, k === "name" ? 120 : k === "bodyPart" ? 120 : k === "protocol" ? 500 : k === "modality" ? 16 : 2000);
   }
   if (Object.keys(set).length === 0) return NextResponse.json({ error: "Değişiklik yok" }, { status: 400 });
