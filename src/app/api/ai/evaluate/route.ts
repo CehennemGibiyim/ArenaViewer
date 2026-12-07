@@ -5,7 +5,11 @@
  * Gövde: { name, version, cases: [{ id?, score, label }], applyToCard?: boolean }
  *   - name/version kayıt defterinde (ai_model_registry) bulunmalıdır
  *   - cases: 0–1 skor + 0/1 referans etiketi; en çok 5000 satır
- * Yanıt: { ok, model, summary, report, appliedToCard }
+ * Yanıt: { ok, model, summary, report, subgroups, appliedToCard }
+ *   - `subgroups`: her `case.group` için alt grup raporu (n, AUC, Brier, ECE,
+ *     @0.5 duyarlılık/özgüllük, güvenilirlik). Küçük/tek sınıflı gruplar
+ *     `reliable=false` ve uyarıyla döner; **çoklu karşılaştırma düzeltmesi
+ *     yoktur**, alt gruplar kart notuna YAZILMAZ.
  *
  * Sonuçlar denetim kaydına (`model.evaluate`) yazılır; `applyToCard=true` ve
  * n ≥ EVAL_MIN_CASES ise kayıt defteri notuna `[EVAL …]` satırı eklenir
@@ -25,6 +29,7 @@ import { audit } from "@/lib/server/audit";
 import {
   appendEvalToNotes,
   evaluateBatch,
+  evaluateSubgroups,
   formatMetricSummary,
   parseEvalCases,
   EVAL_MIN_CASES,
@@ -65,6 +70,7 @@ export async function POST(req: NextRequest) {
   }
 
   const report = evaluateBatch(parsed.cases);
+  const subgroups = evaluateSubgroups(parsed.cases);
   const summary = formatMetricSummary(report);
 
   let appliedToCard = false;
@@ -92,6 +98,12 @@ export async function POST(req: NextRequest) {
     },
     appliedToCard,
     warning: report.warning,
+    subgroups: {
+      groups: subgroups.groups.length,
+      reliable: subgroups.groups.filter((g) => g.reliable).length,
+      ungrouped: subgroups.ungrouped,
+      truncatedGroups: subgroups.truncatedGroups,
+    },
   }).catch(() => undefined);
 
   return NextResponse.json({
@@ -99,6 +111,7 @@ export async function POST(req: NextRequest) {
     model: { name, version },
     summary,
     report,
+    subgroups,
     appliedToCard,
     applyToCardRefused: b.applyToCard === true && report.n < EVAL_MIN_CASES ? `n=${report.n} < ${EVAL_MIN_CASES}; karta yazılmadı` : null,
   });

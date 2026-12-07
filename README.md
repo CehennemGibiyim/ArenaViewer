@@ -1425,6 +1425,19 @@ docs/             Yayınlama ve işletim kılavuzları (görsel + videolu: docs/
   `Klinik_Dogrulama_LUNA16.md`) ve açıkta kalan CXR modeli için yapılması gerekenleri
   birleştirir; performans izleme `/yonetim → AI performans` üzerindedir (PPV,
   kalibrasyon bölmeleri).
+- **Toplu model değerlendirme + alt gruplar (h-model-eval):** `POST /api/ai/evaluate`
+  (yalnız yönetici) kayıt defterindeki sürüm için skor/etiket listesinden AUC,
+  Brier, 0.3/0.5/0.7 eşik tablosu ve ECE üretir. **Alt grup analizi:** her örneğe
+  isteğe bağlı `group` (ör. `modalite:CT`, `yas:65+`) verilir; grup başına n,
+  AUC, duyarlılık/özgüllük ve ECE döner. n<20 veya tek sınıflı gruplar
+  **`reliable=false`** + uyarıyla gelir ve kart notuna yazılmaz; **çoklu
+  karşılaştırma düzeltmesi yoktur** (10 grupta şansa bağlı yüksek AUC olağandır).
+  **CI kapısı:** `scripts/eval-model.ts` aynı çekirdeği dosyadan çalıştırır
+  (`npm run eval:model -- --cases … --min-auc … --max-ece …`); eşik altında
+  çıkış kodu 1, null metrik başarısız. CI'da sentetik fixture ile
+  (`test:model-eval`) ayrı adım olarak koşar. **Sınır:** fixture sentetiktir;
+  gerçek klinik performans veya dış kohort doğrulaması **değildir**; çıkarım bu
+  uçta/CLI'da çalışmaz, skorlar çağıran tarafından üretilir.
 - **Hekim geri bildirim döngüsü (a-feedback):** `GET /api/ai/feedback` +
   `src/lib/feedbackLoop.ts`, onaylı raporlardaki hekim kararlarından **duyarlılık,
   özgüllük ve kesinlik** ile %95 Wilson güven aralıklarını, motor ve kategori

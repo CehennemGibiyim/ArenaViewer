@@ -1,0 +1,259 @@
+{
+  "model": {
+    "name": "ornek-cxr",
+    "version": "1.0.0"
+  },
+  "note": "Sentetik değerlendirme fixture'ı — hasta verisi yok; CI regresyon kapısı içindir.",
+  "cases": [
+    {
+      "id": "modalite:CT-p1",
+      "score": 0.82,
+      "label": 1,
+      "group": "modalite:CT"
+    },
+    {
+      "id": "modalite:CT-p2",
+      "score": 0.84,
+      "label": 1,
+      "group": "modalite:CT"
+    },
+    {
+      "id": "modalite:CT-p3",
+      "score": 0.86,
+      "label": 1,
+      "group": "modalite:CT"
+    },
+    {
+      "id": "modalite:CT-p4",
+      "score": 0.88,
+      "label": 1,
+      "group": "modalite:CT"
+    },
+    {
+      "id": "modalite:CT-p5",
+      "score": 0.9,
+      "label": 1,
+      "group": "modalite:CT"
+    },
+    {
+      "id": "modalite:CT-p6",
+      "score": 0.91,
+      "label": 1,
+      "group": "modalite:CT"
+    },
+    {
+      "id": "modalite:CT-p7",
+      "score": 0.92,
+      "label": 1,
+      "group": "modalite:CT"
+    },
+    {
+      "id": "modalite:CT-p8",
+      "score": 0.93,
+      "label": 1,
+      "group": "modalite:CT"
+    },
+    {
+      "id": "modalite:CT-p9",
+      "score": 0.94,
+      "label": 1,
+      "group": "modalite:CT"
+    },
+    {
+      "id": "modalite:CT-p10",
+      "score": 0.95,
+      "label": 1,
+      "group": "modalite:CT"
+    },
+    {
+      "id": "modalite:CT-n1",
+      "score": 0.05,
+      "label": 0,
+      "group": "modalite:CT"
+    },
+    {
+      "id": "modalite:CT-n2",
+      "score": 0.08,
+      "label": 0,
+      "group": "modalite:CT"
+    },
+    {
+      "id": "modalite:CT-n3",
+      "score": 0.1,
+      "label": 0,
+      "group": "modalite:CT"
+    },
+    {
+      "id": "modalite:CT-n4",
+      "score": 0.12,
+      "label": 0,
+      "group": "modalite:CT"
+    },
+    {
+      "id": "modalite:CT-n5",
+      "score": 0.15,
+      "label": 0,
+      "group": "modalite:CT"
+    },
+    {
+      "id": "modalite:CT-n6",
+      "score": 0.18,
+      "label": 0,
+      "group": "modalite:CT"
+    },
+    {
+      "id": "modalite:CT-n7",
+      "score": 0.2,
+      "label": 0,
+      "group": "modalite:CT"
+    },
+    {
+      "id": "modalite:CT-n8",
+      "score": 0.22,
+      "label": 0,
+      "group": "modalite:CT"
+    },
+    {
+      "id": "modalite:CT-n9",
+      "score": 0.25,
+      "label": 0,
+      "group": "modalite:CT"
+    },
+    {
+      "id": "modalite:CT-n10",
+      "score": 0.3,
+      "label": 0,
+      "group": "modalite:CT"
+    },
+    {
+      "id": "modalite:MR-p1",
+      "score": 0.7,
+      "label": 1,
+      "group": "modalite:MR"
+    },
+    {
+      "id": "modalite:MR-p2",
+      "score": 0.72,
+      "label": 1,
+      "group": "modalite:MR"
+    },
+    {
+      "id": "modalite:MR-p3",
+      "score": 0.75,
+      "label": 1,
+      "group": "modalite:MR"
+    },
+    {
+      "id": "modalite:MR-p4",
+      "score": 0.78,
+      "label": 1,
+      "group": "modalite:MR"
+    },
+    {
+      "id": "modalite:MR-p5",
+      "score": 0.8,
+      "label": 1,
+      "group": "modalite:MR"
+    },
+    {
+      "id": "modalite:MR-p6",
+      "score": 0.85,
+      "label": 1,
+      "group": "modalite:MR"
+    },
+    {
+      "id": "modalite:MR-n1",
+      "score": 0.1,
+      "label": 0,
+      "group": "modalite:MR"
+    },
+    {
+      "id": "modalite:MR-n2",
+      "score": 0.12,
+      "label": 0,
+      "group": "modalite:MR"
+    },
+    {
+      "id": "modalite:MR-n3",
+      "score": 0.15,
+      "label": 0,
+      "group": "modalite:MR"
+    },
+    {
+      "id": "modalite:MR-n4",
+      "score": 0.18,
+      "label": 0,
+      "group": "modalite:MR"
+    },
+    {
+      "id": "modalite:MR-n5",
+      "score": 0.2,
+      "label": 0,
+      "group": "modalite:MR"
+    },
+    {
+      "id": "modalite:MR-n6",
+      "score": 0.25,
+      "label": 0,
+      "group": "modalite:MR"
+    },
+    {
+      "id": "modalite:US-p1",
+      "score": 0.6,
+      "label": 1,
+      "group": "modalite:US"
+    },
+    {
+      "id": "modalite:US-p2",
+      "score": 0.68,
+      "label": 1,
+      "group": "modalite:US"
+    },
+    {
+      "id": "modalite:US-p3",
+      "score": 0.75,
+      "label": 1,
+      "group": "modalite:US"
+    },
+    {
+      "id": "modalite:US-p4",
+      "score": 0.82,
+      "label": 1,
+      "group": "modalite:US"
+    },
+    {
+      "id": "modalite:US-p5",
+      "score": 0.9,
+      "label": 1,
+      "group": "modalite:US"
+    },
+    {
+      "id": "modalite:US-n1",
+      "score": 0.2,
+      "label": 0,
+      "group": "modalite:US"
+    },
+    {
+      "id": "modalite:US-n2",
+      "score": 0.28,
+      "label": 0,
+      "group": "modalite:US"
+    },
+    {
+      "id": "modalite:US-n3",
+      "score": 0.4,
+      "label": 0,
+      "group": "modalite:US"
+    },
+    {
+      "id": "g-p1",
+      "score": 0.9,
+      "label": 1
+    },
+    {
+      "id": "g-n1",
+      "score": 0.1,
+      "label": 0
+    }
+  ]
+}
