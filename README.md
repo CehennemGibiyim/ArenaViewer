@@ -565,6 +565,20 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   kareye gömülmez ve ayrı kanaldan iletilmesi uyarısı gösterilir. Kod verilmezse
   «bağlantıyı bilen herkes açar» yazılır. Aynı QR kartı (`ShareQrCard`) onaylı
   rapor ekranındaki bağlantı oluşturma sonucunda da gösterilir.
+- **Kohort oluşturucu (h-cohort):** Çalışma listesi → **Kohort** sekmesinde
+  süzgeç (modalite, bölge, tarih aralığı, durum, triyaj, rapor durumu, kesit sayısı)
+  kaydedilir. Kohort **hasta seçmez**, kaydedilmiş bir süzgeçtir; önizleme sayaç +
+  örnek satır verir (`src/lib/cohort.ts`, `cohorts` tablosu, `/api/cohorts`).
+  CSV/JSON dışa aktarımı **de-identified manifesttir**: hasta adı/numarası ve
+  serbest açıklama yoktur; yalnız UID, modalite, bölge, tarih, kesit, durum,
+  triyaj ve rapor durumu. Yanıt akışlıdır, 5000 satırla sınırlıdır (aşılırsa
+  `x-cohort-truncated: 1`), CSV'de formül enjeksiyonu kaçışı vardır. UID, PACS'te
+  yeniden kimliklendirilebildiği için dışa aktarım radyolog/yönetici yetkisinde,
+  kurum kapsamlı ve `cohort.export` denetim kayıtlıdır. **Sınır:** kohort → toplu
+  anonim DICOM ZIP orkestrasyonu yoktur (anonim DICOM dışa aktarımı çalışma
+  başına yapılır), streaming akışlı yanıttır ama sorgu bellekte 5000 satırla
+  sınırlıdır ve bölge araması SQL `lower()` ile yapılır (Türkçe İ/ı katlaması tam
+  değildir).
 - **Ekip çalışma etiketleri (h-label):** Çalışma listesindeki 🏷 düğmesiyle sabit
   sözlükten etiket eklenir/kaldırılır (tümör konseyi, ikinci okuma, acil, takip,
   eğitim, araştırma, kalite). Serbest metin/not alanı **yoktur** — hasta kimliği
