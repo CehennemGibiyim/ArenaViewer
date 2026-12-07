@@ -10,6 +10,7 @@ import {
   uniqueIndex,
   index,
 } from "drizzle-orm/pg-core";
+import type { CohortDefinition } from "@/lib/cohort";
 
 /**
  * Kullanıcı hesabı. `passwordHash` scrypt ile üretilir ("-" = parolasız/demo satırı).
@@ -920,6 +921,29 @@ export const studyLabelEvents = pgTable(
   (t) => [
     uniqueIndex("study_label_events_study_seq_uq").on(t.studyId, t.seq),
     index("study_label_events_study_idx").on(t.studyId),
+  ],
+);
+
+/**
+ * Kohort tanımları (h-cohort): kaydedilmiş süzgeç. Hasta kimliği taşımaz;
+ * tanım JSON'dur, dışa aktarım de-identified manifest üretir.
+ * `org` kurum izolasyonu içindir; izolasyon kapalıyken boş dizedir.
+ */
+export const cohorts = pgTable(
+  "cohorts",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull(),
+    definition: jsonb("definition").$type<CohortDefinition>().notNull(),
+    createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdByName: text("created_by_name").notNull().default(""),
+    org: text("org").notNull().default(""),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("cohorts_org_name_uq").on(t.org, t.name),
+    index("cohorts_org_idx").on(t.org),
   ],
 );
 

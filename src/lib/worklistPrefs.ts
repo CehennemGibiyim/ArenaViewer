@@ -10,12 +10,14 @@
  *  - Yalnız **görünüm** saklanır (sekme, durum filtresi, arama metni, MWL modalite/
  *    açık işler). Hasta kimliği/çalışma UID'si **yazılmaz**; arama metni kullanıcı
  *    yazdığı serbest metindir ve 80 karakterle sınırlanır.
+ *  - "kohort" sekmesi de görünüm tercihi olarak saklanır (kohort tanımı ayrı
+ *    depoda; hasta kimliği yine yazılmaz).
  *  - Sütun görünürlüğü henüz kullanıcıya açık değildir (liste sütunları sabit) —
  *    bu modül onu varmış gibi göstermez.
  *  - Geçersiz değer **sessizce varsayılana çevrilmez**: yama doğrulaması geçerli
  *    alanları alır, hiçbiri geçerli değilse `null` döner (uç 400 verir).
  */
-export const WORKLIST_TABS = ["liste", "triaj", "mwl", "pacs"] as const;
+export const WORKLIST_TABS = ["liste", "triaj", "mwl", "pacs", "kohort"] as const;
 export type WorklistTab = (typeof WORKLIST_TABS)[number];
 export const WORKLIST_STATUSES = ["", "bekliyor", "okunuyor", "taslak", "onayli"] as const;
 export const WORKLIST_SEARCH_MAX = 80;

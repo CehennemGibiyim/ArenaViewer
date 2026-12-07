@@ -6,6 +6,7 @@ import type { StudyRow, UserInfo } from "@/lib/types";
 import { apiFetch } from "@/lib/csrfClient";
 import TriageQueue from "./TriageQueue";
 import StudyLabelsDialog from "./StudyLabelsDialog";
+import CohortPanel from "./CohortPanel";
 import { parsePreviewMeta, decodeFrameToRgba } from "@/lib/pacsPreview";
 import { DEFAULT_WORKLIST_PREFS, mergeWorklistPrefs, worklistPrefsFromStored, type WorklistPrefs } from "@/lib/worklistPrefs";
 import {
@@ -70,7 +71,7 @@ function criticalBadge(score: number) {
 }
 
 export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpenPacs }: Props) {
-  const [tab, setTab] = useState<"liste" | "triaj" | "pacs" | "mwl">("liste");
+  const [tab, setTab] = useState<"liste" | "triaj" | "pacs" | "mwl" | "kohort">("liste");
   const [rows, setRows] = useState<StudyRow[]>([]);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
@@ -366,9 +367,11 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
       <div className="flex h-full max-h-[88vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-[var(--t34)] bg-[var(--t05)] shadow-2xl">
         <div className="flex items-center gap-3 border-b border-[var(--t25)] px-4 py-3">
           <h2 className="text-sm font-black tracking-wide text-[var(--sl100)]">Çalışma listesi</h2>
-          {(["liste", "triaj", "pacs", "mwl"] as const).map((t) => (
-            <button key={t} onClick={() => setTab(t)} className={`cursor-pointer min-h-9 rounded px-3 py-1.5 text-xs font-bold ${tab === t ? "bg-cyan-400/15 text-[var(--ac-cyan300)] ring-1 ring-cyan-400/40" : "text-[var(--sl400)] hover:text-[var(--sl200)]"}`}>{t === "liste" ? "Yerel / HBYS" : t === "triaj" ? "AI Triaj" : t === "pacs" ? "PACS (DICOMweb)" : "İş listesi (MWL)"}</button>
+          <div className="flex min-w-0 items-center gap-1 overflow-x-auto">
+          {(["liste", "triaj", "pacs", "mwl", "kohort"] as const).map((t) => (
+            <button key={t} onClick={() => setTab(t)} className={`min-h-9 shrink-0 rounded px-3 py-1.5 text-xs font-bold ${tab === t ? "bg-cyan-400/15 text-[var(--ac-cyan300)] ring-1 ring-cyan-400/40" : "text-[var(--sl400)] hover:text-[var(--sl200)]"}`}>{t === "liste" ? "Yerel / HBYS" : t === "triaj" ? "AI Triaj" : t === "pacs" ? "PACS (DICOMweb)" : t === "mwl" ? "İş listesi (MWL)" : "Kohort"}</button>
           ))}
+          </div>
           <button type="button" onClick={onClose} aria-label="Çalışma listesini kapat" className="ml-auto min-h-9 cursor-pointer rounded border border-[var(--t39)] bg-[var(--t17)] px-2.5 py-1 text-xs text-[var(--sl300)] hover:text-white">✕</button>
         </div>
 
@@ -460,6 +463,8 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
         )}
 
         {tab === "triaj" && <TriageQueue onOpenStudy={(s) => { onOpenStudy(s); onClose(); }} />}
+
+        {tab === "kohort" && <CohortPanel canEdit={user.role === "radyolog" || user.role === "yonetici"} />}
 
         {tab === "mwl" && (
           <>
