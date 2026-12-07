@@ -1,5 +1,6 @@
 import { zipSync } from "fflate";
 import type { SeriesData } from "./types";
+import { pickVideoMime, type VideoCodecChoice } from "./videoCodec";
 
 export interface RenderOpts { wl: number; ww: number; invert: boolean; maxSide: number }
 
@@ -37,18 +38,27 @@ export function renderSliceCanvas(s: SeriesData, slice: number, o: RenderOpts): 
 export interface MediaOpts extends RenderOpts { from: number; to: number; fps: number; onProgress?: (done: number, total: number) => void; signal?: AbortSignal }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Kesit aralığını WebM videoya kaydeder (MediaRecorder). Anonimleştirme yapmaz: hasta bilgisi görüntüye gömülmez, yalnızca piksel verisi. */
-export async function exportVideoWebm(s: SeriesData, o: MediaOpts): Promise<Blob> {
+/**
+ * Kesit aralığını videoya kaydeder (MediaRecorder). Kapsayıcı tarayıcının
+ * gerçekten desteklediği biçimden seçilir: MP4 (H.264) → WebM (VP9/VP8).
+ * Dönen `choice` indirme uzantısı/etiketi için **tek kaynak**tır; böylece
+ * ".mp4" adıyla WebM baytları indirilmez.
+ *
+ * Anonimleştirme yapmaz: hasta bilgisi görüntüye gömülmez, yalnızca piksel verisi.
+ */
+export async function exportCineVideo(
+  s: SeriesData, o: MediaOpts, opts: { prefer?: "mp4" | "webm" | "auto" } = {},
+): Promise<{ blob: Blob; choice: VideoCodecChoice }> {
   if (typeof MediaRecorder === "undefined") throw new Error("Bu tarayıcı video kaydını (MediaRecorder) desteklemiyor.");
-  const mime = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"].find((m) => MediaRecorder.isTypeSupported(m));
-  if (!mime) throw new Error("WebM kodlayıcı bulunamadı.");
+  const choice = pickVideoMime((m) => MediaRecorder.isTypeSupported(m), { prefer: opts.prefer });
+  if (!choice) throw new Error("Tarayıcıda kullanılabilir video kodlayıcı yok (MP4/WebM).");
   const first = renderSliceCanvas(s, o.from, o);
   const cv = document.createElement("canvas");
   cv.width = first.width; cv.height = first.height;
   const ctx = cv.getContext("2d")!;
   const stream = cv.captureStream(0);
   const track = stream.getVideoTracks()[0] as MediaStreamTrack & { requestFrame?: () => void };
-  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 });
+  const rec = new MediaRecorder(stream, { mimeType: choice.mime, videoBitsPerSecond: 6_000_000 });
   const chunks: Blob[] = [];
   rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
   const done = new Promise<void>((res) => { rec.onstop = () => res(); });
@@ -65,7 +75,7 @@ export async function exportVideoWebm(s: SeriesData, o: MediaOpts): Promise<Blob
   await sleep(frameMs);
   rec.stop();
   await done;
-  return new Blob(chunks, { type: "video/webm" });
+  return { blob: new Blob(chunks, { type: choice.mime }), choice };
 }
 
 /** Kesit aralığını PNG dosyaları olarak ZIP'ler. */

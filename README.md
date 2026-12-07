@@ -323,6 +323,12 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   hesaplanan hacim/ölçüm yanıltıcıdır. Sınırlar: çok kareli örnekler doldurulamaz (bozuk
   sayılır, kesit siyah kalır); analiz/export yalnız tüm kesitler inene dek
   kilitlidir; CI'daki Orthanc'a karşı `test:pacs-lazy` (STOW→QIDO→iskelet→WADO→doldurma) koruması vardır; tarayıcı içi tam akış gerçek bir PACS ile ayrıca doğrulanmalıdır.
+- **Cine video dışa aktarma (MP4/WebM):** kesit aralığı ve kare hızı seçilir;
+  kapsayıcı `MediaRecorder`'ın **gerçekten** desteklediği biçimden seçilir (MP4
+  H.264 → WebM VP9 → VP8, `src/lib/videoCodec.ts`). İndirme uzantısı ve bildirim
+  aynı seçimden üretilir — ".mp4" adıyla WebM baytları indirilmez; hiçbir kodlayıcı
+  yoksa açık hata verilir (`test:videocodec`). CD/ISO ve süreli paylaşım bağlantısı
+  bu dilimde yoktur.
 - **PACS gönderimi (STOW-RS):** Onaylanmış rapor DICOM SR olarak, anahtar
   kesitler KO ve pencere/döndürme ayarı GSPS (PR) olarak PACS'e gönderilebilir.
   KO/PR gönderiminde kesit UID'leri önce QIDO-RS ile PACS'te doğrulanır;

@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Annotation, KeyImage, SeriesData } from "@/lib/types";
-import { exportPngZip, exportVideoWebm } from "@/lib/exportMedia";
+import { exportPngZip, exportCineVideo } from "@/lib/exportMedia";
+import { cineVideoFileName } from "@/lib/videoCodec";
 import { buildKeyObjectSelection, buildPresentationState } from "@/lib/dicomSr";
 import { planKeyObject } from "@/lib/pacsSend";
 import { planAnonStow } from "@/lib/stowPayload";
@@ -146,7 +147,11 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
     setProg({ done: 0, total: t - f + 1 });
     const o = { wl, ww, invert, maxSide: side, from: f, to: t, fps, onProgress: (done: number, total: number) => setProg({ done, total }), signal: abort.current.signal };
     try {
-      if (dlg === "video") { download(await exportVideoWebm(series, o), `cine-${series.modality}-${f + 1}-${t + 1}.webm`); toast("Video indirildi (WebM).", 4000); }
+      if (dlg === "video") {
+        const { blob, choice } = await exportCineVideo(series, o);
+        download(blob, cineVideoFileName(series.modality, f, t, choice));
+        toast(`Video indirildi — ${choice.label} (${choice.container.toUpperCase()}).`, 5000);
+      }
       else { download(new Blob([(await exportPngZip(series, o)).slice().buffer as ArrayBuffer], { type: "application/zip" }), `kesitler-${series.modality}-${f + 1}-${t + 1}.zip`); toast("Kesitler ZIP olarak indirildi.", 4000); }
       setDlg(null);
     } catch (e) { toast(`Dışa aktarma başarısız: ${e instanceof Error ? e.message : "hata"}`, 6000); }
@@ -399,7 +404,7 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
       <button type="button" onClick={() => setOpen((o) => !o)} className="cursor-pointer rounded-md border border-[var(--t39)] bg-[var(--t15)] px-2 py-1 text-[11px] font-semibold text-[var(--sl300)] hover:bg-[var(--t26)]">Dışa aktar ▾</button>
       {open && (
         <div className="absolute left-0 top-full z-40 mt-1 w-64 rounded-lg border border-[var(--t39)] bg-[var(--t05)] py-1 text-[11px] text-[var(--sl200)] shadow-2xl">
-          <button className={item} onClick={() => openDlg("video")}>🎞 Cine video (WebM)…</button>
+          <button className={item} onClick={() => openDlg("video")}>🎞 Cine video (MP4/WebM)…</button>
           <button className={item} onClick={() => openDlg("zip")}>🖼 Kesitler → PNG (ZIP)…</button>
           <button className={item} onClick={() => openDlg("anon")} title="Sıfırdan yazılmış anonim DICOM serisi; kimlik etiketi, orijinal UID ve kurum bilgisi taşınmaz">🧬 Anonim DICOM (ZIP)…</button>
           <button className={item} onClick={exportKo}>★ Anahtar kesitler → DICOM KO</button>
@@ -424,7 +429,7 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
       {dlg && (
         <div ref={dlgRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={dlg === "video" ? "Cine video dışa aktarma" : "Kesitleri PNG olarak dışa aktarma"} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
           <div className="w-80 rounded-xl border border-[var(--t39)] bg-[var(--t05)] p-4 text-xs text-[var(--sl200)] shadow-2xl">
-            <div className="mb-3 text-sm font-bold text-[var(--ac-cyan300)]">{dlg === "video" ? "Cine video (WebM)" : "Kesitler → PNG (ZIP)"}</div>
+            <div className="mb-3 text-sm font-bold text-[var(--ac-cyan300)]">{dlg === "video" ? "Cine video (MP4/WebM)" : "Kesitler → PNG (ZIP)"}</div>
             <div className="space-y-2">
               <label className="flex items-center justify-between">İlk kesit<input aria-label="İlk kesit" type="number" min={1} max={n} value={from} onChange={(e) => setFrom(Number(e.target.value))} className="w-20 rounded border border-[var(--t30)] bg-[var(--t10)] px-1 py-0.5" /></label>
               <label className="flex items-center justify-between">Son kesit<input aria-label="Son kesit" type="number" min={1} max={n} value={to} onChange={(e) => setTo(Number(e.target.value))} className="w-20 rounded border border-[var(--t30)] bg-[var(--t10)] px-1 py-0.5" /></label>
@@ -433,6 +438,7 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
                 <select aria-label="Boyut" value={side} onChange={(e) => setSide(Number(e.target.value))} className="w-24 rounded border border-[var(--t30)] bg-[var(--t10)] px-1 py-0.5"><option value={256}>256</option><option value={512}>512</option><option value={1024}>1024</option></select>
               </label>
               <div className="text-[10px] text-[var(--sl500)]">Geçerli pencere (WL {Math.round(wl)} / WW {Math.round(ww)}){invert ? ", ters" : ""} uygulanır. Şu an {slice + 1}. kesitte.</div>
+              {dlg === "video" && <div className="text-[10px] text-[var(--sl500)]">Kapsayıcı tarayıcının desteklediği en iyi biçimden seçilir: MP4 (H.264) → WebM (VP9/VP8). İndirme uzantısı gerçek biçimi taşır.</div>}
               {prog && <div className="h-2 overflow-hidden rounded bg-[var(--t25)]"><div className="h-full bg-cyan-400" style={{ width: `${(prog.done / prog.total) * 100}%` }} /></div>}
             </div>
             <div className="mt-4 flex justify-end gap-2">
