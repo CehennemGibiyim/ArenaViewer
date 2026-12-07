@@ -176,6 +176,16 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   n<20'de karta yazılmaz. Çıkarımın kendisi bu uçta çalışmaz; skorları
   ai-worker doğrulama betikleri / etiketli batch üretir. Örneklem-içi
   metriktir, dış doğrulama yerine geçmez.
+- **Dikte kurum sözlüğü (r-dictate):** kurumun «yanlış → doğru» çiftleri
+  `GET/PUT /api/dictate/dictionary` (`dictate.dict[.<org>]`) altında tutulur;
+  okuyan her oturum, yazan radyolog/yönetici. Anahtar 2–40, karşılık ≤60, en çok
+  200 giriş; yinelenen anahtar/aynı metin/özel karakter **400**. Uzun anahtar
+  önce uygulanır, Türkçe harf sınırına saygı duyar, İ/I/ı katlanır. Tarayıcı
+  dikte katmanı sözlüğü oturumda bir kez çeker; `/api/reports/normalize` temel
+  normalizasyondan sonra uygular. Denetime yalnız giriş sayısı yazılır. Test:
+  `test:dictate-dictionary` (29 assert). **Sınır:** sunucu ASR motoru/Türkçe
+  tıbbi akustik model yok (tanıma tarayıcı motorunda); sözlük yazı düzeltmesidir,
+  yönetim ekranı yoktur (API ile).
 - **Kümülatif doz notunun otomatik eklenmesi (r-dose):** kurum politikası
   `GET/PUT /api/dose/cum-note-auto` (`dose.cumNoteAuto[.<org>]`, **varsayılan
   kapalı**; yazan radyolog/yönetici, değişiklik `dose.cum_note_auto` denetimine).

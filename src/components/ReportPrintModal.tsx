@@ -2,6 +2,7 @@
 
 import { buildReportSr, type EvidenceRef } from "@/lib/dicomSr";
 import { processDictation } from "@/lib/dictate";
+import { applyDictionary, type DictEntry } from "@/lib/dictateDictionary";
 import { appropriatenessFor, isValidIcd10, suggestIcd10 } from "@/lib/icd10";
 import {
   SIGNATURE_METHODS, signatureNote, type SignatureMethod, type SignatureRecordView,
@@ -117,9 +118,13 @@ type SpeechCtor = new () => SpeechRec;
  * sayı sözcükleri, noktalama ("virgül", "iki nokta üst üste"), ölçü birimleri
  * ("milimetre" → mm) ve tipik ASR bozuklukları ("akciger" → akciğer).
  */
+/** Kurum dikte sözlüğü oturum içinde bir kez çekilir (r-dictate). */
+let dictateDictCache: DictEntry[] | null = null;
+
 function MicButton({ onText, onClear }: { onText: (t: string) => void; onClear?: () => void }) {
   const [on, setOn] = useState(false);
   const [hint, setHint] = useState("");
+  const dict = useRef<DictEntry[] | null>(dictateDictCache);
   const rec = useRef<SpeechRec | null>(null);
   const stop = () => { rec.current?.stop(); };
   const toggle = () => {
@@ -127,6 +132,16 @@ function MicButton({ onText, onClear }: { onText: (t: string) => void; onClear?:
     const w = window as unknown as { SpeechRecognition?: SpeechCtor; webkitSpeechRecognition?: SpeechCtor };
     const C = w.SpeechRecognition ?? w.webkitSpeechRecognition;
     if (!C) { alert("Bu tarayıcı konuşma tanımayı desteklemiyor (Chrome/Edge önerilir)."); return; }
+    // Sözlük yüklenemezse dikte çalışmaya devam eder (özellik sessizce kaybolmaz).
+    if (dict.current === null) {
+      void fetch("/api/dictate/dictionary", { credentials: "same-origin" })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((d: { entries?: DictEntry[] } | null) => {
+          dict.current = Array.isArray(d?.entries) ? d.entries : [];
+          dictateDictCache = dict.current;
+        })
+        .catch(() => { dict.current = []; });
+    }
     const r = new C();
     r.lang = "tr-TR"; r.continuous = true; r.interimResults = false;
     r.onresult = (e) => {
@@ -138,7 +153,8 @@ function MicButton({ onText, onClear }: { onText: (t: string) => void; onClear?:
         onClear?.();
         setHint(" alan temizlendi");
       } else {
-        onText(d.text + " ");
+        const corrected = applyDictionary(d.text, dict.current ?? []);
+        onText(corrected + " ");
         setHint(d.commands.length > 0 ? ` komut: ${d.commands.join(", ")}` : "");
       }
     };
