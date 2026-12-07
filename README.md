@@ -1438,6 +1438,19 @@ docs/             Yayınlama ve işletim kılavuzları (görsel + videolu: docs/
   (`test:model-eval`) ayrı adım olarak koşar. **Sınır:** fixture sentetiktir;
   gerçek klinik performans veya dış kohort doğrulaması **değildir**; çıkarım bu
   uçta/CLI'da çalışmaz, skorlar çağıran tarafından üretilir.
+- **Klinik soru ile taslak izlenim (a-vlm):** Rapor penceresindeki «Klinik
+  soruyu LLM taslağına ekle» işaretlenirse ≤300 karakterlik soru, hekimin
+  doğruladığı bulgu metniyle birlikte isteğe bağlı LLM istemine eklenir
+  (`includeClinicalQuestion`, `clinicalQuestion`). **Görüntü gönderilmez** —
+  özellik çok kipli değil, yalnız metindir. Sunucu soruyu ekranlar
+  (`src/lib/clinicalQuestion.ts`): boş/aşırı uzun, e-posta, telefon, IBAN,
+  bağlantı, 10–11 haneli kimlik numarası ve 7+ haneli bitişik sayı **400** ile
+  reddedilir; metin kırpılmaz. Kural tabanlı yedek yolda soru hiçbir yere
+  gönderilmez ve yanıt `clinicalQuestionIncluded=false` döner (arayüz yazar).
+  Soru metni denetime yazılmaz; yalnız «dâhil edildi mi» bayrağı (`report.draft_impression`)
+  saklanır. **Sınır:** ekranlama kalıp tabanlıdır, tam de-identification değildir;
+  canlı LLM ile uçtan uca doğrulama yapılmadı (anahtar yok), serbest metne
+  ad/hasta numarası yazılmamalıdır. Test: `tests/clinical-question.test.ts`.
 - **Hekim geri bildirim döngüsü (a-feedback):** `GET /api/ai/feedback` +
   `src/lib/feedbackLoop.ts`, onaylı raporlardaki hekim kararlarından **duyarlılık,
   özgüllük ve kesinlik** ile %95 Wilson güven aralıklarını, motor ve kategori

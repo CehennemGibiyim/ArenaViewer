@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { audit } from "@/lib/server/audit";
 import { authorize } from "@/lib/server/auth";
 import { buildStyleInstruction } from "@/lib/styleProfile";
+import { CLINICAL_QUESTION_INSTRUCTION, clinicalQuestionLine, screenClinicalQuestion } from "@/lib/clinicalQuestion";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +12,12 @@ interface DraftBody {
   /** Hekimin geçmiş (kimliksiz) rapor metninden alınmış üslup örneği. */
   styleSample?: string;
   findings: { label: string; detail: string; slice: number; category: string; severity: string; status: string }[];
+  /**
+   * İsteğe bağlı klinik soru (a-vlm). Yalnız `includeClinicalQuestion === true`
+   * ise ve ekranlamadan geçerse LLM istemine eklenir; metin denetime YAZILMAZ.
+   */
+  clinicalQuestion?: string;
+  includeClinicalQuestion?: boolean;
 }
 
 /**
@@ -23,6 +30,14 @@ export async function POST(req: NextRequest) {
   const b = (await req.json().catch(() => null)) as DraftBody | null;
   const verified = (b?.findings ?? []).filter((f) => (f.status === "onaylandi" || f.status === "duzenlendi") && f.category !== "Sistem" && f.category !== "ROI");
   if (!b || verified.length === 0) return NextResponse.json({ error: "Önce en az bir bulguyu 'Onayla/Düzenlendi' olarak işaretleyin" }, { status: 400 });
+
+  // Klinik soru opt-in: ekranlanmazsa istek reddedilir (sessizce gönderilmez).
+  let question = "";
+  if (b.includeClinicalQuestion === true) {
+    const q = screenClinicalQuestion(b.clinicalQuestion);
+    if (!q.ok) return NextResponse.json({ error: q.error, code: q.code }, { status: 400 });
+    question = q.text;
+  }
 
   const rule = `${verified.map((f, i) => `${i + 1}) ${f.label} (Kesit ${f.slice})`).join("; ")}. Klinik korelasyon önerilir.`;
   const url = process.env.LLM_API_URL;
@@ -43,7 +58,8 @@ export async function POST(req: NextRequest) {
           temperature: 0.2,
           messages: [
             { role: "system", content: "Sen bir radyoloji raporlama yardımcısısın. Yalnızca verilen, hekimce doğrulanmış bulgulara dayanarak Türkçe, kısa (en fazla 90 kelime) bir 'SONUÇ/İZLENİM' taslağı yaz. Bulgularda olmayan hiçbir bilgi, tanı veya ölçü ekleme. Emin olunmayan konuda 'klinik korelasyon önerilir' de." },
-            { role: "user", content: `Modalite: ${b.modality}\nBölge: ${b.bodyPart}\nDoğrulanmış bulgular:\n${verified.map((f) => `- [Kesit ${f.slice}] ${f.label}: ${f.detail}`).join("\n")}` },
+            { role: "user", content: `Modalite: ${b.modality}\nBölge: ${b.bodyPart}\nDoğrulanmış bulgular:\n${verified.map((f) => `- [Kesit ${f.slice}] ${f.label}: ${f.detail}`).join("\n")}${question ? `\n${clinicalQuestionLine(question)}` : ""}` },
+            ...(question ? [{ role: "system" as const, content: CLINICAL_QUESTION_INSTRUCTION }] : []),
             ...(styleInstruction ? [{ role: "system" as const, content: styleInstruction }] : []),
           ],
         }),
@@ -57,6 +73,11 @@ export async function POST(req: NextRequest) {
       /* kural tabanlı yedeğe düş */
     }
   }
-  await audit(a.user, "report.draft_impression", "report", "", { source, findings: verified.length });
-  return NextResponse.json({ text, source });
+  // Soru yalnız gerçekten LLM'e gittiyse "dâhil" sayılır; kural tabanlı yedekte
+  // soru hiçbir yere gönderilmez.
+  const clinicalQuestionIncluded = question.length > 0 && source === "llm";
+  await audit(a.user, "report.draft_impression", "report", "", {
+    source, findings: verified.length, clinicalQuestion: clinicalQuestionIncluded,
+  });
+  return NextResponse.json({ text, source, clinicalQuestionIncluded });
 }

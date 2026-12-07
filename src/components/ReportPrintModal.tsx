@@ -219,6 +219,11 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
   const [cumDose, setCumDose] = useState<ReportDosePayload | null>(null);
   const [cumBusy, setCumBusy] = useState(false);
   const [cumMsg, setCumMsg] = useState("");
+  // Klinik soru (a-vlm): varsayılan KAPALI; açılırsa sunucu kimlik kalıplarını
+  // reddeder ve yalnız ekranlanmış metin LLM istemine girer.
+  const [useClinicalQuestion, setUseClinicalQuestion] = useState(false);
+  const [clinicalQuestion, setClinicalQuestion] = useState("");
+  const [draftMsg, setDraftMsg] = useState("");
 
   // Kümülatif doz: raporun çalışması için bir kez (panelde toplanmış özetler).
   useEffect(() => {
@@ -489,7 +494,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
     if (r.ok) apiFetch("/api/templates").then((x) => x.json()).then((t: TemplateRow[]) => setTemplates(t));
   };
   const draftImpression = async () => {
-    setBusy(true); setError("");
+    setBusy(true); setError(""); setDraftMsg("");
     const r = await apiFetch("/api/reports/draft-impression", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -499,11 +504,17 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
           { bodyPart: report.bodyPart, modality: report.modality },
         ),
         findings: report.findings.map((f) => ({ label: f.label, detail: f.detail, slice: f.keySliceNumber, category: f.category, severity: f.severity, status: report.findingsApproval[f.id] ?? "bekliyor" })),
+        ...(useClinicalQuestion ? { includeClinicalQuestion: true, clinicalQuestion } : {}),
       }),
     });
     setBusy(false);
-    const d = (await r.json()) as { text?: string; source?: string; error?: string };
+    const d = (await r.json()) as { text?: string; source?: string; error?: string; clinicalQuestionIncluded?: boolean };
     if (!r.ok || !d.text) { setError(d.error ?? "Taslak üretilemedi"); return; }
+    if (useClinicalQuestion) {
+      setDraftMsg(d.clinicalQuestionIncluded
+        ? "Klinik soru LLM istemine dâhil edildi (kimlik kalıpları sunucuda reddedilir)."
+        : "Klinik soru gönderilmedi (LLM yapılandırılmamış olabilir); taslak yalnız doğrulanmış bulgulara dayanır.");
+    }
     set("impression", `${d.text}\n[Taslak — ${d.source === "llm" ? "LLM" : "kural tabanlı"}; hekim doğrulaması gerekir]`);
   };
   /** Yapılandırılmış skordan gelen takip/biyopsi görevini kaydeder. */
@@ -895,7 +906,22 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
               </span>
             )}
             {cumMsg && <span role="status" aria-live="polite" className="text-[var(--sl500)]">{cumMsg}</span>}
-            <span className="text-[var(--sl500)]">Taslak izlenim yalnızca doğruladığınız bulgulara dayanır; hasta kimliği dışarı gönderilmez.</span>
+            <label className="flex min-h-9 items-center gap-1 rounded border border-[var(--t30)] px-2 text-[var(--sl300)]" title="Yalnız metin (bulgular + soru) LLM'e gider; görüntü gönderilmez. Sunucu yaygın kimlik kalıplarını reddeder.">
+              <input type="checkbox" checked={useClinicalQuestion} onChange={(e) => setUseClinicalQuestion(e.target.checked)} className="h-4 w-4" />
+              Klinik soruyu LLM taslağına ekle
+            </label>
+            {useClinicalQuestion && (
+              <input
+                value={clinicalQuestion}
+                onChange={(e) => setClinicalQuestion(e.target.value)}
+                maxLength={300}
+                placeholder="ör. Kontrastsız BT görüntüsünde akut kanama var mı?"
+                aria-label="Klinik soru"
+                className="min-h-9 min-w-[240px] flex-1 rounded border border-[var(--t30)] bg-[var(--t10)] px-2 py-1 text-[var(--sl200)] placeholder:text-[var(--sl600)] focus:outline-none"
+              />
+            )}
+            {draftMsg && <span role="status" aria-live="polite" className="text-[10px] text-[var(--ac-cyan200)]">{draftMsg}</span>}
+            <span className="text-[var(--sl500)]">Taslak izlenim yalnızca doğruladığınız bulgulara dayanır; klinik soru açıksa yalnız ekranlanmış metin LLM istemine gider, görüntü gönderilmez. Serbest metne ad/hasta no yazmayın.</span>
           </div>
         )}
 
