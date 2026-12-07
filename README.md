@@ -176,6 +176,15 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   n<20'de karta yazılmaz. Çıkarımın kendisi bu uçta çalışmaz; skorları
   ai-worker doğrulama betikleri / etiketli batch üretir. Örneklem-içi
   metriktir, dış doğrulama yerine geçmez.
+- **Üslup uyumunun ölçülmesi (r-genai):** taslak izlenim, hekimin geçmiş
+  (kimliksiz) örneğiyle **yüzeysel** olarak karşılaştırılır
+  (`src/lib/styleMatch.ts`): sözcük örtüşmesi (Jaccard), uzunluk oranı, ortalama
+  cümle uzunluğu ve temkin kalıpları → 0–100 skor, `yakin|orta|uzak` ve örnek
+  sözcük sayısına bağlı güven. Kısa/boş örnekte ölçüm yapılmaz. Yanıt
+  `styleMatch` taşır, arayüzde «Üslup uyumu %X …» notu görünür; denetime yalnız
+  skor/karar/güven yazılır. Test: `test:style-match` (28 assert). **Sınır:** skor
+  kalite/tıbbi doğruluk ölçüsü değildir; kör insan değerlendirmesi ve fine-tune
+  yoktur.
 - **Dikte kurum sözlüğü (r-dictate):** kurumun «yanlış → doğru» çiftleri
   `GET/PUT /api/dictate/dictionary` (`dictate.dict[.<org>]`) altında tutulur;
   okuyan her oturum, yazan radyolog/yönetici. Anahtar 2–40, karşılık ≤60, en çok

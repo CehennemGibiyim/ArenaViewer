@@ -246,6 +246,8 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
   const [useClinicalQuestion, setUseClinicalQuestion] = useState(false);
   const [clinicalQuestion, setClinicalQuestion] = useState("");
   const [draftMsg, setDraftMsg] = useState("");
+  /** Taslak izlenimin hekim üslubuna yüzeysel yakınlığı (r-genai). */
+  const [styleNote, setStyleNote] = useState("");
 
   // Kümülatif doz: raporun çalışması için bir kez (panelde toplanmış özetler).
   useEffect(() => {
@@ -572,7 +574,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
     if (r.ok) apiFetch("/api/templates").then((x) => x.json()).then((t: TemplateRow[]) => setTemplates(t));
   };
   const draftImpression = async () => {
-    setBusy(true); setError(""); setDraftMsg("");
+    setBusy(true); setError(""); setDraftMsg(""); setStyleNote("");
     const r = await apiFetch("/api/reports/draft-impression", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -586,8 +588,12 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
       }),
     });
     setBusy(false);
-    const d = (await r.json()) as { text?: string; source?: string; error?: string; clinicalQuestionIncluded?: boolean };
+    const d = (await r.json()) as {
+      text?: string; source?: string; error?: string; clinicalQuestionIncluded?: boolean;
+      styleMatch?: { score: number; verdict: string; confidence: string; note: string } | null;
+    };
     if (!r.ok || !d.text) { setError(d.error ?? "Taslak üretilemedi"); return; }
+    if (d.styleMatch) setStyleNote(d.styleMatch.note);
     if (useClinicalQuestion) {
       setDraftMsg(d.clinicalQuestionIncluded
         ? "Klinik soru LLM istemine dâhil edildi (kimlik kalıpları sunucuda reddedilir)."
@@ -1043,6 +1049,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
               />
             )}
             {draftMsg && <span role="status" aria-live="polite" className="text-[10px] text-[var(--ac-cyan200)]">{draftMsg}</span>}
+            {styleNote && <span role="status" aria-live="polite" className="text-[10px] text-[var(--sl400)]" data-testid="style-match">{styleNote}</span>}
             <span className="text-[var(--sl500)]">Taslak izlenim yalnızca doğruladığınız bulgulara dayanır; klinik soru açıksa yalnız ekranlanmış metin LLM istemine gider, görüntü gönderilmez. Serbest metne ad/hasta no yazmayın.</span>
           </div>
         )}
