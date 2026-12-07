@@ -25,6 +25,13 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   oblik (eğimli) MPR ve WebGL 3B hacim. Kesit konumu kaydı (IPP) varsa koronal/sagital
   gerçek hasta geometrisinden, ölçek kayması olmadan örneklenir (`src/lib/mpr.ts` +
   `VolumeView`). Kaynak seri salt okunur tutulur.
+- **Segmentasyondan 3B yüzey (STL):** Segmentasyon düzenleyicisinde çizilen maske
+  `src/lib/segSurface.ts` ile yüzeye çevrilir; eşik yoluyla **aynı** marching
+  tetrahedra çekirdeği kullanılır (geometri/normal yönü aynı). Maske boyutu seriyle
+  uyuşmazsa açık hata verilir, boş maske boş yüzey döner; STL indirme menüsünde
+  «Kaynak: Segmentasyon maskesi» seçilir. Test: `test:segsurface` (12 assert:
+  konum/hacim hizası, anizotropik kesit, kaba örnekleme, boyut uyuşmazlığı,
+  maske↔eşik eşdeğerliği).
 - **Önceki tetkik karşılaştırması + görsel hizalama:** Geçmiş çalışma ikinci panele
   anatomik senkronla (IPP/kesit konumu) açılır; bulgu kartında çap/hacim farkı
   yazılır. Önceki seri panelde seçilince hizalama **otomatik** denenir (`Oto` ile

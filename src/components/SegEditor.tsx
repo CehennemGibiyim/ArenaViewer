@@ -14,7 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFocusTrap } from "@/lib/useFocusTrap";
 import type { SeriesData } from "@/lib/types";
 import {
-  copySlice, emptyMask, growRegion, makeSegmentDef, maskFromJson, maskPixelCount, maskToJson,
+  copySlice, emptyMask, growRegion, makeSegmentDef, maskFromJson, maskPixelCount, maskStorageKey, maskToJson,
   maxAxes, paint, prune, thresholdFill, volume, type SegMask,
 } from "@/lib/segmentation";
 import { buildRtStruct, buildSegDocument, sliceSopMap } from "@/lib/dicomSeg";
@@ -35,7 +35,6 @@ interface Props {
 type Tool = "brush" | "erase" | "threshold" | "grow";
 
 const MASK_COLOR = "rgba(34,211,238,0.45)";
-const storageKey = (id: string) => `segmask:${id}`;
 
 function downloadBytes(bytes: Uint8Array, name: string) {
   const a = document.createElement("a");
@@ -69,7 +68,7 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
     void (async () => {
       let m = emptyMask(series.width, series.height);
       try {
-        const raw = localStorage.getItem(storageKey(series.id));
+        const raw = localStorage.getItem(maskStorageKey(series.id));
         if (raw) {
           const parsed = maskFromJson(JSON.parse(raw));
           if (parsed.width === series.width && parsed.height === series.height) m = parsed;
@@ -86,7 +85,7 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
   // Kalıcılık: maske değiştikçe tarayıcıya yaz (seri kimliğiyle).
   const persist = useCallback((m: SegMask) => {
     if (!series) return;
-    try { localStorage.setItem(storageKey(series.id), JSON.stringify(maskToJson(m))); } catch { /* kota dolu */ }
+    try { localStorage.setItem(maskStorageKey(series.id), JSON.stringify(maskToJson(m))); } catch { /* kota dolu */ }
   }, [series]);
 
   /**
