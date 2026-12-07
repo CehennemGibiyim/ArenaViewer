@@ -554,7 +554,8 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   sunucu aynı kuralla doğrular); bağlantı oluşunca **QR** tarayıcıda üretilir
   (`src/lib/shareLink.ts`, `test:share-link`). QR **yalnız bağlantıyı** taşır; kod
   kareye gömülmez ve ayrı kanaldan iletilmesi uyarısı gösterilir. Kod verilmezse
-  «bağlantıyı bilen herkes açar» yazılır.
+  «bağlantıyı bilen herkes açar» yazılır. Aynı QR kartı (`ShareQrCard`) onaylı
+  rapor ekranındaki bağlantı oluşturma sonucunda da gösterilir.
 - **İş akışı:** çalışma listesi, PACS (DICOMweb QIDO/WADO — hazır sistem ayarları, şifreli kimlik, bağlantı testi), HBYS istem alımı,
   kritik bulgu bildirimleri, şifreli sunucu depolaması, hash zincirli denetim kaydı
 
