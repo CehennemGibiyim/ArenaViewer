@@ -5,6 +5,7 @@ import { ADVICE, KIND_LABEL, csvOf, daysBetween, summarize, type NoduleKind, typ
 import { recist11, recistCsv } from "@/lib/recist";
 import { fullRecist, RECIST_LIMITS, type CandidateLesion, type NonTargetStatus } from "@/lib/recistFull";
 import { summarizeNoduleTracking, trackingCsv } from "@/lib/lesionTracking";
+import { lesionMeasurementsBlock, lesionTransferKey, type LesionRecord } from "@/lib/lesionRegistry";
 import MeasureHistoryPanel from "@/components/MeasureHistoryPanel";
 import { useFocusTrap } from "@/lib/useFocusTrap";
 
@@ -47,13 +48,94 @@ export default function NoduleTracker({ patientId, patientName, studyDate, measu
   const [showHistory, setShowHistory] = useState(false);
   const [historyKey, setHistoryKey] = useState(0);
   const [cloudMsg, setCloudMsg] = useState("");
+  // Sunucu kayıt defteri (a-track): hasta bazlı, çok kullanıcılı ortak liste.
+  const [serverMsg, setServerMsg] = useState("");
+  const [authors, setAuthors] = useState<Record<string, string>>({});
+  const versions = useRef<Record<string, string>>({});
+  const synced = useRef<Record<string, string>>({});
 
+  const trackToRecord = (t: NoduleTrack): LesionRecord => ({
+    clientId: t.id, label: t.label, location: t.location, kind: t.kind, points: t.points,
+  });
+
+  // Açılış: önce sunucu listesi; erişilemezse yerel önbellek. Yerelde olup
+  // sunucuda olmayan kayıtlar **bir kez** içe aktarılır (`source: local-import`).
   useEffect(() => {
     void (async () => {
-      try { const raw = localStorage.getItem(key(patientId)); const t = raw ? (JSON.parse(raw) as NoduleTrack[]) : []; setTracks(t); setSel(t[0]?.id ?? null); } catch { setTracks([]); }
+      let local: NoduleTrack[] = [];
+      try { const raw = localStorage.getItem(key(patientId)); local = raw ? (JSON.parse(raw) as NoduleTrack[]) : []; } catch { local = []; }
+      let server: NoduleTrack[] = [];
+      let meta: Record<string, string> = {};
+      const apply = (rows: Array<{ clientId: string; label: string; location: string; kind: string; points: NoduleTrack["points"]; updatedAt?: string; updatedByName?: string }>) => {
+        server = rows.map((r) => ({ id: r.clientId, label: r.label, location: r.location, kind: r.kind as NoduleTrack["kind"], points: Array.isArray(r.points) ? r.points : [] }));
+        for (const r of rows) {
+          if (r.updatedAt) versions.current[r.clientId] = r.updatedAt;
+          if (r.updatedByName) meta[r.clientId] = r.updatedByName;
+        }
+      };
+      try {
+        const r = await fetch(`/api/lesions?patientKey=${encodeURIComponent(patientId)}`, { credentials: "same-origin" });
+        if (r.ok) {
+          const d = (await r.json()) as { lesions?: Parameters<typeof apply>[0] };
+          apply(d.lesions ?? []);
+          const have = new Set(server.map((t) => t.id));
+          const missing = local.filter((t) => !have.has(t.id));
+          for (const t of missing) {
+            const p = await fetch("/api/lesions", {
+              method: "POST", credentials: "same-origin",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ patientKey: patientId, ...trackToRecord(t), source: "local-import" }),
+            }).catch(() => null);
+            if (!p || !p.ok) continue;
+            const pd = (await p.json().catch(() => ({}))) as { lesion?: { updatedAt?: string; updatedByName?: string } };
+            server.push(t);
+            if (pd.lesion?.updatedAt) versions.current[t.id] = pd.lesion.updatedAt;
+            if (pd.lesion?.updatedByName) meta[t.id] = pd.lesion.updatedByName;
+          }
+          if (missing.length > 0) setServerMsg(`☁ ${missing.length} yerel kayıt sunucuya aktarıldı`);
+          setAuthors(meta);
+        }
+      } catch {
+        // Sunucu yok: yerel önbellekle devam (çevrimdışı).
+      }
+      const list = server.length > 0 ? server : local;
+      setTracks(list);
+      setSel(list[0]?.id ?? null);
+      for (const t of list) synced.current[t.id] = JSON.stringify(t);
       setLoaded(true);
     })();
   }, [patientId]);
+
+  // Yerel değişiklikleri sunucuya yaz (800 ms debounce) + rapora aktarım bloğunu güncelle.
+  useEffect(() => {
+    if (!loaded) return;
+    try { localStorage.setItem(lesionTransferKey(patientId), lesionMeasurementsBlock(tracks.map(trackToRecord))); } catch { /* kota */ }
+    const changed = tracks.filter((t) => synced.current[t.id] !== JSON.stringify(t));
+    if (changed.length === 0) return;
+    const timer = setTimeout(() => {
+      void (async () => {
+        for (const t of changed) {
+          try {
+            const r = await fetch("/api/lesions", {
+              method: "POST", credentials: "same-origin",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ patientKey: patientId, ...trackToRecord(t), updatedAt: versions.current[t.id] }),
+            });
+            if (r.status === 409) { setServerMsg("☁ Çakışma: lezyon başka bir kullanıcıda daha yeni. Yeniden açın."); return; }
+            if (!r.ok) { setServerMsg(`☁ yazılamadı (${r.status}) — yerel kayıt korunuyor`); continue; }
+            const d = (await r.json()) as { lesion?: { updatedAt?: string; updatedByName?: string } };
+            if (d.lesion?.updatedAt) versions.current[t.id] = d.lesion.updatedAt;
+            if (d.lesion?.updatedByName) { setAuthors((m) => ({ ...m, [t.id]: d.lesion!.updatedByName! })); }
+            synced.current[t.id] = JSON.stringify(t);
+            setServerMsg("☁ sunucuya kaydedildi");
+          } catch {
+            setServerMsg("☁ sunucuya ulaşılamadı (yerel kayıt korunuyor)");
+          }
+        }
+      })();
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [tracks, loaded, patientId]);
   useEffect(() => {
     if (!loaded) return;
     void (async () => {
@@ -137,7 +219,18 @@ export default function NoduleTracker({ patientId, patientName, studyDate, measu
     setDiam(""); setSolid(""); setNote(""); setMsg("");
   };
   const delPoint = (date0: string) => setTracks((all) => all.map((t) => (t.id === sel ? { ...t, points: t.points.filter((p) => p.date !== date0) } : t)));
-  const delTrack = (id: string) => { setTracks((all) => all.filter((t) => t.id !== id)); setSel((s) => (s === id ? null : s)); };
+  const delTrack = (id: string) => {
+    setTracks((all) => all.filter((t) => t.id !== id));
+    setSel((s) => (s === id ? null : s));
+    void fetch("/api/lesions", {
+      method: "DELETE", credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ patientKey: patientId, clientId: id, updatedAt: versions.current[id] }),
+    }).then((r) => {
+      delete synced.current[id];
+      setServerMsg(r.ok ? "☁ sunucudan silindi" : "☁ silme sunucuya yansımadı (yerel kayıt silindi)");
+    }).catch(() => setServerMsg("☁ silme sunucuya ulaşamadı (yerel kayıt silindi)"));
+  };
 
   // grafik — eksen üst sınırı, bileşen açılışında bir kez alınır (render'da saflık için)
   const [chartNow] = useState(() => Date.now());
@@ -173,7 +266,7 @@ export default function NoduleTracker({ patientId, patientName, studyDate, measu
               {tracks.length === 0 && <div className="text-[var(--sl500)]">Henüz nodül yok. Aşağıdan ekleyin.</div>}
               {tracks.map((t, i) => (
                 <div key={t.id} className={`flex items-center justify-between rounded px-2 py-1 ${sel === t.id ? "bg-cyan-400/10 ring-1 ring-cyan-400/40" : ""}`}>
-                  <button className="flex-1 cursor-pointer text-left" onClick={() => setSel(t.id)}><span className="mr-2 inline-block h-2 w-2 rounded-full" style={{ background: COLORS[i % COLORS.length] }} />{t.label}{t.location ? ` · ${t.location}` : ""} <span className="text-[var(--sl500)]">({KIND_LABEL[t.kind]}, {t.points.length} ölçüm)</span></button>
+                  <button className="flex-1 cursor-pointer text-left" onClick={() => setSel(t.id)}><span className="mr-2 inline-block h-2 w-2 rounded-full" style={{ background: COLORS[i % COLORS.length] }} />{t.label}{t.location ? ` · ${t.location}` : ""} <span className="text-[var(--sl500)]">({KIND_LABEL[t.kind]}, {t.points.length} ölçüm{authors[t.id] ? ` · son: ${authors[t.id]}` : ""})</span></button>
                   <button aria-label={`${t.label} sil`} className="cursor-pointer px-1 text-[var(--sl500)] hover:text-[var(--ac-red400)]" onClick={() => { if (window.confirm(`${t.label} ve tüm ölçümleri silinsin mi?`)) delTrack(t.id); }}>🗑</button>
                 </div>
               ))}
@@ -443,12 +536,12 @@ export default function NoduleTracker({ patientId, patientName, studyDate, measu
               <div className="mt-1 text-[10px] leading-relaxed text-[var(--sl500)]">{crossStudy.note} Eşleştirme anatomi + lezyon adına dayalı kuraldır; aynı lezyon olduğu hekim tarafından doğrulanmalıdır.</div>
             </div>
             <div className="rounded border border-amber-400/30 bg-amber-400/5 p-2 text-[10px] leading-relaxed text-[var(--ac-amber200)]">
-              Kategori, ACR Lung-RADS v2022 eşiklerinin ÖZETİ ve girilen çaplara dayanır; nodül tipi, konum, morfoloji, risk faktörleri ve güncel kılavuz dikkate alınmaz. Klinik karar aracı değildir. Veriler yalnızca bu tarayıcıda saklanır.
+              Kategori, ACR Lung-RADS v2022 eşiklerinin ÖZETİ ve girilen çaplara dayanır; nodül tipi, konum, morfoloji, risk faktörleri ve güncel kılavuz dikkate alınmaz. Klinik karar aracı değildir. Kayıtlar hasta bazında **sunucuda** tutulur (kurum kapsamlı, son değiştiren görünür); tarayıcı yalnız çevrimdışı önbellektir. En yeni ölçümler rapora otomatik aktarılır (aynı blok tekrar eklenmez).
             </div>
           </div>
         </div>
         <div className="flex items-center justify-between border-t border-[var(--t25)] px-4 py-2">
-          <span className="text-[var(--sl500)]">{tracks.length} nodül · {tracks.reduce((a, t) => a + t.points.length, 0)} ölçüm{cloudMsg ? ` · ${cloudMsg}` : ""}</span>
+          <span className="text-[var(--sl500)]">{tracks.length} nodül · {tracks.reduce((a, t) => a + t.points.length, 0)} ölçüm{cloudMsg ? ` · ${cloudMsg}` : ""}{serverMsg ? ` · ${serverMsg}` : ""}</span>
           <div className="flex items-center gap-2">
             <button onClick={() => setShowHistory(true)} className="cursor-pointer rounded border border-[var(--t39)] px-3 py-1 hover:bg-[var(--t26)]">☁ Sunucu geçmişi</button>
             <button disabled={tracks.length === 0} onClick={downloadCsv} className="cursor-pointer rounded border border-[var(--t39)] px-3 py-1 font-bold hover:bg-[var(--t26)] disabled:opacity-40">CSV indir</button>

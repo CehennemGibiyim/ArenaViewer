@@ -19,6 +19,7 @@ import DosePanel from "./DosePanel";
 import FusionControl, { type FusionConfig } from "./FusionControl";
 import { setRefLines } from "@/lib/panelRegistry";
 import { notifyCriticalFinding } from "@/lib/notify";
+import { appendLesionMeasurements, lesionTransferKey } from "@/lib/lesionRegistry";
 import SRViewer from "./SRViewer";
 import VideoViewer from "./VideoViewer";
 import PDFViewer from "./PDFViewer";
@@ -1755,6 +1756,17 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
     return [...annotations].filter((a) => a.kind !== "arrow").sort((a, b) => a.slice - b.slice).map((a) => `Kesit ${a.slice + 1} · ${KIND_LABEL[a.kind]}: ${annotationSummary(a, pxMm, unit, series?.suv?.factor)}`).join("\n");
   }, [annotations, pxMm, series]);
 
+  /**
+   * Nodül takibindeki en yeni lezyon ölçümlerini rapor `measurementsText`ine
+   * **idempotent** ekler (a-track). Tarayıcı köprüsü: NoduleTracker yazar.
+   * Yalnız etiket/konum/mm taşınır; hasta kimliği rapora yazılmaz.
+   */
+  const lesionMeasurementsBlockFor = (patientId: string) => {
+    try { return localStorage.getItem(lesionTransferKey(patientId)) ?? ""; } catch { return ""; }
+  };
+  const withLesionMeasurements = (text: string) =>
+    series ? appendLesionMeasurements(text, lesionMeasurementsBlockFor(series.patientId)).text : text;
+
   const buildReport = (r: AnalysisResult | null): ReportData => {
     const s = series!;
     const approvals: Record<string, FindingApprovalStatus> = {};
@@ -1768,7 +1780,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
       clinicalInfo: clinicalNote, findings: r?.findings ?? [], findingsApproval: approvals, findingsReason: {}, engine,
       aiModel: r?.model ?? "Model bağlı değil", modelCard: JSON.stringify(r?.modelCard ?? modelCardFor("no-model")),
       triageLevel: r?.triage.level ?? "", triageScore: r?.triage.score ?? 0, approvedBy: "", doctorTitle: "", doctorRegNo: "", approvedAt: null,
-      keyImageDataUrl: "", keyImages, measurementsText, createdAt: new Date().toISOString(),
+      keyImageDataUrl: "", keyImages, measurementsText: withLesionMeasurements(measurementsText), createdAt: new Date().toISOString(),
     };
   };
 
@@ -1776,7 +1788,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
     if (!series) { toast("Rapor için önce bir seri seçin."); return; }
     if (!isImageSeries) { toast("Bu nesne belge/EKG görüntüleyicisinde açık. Yeni radyoloji raporu için bir görüntü serisi seçin."); return; }
     if (activeReport && activeReport.studyUid === series.studyUid) {
-      if (activeReport.status === "taslak") setActiveReport({ ...activeReport, keyImages, measurementsText: activeReport.id ? "" : measurementsText });
+      if (activeReport.status === "taslak") setActiveReport({ ...activeReport, keyImages, measurementsText: activeReport.id ? "" : withLesionMeasurements(measurementsText) });
     } else setActiveReport(buildReport(analysis));
     setReportOpen(true);
   };

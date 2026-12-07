@@ -1451,6 +1451,24 @@ docs/             Yayınlama ve işletim kılavuzları (görsel + videolu: docs/
   saklanır. **Sınır:** ekranlama kalıp tabanlıdır, tam de-identification değildir;
   canlı LLM ile uçtan uca doğrulama yapılmadı (anahtar yok), serbest metne
   ad/hasta numarası yazılmamalıdır. Test: `tests/clinical-question.test.ts`.
+- **Nodül/lezyon kayıt defteri — sunucu + çok kullanıcı (a-track):**
+  `lesion_registry` tablosu hasta bazlı (`patientKey`) lezyonları ölçüm zaman
+  serisiyle sunucuda saklar; satır kimliği `(org, patientKey, clientId)`
+  benzersizdir ve kurum izolasyonu uygulanır. Uçlar: `GET/POST/DELETE
+  /api/lesions` — okuma tüm oturumlu rollerde, yazma **radyolog/yönetici**.
+  Denetim: `lesion.create|update|import|delete` (hasta anahtarı **denetime
+  yazılmaz**). **Eşzamanlı düzenleme:** istemci `updatedAt` gönderir; sunucudaki
+  sürüm yeniyse **409** + güncel satır döner, sessiz üzerine yazma olmaz; arayüz
+  son değiştiren adını gösterir. **Geçiş:** ilk açılışta sunucuda olmayan
+  `localStorage` kayıtları tek seferlik `local-import` ile aktarılır, sonrasında
+  tarayıcı yalnız çevrimdışı önbellektir. **Otomatik ölçüm aktarımı:** her
+  lezyonun en yeni ölçümü rapor `measurementsText`ine idempotent blok olarak
+  eklenir (aynı blok ikinci kez eklenmez; hasta adı/no yazılmaz). Testler:
+  `test:lesion-registry` (41 assert) + `test:lesion-registry-integration` (gerçek
+  PostgreSQL: kurum kapsamı, bayat sürüm çakışması, içe aktarma, silme).
+  **Sınır:** rapora yalnız en yeni ölçüm gider (tüm seri için CSV), satır kilidi
+  yoktur (yalnız `updatedAt` ile optimistic koruma), silme kalıcıdır ve
+  `patientKey` PHI olduğundan yedek/erişim kurum politikasına tabidir.
 - **Hekim geri bildirim döngüsü (a-feedback):** `GET /api/ai/feedback` +
   `src/lib/feedbackLoop.ts`, onaylı raporlardaki hekim kararlarından **duyarlılık,
   özgüllük ve kesinlik** ile %95 Wilson güven aralıklarını, motor ve kategori

@@ -11,6 +11,7 @@ import {
   index,
 } from "drizzle-orm/pg-core";
 import type { CohortDefinition } from "@/lib/cohort";
+import type { LesionRecord } from "@/lib/lesionRegistry";
 
 /**
  * Kullanıcı hesabı. `passwordHash` scrypt ile üretilir ("-" = parolasız/demo satırı).
@@ -554,6 +555,35 @@ export const studyState = pgTable(
  * ve A/B trafik oranı. Aşama değişiklikleri denetim izine yazılır; kayıt defteri
  * yalnız yönetici tarafından değiştirilir.
  */
+/**
+ * Nodül/lezyon kayıt defteri (a-turn: a-track). Hasta bazlı, kurum kapsamlı.
+ * `(org, patientKey, clientId)` benzersizdir; `points` ölçüm zaman serisidir.
+ * Eşzamanlı düzenleme `updated_at` ile yakalanır (bayat yazım 409).
+ */
+export const lesionRegistry = pgTable(
+  "lesion_registry",
+  {
+    id: serial("id").primaryKey(),
+    patientKey: text("patient_key").notNull(),
+    clientId: text("client_id").notNull(),
+    label: text("label").notNull(),
+    location: text("location").notNull().default(""),
+    kind: text("kind").notNull().default("solid"),
+    points: jsonb("points").$type<LesionRecord["points"]>().notNull().default([]),
+    org: text("org").notNull().default(""),
+    createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdByName: text("created_by_name").notNull().default(""),
+    updatedBy: integer("updated_by").references(() => users.id, { onDelete: "set null" }),
+    updatedByName: text("updated_by_name").notNull().default(""),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("lesion_registry_org_patient_client_uq").on(t.org, t.patientKey, t.clientId),
+    index("lesion_registry_org_patient_idx").on(t.org, t.patientKey),
+  ],
+);
+
 export const aiModelRegistry = pgTable(
   "ai_model_registry",
   {
