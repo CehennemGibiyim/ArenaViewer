@@ -104,6 +104,13 @@ jobs:
           AI_PERFORMANCE_INTEGRATION_TEST: "1"
         run: npm run test:ai-performance-integration
 
+      # Nodül/lezyon kayıt defteri (a-track): kurum kapsamı, bayat sürüm
+      # çakışması (409 yolu), içe aktarma işareti ve silme gerçek PostgreSQL'de.
+      - name: PostgreSQL lezyon kayıt defteri entegrasyon testi
+        env:
+          LESION_REGISTRY_INTEGRATION: "1"
+        run: npm run test:lesion-registry-integration
+
       - name: PostgreSQL ek rapor (addendum) entegrasyon testi
         env:
           ADDENDUM_INTEGRATION: "1"
