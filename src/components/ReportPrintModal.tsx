@@ -9,6 +9,7 @@ import {
 import { evaluateAddendum, summarizeAddendumSignatures } from "@/lib/reportAddendum";
 import ReportDiffView from "@/components/ReportDiffView";
 import { reportPlaceholders } from "@/lib/templateMacro";
+import { filterTemplates, groupByIndication, indicationPicks, indicationSummary } from "@/lib/templateIndications";
 import { pickStyleSample } from "@/lib/styleProfile";
 import { REVIEW_REASON_MAX, missingReviewReasons, needsReviewReason, normalizeReviewReason, reviewReasonLines } from "@/lib/findingReview";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -386,12 +387,18 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
 
   const card = useMemo<ModelCard | null>(() => { try { return report.modelCard ? (JSON.parse(report.modelCard) as ModelCard) : null; } catch { return null; } }, [report.modelCard]);
 
-  const tplNormalized = tplQuery.trim().toLocaleLowerCase("tr-TR");
-  const tplFiltered = templates.filter((t) => {
-    if (t.modality && t.modality !== report.modality) return false;
-    if (!tplNormalized) return true;
-    return [t.name, t.bodyPart, t.indication, t.protocol].join(" ").toLocaleLowerCase("tr-TR").includes(tplNormalized);
-  });
+  // Endikasyon sözlüğü (r-template): öneriler modalite + bölgeye göre gelir,
+  // seçim süzgeci yazım/boşluk farkından etkilenmez.
+  const [tplIndication, setTplIndication] = useState("");
+  const tplPicks = useMemo(
+    () => indicationPicks(templates, report.modality, report.bodyPart),
+    [templates, report.modality, report.bodyPart],
+  );
+  const tplFiltered = filterTemplates(templates, { modality: report.modality, q: tplQuery, indication: tplIndication });
+  const tplGroups = useMemo(
+    () => groupByIndication(filterTemplates(templates, { modality: report.modality, q: tplQuery }), tplPicks),
+    [templates, report.modality, tplQuery, tplPicks],
+  );
 
   /**
    * Ek metni yazılmadan ÖNCE aynı saf politika çalıştırılır (sunucu da aynı
@@ -861,6 +868,19 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
               aria-label="Şablon ara"
               className="w-56 rounded border border-[var(--t30)] bg-[var(--t10)] px-2 py-1 text-[var(--sl200)] outline-none focus:border-cyan-400/50"
             />
+            <select
+              value={tplIndication}
+              onChange={(e) => setTplIndication(e.target.value)}
+              aria-label="Endikasyon"
+              title="Öneriler modalite ve gövde bölgesine göre gelir; liste kuruma özel metinleri de içerir."
+              className="max-w-64 rounded border border-[var(--t30)] bg-[var(--t10)] px-2 py-1 text-[var(--sl200)]"
+            >
+              <option value="">Tüm endikasyonlar</option>
+              {tplPicks.map((ind) => {
+                const count = tplGroups.find((g) => g.indication === ind)?.count ?? 0;
+                return <option key={ind} value={ind}>{ind}{count ? ` (${count})` : ""}</option>;
+              })}
+            </select>
             <select defaultValue="" onChange={(e) => { applyTemplate(e.target.value); e.target.value = ""; }} className="max-w-72 rounded border border-[var(--t30)] bg-[var(--t10)] px-2 py-1 text-[var(--sl200)]">
               <option value="" disabled>Şablon uygula…</option>
               {tplFiltered.map((t) => (
@@ -888,6 +908,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                 </optgroup>
               ))}
             </select>
+            <span className="text-[10px] text-[var(--sl500)]" data-testid="tpl-indication-summary">{indicationSummary(tplGroups)}</span>
             <button onClick={() => void saveTemplate()} className="rounded border border-[var(--t39)] px-2 py-1 text-[var(--sl200)] hover:bg-[var(--t26)]">Şablon olarak kaydet</button>
             <button disabled={busy} onClick={() => void draftImpression()} className="rounded border border-violet-400/40 px-2 py-1 font-bold text-[var(--ac-violet200)] hover:bg-violet-400/10 disabled:opacity-50">✨ Taslak izlenim üret</button>
             <button onClick={addMissed} className="rounded border border-amber-400/40 px-2 py-1 font-bold text-[var(--ac-amber200)] hover:bg-amber-400/10">＋ AI&apos;nın kaçırdığı bulgu</button>

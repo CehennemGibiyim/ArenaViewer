@@ -176,6 +176,19 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   n<20'de karta yazılmaz. Çıkarımın kendisi bu uçta çalışmaz; skorları
   ai-worker doğrulama betikleri / etiketli batch üretir. Örneklem-içi
   metriktir, dış doğrulama yerine geçmez.
+- **Şablon endikasyon seçim listeleri (r-template):** rapor penceresindeki
+  şablon seçici modalite + gövde bölgesine göre **önerilen endikasyon**
+  listesi sunar (`src/lib/templateIndications.ts`): bölgeye özel maddeler →
+  modalite geneli → veride geçen özel metinler; yinelenenler tekilleştirilir.
+  Endikasyon **normalize** edilir (boşluk/büyük-küçük harf farkı eşleşmeyi
+  bozmaz) ve 120 karakteri aşan metin **kırpılmaz — 400** döner
+  (`GET /api/templates?indication=…`, POST/PATCH). Liste endikasyona göre
+  gruplanır (önerilen → özel alfabetik → endikasyonsuz en sonda) ve
+  «N şablon · M endikasyon · K endikasyonsuz» özeti gösterilir. Test:
+  `test:template-indications` (42 assert). **Sınır:** liste projenin kendi
+  yerel etiketleridir; RSNA RadReport/ACR paketleri ve standart endikasyon
+  sözlükleri lisans/kurum onayı gerektirir, kuruma özel listenin merkezî
+  yönetim ekranı yoktur.
 - **RECIST 1.1 (tam):** Hedef lezyon seçim denetimi (≥10 mm; lenf nodu kısa eksen
   ≥15 mm; organ başına ≤2, toplam ≤5), non-hedef bileşkesi ve **genel yanıt
   tablosu** (yeni lezyon → PD; hedef CR + non-hedef CR → CR). Nodül takibi
