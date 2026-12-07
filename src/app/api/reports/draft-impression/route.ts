@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { audit } from "@/lib/server/audit";
 import { authorize } from "@/lib/server/auth";
 import { buildStyleInstruction } from "@/lib/styleProfile";
+import { evaluateStyleMatch, styleMatchAudit } from "@/lib/styleMatch";
 import { CLINICAL_QUESTION_INSTRUCTION, clinicalQuestionLine, screenClinicalQuestion } from "@/lib/clinicalQuestion";
 
 export const dynamic = "force-dynamic";
@@ -76,8 +77,19 @@ export async function POST(req: NextRequest) {
   // Soru yalnız gerçekten LLM'e gittiyse "dâhil" sayılır; kural tabanlı yedekte
   // soru hiçbir yere gönderilmez.
   const clinicalQuestionIncluded = question.length > 0 && source === "llm";
+  // Üslup uyumu (r-genai): yalnız örnek varsa ölçülür; yüzeysel benzerliktir,
+  // kalite/doğruluk göstergesi DEĞİLDİR. Denetime metin değil skor yazılır.
+  const styleMatch = styleSample ? evaluateStyleMatch(text, styleSample) : null;
   await audit(a.user, "report.draft_impression", "report", "", {
     source, findings: verified.length, clinicalQuestion: clinicalQuestionIncluded,
+    ...(styleMatch ? { style: styleMatchAudit(styleMatch) } : {}),
   });
-  return NextResponse.json({ text, source, clinicalQuestionIncluded });
+  return NextResponse.json({
+    text,
+    source,
+    clinicalQuestionIncluded,
+    styleMatch: styleMatch
+      ? { score: styleMatch.score, verdict: styleMatch.verdict, confidence: styleMatch.confidence, note: styleMatch.note, sampleTokens: styleMatch.sampleTokens }
+      : null,
+  });
 }
