@@ -208,8 +208,14 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   (3006,0016) ile referanslar (SOP UID yoksa uydurma referans yazılmaz).
   DICOM **SEG** (1 bit/piksel, renk/etiket/algoritma) ve **RTSTRUCT**
   (CLOSED_PLANAR konturlar) dışa aktarımı; Dışa aktar menüsündeki işaret tabanlı
-  SEG çıktısı elle çizilen maskeyle **birleştirilir**. AI aday örtüsü
-  düzenlenebilir maske değildir; SEG/RTSTRUCT hekim düzenlemesine açıktır.
+  SEG çıktısı elle çizilen maskeyle **birleştirilir**. **Geri al/yinele:** yalnız
+  değişen kesitlerin önceki baytları saklanır (40 adım; `src/lib/maskHistory.ts`,
+  `test:mask-history`). **Kesitler arası enterpolasyon:** iki boyalı kesit arası
+  şekil tabanlı doldurulur (`src/lib/segInterpolate.ts`); var olan boyama ezilmez,
+  >20 kesitlik boşluklar ve örtüşmeyen şekiller gerekçesiyle atlanır
+  (`test:seg-interp`), doldurulan kesitler hekim onayına tabidir ve tek adımda
+  geri alınır. AI aday örtüsü düzenlenebilir maske değildir; SEG/RTSTRUCT hekim
+  düzenlemesine açıktır.
 - **Yapılandırılmış ölçüm SR (TID 1500):** Ekran ölçümleri (uzunluk, elipsoid,
   ROI, çokgen) DICOM **Comprehensive SR** olarak yazılır: 125007 Measurement
   Group içinde izleme kimliği, kodlu bulgu/bölge, NUM değer + UCUM birimi ve

@@ -18,6 +18,8 @@ import {
   maxAxes, paint, prune, thresholdFill, volume, type SegMask,
 } from "@/lib/segmentation";
 import { buildRtStruct, buildSegDocument, sliceSopMap } from "@/lib/dicomSeg";
+import { allSlices, canRedo, canUndo, capturePatch, commitHistory, emptyHistory, redoMask, undoMask, type MaskHistory } from "@/lib/maskHistory";
+import { interpolateSlices } from "@/lib/segInterpolate";
 import { sendDerivedToPacs } from "@/lib/sendDerived";
 import { buildWindowLUT } from "@/lib/window";
 
@@ -55,6 +57,8 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
   // Maske durumda tutulur (ref değil): React kuralları ve lint için tek kaynak.
   // Kesit dizileri yerinde güncellenir, üst nesne değiştirilerek render tetiklenir.
   const [mask, setMask] = useState<SegMask>(() => emptyMask(1, 1));
+  // Geri al/yinele yalnız değişen kesitlerin önceki baytlarını saklar (bellek).
+  const [history, setHistory] = useState<MaskHistory>(emptyHistory);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const painting = useRef<{ down: boolean; last: { x: number; y: number } | null }>({ down: false, last: null });
 
@@ -75,6 +79,7 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
         }
       } catch { /* bozuk kayıt: boş maskeyle başla */ }
       setMask(m);
+      setHistory(emptyHistory());
       setSlice(Math.max(0, Math.min(activeSlice, series.slices.length - 1)));
     })();
     // activeSlice yalnız ilk açılışta başlangıç değeridir; sonraki değişimleri
@@ -92,13 +97,28 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
    * Maskeyi değiştirir: kesit haritasını kopyalar, `fn` yerinde günceller,
    * yeni üst nesne ile render tetikler ve tarayıcıya yazar.
    */
-  const mutate = useCallback((fn: (m: SegMask) => number | void): number => {
+  const mutate = useCallback((fn: (m: SegMask) => number | void, touched: number[] = [slice]): number => {
     const next: SegMask = { ...mask, slices: new Map(mask.slices) };
+    const before = capturePatch(next, touched);
     const r = fn(next);
     setMask(next);
     persist(next);
+    setHistory((h) => commitHistory(h, before));
     return typeof r === "number" ? r : 0;
-  }, [mask, persist]);
+  }, [mask, persist, slice]);
+
+  const undo = () => {
+    const next: SegMask = { ...mask, slices: new Map(mask.slices) };
+    const out = undoMask(next, history);
+    if (!out) return;
+    setMask(next); persist(next); setHistory(out.history);
+  };
+  const redo = () => {
+    const next: SegMask = { ...mask, slices: new Map(mask.slices) };
+    const out = redoMask(next, history);
+    if (!out) return;
+    setMask(next); persist(next); setHistory(out.history);
+  };
 
   const vol = useMemo(() => {
     if (!series) return null;
@@ -241,16 +261,43 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
   };
 
   const clearAll = () => {
-    if (!window.confirm("Tüm kesitlerdeki maske silinsin mi? Bu işlem geri alınamaz.")) return;
+    if (!window.confirm("Tüm kesitlerdeki maske silinsin mi? Geri al ile kurtarılabilir.")) return;
+    const before = capturePatch(mask, allSlices(mask, [slice]));
     const cleared = emptyMask(W, H);
     setMask(cleared);
     persist(cleared);
+    setHistory((h) => commitHistory(h, before));
+  };
+
+  /**
+   * İki boyalı kesit arasındaki boş kesitleri şekil tabanlı doldurur. Üretilen
+   * kesitler sıradan maskedir: hekim düzenleyebilir, geri al tek adımda siler.
+   */
+  const interpolate = () => {
+    const next: SegMask = { ...mask, slices: new Map(mask.slices) };
+    const before = capturePatch(next, allSlices(next, [slice]));
+    const res = interpolateSlices(next);
+    if (!res.filled.length) {
+      toast(
+        res.annotatedBefore < 2
+          ? "Enterpolasyon için en az iki boyalı kesit gerekir."
+          : res.skipped.length
+            ? `Doldurulacak kesit yok — ${res.skipped[0].reason}.`
+            : "Doldurulacak boş kesit yok.",
+        6000,
+      );
+      return;
+    }
+    setMask(next);
+    persist(next);
+    setHistory((h) => commitHistory(h, before));
+    toast(`${res.filled.length} kesit enterpolasyonla dolduruldu (öneri — kontrol edin; geri alınabilir).${res.skipped.length ? ` ${res.skipped.length} boşluk sınırı aştığı için atlandı.` : ""}`, 8000);
   };
 
   const copyToNext = () => {
     if (slice + 1 >= sliceCount) { toast("Son kesitten sonrasına kopyalanamaz.", 4000); return; }
     if (!mask.slices.get(slice)) { toast("Bu kesitte maske yok.", 4000); return; }
-    mutate((m) => { copySlice(m, slice, slice + 1); });
+    mutate((m) => { copySlice(m, slice, slice + 1); }, [slice, slice + 1]);
     setSlice(slice + 1);
   };
 
@@ -364,6 +411,12 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
           <div className="rounded border border-[var(--t25)] p-2">
             <div className="text-[var(--sl400)]">Segment adı</div>
             <input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={64} className="mt-1 w-full rounded border border-[var(--t35)] bg-[var(--t05)] px-1.5 py-1 text-[var(--sl200)]" />
+          </div>
+
+          <div className="grid grid-cols-3 gap-1">
+            <button data-testid="seg-undo" disabled={!canUndo(history)} title="Son maske değişikliğini geri al" className="rounded border border-[var(--t35)] px-2 py-1 text-[var(--sl300)] hover:border-cyan-400/50 disabled:opacity-40" onClick={undo}>↶ Geri al</button>
+            <button data-testid="seg-redo" disabled={!canRedo(history)} title="Geri alınan değişikliği yeniden uygula" className="rounded border border-[var(--t35)] px-2 py-1 text-[var(--sl300)] hover:border-cyan-400/50 disabled:opacity-40" onClick={redo}>↷ Yinele</button>
+            <button data-testid="seg-interpolate" title="İki boyalı kesit arasındaki boş kesitleri şekil tabanlı doldurur (en çok 20 kesitlik boşluk; öneridir)" className="rounded border border-amber-400/40 px-2 py-1 text-[var(--ac-amber200)] hover:bg-amber-400/10" onClick={interpolate}>⟳ Arası doldur</button>
           </div>
 
           <div className="grid grid-cols-2 gap-1">
