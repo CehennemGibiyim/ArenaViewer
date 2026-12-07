@@ -565,6 +565,17 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   kareye gömülmez ve ayrı kanaldan iletilmesi uyarısı gösterilir. Kod verilmezse
   «bağlantıyı bilen herkes açar» yazılır. Aynı QR kartı (`ShareQrCard`) onaylı
   rapor ekranındaki bağlantı oluşturma sonucunda da gösterilir.
+- **Ekip çalışma etiketleri (h-label):** Çalışma listesindeki 🏷 düğmesiyle sabit
+  sözlükten etiket eklenir/kaldırılır (tümör konseyi, ikinci okuma, acil, takip,
+  eğitim, araştırma, kalite). Serbest metin/not alanı **yoktur** — hasta kimliği
+  taşıyamaz. Kayıt **append-only**'dir: olay silinmez, sürüm numarası ve «kim ne
+  zaman» geçmişi ekipte görünür (`src/lib/studyLabels.ts`, `study_label_events`,
+  `/api/studies/<id>/labels`). Eşzamanlı yazım çalışma satırı kilidi +
+  `(study_id, seq)` benzersizliğiyle serileşir; yinelenen istek olay yazmaz.
+  Yazma yalnız radyolog/yöneticide, okuma tüm oturumlu rollerde; kurum dışı
+  çalışma 404 verir ve her değişiklik denetim kaydına yazılır. **Sınır:** etiket
+  klinik karar değildir; etikete göre filtre/rozet, bildirim/atama ve dış
+  platform (MONAI Label) köprüsü yoktur; çalışma başına 500 olay sınırı vardır.
 - **İş akışı:** çalışma listesi, PACS (DICOMweb QIDO/WADO — hazır sistem ayarları, şifreli kimlik, bağlantı testi), HBYS istem alımı,
   kritik bulgu bildirimleri, şifreli sunucu depolaması, hash zincirli denetim kaydı
 
