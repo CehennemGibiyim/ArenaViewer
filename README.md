@@ -292,6 +292,19 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   (sessiz ekleme yok). Test: `test:dose-note-auto` (28 assert). **Sınır:** otomatik
   ekleme istemcide, pencere açılırken çalışır; kaydetmeden kapatılırsa metin
   kaybolur — dozimetri kaydı değil, kalite hatırlatıcısıdır.
+- **DRL sürüm geçmişinin dışa aktarımı (r-dose):** doz panelindeki «DRL sürüm
+  geçmişi» bloğunda **⬇ CSV / ⬇ JSON** bağlantıları vardır
+  (`GET /api/dose/drl/history/export?format=csv|json&limit=1–50[&at=ISO][&notes=1]`,
+  yalnız radyolog/yönetici). Dosya sürüm başına **kim, ne zaman, hangi eşik**
+  bilgisini taşır (`chest.dlp 1000→900`), JSON o günkü eşikleri de verir.
+  **Hasta verisi yoktur**; serbest metin gerekçeler **varsayılan olarak dışa
+  aktarılmaz**, `notes=1` ile ≤200 karakter kırpılarak eklenir (operatör yazımı
+  kimlik içerebilir). CSV hücreleri tırnak/CRLF kaçışı ve formül enjeksiyonu
+  savunmasından geçer; en çok 50 satır (`X-Export-Truncated` bayrağı — sessiz
+  kırpma yok). Dışa aktarım denetime `dose.drl_export` olarak yalnız format,
+  satır sayısı ve `notes` bayrağıyla yazılır. Test: `test:dose-export` (47 assert).
+  **Sınır:** dosya DRL'nin kendisini (kalite kanıtı) belgelemez; kurum DRL
+  çalışmasının onaylı belgesi ayrı süreçtir.
 - **Şablon endikasyon seçim listeleri (r-template):** rapor penceresindeki
   şablon seçici modalite + gövde bölgesine göre **önerilen endikasyon**
   listesi sunar (`src/lib/templateIndications.ts`): bölgeye özel maddeler →

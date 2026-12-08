@@ -1110,6 +1110,25 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                   <span role="status" aria-live="polite" className="text-slate-500">
                     {histBusy ? "Yükleniyor…" : histMsg}
                   </span>
+                  {/* Dışa aktarım (r-dose): kalite denetimi için dosya; hasta verisi yok. */}
+                  <a
+                    href={`/api/dose/drl/history/export?format=csv${histAt ? `&at=${encodeURIComponent(histAt)}` : ""}`}
+                    download
+                    className="rounded border border-slate-500/40 px-1.5 py-0.5 text-slate-300 hover:bg-white/10"
+                    title="DRL sürüm geçmişini CSV olarak indir (hasta verisi yok)"
+                  >⬇ CSV</a>
+                  <a
+                    href={`/api/dose/drl/history/export?format=json${histAt ? `&at=${encodeURIComponent(histAt)}` : ""}`}
+                    download
+                    className="rounded border border-slate-500/40 px-1.5 py-0.5 text-slate-300 hover:bg-white/10"
+                    title="DRL sürüm geçmişini JSON olarak indir (o günkü eşikler dahil)"
+                  >⬇ JSON</a>
+                  <a
+                    href={`/api/dose/drl/history/export?format=csv&notes=1${histAt ? `&at=${encodeURIComponent(histAt)}` : ""}`}
+                    download
+                    className="rounded border border-amber-400/40 px-1.5 py-0.5 text-amber-200 hover:bg-amber-400/10"
+                    title="Gerekçe metinlerini de ekleyerek indir (operatör yazımı; kimlik içerebilir, kırpılır)"
+                  >⬇ CSV + gerekçe</a>
                 </div>
 
                 {histAt && history?.effective && (

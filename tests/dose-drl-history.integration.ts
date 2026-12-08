@@ -6,7 +6,8 @@
  *
  * Kanıtlanan: kimlik/rol (401, teknisyen 403), 400 (limit/tarih), kaydetme
  * başına **tek sürüm** satırı ve en yeniden eskiye sıra, değişiklik özeti,
- * `?at=` ile **o tarihte geçerli** sürüm, kurum ayrımı, hasta kimliği yok.
+ * `?at=` ile **o tarihte geçerli** sürüm, kurum ayrımı, hasta kimliği yok,
+ * CSV/JSON dışa aktarımı (yetki, 400'ler, başlık, gerekçe kapısı, denetim).
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -26,7 +27,7 @@ async function main() {
 
   const { db, pool } = await import("../src/db/index");
   const { and, eq, inArray } = await import("drizzle-orm");
-  const { users, appSettings, userMemberships, doseDrlHistory } = await import("../src/db/schema");
+  const { users, appSettings, userMemberships, doseDrlHistory, auditLogs } = await import("../src/db/schema");
   const { createSession } = await import("../src/lib/server/sessionStore");
   const { issueSessionCookie, SESSION_COOKIE } = await import("../src/lib/server/session");
   const { setActiveOrg } = await import("../src/lib/server/membershipRepo");
@@ -45,6 +46,7 @@ async function main() {
   const { loadDrl, loadApprovalMode, saveApprovalMode } = await import("../src/lib/server/doseDrlRepo");
   const { approvalModeSettingKey } = await import("../src/lib/doseDrl");
   const qualityRoute = await import("../src/app/api/dose/quality/route");
+  const exportRoute = await import("../src/app/api/dose/drl/history/export/route");
   const { loadDrlNotifyState, sweepDrlQueueNotify } = await import("../src/lib/server/doseDrlNotifyRepo");
 
   const tag = randomUUID().slice(0, 8);
@@ -323,6 +325,74 @@ async function main() {
     const raw = JSON.stringify(aOnly);
     assert.ok(!/TEST\^HASTA|P-/.test(raw), "yanıtta hasta kimliği yok");
 
+    // 5b) Dışa aktarım: kimlik/rol, 400'ler, CSV başlığı, PHI yok, gerekçe kapısı, JSON eşikleri
+    const exGet = (q: string, h: Record<string, string> = cRad) =>
+      exportRoute.GET(new NextRequest(`http://localhost/api/dose/drl/history/export${q}`, { headers: h }));
+    assert.equal((await exGet("?format=csv", {})).status, 401, "oturumsuz dışa aktarım 401");
+    assert.equal((await exGet("?format=csv", cTek)).status, 403, "teknisyen dışa aktaramaz (403)");
+    assert.equal((await exGet("?format=xml")).status, 400, "bilinmeyen format 400");
+    assert.equal((await exGet("?format=csv&limit=0")).status, 400, "limit alt sınırı 400");
+    assert.equal((await exGet("?format=csv&limit=51")).status, 400, "limit üst sınırı 400");
+    assert.equal((await exGet("?format=csv&at=yok")).status, 400, "geçersiz tarih 400");
+
+    const csvRes = await exGet("?format=csv&limit=10");
+    assert.equal(csvRes.status, 200, "CSV dışa aktarımı 200");
+    assert.equal(csvRes.headers.get("content-type"), "text/csv; charset=utf-8", "CSV içerik tipi");
+    assert.equal(csvRes.headers.get("cache-control"), "no-store", "dışa aktarım önbelleklenmez");
+    assert.ok(/^attachment; filename="drl-gecmisi-\d{4}-\d{2}-\d{2}\.csv"$/.test(csvRes.headers.get("content-disposition") ?? ""), "indirme başlığı dosya adı taşır");
+    assert.ok(Number(csvRes.headers.get("x-export-rows")) >= 1, "X-Export-Rows satır sayısı");
+    const csv = await csvRes.text();
+    const csvLines = csv.split("\r\n");
+    assert.equal(csvLines[0], "surum,zaman,kapsam,durum,kaydeden,onaylayan,onay_zamani,reddeden,red_zamani,geri_alan,geri_alma_zamani,degisiklik_sayisi,degisiklikler", "CSV başlığı sabit");
+    assert.ok(csvLines.length >= 3, "başlık + en az bir sürüm satırı");
+    assert.ok(csv.includes("chest.dlp"), "değişiklik metni satırda");
+    assert.ok(/→|\+|-/.test(csvLines[1]), "değişiklik yönü yazılır");
+    assert.ok(!csv.includes("red_gerekce"), "gerekçe sütunu varsayılanda yok");
+    assert.ok(!/TEST\^HASTA|P-/.test(csv), "CSV'de hasta kimliği yok");
+    assert.ok(!csv.includes("gerekçe metni"), "gerekçe metni varsayılanda yok");
+
+    // Kesilme sessiz değil: limit 1 iken ikinci sürüm vardır ve bayrak 1 döner.
+    const cutRes = await exGet("?format=csv&limit=1");
+    assert.equal(cutRes.headers.get("x-export-rows"), "1", "limit=1 tek satır yazar");
+    assert.equal(cutRes.headers.get("x-export-truncated"), "1", "fazla sürüm kesildi olarak bildirilir");
+    const cutJson = (await (await exGet("?format=json&limit=1")).json()) as { truncated: boolean; exportRows: number };
+    assert.equal(cutJson.truncated, true, "JSON da kesilmeyi söyler");
+    assert.equal(cutJson.exportRows, 1, "JSON tek sürüm yazar");
+
+    const notesRes = await exGet("?format=csv&notes=1");
+    const notesCsv = await notesRes.text();
+    assert.ok(notesCsv.split("\r\n")[0].endsWith("red_gerekce,geri_alma_gerekce"), "notes=1 gerekçe sütunlarını ekler");
+
+    const jsonRes = await exGet("?format=json&limit=10");
+    assert.equal(jsonRes.status, 200, "JSON dışa aktarımı 200");
+    assert.equal(jsonRes.headers.get("content-type"), "application/json; charset=utf-8", "JSON içerik tipi");
+    assert.ok((jsonRes.headers.get("content-disposition") ?? "").includes(".json"), "JSON dosya adı");
+    const exBody = (await jsonRes.json()) as {
+      kind: string; scope: string; notesIncluded: boolean; exportRows: number;
+      summary: { rows: number; byStatus: Record<string, number> };
+      versions: { version: number; status: string; savedBy: string; entries: { region: string; dlp?: number }[]; changes: unknown[] }[];
+    };
+    assert.equal(exBody.kind, "drl-history", "JSON türü");
+    assert.equal(exBody.scope, "kurum", "kurum kapsamı");
+    assert.equal(exBody.notesIncluded, false, "gerekçeler varsayılanda kapalı");
+    assert.equal(exBody.exportRows, exBody.versions.length, "exportRows sürüm sayısıyla uyumlu");
+    assert.ok(exBody.versions.length >= 1 && exBody.versions[0].version > 0, "sürüm numarası var");
+    assert.ok(exBody.versions.some((v) => v.entries.some((e) => e.region === "chest" && typeof e.dlp === "number")), "JSON o günkü eşikleri taşır");
+    assert.ok(Array.isArray(exBody.versions[0].changes), "değişiklik listesi taşınır");
+    assert.ok(exBody.summary.rows >= 1, "özet satır sayısı");
+    assert.ok(!/TEST\^HASTA|P-/.test(JSON.stringify(exBody)), "JSON'da hasta kimliği yok");
+    assert.ok(!JSON.stringify(exBody).includes("redReason"), "JSON varsayılanda gerekçe taşımaz");
+
+    const exAudits = await db.select().from(auditLogs).where(eq(auditLogs.action, "dose.drl_export"));
+    assert.ok(exAudits.length >= 3, "her dışa aktarım denetime yazıldı");
+    const exDetail = JSON.parse(String(exAudits.at(-1)?.details ?? "{}")) as Record<string, unknown>;
+    assert.ok(typeof exDetail.rows === "number", "denetimde satır sayısı var");
+    assert.ok(typeof exDetail.format === "string", "denetimde format var");
+    const exAll = exAudits.map((r) => JSON.parse(String(r.details ?? "{}")) as Record<string, unknown>);
+    assert.ok(exAll.some((d) => d.notes === true), "notes=1 denetime bayrak olarak yazıldı");
+    assert.ok(exAll.some((d) => d.notes === false), "varsayılan dışa aktarım notes=false yazar");
+    assert.ok(!JSON.stringify(exDetail ?? {}).includes("chest.dlp"), "denetim dosya içeriğini kopyalamaz");
+
     // 6) Onay geri alma: canlı DRL önceki onaylı sürüme döner, kim/neden iz bırakır
     keys.push(drlSettingKey(orgA), approvalModeSettingKey(orgA), drlNotifyStateKey(orgA));
     const rvUrl = (id: unknown) => `http://localhost/api/dose/drl/history/${String(id)}/revoke`;
@@ -409,7 +479,7 @@ async function main() {
     assert.equal(rv2.restoredFromId, approvedRow.id, "bir önceki onaylı sürüm geri yazıldı");
     assert.equal((await loadDrl(orgA)).entries.find((e) => e.region === "chest")?.dlp, 777, "canlı 777'ye döndü");
 
-    console.log("PASS DRL geçmişi: 401 → 403 → 400 → iki sürüm → ?at= eski sürüm → kendi onayı 409 → ikinci kişi onayı → gerekçeli ret (canlı değişmez) → onay zorunlu modu (kayıt canlıya yazılmaz, onayla yazılır) → eski sürüm onayı 409 → onay kuyruğu (yaş/kendi kaydı/rol) → dış bildirim (kanalsız dürüstlük, kanal + tekrar koruması) → zamanlanmış tarama → kalite izi → kurum ayrımı → gizlilik → onay geri alma (canlı önceki onaylı sürüme döner, tek onaysa silinir, yeniden onaylanabilir).");
+    console.log("PASS DRL geçmişi: 401 → 403 → 400 → iki sürüm → ?at= eski sürüm → kendi onayı 409 → ikinci kişi onayı → gerekçeli ret (canlı değişmez) → onay zorunlu modu (kayıt canlıya yazılmaz, onayla yazılır) → eski sürüm onayı 409 → onay kuyruğu (yaş/kendi kaydı/rol) → dış bildirim (kanalsız dürüstlük, kanal + tekrar koruması) → zamanlanmış tarama → kalite izi → kurum ayrımı → gizlilik → dışa aktarım (401/403/400, CSV başlığı, gerekçe kapısı, JSON eşikleri, denetim) → onay geri alma (canlı önceki onaylı sürüme döner, tek onaysa silinir, yeniden onaylanabilir).");
   } finally {
     await db.delete(doseDrlHistory).where(inArray(doseDrlHistory.org, [orgA, orgB])).catch(() => {});
     await db.delete(userMemberships).where(inArray(userMemberships.org, [orgA, orgB])).catch(() => {});
