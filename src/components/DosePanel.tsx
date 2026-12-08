@@ -107,6 +107,15 @@ interface DrlQueuePayload {
   note: string | null;
   lastNotifyAt?: string | null;
   notifyChannels?: number;
+  /** Kişi bazlı atama: kuyruk bildirimi kime yönlendiriliyor (yetki devri değil). */
+  assignee?: string | null;
+}
+
+/** `/api/dose/drl/queue/assignee` yanıtı — atama + adaylar (e-posta adresi dönmez). */
+interface DrlAssigneePayload {
+  assignee: string | null;
+  candidates: { username: string; role: string; hasEmail: boolean }[];
+  note: string;
 }
 
 /** `/api/dose/region-map` yanıtı (kurum eşlemeleri). */
@@ -209,6 +218,8 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
   const [queue, setQueue] = useState<DrlQueuePayload | null>(null);
   const [queueMsg, setQueueMsg] = useState("");
   const [notifyBusy, setNotifyBusy] = useState(false);
+  /** Kuyruk ataması (kişi bazlı; radyolog/yönetici seçer). */
+  const [assigneeBox, setAssigneeBox] = useState<DrlAssigneePayload | null>(null);
   /** Eşlenemeyen satır için seçilen bölge (kaydetmeden). */
   const [mapDraft, setMapDraft] = useState<Record<string, EffectiveDoseRegion | "">>({});
   const [error, setError] = useState("");
@@ -583,6 +594,41 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
       if (body.lastAt) setQueue((q) => (q ? { ...q, lastNotifyAt: body.lastAt ?? null } : q));
     } catch (e) {
       setQueueMsg(`Bildirilemedi: ${e instanceof Error ? e.message : "bilinmeyen hata"}`);
+    } finally {
+      setNotifyBusy(false);
+    }
+  }, []);
+
+  /** Kuyruk ataması: panel açıldığında ve atama değiştiğinde tazelenir. */
+  useEffect(() => {
+    if (!open || !canEditDrl) return;
+    let live = true;
+    void (async () => {
+      const r = await apiFetch("/api/dose/drl/queue/assignee").catch(() => null);
+      if (!r || !r.ok) return;
+      const body = (await r.json().catch(() => null)) as DrlAssigneePayload | null;
+      if (live && body) setAssigneeBox(body);
+    })();
+    return () => { live = false; };
+  }, [open, canEditDrl, qualityTick]);
+
+  /** Kuyruk bildiriminin kime yönlendirileceğini belirler (null = atamayı kaldır). */
+  const changeAssignee = useCallback(async (username: string | null) => {
+    setNotifyBusy(true); setQueueMsg("");
+    try {
+      const r = await apiFetch("/api/dose/drl/queue/assignee", {
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username }),
+      });
+      const body = (await r.json().catch(() => ({}))) as { assignee?: string | null; note?: string; error?: string };
+      if (!r.ok) {
+        setQueueMsg(body.error ?? `Atama kaydedilemedi (HTTP ${r.status})`);
+        return;
+      }
+      setAssigneeBox((b) => (b ? { ...b, assignee: body.assignee ?? null, note: body.note ?? b.note } : b));
+      setQueue((q) => (q ? { ...q, assignee: body.assignee ?? null } : q));
+      setQueueMsg(body.note ?? "Atama güncellendi.");
+    } catch (e) {
+      setQueueMsg(`Atama kaydedilemedi: ${e instanceof Error ? e.message : "bilinmeyen hata"}`);
     } finally {
       setNotifyBusy(false);
     }
@@ -1074,6 +1120,28 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                     title="Onay bekleyen sürümleri kurumun bildirim kanallarına (e-posta/SMS/pager/webhook) iletir. Tekrar koruması: aynı sürümler 24 saat, her durumda 60 dakika. Bildirim sürümü onaylamaz."
                     className="cursor-pointer rounded border border-cyan-400/40 px-1.5 py-0.5 text-[10px] font-bold text-cyan-200 hover:bg-cyan-400/10 disabled:opacity-40"
                   >Kanallara bildir</button>
+                  <label className="flex items-center gap-1 text-[9.5px] text-slate-400">
+                    Atanan kişi
+                    <select
+                      aria-label="Kuyruk bildirimi atanan kişi"
+                      value={queue.assignee ?? assigneeBox?.assignee ?? ""}
+                      disabled={notifyBusy || !assigneeBox}
+                      onChange={(e) => void changeAssignee(e.target.value || null)}
+                      className="rounded border border-[#223047] bg-[#141b24] px-1 py-0.5 text-[10px] text-slate-200 disabled:opacity-40"
+                    >
+                      <option value="">— atanmadı —</option>
+                      {(assigneeBox?.candidates ?? []).map((c) => (
+                        <option key={c.username} value={c.username}>
+                          {c.username}{c.hasEmail ? "" : " (e-posta yok)"}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {queue.assignee && (
+                    <span className="text-[9.5px] text-cyan-200/80" title="Atama yetki devri değildir: onay yine iki kişi kuralına tabidir.">
+                      bildirim {queue.assignee} kişisine yönlendirilir
+                    </span>
+                  )}
                   {queue.lastNotifyAt && (
                     <span className="text-[9.5px] text-slate-500">son bildirim: {new Date(queue.lastNotifyAt).toLocaleString("tr-TR")}</span>
                   )}

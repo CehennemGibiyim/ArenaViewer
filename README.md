@@ -318,6 +318,20 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   bölümü (401/403/400, onaylayan 409, ikinci kişi serbest, mod geri alınınca
   engelin kalkması, denetim). **Sınır:** tek kişilik kurulumda `ayri_kisi`
   geri almayı kilitler; politika kişi bazlı istisna tanımaz.
+- **Kuyruk bildiriminin kişi bazlı atanması (r-dose):** `GET/PUT
+  /api/dose/drl/queue/assignee` (`dose.drlQueueAssignee[.<org>]`; okuma oturumlu
+  herkese, yazma yalnız radyolog/yönetici, değişiklik `dose.drl_queue_assignee`
+  denetimine — adres yazılmaz). Atama yalnız **etkin radyolog/yöneticiye**
+  yapılabilir (onay yetkisi olmayan kişiye hatırlatma boşa gider → 400/404).
+  Atanan kişinin kayıtlı e-postası **ve** kurumun e-posta ağ geçidi varsa bildirim
+  o kişiye tek kanaldan gider; yoksa kurum kanallarına düşer ve sonuç metni bunu
+  açıkça söyler (`emailMissing`, «kişiye doğrudan ulaşılamadı»). Kuyruk yanıtı ve
+  bildirim sonucu `assignee`/`assigneeMode` taşır; panel kartında «Atanan kişi»
+  seçicisi vardır. **Atama yetki devri değildir:** onay yine iki kişi kuralına
+  tabidir, atanan kişi kendi kaydını onaylayamaz. Test: `test:dose-drl-assignee`
+  (43 assert) + entegrasyon bölümü (rol kapısı, e-posta yoksa kanal yedeklemesi,
+  denetim, adres sızmaması). **Sınır:** SMS/pager gibi kanallar kişiye
+  yönlendirilmez (yalnız e-posta ağ geçidi kullanılır).
 - **Şablon endikasyon seçim listeleri (r-template):** rapor penceresindeki
   şablon seçici modalite + gövde bölgesine göre **önerilen endikasyon**
   listesi sunar (`src/lib/templateIndications.ts`): bölgeye özel maddeler →

@@ -48,6 +48,8 @@ async function main() {
   const qualityRoute = await import("../src/app/api/dose/quality/route");
   const exportRoute = await import("../src/app/api/dose/drl/history/export/route");
   const revokePolicyRoute = await import("../src/app/api/dose/drl/revoke-policy/route");
+  const assigneeRoute = await import("../src/app/api/dose/drl/queue/assignee/route");
+  const { drlAssigneeSettingKey } = await import("../src/lib/doseDrlAssignee");
   const { loadDrlNotifyState, sweepDrlQueueNotify } = await import("../src/lib/server/doseDrlNotifyRepo");
 
   const tag = randomUUID().slice(0, 8);
@@ -449,6 +451,68 @@ async function main() {
     assert.ok(polAudits.length >= 2, "her politika değişikliği denetime yazıldı");
     assert.ok(!/TEST\^HASTA|P-/.test(String(polAudits.at(-1)?.details ?? "")), "denetimde hasta kimliği yok");
 
+    // 5d) Kişi bazlı atama: kuyruk bildirimi bir kişiye yönlendirilir (yetki devri değil)
+    const asUrl = "http://localhost/api/dose/drl/queue/assignee";
+    const asGet = (h: Record<string, string> = cRad) => assigneeRoute.GET(new NextRequest(asUrl, { headers: h }));
+    const asPut = (body: unknown, h: Record<string, string> = cRad) =>
+      assigneeRoute.PUT(new NextRequest(asUrl, {
+        method: "PUT", headers: { ...h, "content-type": "application/json" }, body: JSON.stringify(body),
+      }));
+    keys.push(drlAssigneeSettingKey(orgA));
+    assert.equal((await asGet({})).status, 401, "oturumsuz atama okuma 401");
+    assert.equal((await asPut({ username: "dh-rad2-" + tag }, {})).status, 401, "oturumsuz atama yazma 401");
+    assert.equal((await asPut({ username: "dh-rad2-" + tag }, cTek)).status, 403, "teknisyen atama yapamaz (403)");
+
+    const asEmpty = (await (await asGet()).json()) as {
+      assignee: string | null; candidates: { username: string; role: string; hasEmail: boolean }[]; note: string;
+    };
+    assert.equal(asEmpty.assignee, null, "başlangıçta atama yok");
+    assert.ok(asEmpty.candidates.some((c) => c.username === "dh-rad2-" + tag), "adaylar radyologları içerir");
+    assert.ok(asEmpty.candidates.every((c) => c.role === "radyolog" || c.role === "yonetici"), "adaylar yalnız onay yetkili roller");
+    assert.ok(!/@/.test(JSON.stringify(asEmpty)), "aday listesi e-posta adresi taşımaz");
+
+    assert.equal((await asPut({ username: "dr ayse" })).status, 400, "boşluklu kullanıcı adı 400");
+    assert.equal((await asPut({ username: "yok-" + tag })).status, 404, "bulunmayan kullanıcı 404");
+    const wrongRole = await asPut({ username: `dh-tek-${tag}` });
+    assert.equal(wrongRole.status, 400, "teknisyene atama 400");
+    assert.match(((await wrongRole.json()) as { error: string }).error, /radyolog veya yönetici/, "rol kuralı adlandırılır");
+
+    const asSet = await asPut({ username: "DH-RAD2-" + tag });
+    assert.equal(asSet.status, 200, "radyologa atama yazıldı");
+    const asSetBody = (await asSet.json()) as { assignee: string; emailMissing: boolean; note: string };
+    assert.equal(asSetBody.assignee, "dh-rad2-" + tag, "kullanıcı adı küçük harfe normalize edildi");
+    assert.equal(asSetBody.emailMissing, true, "test kullanıcısının e-postası yok — dürüst bayrak");
+    assert.ok(asSetBody.note.includes("e-postası yok"), "yanıt doğrudan ulaşılamadığını söyler");
+
+    const kAssign = (await (await queueRoute.GET(new NextRequest(kUrl, { headers: cRad }))).json()) as { assignee?: string | null };
+    assert.equal(kAssign.assignee, "dh-rad2-" + tag, "kuyruk yanıtı atamayı taşır");
+
+    // Bildirim atamayı metne koyar; kişiye ulaşılamadığı için kanala düşer.
+    await db.delete(appSettings).where(eq(appSettings.key, drlNotifyStateKey(orgA)));
+    const nA = await postNotify(cRad);
+    assert.equal(nA.status, 200, "atama varken bildirim çalışır");
+    const nABody = (await nA.json()) as { send: boolean; note: string; assignee?: string | null; assigneeMode?: string };
+    assert.equal(nABody.send, true, "bildirim denendi");
+    assert.equal(nABody.assignee, "dh-rad2-" + tag, "sonuç atamayı taşır");
+    assert.equal(nABody.assigneeMode, "kanal", "kişiye e-posta yok → kurum kanalı");
+    assert.ok(nABody.note.includes("e-postası yok"), "sonuç metni kanal yedeklemesini söyler");
+    assert.ok(!nABody.note.includes("@"), "sonuç metninde e-posta adresi yok");
+    const asAudits = await db.select().from(auditLogs).where(eq(auditLogs.action, "dose.drl_queue_assignee"));
+    assert.ok(asAudits.length >= 2, "atama değişiklikleri denetime yazıldı");
+    const asDetail = JSON.parse(String(asAudits.at(-1)?.details ?? "{}")) as Record<string, unknown>;
+    assert.equal(asDetail.assignee, "dh-rad2-" + tag, "denetim atanan kişiyi taşır");
+    assert.equal(asDetail.emailMissing, true, "denetim e-posta eksikliğini taşır");
+    const notifyAudits = await db.select().from(auditLogs).where(eq(auditLogs.action, "dose.drl_queue_notify"));
+    const lastNotify = JSON.parse(String(notifyAudits.at(-1)?.details ?? "{}")) as Record<string, unknown>;
+    assert.equal(lastNotify.assignee, "dh-rad2-" + tag, "bildirim denetimi atamayı taşır");
+    assert.ok(!JSON.stringify(asAudits.map((r) => r.details)).includes("@"), "denetimlerde e-posta adresi yok");
+
+    const cleared = await asPut({ username: null });
+    assert.equal(cleared.status, 200, "atama kaldırıldı");
+    assert.equal(((await cleared.json()) as { assignee: null }).assignee, null, "yanıt atamanın kalktığını söyler");
+    const kAfterClear = (await (await queueRoute.GET(new NextRequest(kUrl, { headers: cRad }))).json()) as { assignee?: string | null };
+    assert.equal(kAfterClear.assignee, null, "kuyruk atamayı temizledi");
+
     // 6) Onay geri alma: canlı DRL önceki onaylı sürüme döner, kim/neden iz bırakır
     keys.push(drlSettingKey(orgA), approvalModeSettingKey(orgA), drlNotifyStateKey(orgA));
     const rvUrl = (id: unknown) => `http://localhost/api/dose/drl/history/${String(id)}/revoke`;
@@ -535,7 +599,7 @@ async function main() {
     assert.equal(rv2.restoredFromId, approvedRow.id, "bir önceki onaylı sürüm geri yazıldı");
     assert.equal((await loadDrl(orgA)).entries.find((e) => e.region === "chest")?.dlp, 777, "canlı 777'ye döndü");
 
-    console.log("PASS DRL geçmişi: 401 → 403 → 400 → iki sürüm → ?at= eski sürüm → kendi onayı 409 → ikinci kişi onayı → gerekçeli ret (canlı değişmez) → onay zorunlu modu (kayıt canlıya yazılmaz, onayla yazılır) → eski sürüm onayı 409 → onay kuyruğu (yaş/kendi kaydı/rol) → dış bildirim (kanalsız dürüstlük, kanal + tekrar koruması) → zamanlanmış tarama → kalite izi → kurum ayrımı → gizlilik → dışa aktarım (401/403/400, CSV başlığı, gerekçe kapısı, JSON eşikleri, denetim) → geri alma politikası (ayri_kisi: onayı veren 409, ikinci kişi serbest, denetim) → onay geri alma (canlı önceki onaylı sürüme döner, tek onaysa silinir, yeniden onaylanabilir).");
+    console.log("PASS DRL geçmişi: 401 → 403 → 400 → iki sürüm → ?at= eski sürüm → kendi onayı 409 → ikinci kişi onayı → gerekçeli ret (canlı değişmez) → onay zorunlu modu (kayıt canlıya yazılmaz, onayla yazılır) → eski sürüm onayı 409 → onay kuyruğu (yaş/kendi kaydı/rol) → dış bildirim (kanalsız dürüstlük, kanal + tekrar koruması) → zamanlanmış tarama → kalite izi → kurum ayrımı → gizlilik → dışa aktarım (401/403/400, CSV başlığı, gerekçe kapısı, JSON eşikleri, denetim) → geri alma politikası (ayri_kisi: onayı veren 409, ikinci kişi serbest, denetim) → kişi bazlı kuyruk ataması (rol kapısı, e-posta yoksa kanal yedeklemesi, denetim) → onay geri alma (canlı önceki onaylı sürüme döner, tek onaysa silinir, yeniden onaylanabilir).");
   } finally {
     await db.delete(doseDrlHistory).where(inArray(doseDrlHistory.org, [orgA, orgB])).catch(() => {});
     await db.delete(userMemberships).where(inArray(userMemberships.org, [orgA, orgB])).catch(() => {});
