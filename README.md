@@ -695,11 +695,20 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   **SUV biriminde** hazır ön ayarlar görünür (0–2,5 / 0–5 / 0–10 / 0–15) ve modality
   penceresine çevrilerek uygulanır (`src/lib/petWindows.ts`). Factor yoksa ön ayarlar
   hiç listelenmez; bu bir görüntüleme yardımıdır, eşik tabanlı lezyon seçimi değildir.
-- **Kısayollar:** görüntüleyici tuşları (kesit ileri/geri, döndür, çevir, anahtar kesit)
-  Tercihler sayfasından atanabilir (`src/lib/shortcuts.ts`); çakışma uyarılır, bozuk
-  kayıt varsayılana döner. Ayar **bu tarayıcıda**, **hesapta** ve — yönetici tanımladıysa —
-  **kurum politikasında** saklanır (`org_preference_policies`, `src/lib/orgShortcutPolicy.ts`):
-  kişisel kayıt kurum varsayılanını ezer, politika kilit değildir.
+- **Kısayollar:** görüntüleyicinin **12 eylemi** (kesit ileri/geri, döndür, yatay/dikey
+  çevir, anahtar kesit, renk ters çevir, görünümü sıfırla, yakınlaştır/uzaklaştır, seri
+  ileri/geri) Tercihler sayfasından atanabilir (`src/lib/shortcuts.ts`); çakışma uyarılır,
+  bozuk kayıt varsayılana döner. Ayar **bu tarayıcıda**, **hesapta** ve — yönetici
+  tanımladıysa — **kurum politikasında** saklanır (`org_preference_policies`,
+  `src/lib/orgShortcutPolicy.ts`). Kurum, tek tek eylemleri **kilitleyebilir**
+  (`locked`): kilitli eylemin tuşu her kullanıcıda kurum değerinden gelir, kişisel kayıt
+  onu ezemez; yok sayılan kişisel atama yanıtta `lockedIgnored` ve denetimde açıkça
+  raporlanır (sessiz yutma yok). Kilitli eylem tuşsuz olamaz (400). Görüntüleyici etkin
+  haritayı açılışta ve sekmeye dönüşte `/api/profile/preferences`'tan alır — **politika ve
+  kilit canlı uygulanır**; sunucuya ulaşılamazsa cihaz kopyası kullanılır (çevrimdışı
+  görüntüleme tuşsuz kalmaz). Test: `test:shortcuts`, `test:org-shortcut-policy` (79),
+  `test:org-shortcut-policy-integration` (kilit: tuşsuz eylem reddi, kişisel kaydın
+  kilitli eylemi ezememesi + raporlanması, kilit kalkınca geçerlilik).
 - **Seri bütünlüğü:** yükleme sırasında kesit aralığı denetlenir; medyan aralığa göre
   **tahmini eksik kesit** ve **yinelenen kesit** sayısı uyarı olarak gösterilir
   (`src/lib/sliceGaps.ts`). Sayım tahmindir; kesitler otomatik doldurulmaz.

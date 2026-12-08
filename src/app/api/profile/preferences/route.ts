@@ -14,7 +14,9 @@ import {
   DEFAULT_WORKLIST_PREFS, mergeWorklistPrefs, sanitizeWorklistPrefs, worklistPrefsFromStored,
   type WorklistPrefs,
 } from "@/lib/worklistPrefs";
-import { effectiveShortcuts, ORG_SHORTCUT_POLICY_KEY, policyFromRow } from "@/lib/orgShortcutPolicy";
+import {
+  applyShortcutLock, effectiveShortcuts, ORG_SHORTCUT_POLICY_KEY, policyFromRow,
+} from "@/lib/orgShortcutPolicy";
 import { safeGetOrgPolicy } from "@/lib/server/orgPolicyRepo";
 
 export const dynamic = "force-dynamic";
@@ -48,6 +50,7 @@ export async function GET(req: NextRequest) {
   const effective = effectiveShortcuts({
     personal: hasStoredShortcuts ? readShortcuts(stored) : null,
     policy: policy?.shortcuts ?? null,
+    locked: policy?.locked ?? [],
   });
   const shortcuts = effective.shortcuts;
   const worklist = readWorklist(stored);
@@ -60,6 +63,8 @@ export async function GET(req: NextRequest) {
     shortcutsSource: effective.source,
     shortcutsPolicy: policy,
     shortcutsPolicyAvailable: policyRead.ok,
+    // Kurum kilidi: bu eylemler kişisel kayıttan ezilemez (panel kilidi gösterir).
+    shortcutsLocked: effective.locked,
     worklist,
     worklistDefault: DEFAULT_WORKLIST_PREFS,
     worklistSource: hasStoredWorklist ? "hesap" : "varsayilan",
@@ -107,10 +112,21 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "Geçerli tercih alanı yok" }, { status: 400 });
   }
 
-  const currentShortcuts = readShortcuts(current?.prefs);
-  const nextShortcuts = shortcutPatch ? mergeShortcutPatch(currentShortcuts, shortcutPatch) : currentShortcuts;
+  const org = a.user.org ?? "";
+  // Kurum kilidi: kilitli eylemler kişisel kayıtta da kurum değerini korur.
+  const policyRead = shortcutPatch ? await safeGetOrgPolicy(org, ORG_SHORTCUT_POLICY_KEY) : { ok: true, row: null } as const;
+  const policy = shortcutPatch && policyRead.row ? policyFromRow(policyRead.row) : null;
+  const locked = policy?.locked ?? [];
 
-  if (shortcutPatch) {
+  const currentShortcuts = readShortcuts(current?.prefs);
+  const merged = shortcutPatch ? mergeShortcutPatch(currentShortcuts, shortcutPatch) : currentShortcuts;
+  const lockApplied = policy
+    ? applyShortcutLock(merged, policy.shortcuts, locked)
+    : { shortcuts: merged, ignored: [] as typeof locked };
+  const nextShortcuts = lockApplied.shortcuts;
+  const lockedIgnored = lockApplied.ignored;
+
+  if (shortcutPatch && lockedIgnored.length === 0) {
     const conflicts = shortcutMapConflicts(nextShortcuts);
     if (conflicts.length > 0) {
       // Sessizce «ilk eylem kazanır» uygulanmaz; kullanıcı düzeltmeli.
@@ -138,6 +154,7 @@ export async function PATCH(req: NextRequest) {
     await audit(a.user, "profile.shortcuts", "user", a.user.id, {
       actions: Object.keys(shortcutPatch),
       values: shortcutPatch,
+      lockedIgnored,
     });
   }
   if (worklistPatch) {
@@ -151,8 +168,17 @@ export async function PATCH(req: NextRequest) {
       mwlOpen: nextWorklist.mwlOpen,
     });
   }
+  // Kaynak: kişisel kayıt (ya da bu istekteki yama) → hesap; politika varsa kurum.
+  const hasPersonal = Boolean(current && (current.prefs as Record<string, unknown> | undefined)?.shortcuts);
+  const shortcutsSource = hasPersonal || shortcutPatch ? "hesap" : policy ? "kurum" : "varsayilan";
   return NextResponse.json({
-    ok: true, prefs: next, shortcuts: nextShortcuts, shortcutsSource: "hesap", worklist: nextWorklist,
+    ok: true, prefs: next, shortcuts: nextShortcuts,
+    shortcutsSource,
+    shortcutsLocked: locked,
+    // Kilit nedeniyle yok sayılan eylemler **açıkça** döner (sessiz yutma yok).
+    ...(lockedIgnored.length > 0 ? { lockedIgnored } : {}),
+    ...(lockedIgnored.length > 0 ? { note: "Kilitli eylemlerin tuşu kurum politikasından gelir; kişisel atama uygulanmadı." } : {}),
+    worklist: nextWorklist,
   });
 }
 
@@ -165,10 +191,11 @@ export async function DELETE(req: NextRequest) {
   // Kişisel kayıt silindikten sonra etkin harita kurum politikasına döner.
   const policyRead = await safeGetOrgPolicy(a.user.org ?? "", ORG_SHORTCUT_POLICY_KEY);
   const policy = policyRead.row ? policyFromRow(policyRead.row) : null;
-  const effective = effectiveShortcuts({ personal: null, policy: policy?.shortcuts ?? null });
+  const effective = effectiveShortcuts({ personal: null, policy: policy?.shortcuts ?? null, locked: policy?.locked ?? [] });
   return NextResponse.json({
     ok: true, prefs: { ...DEFAULT_PREFS }, shortcuts: effective.shortcuts,
     shortcutsDefault: DEFAULT_SHORTCUTS, shortcutsSource: effective.source,
-    shortcutsPolicy: policy, worklist: DEFAULT_WORKLIST_PREFS,
+    shortcutsPolicy: policy, shortcutsLocked: effective.locked,
+    worklist: DEFAULT_WORKLIST_PREFS,
   });
 }

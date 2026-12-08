@@ -38,6 +38,8 @@ export default function PreferencesPanel() {
   /** Kurum politikası bilgisi (varsa); yalnız bilgilendirme amaçlı gösterilir. */
   const [scPolicyName, setScPolicyName] = useState("");
   const [scPolicyActive, setScPolicyActive] = useState(false);
+  /** Kurumun kilitlediği eylemler: tuşu kurumdan gelir, kişisel kayıt ezemez. */
+  const [scLocked, setScLocked] = useState<ShortcutAction[]>([]);
   // Kendi parolasını değiştirme (w-auth). Dizin hesabında sunucu 409 döner.
   const [pw, setPw] = useState({ cur: "", next: "", again: "" });
   const [pwMsg, setPwMsg] = useState("");
@@ -52,22 +54,39 @@ export default function PreferencesPanel() {
     setScMsg(""); setScBusy(true);
     const ok = saveShortcuts(shortcuts);
     let serverMsg = "";
+    let lockedNote = "";
     let serverSaved = false;
     try {
       const r = await apiFetch("/api/profile/preferences", {
         method: "PATCH", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ shortcuts }),
       });
-      const d = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-      if (r.ok && d.ok) { serverSaved = true; setScSource("hesap"); }
-      else serverMsg = d.error ?? `HTTP ${r.status}`;
+      const d = (await r.json().catch(() => ({}))) as {
+        ok?: boolean; error?: string; lockedIgnored?: ShortcutAction[]; shortcutsLocked?: ShortcutAction[];
+        shortcuts?: Record<ShortcutAction, string[]>; note?: string;
+      };
+      if (r.ok && d.ok) {
+        serverSaved = true;
+        setScSource("hesap");
+        setScLocked(d.shortcutsLocked ?? []);
+        // Kilitli eylemler kurum değerine döner; panel sunucunun verdiğini gösterir.
+        if (d.shortcuts) {
+          const map = sanitizeShortcuts(d.shortcuts);
+          setShortcuts(map);
+          saveShortcuts(map);
+        }
+        if (d.lockedIgnored?.length) {
+          lockedNote = `Kilitli eylemler kurum politikasından geldi: ${d.lockedIgnored.map((a) => SHORTCUT_LABELS[a]).join(", ")}.`;
+        }
+      } else serverMsg = d.error ?? `HTTP ${r.status}`;
     } catch (e) {
       serverMsg = e instanceof Error ? e.message : "sunucuya ulaşılamadı";
     }
     setScBusy(false);
     if (!ok && !serverSaved) { setScMsg("Kısayollar kaydedilemedi: tarayıcı depolaması kapalı ve hesaba yazılamadı."); return; }
     setScMsg(
-      ok && serverSaved
+      lockedNote ? `${lockedNote} ${ok ? "Bu tarayıcıya kurum değerleri yazıldı." : ""}`.trim()
+      : ok && serverSaved
         ? "Kısayollar kaydedildi: bu tarayıcı + hesabınız (diğer cihazlarda açılışta yüklenir)."
         : ok
           ? `Bu tarayıcıya kaydedildi. Hesap katmanı yazılamadı${serverMsg ? ` (${serverMsg})` : ""}.`
@@ -88,9 +107,11 @@ export default function PreferencesPanel() {
       const d = (await r.json()) as {
         shortcuts?: Record<ShortcutAction, string[]>; shortcutsSource?: string;
         shortcutsPolicy?: { updatedByName?: string } | null;
+        shortcutsLocked?: ShortcutAction[];
       };
       setScPolicyActive(Boolean(d.shortcutsPolicy));
       setScPolicyName(d.shortcutsPolicy?.updatedByName ?? "");
+      setScLocked(d.shortcutsLocked ?? []);
       if (d.shortcuts && (d.shortcutsSource === "hesap" || d.shortcutsSource === "kurum")) {
         const map = sanitizeShortcuts(d.shortcuts);
         setShortcuts(map);
@@ -340,7 +361,10 @@ export default function PreferencesPanel() {
           girişli kurulumda başka cihazda açtığınızda hesap kopyası yüklenir.
           {scPolicyActive && (
             <> Kurumunuzun bir <b>varsayılan kısayol politikası</b> var{scPolicyName ? ` (son düzenleyen: ${scPolicyName})` : ""};
-              kendi kaydınız yoksa bu varsayılanlar yüklenir. <b>Kaydettiğinizde kişisel atamalarınız kurum politikasını ezer.</b></>
+              kendi kaydınız yoksa bu varsayılanlar yüklenir.{" "}
+              {scLocked.length > 0
+                ? <><b>Kilitli eylemler</b> ({scLocked.map((a) => SHORTCUT_LABELS[a]).join(", ")}) kurum politikasından gelir; kişisel kayıt bunları ezmez.</>
+                : <><b>Kaydettiğinizde kişisel atamalarınız kurum politikasını ezer.</b></>}</>
           )}
         </p>
         <div className="grid gap-2 sm:grid-cols-2">
@@ -351,9 +375,14 @@ export default function PreferencesPanel() {
                 value={formatKeyList(shortcuts[action])}
                 onChange={(e) => setKeys(action, e.target.value)}
                 placeholder="(atanmadı)"
+                disabled={scLocked.includes(action)}
+                title={scLocked.includes(action) ? "Bu eylem kurum politikasında kilitli; tuşu kurum belirler." : undefined}
                 aria-label={`${SHORTCUT_LABELS[action]} kısayolu`}
-                className="mt-1 w-full rounded border border-[var(--t34)] bg-[var(--t17)] px-2 py-1 font-mono text-xs text-[var(--sl200)]"
+                className="mt-1 w-full rounded border border-[var(--t34)] bg-[var(--t17)] px-2 py-1 font-mono text-xs text-[var(--sl200)] disabled:opacity-50"
               />
+              {scLocked.includes(action) && (
+                <span className="mt-0.5 block text-[10px] text-[var(--ac-amber200)]">🔒 kurum politikası kilitledi</span>
+              )}
             </label>
           ))}
         </div>

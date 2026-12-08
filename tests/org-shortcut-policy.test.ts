@@ -8,8 +8,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  effectiveShortcuts, ORG_SHORTCUT_POLICY_KEY, parseOrgShortcutPolicy, policyFromRow,
-  policyOrgLabel, policySummary,
+  applyShortcutLock, effectiveShortcuts, ORG_SHORTCUT_POLICY_KEY, parseLockedActions,
+  parseOrgShortcutPolicy, parsePolicyValue, policyFromRow, policyOrgLabel, policySummary,
 } from "../src/lib/orgShortcutPolicy";
 import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, normalizeKey } from "../src/lib/shortcuts";
 import { mergeShortcutPatch, sanitizeShortcutPatch, shortcutMapConflicts, type ShortcutMap } from "../src/lib/prefsShortcuts";
@@ -67,8 +67,17 @@ eq(policyFromRow({ org: "", value: {}, updatedAt: null })?.updatedAt, "", "zaman
 eq(policyOrgLabel("RAD-A"), "Kurum: RAD-A", "kurum etiketi");
 eq(policyOrgLabel(""), "Kurum atanmamış hesaplar (org tanımsız)", "boş kurum açıkça yazılır");
 eq(policyOrgLabel("  "), "Kurum atanmamış hesaplar (org tanımsız)", "boşluk kurum sayılmaz");
-eq(policySummary({ ...DEFAULT_SHORTCUTS, rotate: [] }), { actions: SHORTCUT_ACTIONS.length, keys: 7, emptyActions: 1 }, "özet tuş ve boş eylem sayar");
-eq(policySummary(parseOrgShortcutPolicy({})), { actions: SHORTCUT_ACTIONS.length, keys: 8, emptyActions: 0 }, "varsayılan özet 6 tuş");
+const allKeys = (m: Record<string, string[]>) => SHORTCUT_ACTIONS.reduce((n, a) => n + (m[a] ?? []).length, 0);
+eq(
+  policySummary({ ...DEFAULT_SHORTCUTS, rotate: [] }),
+  { actions: SHORTCUT_ACTIONS.length, keys: allKeys({ ...DEFAULT_SHORTCUTS, rotate: [] }), emptyActions: 1 },
+  "özet tuş ve boş eylem sayar",
+);
+eq(
+  policySummary(parseOrgShortcutPolicy({})),
+  { actions: SHORTCUT_ACTIONS.length, keys: allKeys(DEFAULT_SHORTCUTS), emptyActions: 0 },
+  "varsayılan özet tüm tuşları sayar",
+);
 
 // ── kısmi yama + çakışma ───────────────────────────────────────────────────
 const partial = sanitizeShortcutPatch({ rotate: ["t"], flipV: ["t"] });
@@ -98,6 +107,84 @@ eq(sanitizeShortcutPatch({ bilinmeyen: ["x"] }), null, "bilinmeyen eylemli yama 
   ok(read("src/components/AdminPanel.tsx").includes("<OrgShortcutPolicyPanel />"), "yönetim panelinde politika sekmesi var");
   ok(read("src/components/AdminPanel.tsx").includes('["policy", "Kurum politikası"]'), "sekmeye tıklanabilir giriş eklenir");
   eq(ORG_SHORTCUT_POLICY_KEY, "shortcuts", "anahtar sabit");
+}
+
+// ── kurum kilidi (f-prefs kalanı) ───────────────────────────────────────────
+{
+  const policy: ShortcutMap = { ...DEFAULT_SHORTCUTS, rotate: ["t"], keyImage: ["j"] };
+  // 1) Kilit listesi doğrulanır: bilinmeyen atılır, tekrarsız, sıra korunur.
+  eq(parseLockedActions(["rotate", "bilinmeyen", "rotate", 5, "keyImage"]), ["rotate", "keyImage"], "kilit listesi süzülür");
+  eq(parseLockedActions(null), [], "kilit yoksa boş liste");
+  eq(parseLockedActions("rotate"), [], "metin kilit listesi sayılmaz");
+
+  // 2) Politika değeri: yeni biçim ve eski (yalnız harita) biçim.
+  const modern = parsePolicyValue({ shortcuts: policy, locked: ["rotate"] });
+  eq(modern.locked, ["rotate"], "yeni biçimden kilit okunur");
+  eq(modern.shortcuts.rotate.join(), "t", "yeni biçimde harita okunur");
+  const legacy = parsePolicyValue(policy);
+  eq(legacy.locked, [], "eski kayıtta kilit yok (kilit sessizce uydurulmaz)");
+  eq(legacy.shortcuts.rotate.join(), "t", "eski kayıt harita olarak okunur");
+
+  // 3) Etkin harita: kilitli eylem politikadan, diğerleri kişiselden.
+  const personal: ShortcutMap = { ...DEFAULT_SHORTCUTS, rotate: ["r"], flipH: ["f"] };
+  const eff = effectiveShortcuts({ personal, policy, locked: ["rotate"] });
+  eq(eff.shortcuts.rotate.join(), "t", "kilitli eylem kurum değerini korur");
+  eq(eff.shortcuts.flipH.join(), "f", "kilitsiz eylem kişisel değeri korur");
+  eq(eff.source, "hesap", "kaynak yine hesap (kilit yalnız o eylemde)");
+  eq(eff.locked, ["rotate"], "kilit listesi yanıtta döner");
+
+  // 4) Kilit yokken davranış eskisi gibi (kişisel kazanır).
+  const free = effectiveShortcuts({ personal, policy });
+  eq(free.shortcuts.rotate.join(), "r", "kilitsiz politikada kişisel kazanır");
+  eq(free.locked, [], "kilit listesi boş");
+
+  // 5) Politika yoksa kilit uygulanmaz (yetim kilit yok).
+  const orphan = effectiveShortcuts({ personal, policy: null, locked: ["rotate"] });
+  eq(orphan.shortcuts.rotate.join(), "r", "politika yoksa kilit etkisiz");
+  eq(orphan.locked, [], "politika yoksa kilit listesi boş döner");
+
+  // 6) Kişisel kayıt yoksa politika + kilit birlikte geçerli.
+  const onlyPolicy = effectiveShortcuts({ personal: null, policy, locked: ["keyImage"] });
+  eq(onlyPolicy.source, "kurum", "kişisel kayıt yoksa kaynak kurum");
+  eq(onlyPolicy.shortcuts.keyImage.join(), "j", "kilitli eylem politika değerinde");
+
+  // 7) `applyShortcutLock`: yok sayılan eylemler açıkça raporlanır.
+  const applied = applyShortcutLock({ ...DEFAULT_SHORTCUTS, rotate: ["r"] }, policy, ["rotate", "keyImage"]);
+  eq(applied.shortcuts.rotate.join(), "t", "kilitli eylem kurum değerine döner");
+  eq(applied.ignored, ["rotate", "keyImage"], "yok sayılan eylemler raporlanır");
+  const alreadySame = applyShortcutLock(policy, policy, ["rotate"]);
+  eq(alreadySame.ignored, [], "zaten aynı olan eylem «yok sayıldı» sayılmaz");
+  const untouched = applyShortcutLock({ ...DEFAULT_SHORTCUTS, flipH: ["f"] }, policy, ["rotate"]);
+  eq(untouched.shortcuts.flipH.join(), "f", "kilitsiz eylem dokunulmadan kalır");
+
+  // 8) Politika satırı `locked` alanını taşır (panel ve profil ucu okur).
+  const row = policyFromRow({
+    org: "k1", value: { shortcuts: policy, locked: ["rotate"] }, updatedByName: "adm",
+    updatedAt: new Date("2026-11-01T10:00:00.000Z"),
+  });
+  eq(row?.locked, ["rotate"], "satırdan kilit okunur");
+  eq(policyFromRow({ org: "k1", value: [], updatedByName: "", updatedAt: null }), null, "dizi kayıt politika sayılmaz");
+}
+
+// ── kilit sözleşmesi (statik) ───────────────────────────────────────────────
+{
+  const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
+  const admin = read("src/app/api/admin/preferences/shortcuts/route.ts");
+  ok(admin.includes("parseLockedActions"), "yönetim ucu kilidi doğrular");
+  ok(admin.includes("Kilitli eylem tuşsuz olamaz"), "kilitli ama tuşsuz eylem reddedilir");
+  ok(admin.includes("{ shortcuts: next, locked }"), "kilit politikayla birlikte yazılır");
+  const prefs = read("src/app/api/profile/preferences/route.ts");
+  ok(prefs.includes("applyShortcutLock"), "profil ucu kilidi kişisel kayda uygular");
+  ok(prefs.includes("shortcutsLocked:"), "profil ucu kilit listesini bildirir");
+  ok(prefs.includes("lockedIgnored"), "yok sayılan kişisel atama sessiz yutulmaz");
+  const ws = read("src/components/Workstation.tsx");
+  ok(ws.includes("/api/profile/preferences"), "görüntüleyici etkin kısayolları sunucudan alır");
+  ok(ws.includes('action === "invert"') && ws.includes('action === "nextSeries"'), "yeni eylemler görüntüleyiciye bağlı");
+  const panel = read("src/components/PreferencesPanel.tsx");
+  ok(panel.includes("scLocked.includes(action)"), "kişisel panel kilitli eylemi kilitli gösterir");
+  const adminPanel = read("src/components/OrgShortcutPolicyPanel.tsx");
+  ok(adminPanel.includes("eylemini kilitle"), "yönetim panelinde kilit seçimi var");
+  ok(adminPanel.includes("setLocked"), "yönetim paneli kilidi gönderir");
 }
 
 console.log(`org-shortcut-policy: ${pass} doğrulama geçti`);

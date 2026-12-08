@@ -264,6 +264,10 @@ Varsayılanlar (Tercihler → `Klavye kısayolları` ile değiştirilebilir, ça
 | Yatay çevir | `H` |
 | Dikey çevir | `V` |
 | Anahtar kesit | `K` |
+| Renkleri ters çevir | `I` |
+| Görünümü sıfırla | `0` |
+| Yakınlaştır / uzaklaştır | `+` / `-` |
+| Sonraki / önceki seri | `PageDown` / `PageUp` |
 | Çokgen bitir | `Enter` veya çift tık |
 | İptal | `Esc` |
 
@@ -275,6 +279,11 @@ hesap kopyası yüklenir ve kaynak «hesap» olarak gösterilir. Çakışan tuş
 (409) — panel hangi tuşun çakıştığını yazar; bu tarayıcıda listedeki ilk eylem çalışır. Bir eylemin
 tuşlarını tamamen silmek «o eylemde kısayol yok» demektir ve geçerlidir. Açık görüntüleyici yeni tuşu
 ancak sayfa yenilendiğinde kullanır.
+
+**Kurum kilidi:** Yönetim → Kurum politikası ekranında her eylemin yanındaki «kilitle» kutusu
+işaretlenirse o eylemin tuşu **her kullanıcıda** kurum değerinden gelir; kişisel atama o eylemi
+ezemez ve panelde kilit simgesiyle (🔒) gösterilir. Kilitli eylem tuşsuz olamaz. Kilidi yönetici
+kaldırır; kaldırılınca kişisel atama yeniden geçerli olur.
 
 ## 13. Fare ve tekerlek
 

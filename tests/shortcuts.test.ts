@@ -59,5 +59,22 @@ ok(sanitizeShortcuts({ rotate: ["T", " T ", 5] }).rotate.join() === "t", "geçer
 ok(sanitizeShortcuts({ flipH: [] }).flipH.length === DEFAULT_SHORTCUTS.flipH.length, "boş dizi varsayılanı ezmez");
 ok(Object.keys(sanitizeShortcuts({ bilinmeyen: ["x"] })).length === SHORTCUT_ACTIONS.length, "bilinmeyen eylem yok sayılır");
 
+// ── 7. f-prefs: görüntüleyicinin geri kalan eylemleri de atanabilir ──
+ok(SHORTCUT_ACTIONS.length === 12, "12 eylem: 6 temel + 6 yeni görüntüleyici eylemi");
+ok(["invert", "resetView", "zoomIn", "zoomOut", "nextSeries", "prevSeries"].every((a) => (SHORTCUT_ACTIONS as readonly string[]).includes(a)), "yeni eylemler katalogda");
+ok(SHORTCUT_ACTIONS.every((a) => SHORTCUT_LABELS[a] && SHORTCUT_LABELS[a].trim().length > 0), "her yeni eylemin Türkçe etiketi var");
+ok(SHORTCUT_ACTIONS.every((a) => DEFAULT_SHORTCUTS[a].length > 0), "her yeni eylemin varsayılan tuşu var");
+ok(shortcutConflicts(DEFAULT_SHORTCUTS).length === 0, "genişletilmiş varsayılan harita çakışmasız");
+ok(resolveAction("i", DEFAULT_SHORTCUTS) === "invert", "i → renk ters çevir");
+ok(resolveAction("0", DEFAULT_SHORTCUTS) === "resetView", "0 → görünümü sıfırla");
+ok(resolveAction("+", DEFAULT_SHORTCUTS) === "zoomIn", "+ → yakınlaştır");
+ok(resolveAction("-", DEFAULT_SHORTCUTS) === "zoomOut", "- → uzaklaştır");
+ok(resolveAction("PageDown", DEFAULT_SHORTCUTS) === "nextSeries", "PageDown → sonraki seri");
+ok(resolveAction("PageUp", DEFAULT_SHORTCUTS) === "prevSeries", "PageUp → önceki seri");
+ok(resolveAction("pagedown", DEFAULT_SHORTCUTS) === "nextSeries", "özel tuş adı büyük/küçük harf duyarsız");
+ok(Object.keys(SHORTCUT_LABELS).length === SHORTCUT_ACTIONS.length, "etiket sayısı eylem sayısıyla aynı");
+ok(sanitizeShortcuts({ invert: ["i2"] }).invert.join() === "i2", "yeni eylem kaydı korunur");
+ok(resolveAction("z", DEFAULT_SHORTCUTS) === null, "yeni eylemler başka tuşları gasp etmez");
+
 if (failed) { console.error(`${failed} kısayol testi başarısız`); process.exit(1); }
 console.log("Kısayol testleri geçti.");
