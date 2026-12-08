@@ -176,6 +176,15 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   n<20'de karta yazılmaz. Çıkarımın kendisi bu uçta çalışmaz; skorları
   ai-worker doğrulama betikleri / etiketli batch üretir. Örneklem-içi
   metriktir, dış doğrulama yerine geçmez.
+- **Paylaşım kurum politikası (f-share):** erişim kodu artık isteğe bağlı olmanın
+  yanında **kurumca zorunlu** kılınabilir ve geçerlilik süresine tavan konabilir
+  (`src/lib/sharePolicy.ts`, Yönetim → Paylaşım). Politika **sunucuda** uygulanır:
+  kodsuz istek `400 kod-zorunlu`, tavanı aşan süre `400 sure-politika`; süre
+  listesi (24/72/168/720 saat) dışındaki değerler reddedilir — sessiz kırpma yok.
+  Ayar yazımı doğrulanır, değişiklik denetime `share.policy` (yalnız bayraklar)
+  olarak yazılır. Test: `test:share-policy` (30 assert: ayrıştırma, doğrulama,
+  oluşturma kuralları, özet). **Sınır:** politika yalnız **yeni** bağlantıları
+  kapsar, mevcut bağlantılar geriye dönük kapatılmaz; kod 6 haneli tek faktördür.
 - **Kanarya değerlendirmesi / geri alma kararı (a-modelops):** iki model
   sürümünün hekim onay oranları (ve varsa ECE) karşılaştırılır
   (`src/lib/modelRollback.ts`): Wilson oran aralıkları + fark için **Newcombe

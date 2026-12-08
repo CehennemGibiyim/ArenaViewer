@@ -8,6 +8,8 @@ import { SHARE_TTL_HOURS, isShareKind } from "@/lib/share";
 import { accessCodeError, normalizeAccessCode } from "@/lib/shareAccess";
 import { hashAccessCode } from "@/lib/server/shareAccess";
 import { createShare, listShares, putShareImages } from "@/lib/server/shareRepo";
+import { loadSharePolicy } from "@/lib/server/sharePolicyRepo";
+import { sharePolicyError } from "@/lib/sharePolicy";
 import { MAX_SHARE_IMAGES, buildShareImagePackage, formatBytes } from "@/lib/shareImage";
 import { reportAccessFor } from "@/lib/server/privacyRepo";
 import { scopeForUser } from "@/lib/server/tenantRepo";
@@ -38,6 +40,14 @@ export async function POST(req: NextRequest) {
   if (codeError) return NextResponse.json({ error: codeError }, { status: 400 });
   const accessCode = normalizeAccessCode(b.accessCode);
   const accessHash = accessCode ? hashAccessCode(accessCode) : null;
+
+  // Kurum politikası (f-share): kod zorunluluğu ve TTL tavanı **sunucuda**
+  // uygulanır; istemciye güvenilmez. Politika yalnız yeni bağlantıları kapsar.
+  const policyErr = sharePolicyError(await loadSharePolicy(), {
+    accessCode,
+    ttlHours: Number(b.ttlHours ?? 24),
+  });
+  if (policyErr) return NextResponse.json({ error: policyErr.error, code: policyErr.code }, { status: 400 });
 
   if (b.kind === "image") return createImageShare(req, a.user, b, accessHash);
 

@@ -7,6 +7,8 @@ import { loadMwlEndpoints, loadPacsConfig } from "@/lib/server/pacsConfig";
 import { getSetting, isHttpUrl, setSetting } from "@/lib/server/settings";
 import { DEFAULT_PACS, type PacsAuthType, type PacsConfig } from "@/lib/pacsPresets";
 import { parseChannels, serializeChannels } from "@/lib/notifyChannels";
+import { validateSharePolicy } from "@/lib/sharePolicy";
+import { loadSharePolicy, saveSharePolicy } from "@/lib/server/sharePolicyRepo";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +20,8 @@ export async function GET(req: NextRequest) {
     retentionDraftDays: Number(await getSetting("retentionDraftDays", "0")),
     // İkinci okuma örneklem oranı (%) — d-peer
     peerReviewSamplePct: Number(await getSetting("peerReviewSamplePct", "5")),
+    // Paylaşım kurum politikası (f-share): kod zorunluluğu + TTL tavanı.
+    sharePolicy: await loadSharePolicy(),
     criticalWebhookUrl: await getSetting("criticalWebhookUrl"),
     // Kritik bulgu kanalları (e-posta/SMS/çağrı/webhook) — normalize edilmiş JSON.
     notifyChannels: await getSetting("notifyChannels"),
@@ -133,6 +137,13 @@ export async function PUT(req: NextRequest) {
     if (errors.length) return NextResponse.json({ error: errors.join(" · "), channelErrors: errors }, { status: 400 });
     await setSetting("notifyChannels", serializeChannels(channels));
     changed.push("notifyChannels");
+  }
+  if (b.sharePolicy !== undefined) {
+    const v = validateSharePolicy(b.sharePolicy);
+    if (!v.ok) return NextResponse.json({ error: v.error, code: v.code }, { status: 400 });
+    const ok = await saveSharePolicy({ policy: v.policy, actor: a.user });
+    if (!ok) return NextResponse.json({ error: "Paylaşım politikası yazılamadı" }, { status: 503 });
+    changed.push("sharePolicy");
   }
   if (typeof b.peerReviewSamplePct === "number") {
     const pct = Math.max(0, Math.min(100, Math.round(b.peerReviewSamplePct)));

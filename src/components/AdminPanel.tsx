@@ -153,6 +153,8 @@ type Settings = {
   /** MWL ek uçları: ayrı DICOMweb MWL kökü ve/veya DIMSE C-FIND köprüsü. */
   pacsMwl?: { mwlRoot: string; dimseUrl: string };
   compliance: string;
+  /** Paylaşım kurum politikası (f-share). */
+  sharePolicy?: { requireCode: boolean; maxTtlHours: number };
   env: { llm: boolean; his: boolean; pacsAuth: boolean; keySource: string };
 };
 /** Sunucu sır alanlarını boş döndürür; varlıkları bu bayraklarla bildirir. */
@@ -523,7 +525,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
       }
       if (tab === "health") await loadHealth();
       if (tab === "backup") await loadDrill();
-      if (tab === "sharing") await loadShares();
+      if (tab === "sharing") { await loadShares(); await loadSettings(); }
       if (tab === "stats") { await loadStats(targetHoursRef.current, trendModalityRef.current); await loadPeer(); await loadPeerAssign(); }
       if (["security", "integration", "compliance"].includes(tab)) await loadSettings();
       if (tab === "security") { await loadKeyring(); await loadAnomalies(); }
@@ -534,6 +536,20 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
     const r = await api<{ error?: string }>("/api/settings", json("PUT", patch));
     flash(r.ok ? "Kaydedildi" : r.data.error ?? "Hata");
     void loadSettings();
+  };
+  // Paylaşım kurum politikası (f-share): kod zorunluluğu + TTL tavanı.
+  // Düzenleme yoksa sunucudaki politika gösterilir (efektle eşitleme yok).
+  const [sharePolEdit, setSharePolEdit] = useState<{ requireCode: boolean; maxTtlHours: number } | null>(null);
+  const [sharePolBusy, setSharePolBusy] = useState(false);
+  const sharePol = sharePolEdit ?? settings?.sharePolicy ?? { requireCode: false, maxTtlHours: 720 };
+  const setSharePol = (fn: (p: { requireCode: boolean; maxTtlHours: number }) => { requireCode: boolean; maxTtlHours: number }) =>
+    setSharePolEdit((cur) => fn(cur ?? settings?.sharePolicy ?? { requireCode: false, maxTtlHours: 720 }));
+  const saveSharePolicy = async () => {
+    setSharePolBusy(true);
+    await saveSettings({ sharePolicy: sharePol });
+    setSharePolBusy(false);
+    setSharePolEdit(null);
+    await loadSettings();
   };
 
   // PACS: formu sunucuya yazar, ardından depolanmış ayarla bağlantı testi çalıştırır.
@@ -2040,6 +2056,34 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
               <b className="text-sm text-[var(--sl100)]">Süreli paylaşım bağlantıları</b>
               <span className="text-[11px] text-[var(--sl500)]">yalnız onaylı rapor paylaşılır; her erişim sayılır ve denetlenir</span>
               <button className={`${btn} ml-auto border border-[var(--sl500)]/40 text-[var(--sl300)]`} onClick={() => void loadShares()}>↻ Yenile</button>
+            </div>
+            <div className={`${card} space-y-2`} data-testid="share-policy">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <b className="text-xs text-[var(--sl200)]">Kurum politikası · erişim kodu ve süre</b>
+                <span className="text-[10.5px] text-[var(--sl500)]">yalnız yeni bağlantılara uygulanır</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <label className="flex items-center gap-1">
+                  <input type="checkbox" checked={sharePol.requireCode} onChange={(e) => setSharePol((p) => ({ ...p, requireCode: e.target.checked }))} />
+                  Erişim kodu zorunlu
+                </label>
+                <label className="flex items-center gap-1">
+                  En fazla süre
+                  <select
+                    className={input}
+                    value={sharePol.maxTtlHours}
+                    onChange={(e) => setSharePol((p) => ({ ...p, maxTtlHours: Number(e.target.value) }))}
+                  >
+                    {[24, 72, 168, 720].map((h) => <option key={h} value={h}>{h} saat ({Math.round(h / 24)} gün)</option>)}
+                  </select>
+                </label>
+                <button disabled={sharePolBusy} onClick={() => void saveSharePolicy()} className={`${btn} bg-cyan-400/15 text-[var(--ac-cyan200)] ring-1 ring-cyan-400/40 disabled:opacity-40`}>Politikayı kaydet</button>
+              </div>
+              <p className="text-[10px] leading-relaxed text-[var(--sl500)]">
+                Kod zorunluysa paylaşım oluşturma isteği kodsuz reddedilir (400 <code>kod-zorunlu</code>); süre tavanı aşılırsa 400 <code>sure-politika</code>.
+                Politika değişikliği denetime <code>share.policy</code> olarak yazılır; mevcut bağlantılar geriye dönük kapatılmaz (gerekirse tek tek kapatın).
+                Kod 6 hanelidir ve tek faktördür — kimlik doğrulaması değildir.
+              </p>
             </div>
             {sharesErr && <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-[var(--ac-rose200)]">{sharesErr}</div>}
             {(() => {
