@@ -176,6 +176,17 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   n<20'de karta yazılmaz. Çıkarımın kendisi bu uçta çalışmaz; skorları
   ai-worker doğrulama betikleri / etiketli batch üretir. Örneklem-içi
   metriktir, dış doğrulama yerine geçmez.
+- **Toplu içe aktarma: turlu planlama (f-batch):** tur artık **adet + bayt**
+  bütçesiyle planlanır (`planBatchRoundDetailed`, `src/lib/batchImport.ts`);
+  due-failed ögeler (backoff dolmuş) kendi içinde FIFO olarak pending'lerden önce
+  gelir, imleç (`cursorId`) ile turlar kaldığı yerden sürer ve sona gelince başa
+  döner (aç kalma yok). Tek başına bütçeyi aşan dosya **tek başına** işlenir
+  (kuyruk kilitlenmez) ve işaretlenir. Worker `BATCH_MAX_BYTES` /
+  `--max-bytes=` ile sınırı alır, tur sonunda MB/ertelenen/kesen sınır yazar;
+  `GET /api/ingest/batch?plan=1` durumu **değiştirmeden** sıradaki turu önizler.
+  Test: `test:batch-round` (27 assert: adet/bayt sınırı, imleç dönüşü, due-failed
+  önceliği, kalıcı hata dışlaması, büyük dosya, uç değerler). **Sınır:** gerçek
+  PACS/STOW kuyruğu ve worker pod dağıtımı kurum altyapısındadır.
 - **Paylaşım kurum politikası (f-share):** erişim kodu artık isteğe bağlı olmanın
   yanında **kurumca zorunlu** kılınabilir ve geçerlilik süresine tavan konabilir
   (`src/lib/sharePolicy.ts`, Yönetim → Paylaşım). Politika **sunucuda** uygulanır:

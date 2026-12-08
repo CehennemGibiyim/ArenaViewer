@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { authorize } from "@/lib/server/auth";
 import { audit } from "@/lib/server/audit";
 import { enqueueBatchItems, batchProgress, listBatchItems, publicBatchItems } from "@/lib/server/batchImportRepo";
-import { batchErrorReportCsv } from "@/lib/batchImport";
+import { batchErrorReportCsv, planBatchRoundDetailed } from "@/lib/batchImport";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +13,9 @@ export const dynamic = "force-dynamic";
  *   kuyruğa öge ekler (dedupe, sınır); ilerleme durumu döndürür.
  * - **GET** `/api/ingest/batch?batchId=…` — kuyruğun ilerlemesi + hata raporu + öge listesi.
  * - **GET** `/api/ingest/batch?batchId=…&report=csv` — hata raporu CSV.
+ * - **GET** `/api/ingest/batch?batchId=…&plan=1&limit=50&maxBytes=…` — **sıradaki tur
+ *   planı** (adet + bayt bütçesi): kaç öge, kaç bayt, kaçı ertelendi, hangi sınır
+ *   kesti, sonraki imleç. Durum **değiştirmez** (önizleme); çalıştırmak worker'ın işi.
  *
  * Her kuyruk ögesi `status` ile `pending|processing|done|failed` durumunda;
  * worker (`scripts/batch-worker.ts`) bu durumdan ilerleme/hata raporu üretir.
@@ -49,6 +52,27 @@ export async function GET(req: NextRequest) {
   if (sp.get("report") === "csv") {
     const items = await listBatchItems(batchId);
     return new NextResponse(batchErrorReportCsv(items), { headers: { "content-type": "text/csv; charset=utf-8" } });
+  }
+
+  if (sp.get("plan") === "1") {
+    const rows = await listBatchItems(batchId);
+    const limit = Number(sp.get("limit") ?? 50);
+    const maxBytes = Number(sp.get("maxBytes") ?? 0);
+    const p = planBatchRoundDetailed(rows, {
+      limit: Number.isFinite(limit) ? limit : 50,
+      maxBytes: Number.isFinite(maxBytes) && maxBytes > 0 ? maxBytes : undefined,
+    });
+    return NextResponse.json({
+      batchId,
+      plan: {
+        count: p.round.length,
+        bytes: p.bytes,
+        deferred: p.deferred,
+        truncatedBy: p.truncatedBy,
+        nextCursor: p.nextCursor,
+        oversized: p.oversized,
+      },
+    }, { headers: { "Cache-Control": "no-store" } });
   }
 
   const items = await publicBatchItems(batchId);

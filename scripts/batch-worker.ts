@@ -21,7 +21,7 @@ import {
   batchProgressSummary,
   buildBatchErrorReport,
   isRetryableBatchError,
-  planNextBatchRound,
+  planBatchRoundDetailed,
   publicBatchItem,
   type BatchItemView,
 } from "../src/lib/batchImport";
@@ -86,13 +86,21 @@ export async function processBatchItem(item: BatchItemView, bytes: Uint8Array): 
   return "done";
 }
 
+/** Varsayılan tur bayt bütçesi (BATCH_MAX_BYTES ile değiştirilir). */
+export const DEFAULT_BATCH_MAX_BYTES = 200 * 1024 * 1024;
+
 /** Bir tur çalıştır: tasarlanan ögeleri al → gerçek inspect → outcome kaydet. */
 export async function runBatchRound(
   batchId: string,
-  opts: { limit?: number; readPayload?: (item: BatchItemView) => Uint8Array }
-): Promise<{ processed: number; done: number; failed: number }> {
+  opts: { limit?: number; maxBytes?: number; cursorId?: number | null; readPayload?: (item: BatchItemView) => Uint8Array }
+): Promise<{ processed: number; done: number; failed: number; bytes: number; deferred: number; truncatedBy: "adet" | "bayt" | null; nextCursor: number | null; oversized: string | null }> {
   const items = await listBatchItems(batchId);
-  const round = planNextBatchRound(items, { limit: opts.limit ?? 50 });
+  const plan = planBatchRoundDetailed(items, {
+    limit: opts.limit ?? 50,
+    maxBytes: opts.maxBytes ?? DEFAULT_BATCH_MAX_BYTES,
+    cursorId: opts.cursorId ?? null,
+  });
+  const round = plan.round;
   let processed = 0;
   let done = 0;
   let failed = 0;
@@ -111,7 +119,11 @@ export async function runBatchRound(
       failed++;
     }
   }
-  return { processed, done, failed };
+  return {
+    processed, done, failed,
+    bytes: plan.bytes, deferred: plan.deferred, truncatedBy: plan.truncatedBy,
+    nextCursor: plan.nextCursor, oversized: plan.oversized,
+  };
 }
 
 /** Kuyruk özetini döndürür (ilerleme + hata raporu, payload sızmaz). */
@@ -126,7 +138,7 @@ export async function batchStatus(batchId: string) {
 }
 
 /** Manifest → kuyruka yerleştir + bir tur çalıştır (köprü/CLI için tek çağrı). */
-export async function runManifestOnce(manifestPath: string, opts: { owner?: string; once?: boolean; readPayload?: (item: BatchItemView) => Uint8Array } = {}): Promise<{ batchId: string; accepted: number; round: { processed: number; done: number; failed: number }; summary: ReturnType<typeof batchProgressSummary> }> {
+export async function runManifestOnce(manifestPath: string, opts: { owner?: string; once?: boolean; readPayload?: (item: BatchItemView) => Uint8Array } = {}): Promise<{ batchId: string; accepted: number; round: Awaited<ReturnType<typeof runBatchRound>>; summary: ReturnType<typeof batchProgressSummary> }> {
   const manifest = loadManifest(manifestPath);
   const batchId = manifest.batchId ?? `batch.${randomUUID()}`;
   await createBatch(batchId);
@@ -139,13 +151,19 @@ export async function runManifestOnce(manifestPath: string, opts: { owner?: stri
     };
   });
   const enq = await enqueueBatchItems(batchId, opts.owner ?? "batch-worker", items);
-  const round = await runBatchRound(batchId, { readPayload: opts.readPayload });
+  const maxBytes = Number(process.env.BATCH_MAX_BYTES) > 0 ? Number(process.env.BATCH_MAX_BYTES) : DEFAULT_BATCH_MAX_BYTES;
+  const round = await runBatchRound(batchId, { maxBytes, readPayload: opts.readPayload });
   const items2 = await listBatchItems(batchId);
   return { batchId, accepted: enq.accepted, round, summary: batchProgressSummary(items2) };
 }
 
 async function main(): Promise<number> {
   const once = process.argv.includes("--once");
+  const maxBytesArg = process.argv.find((a) => a.startsWith("--max-bytes="));
+  if (maxBytesArg) {
+    const v = Number(maxBytesArg.split("=")[1]);
+    if (Number.isFinite(v) && v > 0) process.env.BATCH_MAX_BYTES = String(Math.floor(v));
+  }
   const manifestArg = process.argv.find((a, i) => a.startsWith("--manifest=") ? true : false) ?? "";
   const manifestPath = manifestArg ? manifestArg.split("=")[1] : process.env.BATCH_MANIFEST || "";
   if (!manifestPath) {
@@ -155,6 +173,8 @@ async function main(): Promise<number> {
   try {
     const r = await runManifestOnce(manifestPath, { once });
     console.log(`[batch] ${r.batchId}: ${r.accepted} öge kuyruğa, tur ${r.round.processed} (${r.round.done} tamam, ${r.round.failed} hata), %${r.summary.percent}`);
+    console.log(`[batch] tur: ${(r.round.bytes / 1024 / 1024).toFixed(1)} MB · ertelenen ${r.round.deferred}${r.round.truncatedBy ? ` · kesen sınır: ${r.round.truncatedBy}` : ""}${r.round.oversized ? ` · bütçeyi aşan tek dosya: ${r.round.oversized}` : ""}`);
+    if (r.round.deferred > 0) console.log("[batch] kuyrukta iş kaldı; worker'ı yeniden çalıştırın (backoff dolan hatalar dahil).");
     if (r.summary.failed) console.log(`[batch] hata raporu: ${r.summary.errorGroups} grup`);
     return once ? 0 : 0;
   } catch (e) {
