@@ -2,7 +2,9 @@
  * Nükleer tıp analiz yardımcıları (kural tabanlı):
  *  - DSA/pre-post subtraksiyon özeti
  *  - TIC (zaman-aktivite eğrisi) sınıflandırması
- *  - Metabolik tümör hacmi (MTV) / SUVpeak
+ *  - Metabolik tümör hacmi (MTV) / SUVmaks (1 cm³ küre SUVpeak için
+ *    `src/lib/suvPeakSphere.ts` kullanılır — buradaki `suvPeak` alanı aslında
+ *    tek voksel maksimumudur, adı geriye dönük uyumluluk için korunmuştur)
  *
  * SINIRLILIK: Bu modül projeksiyon/histogram verisi üzerinde çalışır; gerçek
  * SPECT/PET rekonstrüksiyonu, dikotomik zaman çözünürlüğü veya decay düzeltmesi
