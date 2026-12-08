@@ -305,6 +305,12 @@ export interface PaletteColorLUT {
   b: Uint8Array | Uint16Array;
   /** Tanımlayıcıda arka arkaya kaç üçlü (segment) bulundu (tek = 1). Bilgi amaçlıdır. */
   segments?: number;
+  /** Veri **segmentli** palet sözdizimiyle (0028,1221–1223, opcode'lu) geldi mi. */
+  segmented?: boolean;
+  /** Segmentli veride çözülen segment adedi (bilgi amaçlı). */
+  decodedSegments?: number;
+  /** Çözümleme sırasında oluşan sorun (eksik/kesik veri); yoksa boş. */
+  problem?: string;
 }
 
 /** Mamografi (MG) serisine ait DICOM etiketleri. Etiket yoksa ilgili alan boş kalır (tahmin üretilmez). */

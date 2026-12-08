@@ -153,6 +153,227 @@ export function colorMapInfo(photometric: string, samples: number): ColorMapInfo
   return { family: "RGB", path: "rgb-direct", partial: false, windowApplied: false, note: "RGB doğrudan harita (codec RGB verdi)" };
 }
 
+// ───────────── Segmentli palet LUT (DICOM PS3.3 C.7.9.2) ─────────────
+//
+// Bazı dosyalar (özellikle DICOM'un yayımladığı renk paletleri) palet verisini
+// **segmentli** sözdizimiyle taşır: (0028,1221–1223) bir *komut/değer* akışıdır.
+// Her segment iki birimle başlar: `opcode` ve `length`.
+//   0 — **kesikli (discrete)**: ardından `length` adet giriş değeri gelir.
+//   1 — **doğrusal (linear)**: ardından **tek** değer gelir; önceki girişten bu
+//       değere `length` adımda doğrusal geçiş üretilir (ilk adım hariç).
+//   2 — **dolaylı (indirect)**: ardından bir konum gelir (8-bit: 4 bayt,
+//       16-bit: 2 sözcük); oradan başlayarak `length` segment okunur.
+// Diğer opcode'lar standarda aykırıdır; çözüm o noktada durur ve `error` yazılır
+// (sessizce yanlış renk üretilmez).
+//
+// 8-bit paletlerde akış **bayt**, 16-bit paletlerde **16-bit sözcük** akışıdır;
+// bu yüzden çözücü birim akışı üzerinde çalışır, bayt/sözcük ayrımını çağıran yapar.
+
+export interface SegmentedLutResult {
+  /** Çözülen LUT girişleri (palet değerleri, bit derinliğine göre 0–255 / 0–65535). */
+  values: number[];
+  /** Çözülen segment (opcode) adedi. */
+  segments: number;
+  /** Simple/linear ilk segment ya da bilinmeyen opcode gibi durumlarda kısa açıklama. */
+  error?: string;
+}
+
+/**
+ * Segmentli palet LUT verisini düz giriş listesine açar (saf fonksiyon).
+ * `data` birim akışıdır (8 bit → bayt, 16 bit → sözcük). Kesik/bozuk veri
+ * istisna fırlatmaz; o ana kadar çözülen değerleri ve `error` alanını döndürür.
+ */
+export function decodeSegmentedLut(
+  data: ArrayLike<number>,
+  bits: number = 8,
+  opts: { maxDepth?: number } = {}
+): SegmentedLutResult {
+  const wide = bits === 16;
+  const clip = (v: number) => {
+    const n = Math.round(Number.isFinite(v) ? v : 0);
+    return wide ? Math.max(0, Math.min(65535, n)) : Math.max(0, Math.min(255, n));
+  };
+  const unit = (i: number) => {
+    const v = data[i];
+    return typeof v === "number" && Number.isFinite(v) ? v : 0;
+  };
+  const values: number[] = [];
+  const maxDepth = opts.maxDepth ?? 6;
+  let error: string | undefined;
+  const fail = (msg: string) => { if (!error) error = msg; };
+
+  /** 8-bit akışta 4 bayt, 16-bit akışta 2 sözcük: dolaylı segment konumu. */
+  const readOffset = (i: number): number => {
+    if (!wide) {
+      return ((unit(i) | (unit(i + 1) << 8) | (unit(i + 2) << 16) | (unit(i + 3) << 24)) >>> 0);
+    }
+    return (((unit(i + 1) << 16) | unit(i)) >>> 0);
+  };
+  const offsetUnits = wide ? 2 : 4;
+
+  /**
+   * `start` biriminden başlayarak en çok `limit` segment okur. Dolaylı segment
+   * kendini özyinelemeli çağırır; `prev` son üretilen giriş değeridir.
+   */
+  const run = (start: number, limit: number | null, prevIn: number | null, depth: number): void => {
+    let o = start;
+    let prev = prevIn;
+    let read = 0;
+    while (o + 1 < data.length && (limit === null || read < limit)) {
+      const opcode = unit(o);
+      const len = unit(o + 1);
+      o += 2;
+      if (opcode === 0) {
+        // Kesikli segment: `len` adet düz giriş
+        const n = Math.max(0, Math.min(len, data.length - o));
+        for (let i = 0; i < n; i++) values.push(clip(unit(o + i)));
+        o += n;
+        if (n < len) fail(`kesikli segment kısa (${n}/${len} giriş)`);
+        if (n > 0) prev = values[values.length - 1];
+      } else if (opcode === 1) {
+        // Doğrusal segment: önceki değerden `y1`'e `len` adımda geçiş
+        if (o >= data.length) { fail("doğrusal segment verisi kesik"); break; }
+        const y1 = clip(unit(o));
+        o += 1;
+        if (prev === null) {
+          // Standarda göre ilk segment doğrusal olamaz; sıfırdan başlatıp uyarırız.
+          fail("ilk segment doğrusal olamaz");
+          for (let i = 0; i < len; i++) values.push(y1);
+        } else if (prev === y1) {
+          for (let i = 0; i < len; i++) values.push(y1);
+        } else {
+          const step = (y1 - prev) / len;
+          for (let k = 1; k <= len; k++) values.push(clip(prev + step * k));
+        }
+        prev = values[values.length - 1] ?? prev;
+      } else if (opcode === 2) {
+        // Dolaylı segment: başka bir konumdaki `len` segmenti buraya eklenir
+        if (prev === null) { fail("ilk segment dolaylı olamaz"); break; }
+        if (depth >= maxDepth) { fail("dolaylı segment derinliği aşıldı"); break; }
+        const raw = readOffset(o);
+        o += offsetUnits;
+        // Standarda göre konum bayt ofsetidir; 16-bit akışta sözcük indeksine çevrilir.
+        const target = raw < data.length ? raw : wide ? Math.floor(raw / 2) : -1;
+        if (!(target >= 0 && target < data.length)) { fail("dolaylı segment konumu aralık dışı"); break; }
+        const before = values.length;
+        run(target, len, prev, depth + 1);
+        if (values.length === before) fail("dolaylı segment boş döndü");
+        prev = values[values.length - 1] ?? prev;
+        // Dolaylı segment akışın sonudur: konumun gösterdiği blok ayrı yerde
+        // durur, kaldığımız yerden okumaya devam etmek aynı girişleri ikinci kez
+        // eklerdi. Bu yüzden bu akış burada biter.
+        break;
+      } else {
+        fail(`bilinmeyen segment türü ${opcode}`);
+        break;
+      }
+      read += 1;
+    }
+    if (limit !== null && read < limit && !error) fail(`beklenen ${limit} segmentten ${read} tanesi okundu`);
+  };
+
+  run(0, null, null, 0);
+  return { values, segments: countSegments(data, bits), ...(error ? { error } : {}) };
+}
+
+/** Akıştaki üst düzey segment adedini sayar (dolaylı segmentlere girmez). */
+function countSegments(data: ArrayLike<number>, bits: number): number {
+  const wide = bits === 16;
+  let o = 0, n = 0;
+  while (o + 1 < data.length) {
+    const opcode = data[o], len = data[o + 1];
+    n += 1;
+    if (opcode === 0) o += 2 + len;
+    else if (opcode === 1) o += 3;
+    else if (opcode === 2) break; // dolaylı segment akışın sonudur
+    else break;
+  }
+  return n;
+}
+
+/** LUT'un sonundan geriye doğru (0,0,0) olan giriş sayısı (tanımsız kuyruk). */
+function emptyTail(lut: PaletteColorLUT): number {
+  const n = Math.max(1, lut.numEntries);
+  let tail = 0;
+  for (let i = n - 1; i >= 0; i--) {
+    if (lut.r[i] || lut.g[i] || lut.b[i]) break;
+    tail += 1;
+  }
+  return tail;
+}
+
+/** Palet LUT'unun arayüzde gösterilecek özeti (giriş sayısı, bit, segment, örnek renkler). */
+export interface PaletteLutInfo {
+  entries: number;
+  firstMapped: number;
+  bits: number;
+  segments: number;
+  segmented: boolean;
+  decodedSegments?: number;
+  /**
+   * Sondan başlayarak (0,0,0) olan giriş sayısı — kesik/eksik LUT göstergesi.
+   * Siyah **geçerli** bir palet rengi olabildiği için ortadaki siyah girişler
+   * sayılmaz; yalnız kuyruk (tanımlanmamış alan) boş sayılır.
+   */
+  empty: number;
+  /** En çok 16 örnek renk (indeks + 0–255 RGB). */
+  swatches: { index: number; r: number; g: number; b: number }[];
+  note: string;
+}
+
+export function paletteLutInfo(lut: PaletteColorLUT, maxSwatches = 16): PaletteLutInfo {
+  const entries = Math.max(1, lut.numEntries);
+  const to8 = (v: number) => (lut.bits === 16 ? Math.min(255, Math.round(v / 256)) : Math.max(0, Math.min(255, v)));
+  const empty = emptyTail(lut);
+  const swatches: PaletteLutInfo["swatches"] = [];
+  const step = Math.max(1, Math.floor(entries / maxSwatches));
+  for (let i = 0; i < entries && swatches.length < maxSwatches; i += step) {
+    swatches.push({ index: lut.firstMapped + i, r: to8(lut.r[i] ?? 0), g: to8(lut.g[i] ?? 0), b: to8(lut.b[i] ?? 0) });
+  }
+  const parts = [`${lut.bits}-bit`, `${entries} giriş`, `ilk eşlenen ${lut.firstMapped}`];
+  if (lut.segmented) parts.push(`segmentli (${lut.decodedSegments ?? "?"} segment)`);
+  else if ((lut.segments ?? 1) > 1) parts.push(`${lut.segments} tanımlayıcı üçlüsü`);
+  if (empty > 0) parts.push(`${empty} boş giriş`);
+  if (lut.problem) parts.push(lut.problem);
+  return {
+    entries, firstMapped: lut.firstMapped, bits: lut.bits,
+    segments: lut.segments ?? 1, segmented: !!lut.segmented, ...(lut.decodedSegments !== undefined ? { decodedSegments: lut.decodedSegments } : {}),
+    empty, swatches, note: parts.join(" · "),
+  };
+}
+
+/**
+ * Palet serisinde gerçekten hangi indekslerin kullanıldığını özetler.
+ * `outOfRange`: LUT aralığının dışında kalan (kırpılan) piksel sayısı; `unmapped`:
+ * LUT'ta karşılığı boş (0,0,0) olan kullanılan indeks sayısı — renk haritası
+ * denetiminde «eksik eşleme» uyarısı için.
+ */
+export function paletteCoverage(
+  indices: ArrayLike<number>,
+  lut: PaletteColorLUT
+): { min: number; max: number; used: number; outOfRange: number; unmapped: number } {
+  const entries = Math.max(1, lut.numEntries);
+  const defined = entries - emptyTail(lut);
+  const seen = new Uint8Array(entries);
+  let min = Number.POSITIVE_INFINITY, max = Number.NEGATIVE_INFINITY, outOfRange = 0;
+  for (let i = 0; i < indices.length; i++) {
+    const raw = indices[i] | 0;
+    if (raw < min) min = raw;
+    if (raw > max) max = raw;
+    const m = raw - lut.firstMapped;
+    if (m < 0 || m >= entries) { outOfRange += 1; continue; }
+    seen[m] = 1;
+  }
+  let used = 0, unmapped = 0;
+  for (let i = 0; i < entries; i++) {
+    if (!seen[i]) continue;
+    used += 1;
+    if (i >= defined) unmapped += 1; // tanımsız kuyrukta kalan giriş
+  }
+  if (!Number.isFinite(min)) { min = 0; max = 0; }
+  return { min, max, used, outOfRange, unmapped };
+}
+
 /** Planar (düzlem sıralı) veriyi piksel sıralı hâle getirir. */
 export function deplanarize<T extends ArrayLike<number>>(
   src: T,

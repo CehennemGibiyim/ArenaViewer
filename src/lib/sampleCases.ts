@@ -1,3 +1,5 @@
+import { decodeSegmentedLut, paletteToRgba } from "./photometric";
+import type { PaletteColorLUT } from "./types";
 import type {
   DicomECGWaveform,
   DicomGSPS,
@@ -576,6 +578,100 @@ function buildColorUS(): SeriesData {
 }
 
 // ====================================================
+// 5b) US — Güç Doppler, segmentli palet LUT (f-pixel demo)
+// ====================================================
+/**
+ * Palet serisi demosu: piksel verisi **indekstir**, renk LUT'tan gelir.
+ * LUT burada DICOM segment sözdizimiyle (opcode 0 kesikli / 1 doğrusal) kurulur
+ * ve `decodeSegmentedLut` ile açılır — görüntüleyicideki ile aynı yol.
+ */
+function buildPaletteUS(): SeriesData {
+  const W = 256;
+  const H = 192;
+  const words = (...parts: number[][]) => {
+    const flat: number[] = [];
+    for (const p of parts) flat.push(...p);
+    return new Uint16Array(flat);
+  };
+  const channel = (data: Uint16Array) => {
+    const res = decodeSegmentedLut(data, 16);
+    const out = new Uint8Array(256);
+    for (let i = 0; i < Math.min(256, res.values.length); i++) out[i] = Math.min(255, res.values[i]);
+    return out;
+  };
+  const lut: PaletteColorLUT = {
+    numEntries: 256,
+    firstMapped: 0,
+    bits: 8,
+    // R: 0 sonra 255 girişte 0→255 · G: 0, 0→255, →0 · B: 0,0 sonra 0→255
+    r: channel(words([0, 1, 0], [1, 255, 255])),
+    g: channel(words([0, 1, 0], [1, 128, 255], [1, 127, 0])),
+    b: channel(words([0, 2, 0, 0], [1, 254, 255])),
+    segments: 2,
+    segmented: true,
+    decodedSegments: 2,
+  };
+
+  const indices = new Int16Array(W * H);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const u = x / W, v = y / H;
+      const dx = u - 0.5;
+      const inSector = v > 0.1 && Math.abs(dx) < 0.5 * v;
+      if (!inSector) { indices[y * W + x] = 0; continue; }
+      // Yelpaze içinde: merkeze yakın akım güçlü, kenarlara doğru söner + ince benek.
+      const radius = Math.hypot(dx, (v - 0.12) * 0.75);
+      const flow = Math.max(0, 1 - radius / 0.42);
+      const speckle = 0.08 * Math.sin(u * 80) * Math.cos(v * 60);
+      const val = Math.max(0, Math.min(255, Math.round((flow * 0.92 + speckle) * 255)));
+      indices[y * W + x] = val;
+    }
+  }
+
+  const rgba0 = paletteToRgba(indices, lut);
+
+  return {
+    id: "us-power-palette",
+    modality: "US",
+    description: "Güç Doppler USG (segmentli palet LUT)",
+    bodyPart: "BATIN",
+    patientName: "MURAT UYGUR",
+    patientId: "L7084262 SD",
+    patientAge: "54",
+    patientSex: "M",
+    studyDate: "20260215",
+    institution: "ARTVİN DEVLET HASTANESİ",
+    studyUid: "1.2.840.113619.2.55.1006",
+    width: W,
+    height: H,
+    pixelSpacing: 0.4,
+    sliceThickness: 0,
+    // Renkli seride pencere kullanılmaz; etiketlerde tipik US penceresi durur.
+    defaultWL: 128,
+    defaultWW: 256,
+    unit: "RGB",
+    photometric: "PALETTE COLOR",
+    isColor: true,
+    paletteLut: lut,
+    rgbaSlices: [rgba0],
+    slices: [indices],
+    lesions: [],
+    tags: commonTags({
+      "0008,0060": ["Modality", "US"],
+      "0008,103E": ["Series Description", "POWER DOPPLER PALETTE"],
+      "0028,0004": ["Photometric Interpretation", "PALETTE COLOR"],
+      "0028,1101": ["Red Palette Color LUT Descriptor", "256\\0\\8"],
+      "0028,1102": ["Green Palette Color LUT Descriptor", "256\\0\\8"],
+      "0028,1103": ["Blue Palette Color LUT Descriptor", "256\\0\\8"],
+      "0028,1221": ["Segmented Red Palette Color LUT Data", "segmentli akış (opcode 0/1)"],
+      "0028,1222": ["Segmented Green Palette Color LUT Data", "segmentli akış (opcode 0/1)"],
+      "0028,1223": ["Segmented Blue Palette Color LUT Data", "segmentli akış (opcode 0/1)"],
+    }),
+    isSample: true,
+  };
+}
+
+// ====================================================
 // 6) SR — DICOM Structured Report (Yapısal Rapor)
 // ====================================================
 function buildDemoSR(): SeriesData {
@@ -829,6 +925,7 @@ export const SAMPLE_CASE_INFOS: SampleCaseInfo[] = [
   { id: "ct-chest", modality: "CT", title: "Toraks BT (akciğer penceresi)", subtitle: "32 kesit · Spiküle Nodül", sliceCount: 32 },
   { id: "cr-chest", modality: "CR", title: "Akciğer Grafisi PA", subtitle: "Katman 0x6000 + GSPS Anotasyon", sliceCount: 1 },
   { id: "us-color-doppler", modality: "US", title: "Renkli Doppler USG (Cine)", subtitle: "True RGB 32-bit · 12 Kare", sliceCount: 12 },
+  { id: "us-power-palette", modality: "US", title: "Güç Doppler (palet LUT)", subtitle: "Segmentli palet · 256 renk", sliceCount: 1 },
   { id: "sr-sample-case", modality: "SR", title: "DICOM Yapısal Rapor (SR)", subtitle: "Meme/Tiroid CAD Ağacı", sliceCount: 1 },
   { id: "pdf-sample-case", modality: "DOC", title: "DICOM Encapsulated PDF", subtitle: "Tıbbi Konsültasyon Raporu", sliceCount: 1 },
   { id: "ecg-sample-case", modality: "ECG", title: "12-Derivasyonlu EKG", subtitle: "500 Hz · 12 Kanal + Ritim", sliceCount: 1 },
@@ -844,6 +941,7 @@ export function buildSampleCase(id: string): SeriesData | null {
   else if (id === "ct-chest") s = buildChestCT();
   else if (id === "cr-chest") s = buildChestXray();
   else if (id === "us-color-doppler") s = buildColorUS();
+  else if (id === "us-power-palette") s = buildPaletteUS();
   else if (id === "sr-sample-case") s = buildDemoSR();
   else if (id === "pdf-sample-case") s = buildDemoPDF();
   else if (id === "ecg-sample-case") s = buildDemoECG();

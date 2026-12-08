@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { fmtConf } from "@/lib/format";
 import { KIND_LABEL, annotationSummary } from "@/lib/geometry";
 import ReviewMetrics from "./ReviewMetrics";
+import ColorMapPanel from "./ColorMapPanel";
 import MeasureHistoryPanel from "./MeasureHistoryPanel";
 import MeasurementHistoryWriter from "./MeasurementHistoryWriter";
 import { historyCandidates } from "@/lib/measurementHistoryBridge";
@@ -478,14 +479,17 @@ export default function RightPanel(p: Props) {
 
         {tab === "dicom" && (
           !series ? <p className="mt-6 text-center text-xs text-[var(--sl500)]">Önce bir görüntü açın.</p> : (
-            <table className="w-full border-collapse font-mono text-[10.5px]">
+            <>
+              <ColorMapPanel series={series} />
+              <table className="w-full border-collapse font-mono text-[10.5px]">
               <thead><tr className="text-left text-[var(--sl400)]"><th className="border-b border-[var(--t30)] py-1.5 pr-2">Tag</th><th className="border-b border-[var(--t30)] py-1.5 pr-2">Ad</th><th className="border-b border-[var(--t30)] py-1.5">Değer</th></tr></thead>
               <tbody>
                 {series.tags.map((t, i) => (
                   <tr key={i} className="hover:bg-[var(--t14)]"><td className="border-b border-[var(--t18)] py-1 pr-2 text-[var(--ac-cyan400)]/80">{t.tag}</td><td className="border-b border-[var(--t18)] py-1 pr-2 text-[var(--sl400)]">{t.name}</td><td className="max-w-[140px] truncate border-b border-[var(--t18)] py-1 text-[var(--sl200)]" title={t.value}>{t.value}</td></tr>
                 ))}
               </tbody>
-            </table>
+              </table>
+            </>
           )
         )}
 

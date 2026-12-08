@@ -1,4 +1,5 @@
 import type { DicomDataSet, DicomElement } from "dicom-parser";
+import { decodeSegmentedLut } from "./photometric";
 import type {
   DicomECGWaveform,
   DicomGSPS,
@@ -386,7 +387,68 @@ function readLutSegments(ds: DicomDataSet, tag: string): LutSegment[] | null {
   return segs.length > 0 ? segs : null;
 }
 
+/**
+ * **Segmentli** palet LUT verisi: (0028,1221–1223) opcode'lu akış.
+ *
+ * Tanımlayıcı (0028,1101–1103) yine bit derinliğini/ilk eşlenen indeksi ve
+ * hedef giriş sayısını verir; veri ise `decodeSegmentedLut` ile açılır. Çözülen
+ * giriş sayısı tanımlayıcıdan azsa kalan girişler sıfır kalır ve `problem`
+ * yazılır — eksik renk haritası sessizce «doğru» sayılmaz.
+ */
+function parseSegmentedPaletteColorLUT(ds: DicomDataSet): PaletteColorLUT | null {
+  const rSeg = ds.elements["x00281221"];
+  const gSeg = ds.elements["x00281222"];
+  const bSeg = ds.elements["x00281223"];
+  if (!rSeg && !gSeg && !bSeg) return null;
+  const segs = readLutSegments(ds, "x00281101") ?? readLutSegments(ds, "x00281102") ?? readLutSegments(ds, "x00281103");
+  if (!segs || segs.length === 0) return null;
+  const desc = segs[0];
+  const bits = desc.bits === 16 ? 16 : 8;
+  const declared = desc.entries; // 0 → 65536 (readLutSegments'te çevrilir)
+  const first = desc.first;
+
+  const buf = ds.byteArray.buffer as ArrayBuffer;
+  const unitsOf = (el: DicomElement | undefined): ArrayLike<number> => {
+    if (!el || el.length === 0) return new Uint8Array(0);
+    const at = ds.byteArray.byteOffset + el.dataOffset;
+    if (bits === 16) return new Uint16Array(buf, at, Math.floor(el.length / 2));
+    return new Uint8Array(buf, at, el.length);
+  };
+
+  const channels: ArrayLike<number>[] = [];
+  const problems: string[] = [];
+  let decodedMax = 0;
+  let segments = 0;
+  for (const el of [rSeg, gSeg, bSeg]) {
+    const res = decodeSegmentedLut(unitsOf(el), bits);
+    channels.push(res.values);
+    decodedMax = Math.max(decodedMax, res.values.length);
+    segments = Math.max(segments, res.segments);
+    if (res.error) problems.push(res.error);
+  }
+  const entries = Math.max(1, declared > 0 ? declared : decodedMax);
+  if (decodedMax < entries) problems.push(`LUT eksik: ${decodedMax}/${entries} giriş`);
+  const arr = (ch: ArrayLike<number>) => {
+    const out: Uint8Array | Uint16Array = bits === 16 ? new Uint16Array(entries) : new Uint8Array(entries);
+    const n = Math.min(entries, ch.length);
+    for (let i = 0; i < n; i++) out[i] = (ch[i] ?? 0) & (bits === 16 ? 0xffff : 0xff);
+    return out;
+  };
+  return {
+    numEntries: entries,
+    firstMapped: first,
+    bits,
+    r: arr(channels[0]), g: arr(channels[1]), b: arr(channels[2]),
+    segments: Math.max(1, segments),
+    segmented: true,
+    decodedSegments: segments,
+    ...(problems.length > 0 ? { problem: problems.join("; ") } : {}),
+  };
+}
+
 export function parsePaletteColorLUT(ds: DicomDataSet): PaletteColorLUT | null {
+  const segmentedLut = parseSegmentedPaletteColorLUT(ds);
+  if (segmentedLut) return segmentedLut;
   const rData = ds.elements["x00281201"];
   const gData = ds.elements["x00281202"];
   const bData = ds.elements["x00281203"];
