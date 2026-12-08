@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorize } from "@/lib/server/auth";
-import { loadApprovalMode, loadDrlHistory } from "@/lib/server/doseDrlRepo";
-import { canApproveDrl, canRevokeDrl, drlChangeCounts, drlReviewSummary, drlVersionAt } from "@/lib/doseDrl";
+import { loadApprovalMode, loadDrlHistory, loadRevokeMode } from "@/lib/server/doseDrlRepo";
+import {
+  DRL_REVOKE_LABEL, canApproveDrl, canRevokeDrl, drlChangeCounts, drlReviewSummary, drlVersionAt,
+} from "@/lib/doseDrl";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +18,10 @@ export const dynamic = "force-dynamic";
  * Neden yalnız radyolog/yönetici: geçmiş, eşiği **kim değiştirdi** bilgisini
  * taşır; kalite yönetimi verisidir, hasta verisi yoktur. Bozuk satırlar
  * `skipped` olarak sayılır (sessiz yutma yok).
+ *
+ * `canRevoke` kurumun **geri alma politikasına** göre hesaplanır
+ * (`revoke.mode`: `izin` | `ayri_kisi`) ve engellenen satırda `revokeError`
+ * gerekçeyi taşır — panel «düğme yok» ile «kural engelledi» farkını gösterir.
  */
 export async function GET(req: NextRequest) {
   const a = await authorize(req, ["yonetici", "radyolog"]);
@@ -47,16 +53,23 @@ export async function GET(req: NextRequest) {
     effective = all.ready ? drlVersionAt(all.rows, at) : null;
   }
 
+  const revokeMode = await loadRevokeMode(a.user.org);
+
   return NextResponse.json(
     {
-      rows: hist.rows.map((r) => ({
-        ...r,
+      rows: hist.rows.map((r) => {
         // Sunucu hesaplar: kaydeden kendi sürümünü onaylayamaz; geri alma
-        // yalnız onaylanmış sürümde mümkün.
-        canApprove: canApproveDrl(a.user.id, r).ok,
-        canRevoke: canRevokeDrl(a.user.id, r).ok,
-      })),
+        // yalnız onaylanmış sürümde ve kurum politikasına uygun kişide mümkün.
+        const revoke = canRevokeDrl(a.user.id, r, revokeMode);
+        return {
+          ...r,
+          canApprove: canApproveDrl(a.user.id, r).ok,
+          canRevoke: revoke.ok,
+          ...(revoke.ok || r.status !== "onaylandi" ? {} : { revokeError: revoke.error }),
+        };
+      }),
       review: { ...drlReviewSummary(hist.rows), mode: await loadApprovalMode(a.user.org) },
+      revoke: { mode: revokeMode, label: DRL_REVOKE_LABEL[revokeMode] },
       skipped: hist.skipped,
       ...(at ? { at, effective } : {}),
       note:
