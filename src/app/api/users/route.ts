@@ -168,7 +168,12 @@ export async function PATCH(req: NextRequest) {
   }
 
   const passwordChanged = typeof set.passwordHash === "string";
-  await db.update(users).set(set).where(eq(users.id, cur.id));
+  // Yalnız e-posta/üyelik gönderildiğinde `set` boş kalır; drizzle boş `set` ile
+  // hata fırlatır (500). Güncellenecek alan yoksa sorgu atlanır — e-posta ve
+  // üyelik kendi depolarında zaten yazıldı, yanıt yine başarılı döner.
+  if (Object.keys(set).length > 0) {
+    await db.update(users).set(set).where(eq(users.id, cur.id));
+  }
   // Yönetici parola atadıysa hedefin açık oturumları iptal edilir (çalınmış
   // oturum eski parolayla hayatta kalmasın). Yönetici kendine atıyorsa kendi
   // oturumu korunur.

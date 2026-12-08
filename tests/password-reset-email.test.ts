@@ -307,6 +307,9 @@ const api = read("src/app/api/users/route.ts");
 ok(api.includes("setUserEmail") && api.includes("getUserEmail"), "yönetici e-posta atar/okur");
 ok(api.includes("maskEmail"), "liste maskeli adres döndürür");
 ok(!api.includes("emailCipher"), "uç şifreli alanı dışarı vermez");
+// Yalnız e-posta/üyelik gönderen istekte `set` boş kalır; boş update 500 üretirdi.
+ok(api.includes("Object.keys(set).length > 0"), "boş güncelleme sorgusu atlanır (500 yerine başarı)");
+ok(/if \(Object\.keys\(set\)\.length > 0\) \{\s*\n\s*await db\.update\(users\)\.set\(set\)/.test(api), "update yalnız alan varsa çalışır");
 
 const panel = read("src/components/AdminPanel.tsx");
 ok(panel.includes("emailMasked"), "yönetim listesi maskeli e-postayı gösterir");
