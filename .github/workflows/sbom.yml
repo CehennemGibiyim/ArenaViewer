@@ -47,7 +47,7 @@ jobs:
           cat dist/SHA256SUMS
 
       - name: Köken kanıtı (SLSA v1) üret ve imzala
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
             dist/ATIKVIEWER-*-kaynak.tar.gz
