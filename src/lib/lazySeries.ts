@@ -21,6 +21,8 @@ export interface LazyPacsInstance {
   rows?: number;
   cols?: number;
   pixelSpacing?: number;
+  /** Number of Frames (0028,0008) — >1 ise örnek bu kadar kesit kaplar (çok kareli). */
+  numberOfFrames?: number;
 }
 
 /** Seriye göre gruplar; grup ve grup-içi sıra QIDO sırasını izler (kararlı). */
@@ -46,6 +48,47 @@ export function orderInstances<T extends LazyPacsInstance>(instances: T[]): T[] 
     .map((it, index) => ({ it, k: key(it, index) }))
     .sort((a, b) => a.k[0] - b.k[0] || a.k[1] - b.k[1] || a.k[2] - b.k[2])
     .map((x) => x.it);
+}
+
+/**
+ * Örneğin iskelette kapladığı kesit sayısı. Sayı gelmezse 1; geçersiz/negatif
+ * değer 1'e düşer (0 kesitli örnek sessizce kaybolmaz). Üst sınır 10000 kare:
+ * bozuk bir NumberOfFrames tüm belleği tüketmesin.
+ */
+export function frameCountOf(it: { numberOfFrames?: number }): number {
+  const n = Math.trunc(Number(it.numberOfFrames));
+  if (!Number.isFinite(n) || n < 1) return 1;
+  return Math.min(n, 10000);
+}
+
+/**
+ * Kesit sırasındaki örneklerin **kare aralıkları**: `sopUid` hangi kesitleri
+ * kaplıyor. Çok kareli örnek tek WADO indirmesiyle N kesit doldurur.
+ */
+export interface FrameRange {
+  sopUid: string;
+  /** İskeletteki ilk kesit indeksi */
+  start: number;
+  /** Kapladığı kesit (kare) sayısı */
+  count: number;
+  /** Örnek çok kareli mi (count > 1) */
+  multiFrame: boolean;
+}
+
+export function frameRanges(instances: { sopUid: string; numberOfFrames?: number }[]): FrameRange[] {
+  const out: FrameRange[] = [];
+  let start = 0;
+  for (const it of instances) {
+    const count = frameCountOf(it);
+    out.push({ sopUid: it.sopUid, start, count, multiFrame: count > 1 });
+    start += count;
+  }
+  return out;
+}
+
+/** Toplam kesit (kare) sayısı — bellek tavanı ve ilerleme sayaçları bunu kullanır. */
+export function totalFrameCount(instances: { numberOfFrames?: number }[]): number {
+  return instances.reduce((a, it) => a + frameCountOf(it), 0);
 }
 
 export interface SkeletonInput {
@@ -74,6 +117,12 @@ export interface SeriesSkeleton {
   slices: Int16Array[];
   /** Kesit sıralı SOP Instance UID'leri (indirme/çerçeve eşlemesi) */
   sopUids: string[];
+  /** Kesit sıralı kare aralıkları: hangi örnek hangi kesitleri doldurur */
+  frameRanges: FrameRange[];
+  /** Örnek (SOP) sayısı — çok kareli olduğunda kesit sayısından küçüktür */
+  instanceCount: number;
+  /** Çok kareli örnek sayısı (bilgi amaçlı) */
+  multiFrameInstances: number;
   sopClassUid?: string;
   /** Tüm kesitlerde z tam tanımlıysa konumlar, değilse [] */
   slicePositions: number[];
@@ -103,13 +152,19 @@ export function buildSeriesSkeleton(input: SkeletonInput): SeriesSkeleton {
     throw new Error("İskelet için Rows/Columns bilinmiyor (QIDO includefield ya da metadata gerekli).");
   }
   const px = width * height;
-  const allocatedBytes = ordered.length * px * 2;
+  // Çok kareli örnek N kesit kaplar: bellek ve kesit sayısı **kare** üzerinden hesaplanır.
+  const ranges = frameRanges(ordered);
+  const sliceCount = ranges.reduce((a, r) => a + r.count, 0);
+  const allocatedBytes = sliceCount * px * 2;
   const cap = input.maxBytes ?? SKELETON_MAX_BYTES;
   if (allocatedBytes > cap) {
     throw new Error(`Seri çok büyük (${(allocatedBytes / 1024 / 1024 / 1024).toFixed(1)} GiB); parçalı indirme gerekli — iskelet tahsis edilmedi.`);
   }
-  const slices = Array.from({ length: ordered.length }, () => new Int16Array(px));
-  const zs = ordered.map((i) => i.sliceLocation);
+  const slices = Array.from({ length: sliceCount }, () => new Int16Array(px));
+  const sopUids: string[] = [];
+  for (const r of ranges) for (let k = 0; k < r.count; k++) sopUids.push(r.sopUid);
+  // Kareler örneğin z'sini paylaşır; konum dizisi kesit sırasıyla hizalanır.
+  const zs = ranges.flatMap((r) => Array.from({ length: r.count }, () => ordered.find((i) => i.sopUid === r.sopUid)?.sliceLocation));
   const slicePositions = zs.every((z): z is number => Number.isFinite(z as number)) ? (zs as number[]) : [];
   const th = ordered.map((i) => i.sliceThickness).find((t) => Number.isFinite(t as number));
   return {
@@ -118,7 +173,10 @@ export function buildSeriesSkeleton(input: SkeletonInput): SeriesSkeleton {
     modality: (input.modality ?? "CT").slice(0, 16),
     description: input.description ?? "PACS serisi",
     slices,
-    sopUids: ordered.map((i) => i.sopUid),
+    sopUids,
+    frameRanges: ranges,
+    instanceCount: ordered.length,
+    multiFrameInstances: ranges.filter((r) => r.multiFrame).length,
     sopClassUid: input.sopClassUid,
     slicePositions,
     sliceThickness: (th as number) ?? 1,
@@ -188,12 +246,14 @@ export function planLazySkeletons(input: {
     const ilk = ordered[0];
     const w = Math.trunc(ilk?.cols ?? 0), h = Math.trunc(ilk?.rows ?? 0);
     if (w > 0 && h > 0) {
-      const need = ordered.length * w * h * 2;
+      // Çok kareli örnekler kesit sayısını büyütür: tavan kare üzerinden uygulanır.
+      const need = totalFrameCount(ordered) * w * h * 2;
       if (used + need > cap) {
+        const frames = totalFrameCount(ordered);
         skipped.push({
           seriesUid,
           instanceCount: list.length,
-          reason: `bellek tavanı (${(need / 1024 / 1024 / 1024).toFixed(1)} GiB gerekli, kalan ${((cap - used) / 1024 / 1024 / 1024).toFixed(1)} GiB)`,
+          reason: `bellek tavanı (${(need / 1024 / 1024 / 1024).toFixed(1)} GiB gerekli, kalan ${((cap - used) / 1024 / 1024 / 1024).toFixed(1)} GiB)${frames !== list.length ? ` — ${list.length} örnek / ${frames} kare` : ""}`,
         });
         continue;
       }

@@ -519,8 +519,13 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   görüntüleyici önce yalnız QIDO künye listesini çeker (InstanceNumber, IPP z,
   kalınlık, Rows/Columns, PixelSpacing), **tüm serilerin** sıfır Int16Array
   iskeletini tahsis edip görüntüyü **indirme bitmeden** açar; pikseller 4'lü
-  eşzamanlı dalgalar hâlinde yerinde doldurulur (`fillSkeletonSlice`). Bellek
-  tavanı (2 GiB) toplam üzerinden uygulanır; iskeleti kurulamayan seri
+  eşzamanlı dalgalar hâlinde yerinde doldurulur (`fillSkeletonSlice`).
+  **Çok kareli örnekler** (US cine, XA, PET; `NumberOfFrames` QIDO
+  `includefield` ile gelir) iskelette **kare sayısı kadar kesit** kaplar: tek
+  WADO indirmesi kendi aralığını `fillSkeletonFrames` ile doldurur, kare sırası
+  korunur ve kare sayısı yanlışsa yalnız sığan kısım yazılıp kalanı «uyumsuz»
+  sayılır (sessiz eksik kesit yok). Bellek
+  tavanı (2 GiB) **kare** sayısı üzerinden uygulanır; iskeleti kurulamayan seri
   gerekçesiyle atlanır ve kullanıcıya bildirilir (sessiz eksik seri yok). İndirme
   sürerken HUD'da «◉ Kesitler indiriliyor — X/N» rozeti görünür; ölçüm/anotasyon,
   cine, MPR, segmentasyon, analiz ve tüm dışa aktarım işlemleri kilitlidir (eksik
@@ -528,9 +533,12 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   ön-işlemesi indirme bitene kadar kapalıdır. Yalnız **hiçbir** iskelet
   kurulamazsa (Rows/Columns yok, bellek tavanı) eski kademeli tam indirme yoluna
   düşülür. MPR/cine lazy seride bilinçli olarak kapalıdır: eksik kesitlerle
-  hesaplanan hacim/ölçüm yanıltıcıdır. Sınırlar: çok kareli örnekler doldurulamaz (bozuk
-  sayılır, kesit siyah kalır); analiz/export yalnız tüm kesitler inene dek
-  kilitlidir; CI'daki Orthanc'a karşı `test:pacs-lazy` (STOW→QIDO→iskelet→WADO→doldurma) koruması vardır; tarayıcı içi tam akış gerçek bir PACS ile ayrıca doğrulanmalıdır.
+  hesaplanan hacim/ölçüm yanıltıcıdır. Sınırlar: sıkıştırılmış aktarımlı örnekler
+  tam indirme + codec yolundan geçer (kare bazlı getirme yalnız sıkıştırılmamış
+  veride); analiz/export yalnız tüm kesitler inene dek kilitlidir; CI'daki
+  Orthanc'a karşı `test:pacs-lazy` (STOW→QIDO→iskelet→WADO→doldurma, **çok kareli
+  3 karelik örnek dahil**: NumberOfFrames → 3 kesit → tek indirme) koruması
+  vardır; tarayıcı içi tam akış gerçek bir PACS ile ayrıca doğrulanmalıdır.
 - **Cine video dışa aktarma (MP4/WebM):** kesit aralığı ve kare hızı seçilir;
   kapsayıcı `MediaRecorder`'ın **gerçekten** desteklediği biçimden seçilir (MP4
   H.264 → WebM VP9 → VP8, `src/lib/videoCodec.ts`). İndirme uzantısı ve bildirim

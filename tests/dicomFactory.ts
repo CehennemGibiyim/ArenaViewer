@@ -26,6 +26,12 @@ export interface MinimalOptions {
   pixelSpacing?: number;
   /** Piksel örneklerinin başlangıç değeri: değer = seed + i (4×4 uint16). Varsayılan 16 (eski davranış) */
   pixelSeed?: number;
+  /**
+   * Çok kareli (multi-frame) örnek: kare sayısı. Verilirse (0028,0008)
+   * NumberOfFrames yazılır ve piksel verisi `frames × 4×4` örnek içerir —
+   * kare sırasıyla seed, seed+1, … (kare başına 16 örnek).
+   */
+  frames?: number;
 }
 
 export function element(group: number, elem: number, vr: string, value: Uint8Array): Uint8Array {
@@ -73,7 +79,8 @@ export function minimalDicom(meta: MinimalMeta, opts: MinimalOptions = {}): Uint
   parts.push(...metaElems);
 
   // Veri kümesi
-  const px = new Uint8Array(32);
+  const frames = Math.max(1, Math.trunc(opts.frames ?? 1));
+  const px = new Uint8Array(32 * frames);
   const dvpx = new DataView(px.buffer);
   const seed = opts.pixelSeed ?? 16;
   for (let i = 0; i < px.length / 2; i++) dvpx.setUint16(i * 2, seed + i, true);
@@ -98,6 +105,11 @@ export function minimalDicom(meta: MinimalMeta, opts: MinimalOptions = {}): Uint
     element(0x0028, 0x0102, "US", new Uint8Array([15, 0])),
     element(0x0028, 0x0103, "US", new Uint8Array([0, 0])),
   );
+  // Çok kareli örnek: NumberOfFrames (0028,0008) yalnız frames > 1 ise yazılır
+  // (tek kareli dosyanın baytları geçmiş sürümle aynı kalır).
+  if (frames > 1) {
+    parts.push(element(0x0028, 0x0008, "IS", strVal(String(frames))));
+  }
   // İsteğe bağlı künye elemanları (iskelet tahsisi / sıralama için) — Pixel Data'dan ÖNCE
   if (opts.sliceLocation !== undefined) {
     parts.push(element(0x0020, 0x0032, "DS", strVal(`0\\0\\${opts.sliceLocation}`)));
