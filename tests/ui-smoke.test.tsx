@@ -22,6 +22,7 @@ import PatientLetterModal from "../src/components/PatientLetterModal";
 import GapAnalysis from "../src/components/GapAnalysis";
 import StructuredScorePanel from "../src/components/StructuredScorePanel";
 import CalciumPanel from "../src/components/CalciumPanel";
+import IndicationCatalogPanel from "../src/components/IndicationCatalogPanel";
 import type { SeriesData } from "../src/lib/types";
 
 const mirror = renderToStaticMarkup(<MirrorView />);
@@ -198,5 +199,14 @@ for (const m of ['data-testid="calcium-panel"', "Koroner kalsiyum · piksel tara
 }
 assert.ok(calcium.includes('role="dialog"') && calcium.includes('aria-modal="true"'), "kalsiyum paneli diyalog semantiği taşır");
 console.log("PASS koroner kalsiyum: piksel taraması paneli eşik/ROI kontrolleri ve sınır metniyle render edilir.");
+
+// r-template: kurum endikasyon kataloğu yönetim ekranı SSR'da çökmeden render
+// edilir; sınırlar ve "kurumun kendi etiketleri" uyarısı görünür.
+const catalog = renderToStaticMarkup(<IndicationCatalogPanel onFlash={() => {}} />);
+for (const m of ['data-testid="indication-catalog"', "Şablon endikasyonları · kurum kataloğu", "en fazla 200 giriş", "Gövde bölgesi (boş = genel)", "Henüz kurum endikasyonu yok", "RSNA RadReport/ACR seçim listesi", "+ Ekle"]) {
+  assert.ok(catalog.includes(m), `endikasyon kataloğunda "${m}" bulunmalı`);
+}
+assert.ok(catalog.includes('data-testid="indication-catalog-summary"'), "katalog özeti alanı render edilir");
+console.log("PASS endikasyon kataloğu: yönetim ekranı doğrulama/sınır metinleriyle render edilir.");
 
 console.log("Tüm arayüz duman testleri geçti.");

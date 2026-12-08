@@ -13,8 +13,9 @@ import {
 } from "@/lib/adminHealth";
 import { drReadiness, type DrillReport } from "@/lib/backupDrill";
 import ErasurePanel from "@/components/ErasurePanel";
+import IndicationCatalogPanel from "@/components/IndicationCatalogPanel";
 
-type Tab = "profile" | "sessions" | "users" | "audit" | "ai" | "stats" | "security" | "integration" | "providers" | "compliance" | "health" | "backup" | "sharing" | "policy";
+type Tab = "profile" | "sessions" | "users" | "audit" | "ai" | "stats" | "security" | "integration" | "providers" | "compliance" | "health" | "backup" | "sharing" | "policy" | "indications";
 interface AuditRow { id: number; ts: string; username: string; action: string; entityType: string; entityId: string; details: string; hash: string }
 interface UserRow { id: number; username: string; fullName: string; title: string; regNo: string; role: string; active: boolean; twoFactorEnabled: boolean; lastLoginAt: string | null; ldap?: boolean; ldapDn?: string; emailMasked?: string }
 interface SessionRow { id: string; userId: number; username: string; fullName: string; role: string; createdAt: string; lastSeenAt: string; expiresAt: string; revokedAt: string | null; ip: string; client: string; state: "aktif" | "suresi-dolmus" | "iptal-edilmis"; current: boolean }
@@ -664,7 +665,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
     flash(`CSV indirildi (${audit.length} kayıt${aq ? ", filtreli" : ""}). Tüm geçmiş için arama kutusunu boş bırakıp yenileyin.`);
   };
 
-  const tabs: [Tab, string][] = [["profile", "Profil & MFA"], ["sessions", "Oturumlar"], ["users", "Kullanıcılar"], ["audit", "Denetim kaydı"], ["ai", "AI performans"], ["stats", "İş akışı"], ["security", "Güvenlik & saklama"], ["backup", "Yedekleme & DR"], ["sharing", "Paylaşım"], ["health", "Sistem sağlığı"], ["integration", "Entegrasyon"], ["providers", "Sağlayıcılar"], ["compliance", "Uyum"], ["policy", "Kurum politikası"]];
+  const tabs: [Tab, string][] = [["profile", "Profil & MFA"], ["sessions", "Oturumlar"], ["users", "Kullanıcılar"], ["audit", "Denetim kaydı"], ["ai", "AI performans"], ["stats", "İş akışı"], ["security", "Güvenlik & saklama"], ["backup", "Yedekleme & DR"], ["sharing", "Paylaşım"], ["health", "Sistem sağlığı"], ["integration", "Entegrasyon"], ["providers", "Sağlayıcılar"], ["compliance", "Uyum"], ["policy", "Kurum politikası"], ["indications", "Şablon endikasyonları"]];
 
   const savePeerPct = async () => {
     const n = Number(peerPct);
@@ -2050,6 +2051,11 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
           </div>
         )}
 
+        {tab === "indications" && (
+          <div className="mt-4">
+            <IndicationCatalogPanel onFlash={flash} />
+          </div>
+        )}
         {tab === "sharing" && (
           <div className="mt-4 space-y-3">
             <div className={`${card} flex flex-wrap items-center gap-2`}>

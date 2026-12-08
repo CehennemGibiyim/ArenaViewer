@@ -313,6 +313,23 @@ hesabınızdan yüklendi»). Kaydedilemezse (oturum yok/çevrimdışı) filtrele
 arama metni sizin yazdığınız serbest metindir ve 80 karakterle sınırlanır.
 **Sütun görünürlüğü henüz kişiselleştirilemez** (liste sütunları sabittir).
 
+### Şablon endikasyonları (yönetici)
+
+**Yönetim → Şablon endikasyonları** sekmesi, kurumun kendi endikasyon etiketlerini yönetir
+(`GET/POST/DELETE /api/templates/indications`, ayar anahtarı `template.indications[.<org>]`).
+Her satır **modalite + gövde bölgesi (boş = genel) + endikasyon** taşır; ekleme/silme satır
+bazındadır ve her yazma denetime `template.indications_save` olarak **sayı + modalite listesi**
+halinde düşer (metinler denetime kopyalanmaz).
+
+- Doğrulama **kırpmaz**: geçersiz modalite, boş etiket, 120 karakteri aşan endikasyon veya
+  40 karakteri aşan bölge **400** döner; aynı kapsamda yinelenen giriş **409**; katalog
+  en fazla **200** giriş tutar. Bozuk satırlar okuma sırasında atlanır ve panelde sayısı yazılır.
+- Rapor penceresindeki öneri listesi katalogu **yerleşik önerilerden sonra, şablon verisinden
+  önce** ve **bölgeye özel → modalite geneli → alfabetik** sırayla ekler; aynı metin (yazım/boşluk
+  farkıyla) iki kez yazılmaz. Yerleşik öneriler silinemez.
+- Bu etiketler **kurumun kendi metinleridir**; RSNA RadReport/ACR seçim listesi veya standart
+  endikasyon sözlüğü değildir, klinik sınıflama üretmez.
+
 ### Kurum kısayol politikası (yönetici)
 
 **Yönetim → Kurum politikası** sekmesinde, etkin kurumun **varsayılan** görüntüleyici kısayolları

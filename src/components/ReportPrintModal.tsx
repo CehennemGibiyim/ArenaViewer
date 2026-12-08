@@ -11,6 +11,7 @@ import { evaluateAddendum, summarizeAddendumSignatures } from "@/lib/reportAdden
 import ReportDiffView from "@/components/ReportDiffView";
 import { reportPlaceholders } from "@/lib/templateMacro";
 import { filterTemplates, groupByIndication, indicationPicks, indicationSummary } from "@/lib/templateIndications";
+import type { InstitutionIndication } from "@/lib/indicationCatalog";
 import { cumNoteAutoMessage, decideCumNoteAuto, type CumNoteAutoMode } from "@/lib/doseNoteAuto";
 import { pickStyleSample } from "@/lib/styleProfile";
 import { REVIEW_REASON_MAX, missingReviewReasons, needsReviewReason, normalizeReviewReason, reviewReasonLines } from "@/lib/findingReview";
@@ -317,6 +318,8 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
   }, [open, cumDose, cumAuto, report.status, report.recommendation, report.studyUid, report.id, report.version]);
 
   const [templates, setTemplates] = useState<TemplateRow[]>([]);
+  /** Kuruma özel endikasyon kataloğu (r-template): öneri listesini genişletir. */
+  const [instIndications, setInstIndications] = useState<InstitutionIndication[]>([]);
   /** Eklenen ICD-10 kodları (rapora yazılan öneriler; kodlama hekime aittir). */
   const [icdCodes, setIcdCodes] = useState<string[]>([]);
   // Elektronik imza kaydı (kayıt/denetim; NES sağlayıcısı yoksa nesne nitelikli değildir)
@@ -453,6 +456,11 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
   useEffect(() => {
     if (!open) return;
     apiFetch("/api/templates").then((r) => (r.ok ? r.json() : [])).then((t: TemplateRow[]) => setTemplates(t)).catch(() => {});
+    // Kurum kataloğu okunamazsa rapor ekranı çalışmaya devam eder (yerleşik öneriler).
+    apiFetch("/api/templates/indications")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { entries?: InstitutionIndication[] } | null) => setInstIndications(Array.isArray(d?.entries) ? d.entries : []))
+      .catch(() => {});
   }, [open]);
   useEffect(() => {
     void (async () => {
@@ -467,8 +475,8 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
   // seçim süzgeci yazım/boşluk farkından etkilenmez.
   const [tplIndication, setTplIndication] = useState("");
   const tplPicks = useMemo(
-    () => indicationPicks(templates, report.modality, report.bodyPart),
-    [templates, report.modality, report.bodyPart],
+    () => indicationPicks(templates, report.modality, report.bodyPart, instIndications),
+    [templates, report.modality, report.bodyPart, instIndications],
   );
   const tplFiltered = filterTemplates(templates, { modality: report.modality, q: tplQuery, indication: tplIndication });
   const tplGroups = useMemo(

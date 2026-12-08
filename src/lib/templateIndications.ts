@@ -99,11 +99,24 @@ export function normalizeIndication(v: unknown): IndicationOk | IndicationError 
   return { ok: true, value: text };
 }
 
+/** Kurum kataloğundan gelen giriş (r-template yönetim ekranı). Yapısal tip: döngüsel import yok. */
+export interface InstitutionPick {
+  modality: string;
+  bodyPart: string;
+  label: string;
+}
+
 /**
- * Öneri listesi: bölgeye özel maddeler → modalite geneli → veride geçen özel
- * metinler (alfabetik). Yinelenenler anahtara göre atılır, ilk yazım korunur.
+ * Öneri listesi: bölgeye özel maddeler → modalite geneli → **kurum kataloğu**
+ * (bölgeye özel olanlar önce, sonra modalite geneli; alfabetik) → veride geçen
+ * özel metinler (alfabetik). Yinelenenler anahtara göre atılır, ilk yazım korunur.
  */
-export function indicationPicks(rows: TemplateLike[], modality: string, bodyPart = ""): string[] {
+export function indicationPicks(
+  rows: TemplateLike[],
+  modality: string,
+  bodyPart = "",
+  institution: InstitutionPick[] = [],
+): string[] {
   const mod = modality.trim().toUpperCase();
   const part = bodyPart.trim().toUpperCase();
   const out: string[] = [];
@@ -120,6 +133,17 @@ export function indicationPicks(rows: TemplateLike[], modality: string, bodyPart
     p.indications.forEach(push);
   }
   for (const g of GENERIC[mod] ?? []) push(g);
+  // Kurum kataloğu: bölgeye özel girişler önce, sonra modalite geneli.
+  institution
+    .filter((e) => String(e.modality ?? "").toUpperCase() === mod)
+    .filter((e) => !e.bodyPart || e.bodyPart.toUpperCase() === part)
+    .sort((a, b) => {
+      const sa = a.bodyPart ? 0 : 1;
+      const sb = b.bodyPart ? 0 : 1;
+      if (sa !== sb) return sa - sb;
+      return a.label.localeCompare(b.label, "tr");
+    })
+    .forEach((e) => push(e.label));
   const extra = rows
     .filter((r) => (r.modality ?? "").toUpperCase() === mod)
     .map((r) => (r.indication ?? "").trim())
