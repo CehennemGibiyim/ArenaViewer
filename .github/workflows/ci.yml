@@ -218,7 +218,7 @@ jobs:
 
       # Dependency Graph kapalıysa başarısız olmalı; yeşil sonuç denetim yapıldığını göstermeli.
       - name: Bağımlılık denetimi
-        uses: actions/dependency-review-action@v4
+        uses: actions/dependency-review-action@v5
         with:
           fail-on-severity: critical
           comment-summary-in-pr: true
