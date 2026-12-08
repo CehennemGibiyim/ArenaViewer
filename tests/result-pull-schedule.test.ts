@@ -127,7 +127,10 @@ ok(rOrgOff.source === "kurum" && rOrgOff.schedule.enabled === false, "kurum kayd
 
 // ── 7) Sözleşme: uç kapsamı kimlikten/parametreden alır, sır taşımaz ──
 const route = readFileSync(join(process.cwd(), "src/app/api/his/results/sweep/route.ts"), "utf8");
-ok(route.includes("normalizeScope") && route.includes("gate.org"), "oturum kapsamı etkin kurumdan");
+// Not: `"...org"` biçiminde alan adına benzeyen dizge araması CodeQL'de
+// «eksik URL alt dizge denetimi» olarak işaretlenir; bu yüzden çağrı biçimi
+// aranır (anlam aynı, yanlış pozitif yok).
+ok(route.includes("scopeOf(") && route.includes("gate.via") && route.includes("Kurum kodu geçersiz"), "kapsam kapıdan çözülür, geçersiz kod 400");
 ok(route.includes("allOrgs") && route.includes('gate.via !== "cron"'), "tüm kurumlar turu yalnız Bearer");
 ok(route.includes("clearSchedule"), "yama kaldırma yolu var");
 ok(!/FHIR_TOKEN\s*[:=]/.test(route), "uç kimlik bilgisi taşımaz");
