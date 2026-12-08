@@ -92,6 +92,8 @@ async function main() {
         }],
       },
       "0020000D": { vr: "UI", Value: ["1.2.3.4.5.6"] },
+      // İstem endikasyonu (d-icd): Reason for the Requested Procedure
+      "00401002": { vr: "LO", Value: ["Akut baş ağrısı; nörolojik defisit yok"] },
     },
     // Hasta kimliği yok → atılır
     { "00080060": { vr: "CS", Value: ["CT"] }, "00080050": { vr: "SH", Value: ["ACC-X"] } },
@@ -114,7 +116,19 @@ async function main() {
   assert.equal(first.status, "SCHEDULED", "durum");
   assert.equal(first.stepId, "SPS-1", "işlem adımı kimliği");
   assert.equal(first.studyInstanceUid, "1.2.3.4.5.6", "çalışma UID");
+  assert.equal(first.indication, "Akut baş ağrısı; nörolojik defisit yok", "istem endikasyonu okunur");
+  assert.equal(items[1].indication, "", "endikasyon yoksa boş (uydurulmaz)");
   assert.equal(items[1].status, "CANCELLED", "iptal durumu tanınır");
+  // Yedek etiketler: 0040,1400 / 0032,4000 — 0040,1002 boşsa sırayla denenir.
+  const altInd = mwlFromDicomJson([{
+    "00100020": { vr: "LO", Value: ["H-77"] },
+    "00080050": { vr: "SH", Value: ["ACC-77"] },
+    "00324000": { vr: "LT", Value: ["Kontrol görüntüleme"] },
+  }]);
+  assert.equal(altInd[0]?.indication, "Kontrol görüntüleme", "yedek endikasyon alanı okunur");
+  const indOrder = mwlToOrder({ ...first });
+  assert.equal(indOrder?.indication, "Akut baş ağrısı; nörolojik defisit yok", "MWL → istem endikasyonu taşınır");
+  assert.equal(mwlToOrder({ ...first, indication: "  " })?.indication, undefined, "boş endikasyon gönderilmez");
   assert.ok(isUsableMwlItem(first) && !isUsableMwlItem({ ...first, patientId: "" }), "kullanılabilirlik kuralı");
   assert.equal(mwlFromDicomJson(null).length, 0 && 0, "boş girdi");
   assert.equal(mwlFromDicomJson({}).length, 0, "dizi olmayan girdi");
@@ -124,7 +138,7 @@ async function main() {
   const mk = (over: Partial<MwlItem>): MwlItem => ({
     accession: "A", patientId: "P", patientName: "AD SOYAD", patientBirthDate: "", patientSex: "",
     modality: "CT", bodyPart: "", description: "", scheduledStart: "2026-01-15T09:00:00",
-    stationAeTitle: "", scheduledAeTitle: "", status: "SCHEDULED", stepId: "S", studyInstanceUid: "", priority: "", ...over,
+    stationAeTitle: "", scheduledAeTitle: "", status: "SCHEDULED", stepId: "S", studyInstanceUid: "", priority: "", indication: "", ...over,
   });
   const list = [
     mk({ accession: "A1", patientName: "YILMAZ AHMET", scheduledStart: "2026-01-15T11:00:00", modality: "MR" }),
@@ -182,6 +196,7 @@ async function main() {
   spsHeader.writeUInt32LE(spsItem.length, 4);
   const raw = Buffer.concat([
     el(0x00080050, "ACC-77"),
+    el(0x00401002, "Travma sonrası toraks ağrısı"),
     el(0x00080060, "CT"),
     el(0x00100010, "ÖZTÜRK^ÇAĞLA"),
     el(0x00100020, "H-77"),
@@ -196,12 +211,14 @@ async function main() {
   assert.equal(spsEl?.vr, "SQ", "SQ tanınır");
   assert.equal(spsEl?.items.length, 1, "SQ tek öge");
   assert.equal(findElement(spsEl!.items[0], 0x00400009)?.text, "SPS-42", "dizi içi değer");
+  assert.equal(findElement(parsed, 0x00401002)?.text, "Travma sonrası toraks ağrısı", "istem endikasyonu (0040,1002) metin olarak çözülür");
   const json = datasetToDicomJson(parsed);
   const asItems = mwlFromDicomJson([json]);
   assert.equal(asItems.length, 1, "ham veri kümesi worklist ögesine dönüşür");
   assert.equal(asItems[0].scheduledStart, "2026-01-15", "SQ içindeki tarih okunur");
   assert.equal(asItems[0].modality, "CT", "modalite ham veriden");
   assert.equal(asItems[0].stepId, "SPS-42", "işlem kimliği ham veriden");
+  assert.equal(asItems[0].indication, "Travma sonrası toraks ağrısı", "istem endikasyonu ham DIMSE yanıtından");
   // Bozuk/kesik mesaj: hata fırlatmaz, okunabilen kadarı döner.
   const truncated = parseImplicitVr(new Uint8Array(raw.subarray(0, raw.length - 5)));
   assert.ok(truncated.length >= 3, "kesik mesaj güvenli okunur");

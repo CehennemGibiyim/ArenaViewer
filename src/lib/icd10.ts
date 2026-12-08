@@ -130,6 +130,19 @@ function testTerm(re: RegExp, text: string): boolean {
   return new RegExp(`(?<![${TR_LETTERS}])(${src})(?![${TR_LETTERS}])`, flags).test(text);
 }
 
+/**
+ * Düz metin terimini Türkçe harf sınırlarıyla arar. Kurum kataloğu terimleri
+ * **regex değildir** (sunucudan gelen metin regex olarak derlenmez): bu yüzden
+ * özel karakterler kaçırılır, yalnız kelime sınırı denetimi uygulanır.
+ */
+export function termMatches(term: string, text: string): boolean {
+  const t = String(term ?? "").trim().toLocaleLowerCase("tr-TR");
+  if (t.length < 2) return false;
+  const haystack = ` ${String(text ?? "").toLocaleLowerCase("tr-TR")} `;
+  const escaped = t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![${TR_LETTERS}])${escaped}(?![${TR_LETTERS}])`).test(haystack);
+}
+
 /** ICD-10 format denetimi (tireli kod, harf ile başlar). */
 export function isValidIcd10(code: string): boolean {
   return /^[A-TV-Z][0-9][0-9AB]?(\.[0-9A-Z]{1,4})?$/.test(code.trim());
@@ -140,6 +153,8 @@ export interface IcdSuggestion {
   label: string;
   /** Kaç kalıpla eşleşti (sıralama). */
   hits: number;
+  /** Önerinin kaynağı: yerleşik tablo ya da kurum kodlama veritabanı. */
+  source?: "yerlesik" | "kurum";
 }
 
 /**
@@ -152,7 +167,7 @@ export function suggestIcd10(text: string, limit = 6): IcdSuggestion[] {
   for (const e of ICD10_ENTRIES) {
     let hits = 0;
     for (const re of e.patterns) if (testTerm(re, t)) hits++;
-    if (hits > 0) out.push({ code: e.code, label: e.label, hits });
+    if (hits > 0) out.push({ code: e.code, label: e.label, hits, source: "yerlesik" });
   }
   out.sort((a, b) => b.hits - a.hits || a.code.localeCompare(b.code, "tr-TR"));
   return out.slice(0, limit);
@@ -235,22 +250,63 @@ const APPROPRIATENESS_RULES: AppropriatenessRule[] = [
   },
 ];
 
-export interface AppropriatenessResult {
-  score: number | null;
+/**
+ * Kurumun kendi uygunluk kuralı (ACR tablosundan türetilmiş yerel eşleme).
+ * ACR'ın yayımlanmış tam tablosu **lisanslıdır**, bu yazılımla dağıtılmaz;
+ * kurum kendi tablosunu `terms` (düz metin) + puan olarak tanımlar.
+ */
+export interface InstitutionRuleLike {
+  modality: string;
+  bodyPart: string;
+  terms: string[];
+  score: number;
   note: string;
 }
 
-/** İstem formu için yaklaşık uygunluk puanı (1–9) ve gerekçe. */
-export function appropriatenessFor(modality: string, bodyPart: string, indication: string): AppropriatenessResult {
+export interface AppropriatenessResult {
+  score: number | null;
+  note: string;
+  /** Puanın kaynağı: `kurum` (kurum kuralı), `yerlesik` (gömülü kural) ya da null. */
+  source: "kurum" | "yerlesik" | null;
+}
+
+/**
+ * İstem formu için yaklaşık uygunluk puanı (1–9) ve gerekçe.
+ *
+ * Sıra: kurum kuralları **önce** değerlendirilir (kurum kendi tablosunu
+ * uygular); aynı modalite/bölge için hem kurum hem gömülü kural eşleşirse
+ * yüksek puan kazanır, eşitlikte kurum kuralı seçilir. Eşleşme yoksa skor
+ * **null** döner — «0» ya da uydurma puan üretilmez.
+ */
+export function appropriatenessFor(
+  modality: string,
+  bodyPart: string,
+  indication: string,
+  opts: { institutionRules?: InstitutionRuleLike[] } = {},
+): AppropriatenessResult {
   const m = modality.trim().toLocaleUpperCase("tr-TR");
   const b = bodyPart.trim().toLocaleUpperCase("tr-TR");
   const ind = indication.trim();
+  if (!ind) return { score: null, note: "İstem endikasyonu boş; uygunluk puanlanmadı.", source: null };
+
+  let bestInst: InstitutionRuleLike | null = null;
+  for (const r of opts.institutionRules ?? []) {
+    if (String(r.modality).trim().toLocaleUpperCase("tr-TR") !== m) continue;
+    if (String(r.bodyPart).trim().toLocaleUpperCase("tr-TR") !== b) continue;
+    if (!r.terms.some((t) => termMatches(t, ind))) continue;
+    if (!bestInst || r.score > bestInst.score) bestInst = r;
+  }
+
   let best: AppropriatenessRule | null = null;
   for (const r of APPROPRIATENESS_RULES) {
     if (r.modality !== m || r.bodyPart !== b) continue;
     if (!r.indications.some((re) => testTerm(re, ind))) continue;
     if (!best || r.score > best.score) best = r;
   }
-  if (!best) return { score: null, note: "Tablo eşleşmesi yok; istem uygunluğu klinisyen kararıdır." };
-  return { score: best.score, note: `${best.note} (puan: ${best.score}/9)` };
+
+  if (bestInst && (!best || bestInst.score >= best.score)) {
+    return { score: bestInst.score, note: `${bestInst.note} (puan: ${bestInst.score}/9 · kurum kuralı)`, source: "kurum" };
+  }
+  if (best) return { score: best.score, note: `${best.note} (puan: ${best.score}/9)`, source: "yerlesik" };
+  return { score: null, note: "Tablo eşleşmesi yok; istem uygunluğu klinisyen kararıdır.", source: null };
 }

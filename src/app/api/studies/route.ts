@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { studies, users } from "@/db/schema";
 import { authorize } from "@/lib/server/auth";
 import { audit } from "@/lib/server/audit";
-import { mapStudyRow, StudyUidTakenError, upsertStudy, type StudyMeta } from "@/lib/server/studyRepo";
+import { ensureStudyIndicationColumn, mapStudyRow, StudyUidTakenError, upsertStudy, type StudyMeta } from "@/lib/server/studyRepo";
 import { fieldVisible, maskIdentifiers } from "@/lib/fieldAccess";
 import { adoptStudyOrg, canAccessStudyUid, scopeForUser, studyOrgCondition } from "@/lib/server/tenantRepo";
 import { enterTenantScope } from "@/lib/server/tenantContext";
@@ -24,6 +24,9 @@ export async function GET(req: NextRequest) {
   const scope = scopeForUser(a.user);
   enterTenantScope(scope); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
   if (scope.mode === "yok") return NextResponse.json([], { headers: { "Cache-Control": "no-store" } });
+  // Eski kurulum: `indication` kolonu yoksa satır seçimi patlamadan önce eklenir
+  // (yetki yoksa sessiz geçer; sorgu kolonsuz şemada da çalışmaya devam eder).
+  await ensureStudyIndicationColumn().catch(() => false);
   const orgCond = studyOrgCondition(scope);
   const base = db
     .select({ s: studies, assignedName: users.fullName })

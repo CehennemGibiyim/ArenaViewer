@@ -284,6 +284,9 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
   const [mode, setMode] = useState<AiMode>("kapsamli");
   const [protocol, setProtocol] = useState<AiProtocol>("auto");
   const [clinicalNote, setClinicalNote] = useState("");
+  /** İstem formundan (MWL/HBYS) gelen endikasyon (d-icd); klinik bilgi boşsa
+   * uygunluk puanı buradan hesaplanır ve rapor ekranında kaynağı yazılır. */
+  const [orderIndication, setOrderIndication] = useState("");
   const [analysis, setAnalysis] = useState<AnalysisResult | null>(null);
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
   const [feed, setFeed] = useState<FeedItem[]>([]);
@@ -953,6 +956,16 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
       else setLiveSource(null);
       setLoaded((p) => [...parsed, ...p]);
       selectSeries([...parsed].sort((a, b) => b.slices.length - a.slices.length)[0], parsed);
+      // İstem endikasyonu (d-icd): klinik bilgi boşsa ön doldur, doluysa **ezme**.
+      const ind = (s.indication ?? "").trim();
+      setOrderIndication(ind);
+      if (ind) {
+        setClinicalNote((cur) => {
+          if (cur.trim()) return cur;
+          toast("İstem endikasyonu klinik bilgi alanına aktarıldı (hekim düzenleyebilir).");
+          return ind;
+        });
+      }
     } catch (e) { if (!controller.signal.aborted) toast(e instanceof Error ? e.message : "Çalışma açılamadı"); }
     finally { if (importRef.current === controller) { importRef.current = null; setProgress(null); } }
   };
@@ -2318,7 +2331,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
         </button>
       </footer>
 
-      {activeReport && <ReportPrintModal open={reportOpen} onClose={() => setReportOpen(false)} report={activeReport} user={user} onSave={saveReport} onRestored={(patch) => setActiveReport((cur) => (cur ? { ...cur, ...patch } : cur))} onGotoSlice={(n) => setSlice(Math.max(0, n - 1))} onGotoFinding={(id, n) => { setSlice(Math.max(0, n - 1)); setActiveFinding(id); }} srEvidence={srEvidence} sessionIdentity={sessionIdentity} priorReports={patientReports} />}
+      {activeReport && <ReportPrintModal open={reportOpen} onClose={() => setReportOpen(false)} report={activeReport} user={user} orderIndication={orderIndication} onSave={saveReport} onRestored={(patch) => setActiveReport((cur) => (cur ? { ...cur, ...patch } : cur))} onGotoSlice={(n) => setSlice(Math.max(0, n - 1))} onGotoFinding={(id, n) => { setSlice(Math.max(0, n - 1)); setActiveFinding(id); }} srEvidence={srEvidence} sessionIdentity={sessionIdentity} priorReports={patientReports} />}
       <WorklistModal open={worklistOpen} onClose={() => setWorklistOpen(false)} user={user} onOpenStudy={(s) => void openStored(s)} onOpenPacs={(s) => void openPacs(s)} />
       {mpr && series && <div className="fixed inset-0 z-50 bg-[var(--t02)]"><ViewerErrorBoundary resetKey={series.id} label="MPR" onClose={() => setMpr(false)}><VolumeView series={series} wl={wl} ww={ww} invert={invert} initialTab={mprInitialTab} onClose={() => setMpr(false)} /></ViewerErrorBoundary></div>}
       {noduleOpen && series && <NoduleTracker patientId={series.patientId} patientName={series.patientName} studyDate={series.studyDate} measurements={noduleMeasurements} onClose={() => setNoduleOpen(false)} />}

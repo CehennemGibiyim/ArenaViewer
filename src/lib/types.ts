@@ -566,6 +566,8 @@ export interface StudyRow {
   triageLevel: string;
   triageScore: number;
   aiEngine: string;
+  /** İstem formundan gelen endikasyon (d-icd); boş olabilir. */
+  indication?: string;
   source: string;
   hasFiles: boolean;
   reportStatus: "taslak" | "onaylandi" | null;

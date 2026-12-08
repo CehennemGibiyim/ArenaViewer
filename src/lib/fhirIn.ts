@@ -30,6 +30,11 @@ export interface FhirOrderPayload {
   description: string;
   studyDate?: string;
   studyUid: string;
+  /**
+   * İstem endikasyonu (d-icd): `ServiceRequest.reasonCode.text` (yoksa
+   * `reasonCode.coding[].display`, sonra `note[].text`). Boşsa alan gönderilmez.
+   */
+  indication?: string;
   /** FHIR kaynağı (ServiceRequest.id / ImagingStudy.id); eşleme için tutulabilir. */
   fhirSource: string;
   /** Eşleştirme/uyarılar; boş dizi = temiz. */
@@ -126,6 +131,28 @@ export function guessModalityText(text: string): string {
   return m[1].toUpperCase();
 }
 
+/**
+ * ServiceRequest endikasyonu (d-icd): serbest metin gerekçe. Sıra:
+ * `reasonCode[].text` → `reasonCode[].coding[].display` → `note[].text`.
+ * **Kod değil metin** okunur; ICD kodu tahmini yapılmaz (`reasonCode.coding.code`
+ * burada kodlama kararına dönüşmez — hekim onayı gerekir).
+ */
+export function serviceRequestIndication(sr: FhirResource): string {
+  for (const rc of asArr(sr.reasonCode)) {
+    const text = asStr(asObj(rc).text);
+    if (text) return text.slice(0, 500);
+    for (const c of asArr(asObj(rc).coding)) {
+      const display = asStr(asObj(c).display);
+      if (display) return display.slice(0, 500);
+    }
+  }
+  for (const n of asArr(sr.note)) {
+    const text = asStr(asObj(n).text);
+    if (text) return text.slice(0, 500);
+  }
+  return "";
+}
+
 /** ServiceRequest → sipariş yükü; gereken alanlar eksikse null. */
 export function serviceRequestToOrder(sr: FhirResource): FhirOrderPayload | null {
   const warnings: string[] = [];
@@ -149,6 +176,7 @@ export function serviceRequestToOrder(sr: FhirResource): FhirOrderPayload | null
   const desc = asStr(code.text) || `${modality} çalışması (FHIR)`;
   const occ = asObj(sr.occurrencePeriod);
   const studyDate = fhirToStudyDate(sr.occurrenceDateTime ?? occ.start);
+  const indication = serviceRequestIndication(sr);
   const source = asStr(sr.id) || asStr(accIdent[0]?.value);
   if (!accession || !modality) {
     warnings.push("ServiceRequest'te accessionNumber veya modalite eksik — sipariş reddedildi.");
@@ -162,6 +190,7 @@ export function serviceRequestToOrder(sr: FhirResource): FhirOrderPayload | null
     bodyPart,
     description: desc,
     ...(studyDate ? { studyDate } : {}),
+    ...(indication ? { indication } : {}),
     studyUid: `fhir.${accession}`,
     fhirSource: `ServiceRequest/${source}`,
     warnings,

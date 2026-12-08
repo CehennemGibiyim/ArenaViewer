@@ -3,7 +3,11 @@
 import { buildReportSr, type EvidenceRef } from "@/lib/dicomSr";
 import { processDictation } from "@/lib/dictate";
 import { applyDictionary, type DictEntry } from "@/lib/dictateDictionary";
-import { appropriatenessFor, isValidIcd10, suggestIcd10 } from "@/lib/icd10";
+import { appropriatenessFor, isValidIcd10 } from "@/lib/icd10";
+import {
+  ICD_APPROX_LABEL, emptyIcdCatalog, icdDisplayLine, rulesForScoring, suggestIcdWithInstitution,
+  type InstitutionIcdCatalog,
+} from "@/lib/icdCatalog";
 import {
   SIGNATURE_METHODS, signatureNote, type SignatureMethod, type SignatureRecordView,
 } from "@/lib/esign";
@@ -104,6 +108,12 @@ interface Props {
   sessionIdentity?: boolean;
   /** Hekimin geçmiş raporları — üslup örneği seçimi için (taslak izlenimde kullanılır). */
   priorReports?: SavedReport[];
+  /**
+   * Elektronik istem formundan (MWL/HBYS) gelen endikasyon. Klinik bilgi
+   * boşsa uygunluk puanı **bu metinden** hesaplanır ve kaynağı yazılır;
+   * klinik bilgi girilirse o önceliklidir (hekimin kendi metni).
+   */
+  orderIndication?: string;
 }
 
 // ───────── Web Speech API (Türkçe dikte) ─────────
@@ -205,7 +215,7 @@ function ReportField({ name, rows, value, editing, onChange, onMic, onClear, onG
 
 const STATUS_TR: Record<FindingApprovalStatus, string> = { onaylandi: "✓ Radyolog onayladı", reddedildi: "✗ Reddedildi", duzenlendi: "✎ Düzenlendi", bekliyor: "Onay bekliyor" };
 
-export default function ReportPrintModal({ open, onClose, report: initial, user, onSave, onGotoSlice, onGotoFinding, srEvidence = null, sessionIdentity = false, priorReports = [], onRestored }: Props) {
+export default function ReportPrintModal({ open, onClose, report: initial, user, onSave, onGotoSlice, onGotoFinding, srEvidence = null, sessionIdentity = false, priorReports = [], onRestored, orderIndication = "" }: Props) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const confirmRef = useRef<HTMLDivElement>(null);
   const [report, setReport] = useState<ReportData>(initial);
@@ -322,6 +332,8 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
   const [instIndications, setInstIndications] = useState<InstitutionIndication[]>([]);
   /** Eklenen ICD-10 kodları (rapora yazılan öneriler; kodlama hekime aittir). */
   const [icdCodes, setIcdCodes] = useState<string[]>([]);
+  /** Kurum kodlama veritabanı (d-icd): kendi kodları + kendi uygunluk kuralları. */
+  const [icdCatalog, setIcdCatalog] = useState<InstitutionIcdCatalog>(() => emptyIcdCatalog());
   // Elektronik imza kaydı (kayıt/denetim; NES sağlayıcısı yoksa nesne nitelikli değildir)
   const [sigOpen, setSigOpen] = useState(false);
   const [sigMethod, setSigMethod] = useState<SignatureMethod>("hesap-parola-mfa");
@@ -373,10 +385,23 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
   const icdText = `${report.findingsText ?? ""} ${report.impression ?? ""}`;
   // Şablon yer tutucuları ([BOYUT] vb.): onay öncesi görünür olmalı.
   const leftPlaceholders = reportPlaceholders(report);
-  const icdSuggest = useMemo(() => suggestIcd10(icdText, 5), [icdText]);
+  // Kurum kodları listede önce gelir; yerleşik yaklaşık eşleme arkadan eklenir.
+  const icdSuggest = useMemo(
+    () => suggestIcdWithInstitution(icdText, icdCatalog.entries, 5),
+    [icdText, icdCatalog.entries],
+  );
+  /** Uygunluk girdisi: hekimin klinik bilgisi > istem formu endikasyonu. */
+  const indicationText = (report.clinicalInfo ?? "").trim() || String(orderIndication ?? "").trim();
+  const indicationSource = (report.clinicalInfo ?? "").trim()
+    ? "klinik bilgi"
+    : String(orderIndication ?? "").trim() ? "istem formu (MWL/HBYS)" : "";
   const icdAppropriate = useMemo(
-    () => (report.clinicalInfo ? appropriatenessFor(report.modality, report.bodyPart, report.clinicalInfo) : null),
-    [report.clinicalInfo, report.modality, report.bodyPart],
+    () => (indicationText
+      ? appropriatenessFor(report.modality, report.bodyPart, indicationText, {
+        institutionRules: rulesForScoring(icdCatalog.rules),
+      })
+      : null),
+    [indicationText, report.modality, report.bodyPart, icdCatalog.rules],
   );
   // Rapor metni ↔ kayıtlı ölçümler tutarlılığı (kural tabanlı; onayı engellemez).
   const [srAutoSend, setSrAutoSend] = useState(false);
@@ -460,6 +485,16 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
     apiFetch("/api/templates/indications")
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { entries?: InstitutionIndication[] } | null) => setInstIndications(Array.isArray(d?.entries) ? d.entries : []))
+      .catch(() => {});
+    // Kurum kodlama veritabanı (d-icd) okunamazsa ekran yerleşik eşlemeyle çalışır.
+    apiFetch("/api/templates/icd")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { entries?: unknown; rules?: unknown } | null) => {
+        setIcdCatalog({
+          entries: Array.isArray(d?.entries) ? (d!.entries as InstitutionIcdCatalog["entries"]) : [],
+          rules: Array.isArray(d?.rules) ? (d!.rules as InstitutionIcdCatalog["rules"]) : [],
+        });
+      })
       .catch(() => {});
   }, [open]);
   useEffect(() => {
@@ -1159,12 +1194,26 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                         <div className="rounded border border-[var(--sl300)] bg-[var(--sl50)] p-2">
                           <div className="text-[10px] font-bold uppercase tracking-wide text-[var(--sl700)]">ICD-10 önerileri</div>
                           <p className="mt-0.5 text-[10px] leading-snug text-[var(--sl500)]">
-                            Rapor metnine göre yaklaşık eşlemedir; kodlama ve doğrulama radyologa aittir.
-                            Üzerine basarak izlenim satırına eklenir.
+                            {ICD_APPROX_LABEL} Üzerine basarak izlenim satırına eklenir.
+                            {icdCatalog.entries.length > 0 && (
+                              <> Kurum kodlama veritabanı: {icdCatalog.entries.length} kod
+                                {icdCatalog.rules.length > 0 ? ` · ${icdCatalog.rules.length} uygunluk kuralı` : ""}.</>
+                            )}
                           </p>
+                          {indicationText && (
+                            <p className="mt-0.5 text-[9.5px] text-[var(--sl500)]">
+                              Endikasyon kaynağı: {indicationSource}
+                            </p>
+                          )}
                           {icdAppropriate?.score != null && (
                             <p className="mt-1 text-[10.5px] font-bold text-[#0e7490]">
                               İstem uygunluğu: {icdAppropriate.score}/9 — {icdAppropriate.note}
+                              {icdAppropriate.source === "kurum" && " [kurum kuralı]"}
+                            </p>
+                          )}
+                          {indicationText && icdAppropriate?.score == null && (
+                            <p className="mt-1 text-[10px] italic text-[var(--sl500)]">
+                              Uygunluk puanlanmadı: {icdAppropriate?.note}
                             </p>
                           )}
                           {icdSuggest.length === 0 ? (
@@ -1174,13 +1223,14 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                               {icdSuggest.map((c) => {
                                 const added = icdCodes.includes(c.code);
                                 return (
-                                  <button key={c.code} type="button" disabled={added || !isValidIcd10(c.code)}
+                                  <button key={`${c.source}:${c.code}:${c.label}`} type="button" disabled={added || !isValidIcd10(c.code)}
+                                    title={icdDisplayLine(c)}
                                     onClick={() => {
                                       setIcdCodes((p) => [...p, c.code]);
                                       set("impression", `${report.impression}${report.impression && !report.impression.endsWith("\n") ? "\n" : ""}ICD-10: ${c.code} — ${c.label}`);
                                     }}
                                     className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${added ? "bg-emerald-100 text-emerald-700" : "bg-white text-[var(--sl700)] ring-1 ring-[var(--sl300)] hover:bg-[var(--sl100)]"}`}>
-                                    {added ? "✓ " : ""}{c.code} · {c.label}
+                                    {added ? "✓ " : ""}{c.source === "kurum" ? "◆ " : ""}{c.code} · {c.label}
                                   </button>
                                 );
                               })}

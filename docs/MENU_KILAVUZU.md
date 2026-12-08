@@ -367,6 +367,38 @@ halinde düşer (metinler denetime kopyalanmaz).
 - Bu etiketler **kurumun kendi metinleridir**; RSNA RadReport/ACR seçim listesi veya standart
   endikasyon sözlüğü değildir, klinik sınıflama üretmez.
 
+### Kodlama (ICD-10) (yönetici)
+
+**Yönetim → Kodlama (ICD-10)** sekmesi kurumun kodlama veritabanını yönetir
+(`GET/PUT/POST/DELETE /api/templates/icd`, ayar anahtarı `template.icd[.<org>]`, yazma yalnız
+radyolog/yönetici). İki bölüm vardır:
+
+- **Kurum kodları:** ICD-10 kodu + Türkçe tanı etiketi + **düz metin** eşleme terimleri
+  (virgülle, en çok 6 terim). Terimler regex değildir; Türkçe harf sınırıyla aranır. Rapor
+  ekranındaki öneri listesinde kurum kodları ◆ ile **yerleşik eşlemeden önce** gelir; aynı kod
+  iki kez yazılmaz ve kurumun yazımı korunur.
+- **Kurum uygunluk kuralları:** modalite + gövde bölgesi (DICOM kodu, boş = genel) + endikasyon
+  terimleri + **puan (1–9)** + gerekçe. Kurum kuralı eşleşirse puanda yerleşik kuraldan önce
+  değerlendirilir: yüksek puan kazanır, eşitlikte **kurum kuralı** seçilir ve gerekçede
+  «kurum kuralı» yazar. Eşleşme yoksa puan **`null`** döner — «0» ya da uydurma puan üretilmez.
+
+Doğrulama **kırpmaz**: geçersiz ICD kodu, boş/uzun etiket, 1–9 dışı puan, terimsiz kayıt **400**
+döner; aynı kod+etiket veya aynı kural **409**; sınır aşımı **400**. Bozuk satırlar okuma sırasında
+atlanır ve panelde sayısı yazılır. Her yazma denetime `template.icd_save` olarak yalnız **sayı +
+modalite** halinde düşer (kod/etiket metni denetime kopyalanmaz).
+
+**İstem endikasyonu:** MWL yanıtındaki `0040,1002` (yoksa `0040,1400`, `0032,4000`) veya FHIR
+`ServiceRequest.reasonCode`/`note` metni çalışma kaydına (`studies.indication`) yazılır. Çalışma listesindeki MWL sekmesinde satır başına
+endikasyon ve **uygunluk puanı** görünür («Çalışmaya al» endikasyonu kayda işler). Çalışma
+açıldığında klinik bilgi **boşsa** endikasyon oraya aktarılır (dolu alan ezilmez) ve rapor
+ekranındaki uygunluk notu «Endikasyon kaynağı: istem formu (MWL/HBYS)» ile hesaplanır; hekim
+kendi klinik bilgisini yazarsa o önceliklidir.
+
+**Dürüst sınır:** ACR Appropriateness Criteria ve ICD-10 tam tabloları **lisanslıdır**; bu ekran
+onları kopyalamaz, kurumun kendi kısa listesini tutar. Öneriler **kesin kodlama değildir**;
+hekim onayı zorunludur ve basıda «yaklaşık eşleme» olarak etiketlenir. Faturalama/denetim
+entegrasyonu yoktur.
+
 ### Kurum kısayol politikası (yönetici)
 
 **Yönetim → Kurum politikası** sekmesinde, etkin kurumun **varsayılan** görüntüleyici kısayolları

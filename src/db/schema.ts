@@ -246,6 +246,12 @@ export const studies = pgTable("studies", {
    */
   stationName: text("station_name").notNull().default(""),
   protocolName: text("protocol_name").notNull().default(""),
+  /**
+   * İstem formundan (MWL/HBYS) gelen klinik endikasyon (d-icd). Yalnız
+   * uygunluk puanı ve rapor ekranı ön dolgusu için tutulur; kolon eski
+   * kurulumlarda çalışma anında da eklenir (`studyRepo`).
+   */
+  indication: text("indication").notNull().default(""),
   institution: text("institution").notNull().default(""),
   sliceCount: integer("slice_count").notNull().default(1),
   workStatus: text("work_status").notNull().default("bekliyor"), // bekliyor | okunuyor | taslak | onayli

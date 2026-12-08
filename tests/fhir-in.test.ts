@@ -8,6 +8,7 @@ import {
   mergeFhirPair,
   modalityFromFhir,
   patientFromFhir,
+  serviceRequestIndication,
   serviceRequestToOrder,
 } from "../src/lib/fhirIn";
 import { coerceFhirConfig, fhirHeaders, fhirQueryUrl } from "../src/lib/server/fhirRepo";
@@ -57,6 +58,14 @@ const IMG = {
   ok(o?.bodyPart === "BEYIN", `Vücut bölgesi ${o?.bodyPart}`);
   ok(o?.studyDate === "20260314", `Tarih ${o?.studyDate}`);
   ok(o?.studyUid === "fhir.ACC-7701" && o?.fhirSource === "ServiceRequest/SR-77", `Study UID + kaynak ${o?.studyUid}/${o?.fhirSource}`);
+  // İstem endikasyonu (d-icd): reasonCode → coding.display → note sırası.
+  ok(o?.indication === undefined, "reasonCode/note yoksa endikasyon alanı gönderilmez");
+  ok(serviceRequestIndication({ ...SR, reasonCode: [{ text: "  Akut baş ağrısı  " }] }) === "Akut baş ağrısı", "reasonCode.text endikasyon olarak okunur");
+  ok(serviceRequestIndication({ ...SR, reasonCode: [{ coding: [{ display: "Nöbet" }] }] }) === "Nöbet", "reasonCode.coding.display yedeği");
+  ok(serviceRequestIndication({ ...SR, note: [{ text: "Kontrol görüntüleme" }] }) === "Kontrol görüntüleme", "note.text son yedek");
+  ok(serviceRequestIndication(SR) === "", "gerekçe yoksa boş (uydurulmaz)");
+  const withReason = serviceRequestToOrder({ ...SR, reasonCode: [{ text: "Akut baş ağrısı" }] });
+  ok(withReason?.indication === "Akut baş ağrısı", "sipariş yüküne endikasyon taşınır");
   ok(!!o?.warnings.some((w) => /71045/.test(w)), "SNOMED modalite kodu bilinmez → uyarı üretilir (tahmin yok)");
   ok(!(o?.warnings.some((w) => /accession|hasta kimlik|modalite yok/.test(w)) ?? false), "uyarı yalnız modalite kodu ile sınırlı");
 }
