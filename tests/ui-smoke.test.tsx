@@ -20,6 +20,7 @@ import NuclearPanel from "../src/components/NuclearPanel";
 import TicPanel from "../src/components/TicPanel";
 import PatientLetterModal from "../src/components/PatientLetterModal";
 import GapAnalysis from "../src/components/GapAnalysis";
+import StructuredScorePanel from "../src/components/StructuredScorePanel";
 import type { SeriesData } from "../src/lib/types";
 
 const mirror = renderToStaticMarkup(<MirrorView />);
@@ -163,5 +164,20 @@ assert.ok(!gap.includes("**Katı hizalama"), "ham markdown yıldızları ekrana 
 assert.ok(gap.includes("fusionDeform"), "v-fusion satırı elastik kayıt modülünü gösterir");
 assert.ok(gap.includes("Durum endeksi"), "durum endeksi başlığı render edilir");
 console.log("PASS kıyaslama tablosu: satır biçimlendirmesi (kalın/kod) ve elastik kayıt satırı SSR'da doğru.");
+
+// a-mg: mamografi modunda BI-RADS sözlük yardımcısı skor panelinde gerçekten
+// render edilir; tanımlayıcı alanları ve "rapora ekle" düğmesi SSR'da bulunur.
+const mgPanel = renderToStaticMarkup(
+  <StructuredScorePanel modality="MG" bodyPart="MEME" onApply={() => {}} onCreateTask={() => {}} />,
+);
+for (const m of ['data-testid="birads-lexicon"', "BI-RADS sözlüğü", "Konum", "Boyut (mm)", "Kalsifikasyon", "Kitle şekli", "Kenar", "Dansite", "aksiller lenfadenopati"]) {
+  assert.ok(mgPanel.includes(m), `BI-RADS sözlük panelinde "${m}" bulunmalı`);
+}
+for (const c of ["BI-RADS 0", "BI-RADS 4A", "BI-RADS 4B", "BI-RADS 4C", "BI-RADS 6"]) {
+  assert.ok(mgPanel.includes(c), `kategori seçeneği "${c}" bulunmalı`);
+}
+assert.ok(mgPanel.includes("rapora ekle"), "sözlük satırını rapora ekleme düğmesi render edilir");
+assert.ok(mgPanel.includes("kategoriyi hekim seçer"), "kategori atanmadığı panelde yazılı olmalı");
+console.log("PASS BI-RADS sözlüğü: mamografi modunda tanımlayıcı paneli ve kategori seçenekleri render edilir.");
 
 console.log("Tüm arayüz duman testleri geçti.");

@@ -15,6 +15,11 @@ import {
 } from "@/lib/stroke";
 import { ctpSvdSummary, ctpSvdText, parseCtpCurves, parseCtpRegions } from "@/lib/ctp";
 import { apiFetch } from "@/lib/csrfClient";
+import {
+  ASSOCIATED_FEATURES, CALC_TYPES, MASS_DENSITIES, MASS_MARGINS, MASS_SHAPES,
+  biradsReportLine, composeBiradsLexicon,
+  type Associated, type CalcType, type MassDensity, type MassMargin, type MassShape,
+} from "@/lib/biradsLexicon";
 import { cxrProjection, cxrQuality, cxrQualityLine, type CxrProjection } from "@/lib/cxr";
 import {
   acrDensity, agatston, biRads, boneDensity, cxrCardiothoracicRatio, lungRads, piRadsV2,
@@ -62,6 +67,14 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
   const [tiFoci, setTiFoci] = useState<string[]>([]);
   // BI-RADS
   const [biCat, setBiCat] = useState("3");
+  // BI-RADS sözlük tanımlayıcıları (a-mg): boş seçim = tanımlayıcı yok.
+  const [biLoc, setBiLoc] = useState("");
+  const [biSize, setBiSize] = useState("");
+  const [biShape, setBiShape] = useState<MassShape | "">("");
+  const [biMargin, setBiMargin] = useState<MassMargin | "">("");
+  const [biDensity, setBiDensity] = useState<MassDensity | "">("");
+  const [biCalc, setBiCalc] = useState<CalcType | "">("");
+  const [biAssoc, setBiAssoc] = useState<Associated[]>([]);
   // PI-RADS
   const [piZone, setPiZone] = useState<"TZ" | "PZ">("TZ");
   const [piT2, setPiT2] = useState("3");
@@ -253,11 +266,91 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
         )}
 
         {system === "biRads" && (
-          <label className={lbl}>BI-RADS kategorisi
-            <select className={sel} value={biCat} onChange={(e) => setBiCat(e.target.value)}>
-              {["0", "1", "2", "3", "4", "5", "6"].map((c) => <option key={c} value={c}>BI-RADS {c}</option>)}
-            </select>
-          </label>
+          <>
+            <label className={lbl}>BI-RADS kategorisi
+              <select className={sel} value={biCat} onChange={(e) => setBiCat(e.target.value)}>
+                {["0", "1", "2", "3", "4A", "4B", "4C", "5", "6"].map((c) => <option key={c} value={c}>BI-RADS {c}</option>)}
+              </select>
+            </label>
+            <div className="col-span-2 mt-1 space-y-1.5 rounded border border-[var(--t30)] bg-[var(--t05)] p-2 sm:col-span-3 md:col-span-4" data-testid="birads-lexicon">
+              <div className="flex flex-wrap items-center gap-2">
+                <b className="text-[11px] text-[var(--sl200)]">BI-RADS sözlüğü</b>
+                <span className="text-[10px] text-[var(--sl500)]">tanımlayıcılar standart terimlerle cümleye dönüşür; kategoriyi hekim seçer</span>
+              </div>
+              <div className="grid gap-1.5 sm:grid-cols-2 md:grid-cols-3">
+                <label className={lbl}>Konum
+                  <input className={num} value={biLoc} onChange={(e) => setBiLoc(e.target.value)} placeholder="sağ meme üst dış kadran" maxLength={80} />
+                </label>
+                <label className={lbl}>Boyut (mm)
+                  <input className={num} inputMode="decimal" value={biSize} onChange={(e) => setBiSize(e.target.value)} placeholder="14" />
+                </label>
+                <label className={lbl}>Kalsifikasyon
+                  <select className={sel} value={biCalc} onChange={(e) => setBiCalc(e.target.value as CalcType | "")}>
+                    <option value="">yok</option>
+                    {Object.entries(CALC_TYPES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+                  </select>
+                </label>
+                <label className={lbl}>Kitle şekli
+                  <select className={sel} value={biShape} onChange={(e) => setBiShape(e.target.value as MassShape | "")}>
+                    <option value="">yok</option>
+                    {Object.entries(MASS_SHAPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                  </select>
+                </label>
+                <label className={lbl}>Kenar
+                  <select className={sel} value={biMargin} onChange={(e) => setBiMargin(e.target.value as MassMargin | "")}>
+                    <option value="">yok</option>
+                    {Object.entries(MASS_MARGINS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                  </select>
+                </label>
+                <label className={lbl}>Dansite
+                  <select className={sel} value={biDensity} onChange={(e) => setBiDensity(e.target.value as MassDensity | "")}>
+                    <option value="">yok</option>
+                    {Object.entries(MASS_DENSITIES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                  </select>
+                </label>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {Object.entries(ASSOCIATED_FEATURES).map(([k, label]) => {
+                  const on = biAssoc.includes(k as Associated);
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setBiAssoc((cur) => (on ? cur.filter((x) => x !== (k as Associated)) : [...cur, k as Associated]))}
+                      className={`cursor-pointer rounded border px-2 py-0.5 text-[10.5px] ${on ? "border-cyan-400/60 bg-cyan-400/15 text-[var(--ac-cyan200)]" : "border-[var(--t34)] text-[var(--sl400)] hover:bg-[var(--t17)]"}`}
+                    >{label}</button>
+                  );
+                })}
+              </div>
+              {(() => {
+                const input = {
+                  location: biLoc, sizeMm: biSize.trim() ? Number(biSize.replace(",", ".")) : null,
+                  mass: biShape || biMargin || biDensity ? { shape: biShape || undefined, margin: biMargin || undefined, density: biDensity || undefined } : null,
+                  calc: biCalc || null, associated: biAssoc, category: biCat,
+                };
+                const r = composeBiradsLexicon(input);
+                return (
+                  <div className="space-y-1">
+                    <div className="text-[11px] leading-relaxed text-[var(--sl200)]">
+                      {r.sentence || "Tanımlayıcı seçilmedi."} <b className="text-[var(--ac-cyan200)]">BI-RADS {biCat}</b>
+                      {r.management && <span className="text-[var(--sl300)]"> — {r.management}</span>}
+                    </div>
+                    {r.warnings.length > 0 && (
+                      <ul className="list-disc pl-4 text-[10.5px] text-[var(--ac-amber300)]">
+                        {r.warnings.map((w) => <li key={w}>{w}</li>)}
+                      </ul>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onApply(biradsReportLine(input))}
+                      className="cursor-pointer rounded border border-cyan-400/40 bg-cyan-400/10 px-2 py-1 text-[11px] font-bold text-[var(--ac-cyan200)] hover:bg-cyan-400/20"
+                    >BI-RADS sözlük satırını rapora ekle</button>
+                    <div className="text-[10px] text-[var(--sl500)]">Sözlük özetidir; mamografi + US + klinik birleşimi ve hekim doğrulaması gerekir. Kategori bu panelde atanmaz.</div>
+                  </div>
+                );
+              })()}
+            </div>
+          </>
         )}
 
         {system === "piRads" && (

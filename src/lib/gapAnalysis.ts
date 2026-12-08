@@ -548,7 +548,7 @@ export const BASE_ITEMS: GapItem[] = [
     status: "kismi", priority: "P2", effort: "L",
     market: ["Lunit", "iCAD", "Therapixel"],
     ours: "CC/MLO 2×2 düzeni + slab navigasyonu var; BI-RADS 0–6 ve ACR meme yoğunluğu (a–d) rapor panelinde hesaplanır; otomatik yoğunluk algılama/DBT sınıflandırma modeli yok.",
-    action: "Otomatik yoğunluk segmentasyonu + BI-RADS/Radlex makro sözlüğü.",
+    action: "**Yeni — BI-RADS sözlük/makro yardımcısı (`src/lib/biradsLexicon.ts`, `test:birads-lexicon` 40 assert):** skor panelinde kategori yanında kitle şekli/kenarı/dansitesi, kalsifikasyon morfolojisi, eşlik eden bulgular, konum ve boyut girilir; seçimler BI-RADS 5. baskı terimleriyle Türkçe cümleye dönüşür, kategoriye göre yönetim satırı (0 ek görüntüleme, 3 kısa aralıklı takip, 4A/4B/4C/5 biyopsi, 6 bilinen malignite) eklenir ve **tutarlılık uyarıları** verilir (kategori 1/2 + şüpheli tanımlayıcı, 3 + şüpheli, 4/5 ama şüpheli tanımlayıcı yok, geçersiz/aşırı boyut). Kategori **atanmaz** — hekim seçer; «sözlük satırını rapora ekle» yalnız özet metin yazar. KALAN: otomatik yoğunluk segmentasyonu (model) ve RadLex kod eşlemesi (lisans/kurum sözlüğü) yoktur.",
   },
   {
     id: "a-calcium", category: "ai", title: "Agatston kalsiyum skoru + kemik yoğunluğu ölçümü",
