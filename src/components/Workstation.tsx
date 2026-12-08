@@ -55,7 +55,9 @@ import { shadowModeEnabled, splitFindings, toShadowRecord } from "@/lib/shadowMo
 import { KIND_LABEL, annotationSummary } from "@/lib/geometry";
 import { zipAnonymized } from "@/lib/dicomWrite";
 import { findMatchingHangingProtocol, resolveHangingCellSeries } from "@/lib/hangingProtocols";
-import { DEFAULT_SHORTCUTS, loadShortcuts, resolveAction, type ShortcutAction } from "@/lib/shortcuts";
+import {
+  DEFAULT_SHORTCUTS, loadShortcuts, resolveAction, sanitizeShortcuts, type ShortcutAction,
+} from "@/lib/shortcuts";
 import { findMskProtocol, type MskMetric } from "@/lib/msk";
 import { suvPresetsForSeries } from "@/lib/petWindows";
 import { gspsToAnnotations, mergeGspsAnnotations, pickPresentationState } from "@/lib/gspsImport";
@@ -681,17 +683,45 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
       else if (action === "flipH") setFlipH((v) => !v);
       else if (action === "flipV") setFlipV((v) => !v);
       else if (action === "keyImage") captureKey();
+      else if (action === "invert") setInvert((v) => !v);
+      else if (action === "resetView") resetView(series);
+      else if (action === "zoomIn") setZoom((z) => Math.min(12, Math.round(z * 1.2 * 100) / 100));
+      else if (action === "zoomOut") setZoom((z) => Math.max(0.15, Math.round((z / 1.2) * 100) / 100));
+      else if (action === "nextSeries" || action === "prevSeries") {
+        // Tek seri varsa sessizce hiçbir şey yapmaz (yanlış seriye geçiş yok).
+        if (all.length > 1) {
+          const i = all.findIndex((x) => x.id === activeId);
+          const dir = action === "nextSeries" ? 1 : -1;
+          const pick = all[(i + dir + all.length) % all.length];
+          if (pick) selectSeries(pick);
+        }
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [series, captureKey, isImageSeries, reportOpen, hangingModalOpen, worklistOpen, mpr, pngImage, shortcuts]);
+  }, [series, captureKey, isImageSeries, reportOpen, hangingModalOpen, worklistOpen, mpr, pngImage, shortcuts, all, activeId, selectSeries, resetView]);
 
   // Kısayol tercihi açılışta ve sekme geri geldiğinde tazelenir.
+  //
+  // f-prefs: **kurum politikası ve kilidi canlı uygulanır**. Cihaz kopyası anında
+  // yüklenir; sunucudan etkin harita (kişisel > kurum > varsayılan, kilitli
+  // eylemler kurumdan) gelirse o kazanır. Sunucu yoksa cihaz kopyası kalır —
+  // çevrimdışı görüntüleme tuşsuz kalmaz.
   useEffect(() => {
-    const refresh = () => setShortcuts(loadShortcuts());
+    let live = true;
+    const refresh = () => {
+      setShortcuts(loadShortcuts());
+      void (async () => {
+        const r = await apiFetch("/api/profile/preferences").catch(() => null);
+        if (!r || !r.ok) return;
+        const body = (await r.json().catch(() => null)) as { shortcuts?: Record<string, string[]> } | null;
+        if (!live || !body?.shortcuts) return;
+        setShortcuts(sanitizeShortcuts(body.shortcuts));
+      })();
+    };
     refresh();
     window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
+    return () => { live = false; window.removeEventListener("focus", refresh); };
   }, []);
 
   // ───── Canlı XA/US akışı (DICOMweb STOW-RS alımı → besleme yoklaması) ─────

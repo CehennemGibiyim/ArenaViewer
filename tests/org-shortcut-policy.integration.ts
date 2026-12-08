@@ -135,6 +135,62 @@ async function main() {
     assert.equal(afterPersonal.shortcutsSource, "hesap", "kişisel kayıt politikayı ezer");
     assert.deepEqual(afterPersonal.shortcuts.rotate, ["y"], "kişisel değer geçerli");
 
+    // ── 5b) Kurum kilidi: kilitli eylemin tuşunu kişisel kayıt ezemez ────
+    const badLock = await POLICY_PATCH(req("http://localhost/api/admin/preferences/shortcuts", admin.cookie, "PATCH", { locked: ["bilinmeyen"] }));
+    assert.equal(badLock.status, 400, "bilinmeyen eylem kilidi 400");
+    // flipH politikada bilinçli olarak «tuşsuz»; kilitli eylem tuşsuz olamaz.
+    const keylessLock = await POLICY_PATCH(req("http://localhost/api/admin/preferences/shortcuts", admin.cookie, "PATCH", { locked: ["flipH"] }));
+    assert.equal(keylessLock.status, 400, "tuşsuz eylem kilitlenemez (400)");
+    const keylessBody = (await keylessLock.json()) as { keyless?: string[] };
+    assert.deepEqual(keylessBody.keyless, ["flipH"], "hangi eylemin tuşsuz olduğu bildirilir");
+
+    const lockOk = await POLICY_PATCH(req("http://localhost/api/admin/preferences/shortcuts", admin.cookie, "PATCH", { locked: ["rotate"] }));
+    assert.equal(lockOk.status, 200, "kilit kaydedilir");
+    const lockBody = (await lockOk.json()) as { policy: { locked?: string[]; shortcuts: Record<string, string[]> } };
+    assert.deepEqual(lockBody.policy.locked, ["rotate"], "kilit yanıtta döner");
+    assert.deepEqual(lockBody.policy.shortcuts.rotate, ["z"], "kilitli eylemin kurum tuşu korunur");
+
+    const doc2Locked = (await (await PREFS_GET(req("http://localhost/api/profile/preferences", doc2.cookie))).json()) as {
+      shortcutsLocked?: string[]; shortcuts: Record<string, string[]>;
+    };
+    assert.deepEqual(doc2Locked.shortcutsLocked, ["rotate"], "kişisel kaydı olmayan kullanıcı kilidi görür");
+    assert.deepEqual(doc2Locked.shortcuts.rotate, ["z"], "kilitli eylem kurum değerinde");
+
+    // Kişisel kayıt kilitli eylemi ezemez: yok sayılır ve **açıkça** bildirilir.
+    const lockedPatch = await PREFS_PATCH(req("http://localhost/api/profile/preferences", doc.cookie, "PATCH", {
+      shortcuts: { rotate: ["r"], invert: ["i"] },
+    }));
+    assert.equal(lockedPatch.status, 200, "kilitli eyleme kişisel atama 200 (sessiz 409 değil)");
+    const lockedPatchBody = (await lockedPatch.json()) as {
+      shortcuts: Record<string, string[]>; lockedIgnored?: string[]; shortcutsLocked?: string[]; note?: string;
+    };
+    assert.deepEqual(lockedPatchBody.lockedIgnored, ["rotate"], "yok sayılan eylem raporlanır");
+    assert.deepEqual(lockedPatchBody.shortcuts.rotate, ["z"], "kilitli eylem kurum değerinde kalır");
+    assert.deepEqual(lockedPatchBody.shortcuts.invert, ["i"], "kilitsiz eylem kişisel atamayı alır");
+    assert.deepEqual(lockedPatchBody.shortcutsLocked, ["rotate"], "yanıt kilit listesini taşır");
+    assert.ok((lockedPatchBody.note ?? "").includes("Kilitli"), "kullanıcıya kilit nedeni yazılır");
+
+    const docAfterLock = (await (await PREFS_GET(req("http://localhost/api/profile/preferences", doc.cookie))).json()) as {
+      shortcuts: Record<string, string[]>; shortcutsSource: string; shortcutsLocked?: string[];
+    };
+    assert.deepEqual(docAfterLock.shortcuts.rotate, ["z"], "kayıtlı kişisel değer kilitli eylemde etkisiz");
+    assert.deepEqual(docAfterLock.shortcuts.invert, ["i"], "kilitsiz kişisel değer kalıcı");
+    assert.equal(docAfterLock.shortcutsSource, "hesap", "kaynak yine hesap");
+
+    const lockAudits = await db.select({ details: auditLogs.details }).from(auditLogs)
+      .where(and(eq(auditLogs.userId, docId), eq(auditLogs.action, "profile.shortcuts")));
+    const lastLockAudit = JSON.parse(String(lockAudits.at(-1)?.details ?? "{}")) as { lockedIgnored?: string[] };
+    assert.deepEqual(lastLockAudit.lockedIgnored, ["rotate"], "denetim yok sayılan eylemi taşır");
+
+    // Kilit kaldırılınca kişisel atama yeniden geçerli.
+    const unlock = await POLICY_PATCH(req("http://localhost/api/admin/preferences/shortcuts", admin.cookie, "PATCH", { locked: [] }));
+    assert.equal(unlock.status, 200, "kilit kaldırılır");
+    const rePatch = await PREFS_PATCH(req("http://localhost/api/profile/preferences", doc.cookie, "PATCH", { shortcuts: { rotate: ["y"] } }));
+    assert.equal(rePatch.status, 200, "kilit kalkınca kişisel atama kabul edilir");
+    const reBody = (await rePatch.json()) as { lockedIgnored?: string[]; shortcuts: Record<string, string[]> };
+    assert.equal(reBody.lockedIgnored, undefined, "artık yok sayılan eylem yok");
+    assert.deepEqual(reBody.shortcuts.rotate, ["y"], "kişisel atama geçerli");
+
     // ── 6) Politika silme: kişisel kalır, diğerleri varsayılana döner ─────
     const del = await POLICY_DELETE(req("http://localhost/api/admin/preferences/shortcuts", admin.cookie, "DELETE"));
     assert.equal(del.status, 200, "politika silinir");
@@ -153,7 +209,7 @@ async function main() {
     assert.ok(actions.includes("admin.shortcut_policy"), "politika kaydı denetimde");
     assert.ok(actions.includes("admin.shortcut_policy.reset"), "politika silme denetimde");
 
-    console.log("org-shortcut-policy entegrasyonu: PASS (yetki, org kapsamı, 400/409, kişisel öncelik, silme, denetim)");
+    console.log("org-shortcut-policy entegrasyonu: PASS (yetki, org kapsamı, 400/409, kişisel öncelik, kurum kilidi: tuşsuz eylem reddi, kilitli eylemi kişisel kayıt ezemez + raporlanır, kilit kalkınca geçerli, silme, denetim)");
   } finally {
     await db.delete(orgPreferencePolicies).where(inArray(orgPreferencePolicies.org, [orgA, orgB])).catch(() => {});
     if (userIds.length) {

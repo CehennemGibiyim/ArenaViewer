@@ -4,7 +4,7 @@ import { authorize } from "@/lib/server/auth";
 import { enterTenantScope } from "@/lib/server/tenantContext";
 import { scopeForUser } from "@/lib/server/tenantRepo";
 import {
-  ORG_SHORTCUT_POLICY_KEY, parseOrgShortcutPolicy, policyFromRow, policyOrgLabel, policySummary,
+  ORG_SHORTCUT_POLICY_KEY, parseLockedActions, parsePolicyValue, policyFromRow, policyOrgLabel, policySummary,
 } from "@/lib/orgShortcutPolicy";
 import {
   conflictMessage, mergeShortcutPatch, sanitizeShortcutPatch, shortcutMapConflicts,
@@ -21,10 +21,12 @@ export const dynamic = "force-dynamic";
  * Kurum düzeyinde **varsayılan kısayol politikası** (yalnız yönetici).
  *
  *  GET    → etkin kurumun politikası (yoksa `policy: null`) + yerleşik varsayılan
- *  PATCH  → `{shortcuts}` kısmi yama; çakışma 409 ve **yazılmaz**
+ *  PATCH  → `{shortcuts, locked?}` kısmi yama; çakışma 409 ve **yazılmaz**
  *  DELETE → politika silinir; kullanıcılar kendi kaydına/yerleşik varsayılana döner
  *
- * Politika **kilit değildir**: kullanıcının kendi kısayol kaydı onu ezer.
+ * Politika varsayılan olarak **kullanıcınınki kazanır**; ancak `locked` ile tek
+ * tek eylemler kuruma kilitlenir (kişisel kayıt o eylemi ezemez). Kilitli
+ * eylemin kurum tuşu **boş olamaz** — «kilitli ama tuşsuz» çelişkisi 400 döner.
  * Kurum, oturumun etkin kurumudur (`user.org`); boşsa «kurum atanmamış» grubu.
  */
 export async function GET(req: NextRequest) {
@@ -52,9 +54,12 @@ export async function PATCH(req: NextRequest) {
   const org = a.user.org ?? "";
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const patch = sanitizeShortcutPatch(body.shortcuts);
-  if (!patch) {
+  // Kilit yalnız açıkça gönderildiğinde değişir (undefined = dokunma).
+  const lockedSent = body.locked !== undefined;
+  const lockedPatch = lockedSent ? parseLockedActions(body.locked) : null;
+  if (!patch && !lockedSent) {
     return NextResponse.json(
-      { error: "Geçerli kısayol ataması yok", allowed: SHORTCUT_ACTIONS },
+      { error: "Geçerli kısayol ataması ya da kilit listesi gerekli", allowed: SHORTCUT_ACTIONS },
       { status: 400 },
     );
   }
@@ -64,8 +69,27 @@ export async function PATCH(req: NextRequest) {
   } catch {
     return NextResponse.json({ error: "Kurum politikası okunamadı" }, { status: 503 });
   }
-  const base: ShortcutMap = currentRow ? parseOrgShortcutPolicy(currentRow.value) : { ...DEFAULT_SHORTCUTS };
-  const next = mergeShortcutPatch(base, patch);
+  const current = currentRow ? parsePolicyValue(currentRow.value) : { shortcuts: { ...DEFAULT_SHORTCUTS }, locked: [] };
+  const base: ShortcutMap = current.shortcuts;
+  const next = patch ? mergeShortcutPatch(base, patch) : { ...base };
+  const locked = lockedPatch ?? current.locked.filter((x) => (SHORTCUT_ACTIONS as readonly string[]).includes(x));
+  if (lockedSent) {
+    const rawList = Array.isArray(body.locked) ? body.locked : [];
+    const unknown = rawList.filter((v) => typeof v !== "string" || !(SHORTCUT_ACTIONS as readonly string[]).includes(v));
+    if (unknown.length > 0) {
+      return NextResponse.json(
+        { error: `Kilit listesinde bilinmeyen eylem var: ${unknown.map((v) => String(v)).join(", ")}`, allowed: SHORTCUT_ACTIONS },
+        { status: 400 },
+      );
+    }
+  }
+  const keyless = locked.filter((x) => (next[x] ?? []).length === 0);
+  if (keyless.length > 0) {
+    return NextResponse.json(
+      { error: `Kilitli eylem tuşsuz olamaz: ${keyless.join(", ")}`, keyless },
+      { status: 400 },
+    );
+  }
   const conflicts = shortcutMapConflicts(next);
   if (conflicts.length > 0) {
     return NextResponse.json(
@@ -75,7 +99,10 @@ export async function PATCH(req: NextRequest) {
   }
   let written;
   try {
-    written = await setOrgPolicy(org, ORG_SHORTCUT_POLICY_KEY, next, { id: a.user.id, name: a.user.fullName });
+    written = await setOrgPolicy(
+      org, ORG_SHORTCUT_POLICY_KEY, { shortcuts: next, locked },
+      { id: a.user.id, name: a.user.fullName },
+    );
   } catch {
     written = false;
   }
@@ -83,7 +110,7 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "Kurum politikası yazılamadı (şema/DDL yetkisi)" }, { status: 503 });
   }
   await audit(a.user, "admin.shortcut_policy", "org", org || "(atanmamış)", {
-    patched: Object.keys(patch), ...policySummary(next),
+    patched: patch ? Object.keys(patch) : [], locked, ...policySummary(next),
   });
   const row = await getOrgPolicy(org, ORG_SHORTCUT_POLICY_KEY).catch(() => null);
   return NextResponse.json({ ok: true, org, orgLabel: policyOrgLabel(org), policy: policyFromRow(row) });

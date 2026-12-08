@@ -6,12 +6,17 @@
  * çakışma denetimini ve tarayıcıda saklanan tercih biçimini tek yerde toplar.
  *
  * Kapsam: yalnız görüntüleme eylemleri (kesit ileri/geri, döndür, yatay/dikey
- * çevir, anahtar kesit). Metin alanlarında ve Ctrl/Alt/Meta basılıyken kısayol
- * çalışmaz — bu kural çağıran taraftadır (isTyping kontrolü).
+ * çevir, anahtar kesit, renk ters çevirme, görünümü sıfırlama, yakınlaştırma/
+ * uzaklaştırma, seri ileri/geri). Metin alanlarında ve Ctrl/Alt/Meta basılıyken
+ * kısayol çalışmaz — bu kural çağıran taraftadır (isTyping kontrolü).
  */
 import { readPreference, writePreference } from "./browserPreferences";
 
-export const SHORTCUT_ACTIONS = ["sliceUp", "sliceDown", "rotate", "flipH", "flipV", "keyImage"] as const;
+export const SHORTCUT_ACTIONS = [
+  "sliceUp", "sliceDown", "rotate", "flipH", "flipV", "keyImage",
+  // f-prefs: görüntüleyicinin geri kalan eylemleri de atanabilir (2026-11).
+  "invert", "resetView", "zoomIn", "zoomOut", "nextSeries", "prevSeries",
+] as const;
 export type ShortcutAction = (typeof SHORTCUT_ACTIONS)[number];
 
 export const SHORTCUT_STORAGE_KEY = "atik_shortcuts";
@@ -26,6 +31,12 @@ export const SHORTCUT_LABELS: Record<ShortcutAction, string> = {
   flipH: "Yatay çevir",
   flipV: "Dikey çevir",
   keyImage: "Anahtar kesit (★)",
+  invert: "Renkleri ters çevir",
+  resetView: "Görünümü sıfırla",
+  zoomIn: "Yakınlaştır",
+  zoomOut: "Uzaklaştır",
+  nextSeries: "Sonraki seri",
+  prevSeries: "Önceki seri",
 };
 
 export const DEFAULT_SHORTCUTS: Record<ShortcutAction, string[]> = {
@@ -35,6 +46,12 @@ export const DEFAULT_SHORTCUTS: Record<ShortcutAction, string[]> = {
   flipH: ["h"],
   flipV: ["v"],
   keyImage: ["k"],
+  invert: ["i"],
+  resetView: ["0"],
+  zoomIn: ["+"],
+  zoomOut: ["-"],
+  nextSeries: ["PageDown"],
+  prevSeries: ["PageUp"],
 };
 
 /** Tarayıcı tuş adını tek biçime indirger: tek harf küçük, özel tuşlar adıyla. */
