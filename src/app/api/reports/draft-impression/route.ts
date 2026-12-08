@@ -3,6 +3,7 @@ import { audit } from "@/lib/server/audit";
 import { authorize } from "@/lib/server/auth";
 import { buildStyleInstruction } from "@/lib/styleProfile";
 import { evaluateStyleMatch, styleMatchAudit } from "@/lib/styleMatch";
+import { appendCitations } from "@/lib/draftCitations";
 import { CLINICAL_QUESTION_INSTRUCTION, clinicalQuestionLine, screenClinicalQuestion } from "@/lib/clinicalQuestion";
 
 export const dynamic = "force-dynamic";
@@ -58,7 +59,7 @@ export async function POST(req: NextRequest) {
           model: process.env.LLM_MODEL ?? "gpt-4o-mini",
           temperature: 0.2,
           messages: [
-            { role: "system", content: "Sen bir radyoloji raporlama yardımcısısın. Yalnızca verilen, hekimce doğrulanmış bulgulara dayanarak Türkçe, kısa (en fazla 90 kelime) bir 'SONUÇ/İZLENİM' taslağı yaz. Bulgularda olmayan hiçbir bilgi, tanı veya ölçü ekleme. Emin olunmayan konuda 'klinik korelasyon önerilir' de." },
+            { role: "system", content: "Sen bir radyoloji raporlama yardımcısısın. Yalnızca verilen, hekimce doğrulanmış bulgulara dayanarak Türkçe, kısa (en fazla 90 kelime) bir 'SONUÇ/İZLENİM' taslağı yaz. Bulgularda olmayan hiçbir bilgi, tanı veya ölçü ekleme. Emin olunmayan konuda 'klinik korelasyon önerilir' de. Kullandığın her bulgu için cümle sonunda kesit numarasını '(Kesit N)' biçiminde yaz; listede olmayan kesit numarası uydurma." },
             { role: "user", content: `Modalite: ${b.modality}\nBölge: ${b.bodyPart}\nDoğrulanmış bulgular:\n${verified.map((f) => `- [Kesit ${f.slice}] ${f.label}: ${f.detail}`).join("\n")}${question ? `\n${clinicalQuestionLine(question)}` : ""}` },
             ...(question ? [{ role: "system" as const, content: CLINICAL_QUESTION_INSTRUCTION }] : []),
             ...(styleInstruction ? [{ role: "system" as const, content: styleInstruction }] : []),
@@ -80,16 +81,24 @@ export async function POST(req: NextRequest) {
   // Üslup uyumu (r-genai): yalnız örnek varsa ölçülür; yüzeysel benzerliktir,
   // kalite/doğruluk göstergesi DEĞİLDİR. Denetime metin değil skor yazılır.
   const styleMatch = styleSample ? evaluateStyleMatch(text, styleSample) : null;
+  // Kesit alıntıları (r-style-cite): yalnız doğrulanmış bulguların etiketi/kesidi
+  // taslakta gerçekten geçiyorsa alıntılanır; uydurma kesit yazılmaz.
+  const cite = appendCitations(text, verified.map((f) => ({ label: f.label, slice: f.slice })));
   await audit(a.user, "report.draft_impression", "report", "", {
     source, findings: verified.length, clinicalQuestion: clinicalQuestionIncluded,
     ...(styleMatch ? { style: styleMatchAudit(styleMatch) } : {}),
+    cite: { cited: cite.cited, total: cite.total },
   });
   return NextResponse.json({
-    text,
+    text: cite.text,
     source,
     clinicalQuestionIncluded,
     styleMatch: styleMatch
       ? { score: styleMatch.score, verdict: styleMatch.verdict, confidence: styleMatch.confidence, note: styleMatch.note, sampleTokens: styleMatch.sampleTokens }
       : null,
+    // `text` alıntı satırıyla dönebilir; `citations` arayüzde çip olarak gösterilir.
+    citations: cite.citations,
+    cited: cite.cited,
+    citeTotal: cite.total,
   });
 }

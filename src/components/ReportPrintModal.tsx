@@ -248,6 +248,9 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
   const [draftMsg, setDraftMsg] = useState("");
   /** Taslak izlenimin hekim üslubuna yüzeysel yakınlığı (r-genai). */
   const [styleNote, setStyleNote] = useState("");
+  /** Taslağın dayandığı kesitler — yalnız gerçekten eşleşen bulgular (r-style-cite). */
+  const [citations, setCitations] = useState<{ label: string; slice: number; via: string }[]>([]);
+  const [citeTotal, setCiteTotal] = useState(0);
 
   // Kümülatif doz: raporun çalışması için bir kez (panelde toplanmış özetler).
   useEffect(() => {
@@ -574,7 +577,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
     if (r.ok) apiFetch("/api/templates").then((x) => x.json()).then((t: TemplateRow[]) => setTemplates(t));
   };
   const draftImpression = async () => {
-    setBusy(true); setError(""); setDraftMsg(""); setStyleNote("");
+    setBusy(true); setError(""); setDraftMsg(""); setStyleNote(""); setCitations([]); setCiteTotal(0);
     const r = await apiFetch("/api/reports/draft-impression", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -591,9 +594,13 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
     const d = (await r.json()) as {
       text?: string; source?: string; error?: string; clinicalQuestionIncluded?: boolean;
       styleMatch?: { score: number; verdict: string; confidence: string; note: string } | null;
+      citations?: { label: string; slice: number; via: string }[];
+      cited?: number;
+      citeTotal?: number;
     };
     if (!r.ok || !d.text) { setError(d.error ?? "Taslak üretilemedi"); return; }
     if (d.styleMatch) setStyleNote(d.styleMatch.note);
+    if (Array.isArray(d.citations)) { setCitations(d.citations); setCiteTotal(d.citeTotal ?? 0); }
     if (useClinicalQuestion) {
       setDraftMsg(d.clinicalQuestionIncluded
         ? "Klinik soru LLM istemine dâhil edildi (kimlik kalıpları sunucuda reddedilir)."
@@ -1050,6 +1057,22 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
             )}
             {draftMsg && <span role="status" aria-live="polite" className="text-[10px] text-[var(--ac-cyan200)]">{draftMsg}</span>}
             {styleNote && <span role="status" aria-live="polite" className="text-[10px] text-[var(--sl400)]" data-testid="style-match">{styleNote}</span>}
+            {citations.length > 0 && (
+              <span role="status" aria-live="polite" className="flex flex-wrap items-center gap-1 text-[10px] text-[var(--sl400)]" data-testid="draft-citations">
+                <span>Kesit alıntıları ({citations.length}/{citeTotal} bulgu):</span>
+                {citations.map((c) => (
+                  <button
+                    key={`${c.slice}-${c.label}`}
+                    type="button"
+                    onClick={() => { if (onGotoSlice) { onGotoSlice(c.slice); onClose(); } }}
+                    disabled={!onGotoSlice}
+                    title={`${c.label} — ${c.via === "kesit" ? "taslakta kesit numarası geçiyor" : "bulgu etiketi taslakta geçiyor"}`}
+                    className="rounded border border-[var(--t30)] px-1 py-0.5 font-mono text-[10px] text-[var(--ac-cyan200)] hover:bg-[var(--t10)] disabled:opacity-60"
+                  >Kesit {c.slice}</button>
+                ))}
+                <span className="text-[var(--sl500)]">— yalnız taslakta gerçekten geçen bulgular; alıntı tıbbi doğrulama değildir.</span>
+              </span>
+            )}
             <span className="text-[var(--sl500)]">Taslak izlenim yalnızca doğruladığınız bulgulara dayanır; klinik soru açıksa yalnız ekranlanmış metin LLM istemine gider, görüntü gönderilmez. Serbest metne ad/hasta no yazmayın.</span>
           </div>
         )}

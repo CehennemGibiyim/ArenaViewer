@@ -176,6 +176,16 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   n<20'de karta yazılmaz. Çıkarımın kendisi bu uçta çalışmaz; skorları
   ai-worker doğrulama betikleri / etiketli batch üretir. Örneklem-içi
   metriktir, dış doğrulama yerine geçmez.
+- **Kesit alıntıları (r-style-cite):** taslak izlenim hangi doğrulanmış
+  bulguya/keside dayandığını söyler (`src/lib/draftCitations.ts`). Alıntı
+  tahminle değil kayıttan üretilir: bulgu yalnız taslakta **kesit numarası**
+  geçiyorsa ya da etiketinin anlamlı sözcüklerinin çoğu metinde geçiyorsa
+  alıntılanır; eşleşmeyen bulgu alıntısız kalır, geçersiz kesit atlanır, aynı
+  kesit tek kez yazılır. Yanıt `citations` + `cited/citeTotal` taşır, metne
+  `Kesit alıntıları: …` satırı eklenir (taslak kesitleri kendisi yazıyorsa
+  tekrarlanmaz), arayüzdeki çipe tıklayınca o kesite gidilir. Denetime yalnız
+  `{cited,total}` yazılır. Test: `test:style-cite` (25 assert). **Sınır:** alıntı
+  tıbbi doğrulama değildir; görüntü kanıtı/ROI bağlantısı yoktur.
 - **Üslup uyumunun ölçülmesi (r-genai):** taslak izlenim, hekimin geçmiş
   (kimliksiz) örneğiyle **yüzeysel** olarak karşılaştırılır
   (`src/lib/styleMatch.ts`): sözcük örtüşmesi (Jaccard), uzunluk oranı, ortalama
