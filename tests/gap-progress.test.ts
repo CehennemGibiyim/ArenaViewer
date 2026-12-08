@@ -13,5 +13,10 @@ assert.equal(gapProgress(GAP_ITEMS).total, GAP_ITEMS.length);
 assert.equal(GAP_ITEMS.find(x => x.id === "g-supplychain")?.status, "kismi");
 const workflow = readFileSync(".github/workflows/ci.yml", "utf8").split("  dependency-review:")[1].split("  ui-tests:")[0];
 assert.doesNotMatch(workflow, /continue-on-error:\s*true/);
-assert.match(workflow, /uses: actions\/dependency-review-action@v4/);
+// Action sürümlü pinlenmeli (dal/`@main` değil) ve v4'ten eski olmamalı:
+// Dependabot majör sürüm bump'ları testi kırmasın, ama pin denetimi korunsun.
+const depPin = /uses: actions\/dependency-review-action@v(\d+)\b/.exec(workflow);
+assert.ok(depPin, "dependency-review-action sürümlü pinlenmeli");
+assert.ok(Number(depPin[1]) >= 4, `dependency-review-action v4+ olmalı (bulunan v${depPin[1]})`);
+assert.doesNotMatch(workflow, /uses: actions\/dependency-review-action@(main|master)\b/);
 console.log("PASS kıyaslama yüzdeleri, durum sayımları ve dependency-review hata görünürlüğü");
