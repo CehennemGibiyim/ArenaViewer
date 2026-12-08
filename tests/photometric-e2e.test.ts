@@ -207,6 +207,46 @@ async function main() {
   ok(!!mixed && same(rgba(mixed)[0], 10, 1, 30), "karışık palet: 8-bit segment 16-bit örgüye doğru ölçeklenir");
   ok(!!mixed && same(rgba(mixed)[1], 255, 255, 255), "karışık palet: 16-bit segment doğru uygulanır");
 
+  // ── 7d. Segmentli palet LUT (0028,1221–1223, opcode akışı, 16-bit) ──
+  const segPal = await importOne("palsegop.dcm", buildDicom({
+    rows: 1, cols: 4, samples: 1, photo: "PALETTE COLOR", bits: 8,
+    pixels: new Uint8Array([0, 1, 2, 3]),
+    extra: [
+      usMulti(0x0028, 0x1101, [4, 0, 16]), usMulti(0x0028, 0x1102, [4, 0, 16]), usMulti(0x0028, 0x1103, [4, 0, 16]),
+      // R: kesikli [0,4] 0,21845,43690,65535
+      ow(0x0028, 0x1221, [0, 4, 0, 21845, 43690, 65535]),
+      // G: kesikli 2 giriş sonra doğrusal (opcode 1) 2 adımda 0'a iniş
+      ow(0x0028, 0x1222, [0, 2, 0, 65535, 1, 2, 0]),
+      // B: kesikli [0,4] 0,0,0,65535
+      ow(0x0028, 0x1223, [0, 4, 0, 0, 0, 65535]),
+    ],
+  }));
+  ok(!!segPal && segPal.photometric === "PALETTE COLOR" && segPal.isColor === true, "segmentli palet serisi renkli açılır");
+  ok(!!segPal && segPal.paletteLut?.segmented === true && segPal.paletteLut?.bits === 16, "segmentli LUT işaretlenir (16-bit)");
+  ok(!!segPal && segPal.paletteLut?.numEntries === 4 && segPal.paletteLut?.decodedSegments === 2, "tanımlayıcı girişi + çözülen segment sayısı");
+  ok(!!segPal && segPal.paletteLut?.problem === undefined, "eksiksiz segmentli LUT sorunsuz");
+  ok(!!segPal && same(rgba(segPal)[0], 0, 0, 0) && same(rgba(segPal)[3], 255, 0, 255), "segmentli LUT uç girişleri doğru uygulanır");
+  ok(!!segPal && same(rgba(segPal)[1], 85, 255, 0), "kesikli segment girişleri (R) doğru");
+  ok(!!segPal && same(rgba(segPal)[2], 170, 128, 0), "doğrusal segment (G) ara değeri doğru hesaplanır");
+
+  // ── 7e. Segmentli palet, 8-bit bayt akışı + eksik LUT uyarısı ──
+  const segPal8 = await importOne("palseg8.dcm", buildDicom({
+    rows: 1, cols: 3, samples: 1, photo: "PALETTE COLOR", bits: 8,
+    pixels: new Uint8Array([0, 1, 5]),
+    extra: [
+      usMulti(0x0028, 0x1101, [6, 0, 8]), usMulti(0x0028, 0x1102, [6, 0, 8]), usMulti(0x0028, 0x1103, [6, 0, 8]),
+      // bayt akışı: [0,3] 0,64,255 → OW sözcükleri olarak 0x0300, 0x4000, 0xff00
+      ow(0x0028, 0x1221, [0x0300, 0x4000, 0xff00]),
+      ow(0x0028, 0x1222, [0x0300, 0x0000, 0x8000]),
+      ow(0x0028, 0x1223, [0x0300, 0x2000, 0x4000]),
+    ],
+  }));
+  ok(!!segPal8 && segPal8.paletteLut?.bits === 8 && segPal8.paletteLut?.segmented === true, "8-bit segmentli LUT bayt akışından okunur");
+  ok(!!segPal8 && same(rgba(segPal8)[0], 0, 0, 0) && same(rgba(segPal8)[1], 64, 0, 32), "8-bit kesikli segment girişleri doğru");
+  ok(!!segPal8 && segPal8.paletteLut?.numEntries === 6, "tanımlayıcıdaki giriş sayısı korunur");
+  ok(!!segPal8 && (segPal8.paletteLut?.problem ?? "").includes("LUT eksik"), "eksik LUT sessizce kabul edilmez (problem yazılır)");
+  ok(!!segPal8 && same(rgba(segPal8)[2], 0, 0, 0), "LUT dışı indeks ilk/son girişe kırpılır (uydurma renk yok)");
+
   // ── 8. MONOCHROME1 / MONOCHROME2 ──
   const mono1 = await importOne("mono1.dcm", buildDicom({
     rows: 1, cols: 3, samples: 1, photo: "MONOCHROME1", bits: 16,

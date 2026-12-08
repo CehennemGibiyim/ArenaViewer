@@ -241,6 +241,17 @@ LLM kullanılmaz.
 
 Açık serinin etiket tablosu: `Tag · Ad · Değer` (ör. `(0008,1030) · StudyDescription · …`). Salt okunurdur.
 
+**Renk haritası denetimi (renkli serilerde):** tablonun üstünde bir kart açılır. Hangi fotometrinin
+hangi yolla çözüldüğünü (BT.601 YBR, RCT/ICT, RGB doğrudan, palet LUT), dar aralıklı (partial) olup
+olmadığını ve **pencerenin neden uygulanmadığını** yazar (renkli seride WL/WW yerine RGBA tamponu
+doğrudan çizilir; dosyada tanımlı pencere varsa değeri bilgi olarak gösterilir). Palet serilerinde
+LUT özeti (bit derinliği, giriş sayısı, ilk eşlenen indeks, **segmentli** ise segment sayısı), örnek
+renk kareleri ve gerçek kullanım denetimi görünür: hangi indeks aralığı kullanıldı, kaç piksel LUT
+aralığının dışında kaldı (uç girişe kırpılır) ve kaç kullanılan indeksin karşılığı boş (siyah).
+Eksik/kesik LUT sessizce «doğru» sayılmaz; kart `LUT eksik: n/m` uyarısını basar. Bu kart bilgi
+amaçlıdır, piksel verisini değiştirmez. Palet serisini denemek için: Çalışma Listesi →
+**Güç Doppler (palet LUT)** örneği (256 renkli segmentli LUT).
+
 ### Geçmiş sekmesi
 
 - `Bu hastanın çalışmaları` listesi + **⟳ yenile**; karta **Karşılaştırma panelinde aç** (önceki tetkik, senkron referans).

@@ -70,10 +70,20 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   8/16-bit LUT, `firstMapped`), çok kareli renkli seriler; çıktı 32-bit RGBA
   (`rgbaSlices`) ve görüntüleyicide fotometri rozeti. **Nadir YBR türevleri:**
   YBR_RCT (dönüştürülebilir) ve YBR_ICT (BT.709) tanıma + `rctToRgb`/`ictToRgb`
-  matrisleri `colorToRgba` tarafından yönlendiriliyor; **renk haritası denetimi**
-  `colorMapInfo()` ile renkli seride kullanılan yol/matris rapor edilir. 40 birim
-  + 24 uçtan uca DICOM testi (`test:photometric`, `test:photometric-e2e`,
-  `test:photometric-colormap`).
+  matrisleri `colorToRgba` tarafından yönlendiriliyor. **Segmentli palet LUT**
+  (0028,1221–1223, DICOM C.7.9.2 opcode akışı) çözülür: kesikli/doğrusal/dolaylı
+  segmentler, 8-bit bayt ve 16-bit sözcük akışı; kesik veri `problem` alanıyla
+  raporlanır (`LUT eksik: n/m`), sessizce «doğru» sayılmaz. **Renk haritası
+  denetimi:** `colorMapInfo()` hangi yol/matris, `paletteLutInfo()` LUT özeti
+  (bit, giriş, ilk eşlenen, segment, boş giriş), `paletteCoverage()` gerçek
+  kullanım (indeks aralığı, aralık dışı piksel, karşılığı boş indeks) verir;
+  sağ panelin **DICOM** sekmesindeki *Renk haritası denetimi* kartı bunları ve
+  **pencerenin neden uygulanmadığını** gösterir (renkli seride WL/WW yerine RGBA
+  doğrudan çizilir). Demo: Çalışma Listesi → **Güç Doppler (palet LUT)**.
+  40 birim + 37 renk haritası + 34 segmentli palet + 16 kart sözleşmesi + 45
+  uçtan uca DICOM testi (`test:photometric`, `test:photometric-e2e`,
+  `test:photometric-colormap`, `test:photometric-segmented`,
+  `test:color-map-panel`).
   **Sıkıştırılmamış renkli çerçeveler Web Worker'da çözülür** (`colorDecode.ts`
   saf çekirdek + `colorWorker.ts`): 4:2:2/4:2:0 yukarı örnekleme, planar
   birleştirme, YBR→RGB, 16-bit endian ve **PALETTE COLOR** (8/16-bit LUT,
@@ -1469,6 +1479,8 @@ npm run test:gray-e2e               # uçtan uca gri çözme: slope/intercept, B
 npm run test:fusion-z               # kesitler arası z kayması: konum eşleme, parabolik incelme, katman
 npm run test:photometric            # fotometri: MONO1/2, RGB/planar, YBR 4:2:2, palet LUT
 npm run test:photometric-e2e        # sentetik DICOM ile renkli/paletli/çok kareli içe aktarma
+npm run test:photometric-segmented  # segmentli palet LUT: opcode 0/1/2, kesik veri, LUT/kapsam özeti
+npm run test:color-map-panel      # renk haritası denetimi kartı (gri seride gizli, LUT/uyarılar)
 npm run test:photometric-colormap    # nadir YBR türevleri (RCT/ICT) + renk haritası denetimi
 npm run test:tic-roi                # ROI tabanlı TIC: faz eşleme, zaman ekseni, wash-out/plato/progresif
 npm run verify:sources              # (ağ gerekir) kaynak adreslerini yeniden doğrula
