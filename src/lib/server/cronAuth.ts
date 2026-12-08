@@ -19,7 +19,10 @@ import type { Role } from "@/lib/types";
  */
 export interface CronAuthOk {
   ok: true;
-  actor: { id: number; username: string; fullName: string } | null;
+  /** Bearer yolunda `null` (kişi yok); oturum yolunda oturum sahibi. */
+  actor: { id: number; username: string; fullName: string; org?: string } | null;
+  /** Etkin kurum (oturumdan); Bearer yolunda `""` — kapsam çağıranın açıkça vermesi gerekir. */
+  org: string;
   via: "cron" | "session";
 }
 export interface CronAuthFail {
@@ -38,7 +41,7 @@ export async function cronAuth(
   if (secret && bearer) {
     const a = Buffer.from(bearer);
     const b = Buffer.from(secret);
-    if (a.length === b.length && timingSafeEqual(a, b)) return { ok: true, actor: null, via: "cron" };
+    if (a.length === b.length && timingSafeEqual(a, b)) return { ok: true, actor: null, org: "", via: "cron" };
   }
 
   if (!authRequired()) {
@@ -58,5 +61,10 @@ export async function cronAuth(
         : "Yetkisiz: CRON_SECRET tanımlı değil ve oturum yok. Zamanlanmış tarama için CRON_SECRET verin.",
     };
   }
-  return { ok: true, actor: { id: sess.user.id, username: sess.user.username, fullName: sess.user.fullName }, via: "session" };
+  return {
+    ok: true,
+    actor: { id: sess.user.id, username: sess.user.username, fullName: sess.user.fullName, org: sess.user.org ?? "" },
+    org: (sess.user.org ?? "").trim(),
+    via: "session",
+  };
 }

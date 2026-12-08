@@ -427,8 +427,26 @@ beklemeden çalıştırır. Zamanlayıcı sunucuda `POST /api/his/results/sweep`
 **sunucu ortamında** tanımlanır (`FHIR_URL`, `FHIR_TOKEN` ya da `FHIR_USER`+`FHIR_PASSWORD`).
 FHIR yapılandırılmamışsa tur **503** döner ve eksik değişkenlerin **adlarını** yazar;
 başarısız tur kaydedilir ve bir sonraki deneme aralık kadar bekler. Sonuç metni ve
-hasta kimliği bu kartta/tur kaydında tutulmaz. Zamanlama **kurulum düzeyindedir**;
-kurum başına ayrı aralık yoktur.
+hasta kimliği bu kartta/tur kaydında tutulmaz.
+
+**Kapsam (d-followup kalanı):** aralık **kurum kapsamlıdır**
+(`his.resultPullSchedule.<org>`); kaydetme oturumun **etkin kurumuna** yama yazar.
+Kurum yaması yoksa **kurulum kaydı** (`his.resultPullSchedule`), o da yoksa varsayılan
+(kapalı / 15 dk) geçerlidir ve kart hangi katmanın geçerli olduğunu yazar
+(«kurum kaydı» / «kurulum kaydı» / «varsayılan»). Bozuk kurum kaydı **sessizce
+yutulmaz**: nedeni kartta görünür ve üst katmana düşülür. «Kurulum varsayılanına dön»
+kurum yamasını siler; yama yokken tekrar denemek **404** döner (sessiz başarı yok).
+Son tur kaydı da kurum bazındadır — bir kurumun turu diğerinin vadesini ilerletmez.
+
+**Zamanlayıcı (cron):** Bearer `CRON_SECRET` ile çağrıda kapsam `?org=` ya da gövdede
+`org` ile verilir; verilmezse kurulum geneli çalışır. Tek çağrıda **tüm kapsamları**
+dolaşmak için `{ "allOrgs": true }` gönderilir (kurulum + yaması olan kurumlar; yalnız
+Bearer — oturum yolu kendi kurumuyla sınırlıdır, `403`). Kapsam dışı bir kurum için
+kurum kodu en fazla 64 karakter olabilir; kontrol karakteri/taşma **400** döner.
+
+**Dürüst sınır:** FHIR adresi ve anahtarı **kurulum ortamındadır** (sır veritabanına
+yazılmaz) — yani tüm kurumlar aynı HBYS köprüsünü kullanır; kurum başına ayrı FHIR
+kimliği bu sürümde yoktur.
 
 ### Bildirim teslim kuyruğu (a-notify)
 

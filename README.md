@@ -1074,6 +1074,12 @@ FHIR_URL=... FHIR_USER=admin FHIR_PASSWORD=xxx FHIR_INTERVAL=300 npm run fhir:pu
   `imagingStudy` referansı → çalışma UID); kuyruk `/api/his/results` (`his_results` tablosu,
   şifreli metin) eşleme+kapatma sözleşmesini taşır. Köprü:
   `FHIR_URL=… FHIR_TOKEN=… npm run result:pull` (periyodik DiagnosticReport çekimi).
+  **Zamanlama kurum kapsamlıdır:** `his.resultPullSchedule.<org>` yaması kurulum kaydını
+  (`his.resultPullSchedule`) ezer; yama yoksa kurulum, o da yoksa varsayılan (kapalı/15 dk)
+  geçerlidir ve katman yanıtta/arayüzde yazılır. Bozuk kurum kaydı raporlanır ve üst katmana
+  düşülür. Son tur kaydı da kurum bazındadır (`his.resultPullLastRun.<org>`). Cron tek çağrıda
+  tüm kapsamları `POST {allOrgs:true}` (yalnız Bearer) ile dolaşabilir; oturum yolu kendi
+  kurumuyla sınırlıdır. **Sınır:** FHIR adresi/anahtarı kurulum ortamındadır (sır DB'ye yazılmaz).
 - Testler: `npm run test:fhir-in` (ham FHIR JSON → ayrıştırma + mock fetch ile gerçek çekim/push akışı),
   `npm run test:result` (ORU^R01 + DiagnosticReport sözleşmesi + eşleme/kapatma).
 

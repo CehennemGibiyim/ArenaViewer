@@ -8,6 +8,11 @@
  * «Önizleme» (dryRun) düğmelerini sunar. Sunucu tarafı tek kapı:
  * `GET/POST /api/his/results/sweep`; FHIR adresi/anahtarı **ortamda** kalır,
  * buradan girilmez. Hasta kimliği gösterilmez — yalnız sayaçlar.
+ *
+ * **Kapsam (d-followup kalanı):** kaydetme, oturumun **etkin kurumuna** yama
+ * yazar (`his.resultPullSchedule.<org>`); yama yoksa kurulum değeri geçerli
+ * olur ve kart hangi katmanın geçerli olduğunu yazar. «Kurulum varsayılanına
+ * dön» yamayı siler (kayıt yoksa sunucu 404 döner — sessiz başarı yok).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/csrfClient";
@@ -17,8 +22,19 @@ interface LastRun {
   at: string; ok: boolean; dryRun: boolean; accepted: number; skipped: number;
   matched: number; unmatched: number; durationMs: number; error: string;
 }
+type Source = "kurum" | "kurulum" | "varsayilan";
 interface State {
   schedule?: Schedule;
+  /** Geçerli katman: kurum kaydı > kurulum kaydı > varsayılan. */
+  scheduleSource?: Source;
+  /** Kurum kaydı yokken geçerli kurulum değeri (bilgi). */
+  installSchedule?: Schedule;
+  /** Kapsam (kurum kodu ya da "" = kurulum geneli). */
+  org?: string;
+  orgOverride?: boolean;
+  /** Kurulum görünümünde yaması olan kurumlar. */
+  scheduledOrgs?: string[];
+  installInvalid?: string;
   scheduleInvalid?: string;
   last?: LastRun | null;
   lastSummary?: string;
@@ -26,6 +42,7 @@ interface State {
   missingEnv?: string[];
   configured?: boolean;
   cronConfigured?: boolean;
+  cleared?: boolean;
   error?: string;
 }
 
@@ -96,6 +113,12 @@ export default function ResultPullSchedulePanel() {
     post({ schedule: { enabled, intervalMin } }, () =>
       `Zamanlama kaydedildi: ${enabled ? `açık, ${intervalMin} dk` : "kapalı"}. Zamanlayıcı bu uca POST etmelidir.`);
 
+  const clearOverride = () =>
+    post({ clearSchedule: true }, (d) => {
+      const src = d.scheduleSource as Source | undefined;
+      return `Kurum yaması kaldırıldı; geçerli katman: ${sourceLabel(src)}.`;
+    });
+
   const run = (dryRun: boolean) =>
     post({ force: true, dryRun }, (d) => {
       if (d.dryRun === true) {
@@ -106,6 +129,9 @@ export default function ResultPullSchedulePanel() {
 
   const s = state;
   const last = s?.last ?? null;
+  const sourceLabel = (v: Source | undefined): string =>
+    v === "kurum" ? "kurum kaydı" : v === "kurulum" ? "kurulum kaydı" : "varsayılan (kapalı / 15 dk)";
+  const scopeText = s?.org ? `Kurum: ${s.org}` : "Kurulum geneli";
   const dueText = s?.status
     ? !s.status.enabled
       ? "kapalı"
@@ -118,14 +144,17 @@ export default function ResultPullSchedulePanel() {
     <div className="rounded-xl border border-[var(--t34)] bg-[var(--t07)] p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-bold text-[var(--sl100)]">Sonuç çekimi (HBYS/RIS → takip görevleri)</h2>
-        <span className="text-[11px] text-[var(--sl400)]">Durum: <b>{dueText}</b></span>
+        <span className="text-[11px] text-[var(--sl400)]">
+          {scopeText} · <b>{sourceLabel(s?.scheduleSource)}</b> · Durum: <b>{dueText}</b>
+        </span>
       </div>
       <p className="mt-1 text-[11px] leading-snug text-[var(--sl500)]">
         FHIR <code>DiagnosticReport</code> sonuçlarını çeker, kuyruğa yazar ve açık takip görevlerini
         <b> yalnız belirsiz değilse </b> kapatır. Zamanlayıcı bu uca <code>POST /api/his/results/sweep</code> çağırır
         (Bearer <code>CRON_SECRET</code> ya da radyolog/yönetici oturumu). FHIR adresi ve anahtarı{" "}
         <b>sunucu ortamında</b> (<code>FHIR_URL</code>, <code>FHIR_TOKEN</code> / <code>FHIR_USER</code>+
-        <code>FHIR_PASSWORD</code>) tanımlanır; buradan girilmez.
+        <code>FHIR_PASSWORD</code>) tanımlanır; buradan girilmez. Aralık ise <b>kurum kapsamlıdır</b>:
+        kaydetme etkin kuruma yama yazar, yama yoksa kurulum değeri geçerli olur.
       </p>
 
       <div className="mt-3 flex flex-wrap items-end gap-3">
@@ -153,6 +182,12 @@ export default function ResultPullSchedulePanel() {
           className="cursor-pointer rounded border border-emerald-400/40 px-3 py-1.5 text-xs font-bold text-[var(--ac-emerald300)] hover:bg-emerald-400/10 disabled:opacity-50">
           Şimdi çek
         </button>
+        {s?.orgOverride && (
+          <button onClick={() => void clearOverride()} disabled={busy}
+            className="cursor-pointer rounded border border-[var(--sl500)]/40 px-3 py-1.5 text-xs font-bold text-[var(--sl300)] hover:bg-[var(--sl500)]/10 disabled:opacity-50">
+            Kurulum varsayılanına dön
+          </button>
+        )}
       </div>
 
       {s && (
@@ -166,9 +201,30 @@ export default function ResultPullSchedulePanel() {
           </span>
           <span>Son tur: <b>{s.lastSummary ?? (last ? "" : "Henüz çalışmadı.")}</b></span>
           {last && !last.ok && last.error && <span className="text-[var(--ac-rose200)]">Hata: {last.error}</span>}
+          {s.scheduleSource !== "kurum" && s.installSchedule && (
+            <span>
+              Kurulum kaydı: <b>{s.installSchedule.enabled ? `açık, ${s.installSchedule.intervalMin} dk` : "kapalı"}</b>
+              {" · "}kurum yaması yoksa bu değer geçerli olur.
+            </span>
+          )}
+          {s.scheduleSource !== "kurum" && !s.installSchedule && (
+            <span>Kurulum kaydı yok: varsayılan (kapalı, 15 dk) geçerli.</span>
+          )}
+          {(s.scheduledOrgs?.length ?? 0) > 0 && (
+            <span>
+              Kurum yaması olanlar: <b>{s.scheduledOrgs!.slice(0, 6).join(", ")}</b>
+              {s.scheduledOrgs!.length > 6 ? ` (+${s.scheduledOrgs!.length - 6})` : ""}
+              {" · "}cron tümünü dolaşmak için <code>{`POST { allOrgs: true }`}</code> (Bearer) kullanır.
+            </span>
+          )}
           {s.scheduleInvalid && (
             <span className="text-[var(--ac-amber200)]">
-              Kayıtlı zamanlama okunamadı ({s.scheduleInvalid}); varsayılan 15 dk gösteriliyor.
+              Kurum kaydı okunamadı ({s.scheduleInvalid}); bir üst katman kullanılıyor. Kaydetmek kaydı düzeltir.
+            </span>
+          )}
+          {s.installInvalid && (
+            <span className="text-[var(--ac-amber200)]">
+              Kurulum kaydı okunamadı ({s.installInvalid}); varsayılan geçerli.
             </span>
           )}
           {!s.status?.enabled && <span>Zamanlama kapalıyken otomatik çekim yapılmaz; «Şimdi çek» elle çalıştırır.</span>}
@@ -178,10 +234,11 @@ export default function ResultPullSchedulePanel() {
       {msg && <div className="mt-2 text-[11px] text-[var(--sl300)]">{msg}</div>}
 
       <p className="mt-2 text-[10px] leading-snug text-[var(--sl500)]">
-        Dürüst sınırlar: zamanlama **kurulum düzeyindedir** (kurum başına ayrı aralık yok); önizleme turu
-        son tur zamanını ilerletmez ve kuyruğa yazmaz; başarısız tur da kaydedilir ve bir sonraki deneme
-        aralık kadar bekler (aynı hatayı saniyede bir tekrarlamamak için). Sonuç metni ve hasta kimliği
-        bu kartta ve tur kaydında tutulmaz.
+        Dürüst sınırlar: aralık **kurum kapsamlıdır**, ancak FHIR adresi/anahtarı **kurulum ortamındadır**
+        (sır veritabanına yazılmaz) — yani tüm kurumlar aynı HBYS köprüsünü kullanır. Önizleme turu son tur
+        zamanını ilerletmez ve kuyruğa yazmaz; başarısız tur da kaydedilir ve bir sonraki deneme aralık
+        kadar bekler (aynı hatayı saniyede bir tekrarlamamak için). Sonuç metni ve hasta kimliği bu kartta
+        ve tur kaydında tutulmaz.
       </p>
     </div>
   );
