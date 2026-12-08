@@ -176,6 +176,16 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   n<20'de karta yazılmaz. Çıkarımın kendisi bu uçta çalışmaz; skorları
   ai-worker doğrulama betikleri / etiketli batch üretir. Örneklem-içi
   metriktir, dış doğrulama yerine geçmez.
+- **SUVpeak — 1 cm³ küre (a-nm):** Nükleer panel «SUVpeak» diye artık tek
+  voksel maksimumunu değil, EANM/EARL tanımına uygun **1 cm³ küre içi ortalama
+  SUV'ların en yükseğini** gösterir (`src/lib/suvPeakSphere.ts`); SUVmaks ayrı
+  yazılır. Küre yarıçapı hacimden türetilir (1 mL → ≈6,2 mm), vokseller tam
+  çözünürlükte okunur, merkez adayları SUVmaks'ın ≥%90'ındaki vokseller arasından
+  seçilir. Küre kenarda kırpılırsa gerçek hacim ve sapma uyarısı verilir; ölçüm
+  yapılamıyorsa nedeni yazılır. «Rapora ekle» ve geçmişe yaz ön dolgusu bu değeri
+  kullanır. Test: `test:suv-peak` (30 assert, düz/sıcak/köşe fantomları + budama).
+  **Sınır:** tam 3B kaydırma değildir; doz/decay/atenüasyon düzeltmesi seri
+  meta verisine bağlıdır.
 - **Kesit alıntıları (r-style-cite):** taslak izlenim hangi doğrulanmış
   bulguya/keside dayandığını söyler (`src/lib/draftCitations.ts`). Alıntı
   tahminle değil kayıttan üretilir: bulgu yalnız taslakta **kesit numarası**

@@ -15,6 +15,7 @@ import {
 } from "@/lib/nuclear";
 import { useEscapeKey } from "@/lib/useEscapeKey";
 import { suvVariants, type Sex } from "@/lib/suvVariants";
+import { suvPeakSphere } from "@/lib/suvPeakSphere";
 import { useFocusTrap } from "@/lib/useFocusTrap";
 import { apiFetch } from "@/lib/csrfClient";
 
@@ -84,6 +85,14 @@ export default function NuclearPanel({ series, onClose, onAddToFindings }: Props
     return px * py * dz;
   }, [series]);
 
+  /** Piksel/kesit aralığı (mm) — 1 cm³ küre için eksen bazında gerekir. */
+  const spacingMm = useMemo(() => {
+    const px = series.pixelSpacingX && series.pixelSpacingX > 0 ? series.pixelSpacingX : series.pixelSpacing > 0 ? series.pixelSpacing : 1;
+    const py = series.pixelSpacing > 0 ? series.pixelSpacing : px;
+    const dz = series.sliceSpacing && series.sliceSpacing > 0 ? series.sliceSpacing : series.sliceThickness > 0 ? series.sliceThickness : 1;
+    return { x: px, y: py, z: dz };
+  }, [series]);
+
   // SUV örnekleri (senkron; örnekleme 2 piksel / ≤64 kesit olduğu için hızlı).
   const sample = useMemo(() => {
     if (effFactor <= 0 || series.slices.length === 0) return null;
@@ -99,8 +108,24 @@ export default function NuclearPanel({ series, onClose, onAddToFindings }: Props
     [sample, threshold],
   );
   const meanAbove = useMemo(() => (sample ? suvMeanAbove(sample.values, threshold) : null), [sample, threshold]);
+  // SUVpeak (1 cm³ küre, EANM yaklaşımı): tam çözünürlükte, aday merkezler
+  // üzerinde. Panel eskiden SUVpeak diye **tek voksel maksimumunu** gösteriyordu.
+  const sphere = useMemo(() => {
+    if (effFactor <= 0 || series.slices.length === 0) return null;
+    return suvPeakSphere(
+      { getSlice: (z) => series.slices[z], width: series.width, height: series.height, sliceCount: series.slices.length },
+      spacingMm,
+      { factor: effFactor },
+    );
+  }, [effFactor, series, spacingMm]);
   // Kullanıcı elle değiştirmediyse alan hesaplanan SUVpeak'i gösterir (uydurma değil).
-  const suvValue = histSuv.trim() ? histSuv : mtv ? mtv.suvPeak.toFixed(1) : "";
+  const suvValue = histSuv.trim()
+    ? histSuv
+    : sphere?.peak
+      ? sphere.peak.suvPeak.toFixed(1)
+      : mtv
+        ? mtv.suvPeak.toFixed(1)
+        : "";
 
   const saveHistory = async () => {
     setHistErr(""); setHistMsg("");
@@ -152,7 +177,7 @@ export default function NuclearPanel({ series, onClose, onAddToFindings }: Props
     if (!mtv || !onAddToFindings) return;
     const ticPart = ticResult.pattern === "yetersiz" ? "" : ` TIC: ${patternLabel[ticResult.pattern]} (zirve ${ticResult.peakValue.toFixed(1)} @ ${ticResult.peakTimeSec} sn).`;
     onAddToFindings(
-      `Nükleer tıp: SUV ≥${threshold} eşiğinde MTV ${mtv.mtvMl} mL, SUVpeak ${mtv.suvPeak.toFixed(1)}${meanAbove !== null ? `, SUVmean ${meanAbove}` : ""}.${ticPart} Eşik tabanlı ölçümdür; protokol ve kalibrasyon hekim denetimindedir.`,
+      `Nükleer tıp: SUV ≥${threshold} eşiğinde MTV ${mtv.mtvMl} mL${sphere?.peak ? `, SUVpeak ${sphere.peak.suvPeak.toFixed(1)} (1 cm³ küre, SUVmaks ${sphere.peak.suvMax.toFixed(1)})` : `, SUVmaks ${mtv.suvPeak.toFixed(1)}`}${meanAbove !== null ? `, SUVmean ${meanAbove}` : ""}.${ticPart} Eşik tabanlı ölçümdür; protokol ve kalibrasyon hekim denetimindedir.`,
     );
   };
 
@@ -238,11 +263,20 @@ export default function NuclearPanel({ series, onClose, onAddToFindings }: Props
 
               <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-4">
                 <div className="rounded border border-[var(--t25)] p-2"><div className="text-[var(--sl500)]">MTV</div><div className="text-lg font-bold text-[var(--ac-cyan200)]">{mtv.mtvMl} mL</div></div>
-                <div className="rounded border border-[var(--t25)] p-2"><div className="text-[var(--sl500)]">SUVpeak</div><div className="text-lg font-bold text-[var(--sl100)]">{mtv.suvPeak.toFixed(1)}</div></div>
+                <div className="rounded border border-[var(--t25)] p-2" data-testid="suvpeak-sphere">
+                  <div className="text-[var(--sl500)]">SUVpeak (1 cm³ küre)</div>
+                  <div className="text-lg font-bold text-[var(--sl100)]">{sphere?.peak ? sphere.peak.suvPeak.toFixed(2) : "—"}</div>
+                  <div className="text-[9.5px] text-[var(--sl500)]">{sphere?.peak ? `SUVmaks ${sphere.peak.suvMax.toFixed(1)}` : sphere?.reason ?? "hesaplanamadı"}</div>
+                </div>
                 <div className="rounded border border-[var(--t25)] p-2"><div className="text-[var(--sl500)]">SUVmean (eşik üstü)</div><div className="text-lg font-bold text-[var(--sl100)]">{meanAbove ?? "—"}</div></div>
                 <div className="rounded border border-[var(--t25)] p-2"><div className="text-[var(--sl500)]">Eşik üstü voksel</div><div className="text-lg font-bold text-[var(--sl100)]">{mtv.voxelCount.toLocaleString("tr-TR")}</div></div>
               </div>
               <div className="mt-1 text-[10.5px] leading-relaxed text-[var(--sl400)]">{mtv.advice}</div>
+              {sphere?.peak && (
+                <div className="mt-1 rounded border border-[var(--t25)] bg-[var(--t05)] px-2 py-1 text-[10px] leading-relaxed text-[var(--sl400)]" data-testid="suvpeak-note">
+                  {sphere.peak.note}. Küre merkezi voksel ({sphere.peak.center.x}, {sphere.peak.center.y}, kesit {sphere.peak.center.z + 1}); yöntem EANM 1 cm³ küre yaklaşımıdır, tam 3B kaydırma değildir.
+                </div>
+              )}
               <div className="mt-1 text-[10px] text-[var(--sl500)]">Örneklenen voksel: {sample.sampledVoxels.toLocaleString("tr-TR")} · örnek hacmi {sample.voxelMl.toFixed(4)} mL · toplam ölçek {noise.toFixed(0)} (ilk SUV değerleri)</div>
             </>
           )}
