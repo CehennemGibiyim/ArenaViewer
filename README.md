@@ -176,6 +176,18 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   n<20'de karta yazılmaz. Çıkarımın kendisi bu uçta çalışmaz; skorları
   ai-worker doğrulama betikleri / etiketli batch üretir. Örneklem-içi
   metriktir, dış doğrulama yerine geçmez.
+- **Nodül takip önerisi — bağlama duyarlı (a-track):** panel artık Lung-RADS
+  özetini her nodüle uygulamıyor; «Kılavuz bağlamı» seçilir. **Rastlantısal**
+  bağlamda Fleischner 2017 özeti (`src/lib/noduleFollowUp.ts`): solid (<6 mm
+  rutin izlem yok; 6–8 mm 6–12 ay, gerekirse 18–24; >8 mm 3 ay + PET/BT ve/veya
+  doku örneklemesi), kısmen solid (3–6 ay, sonra 5 yıla kadar yıllık; solid
+  bileşen ≥8 mm ileri değerlendirme), buzlu cam (<6 mm rutin yok; ≥6 mm 6–12 ay,
+  sonra 2 yılda bir). **Tarama** bağlamında Lung-RADS v2022 özeti kullanılır ve
+  uygulama izlem ayı uydurmaz. Risk sınıfı (düşük/yüksek) ve «birden çok nodül»
+  hekimden alınır; uygulama risk **hesaplamaz**. Test: `test:nodule-followup`
+  (34 assert; eşikler, bağlam ayrımı, kısmen solidin Lung-RADS'tan farkı, uç
+  girdiler). **Sınır:** öneri özettir, karar aracı değildir; kılavuzlar
+  immünsüpresyon/bilinen malignite ve yerel protokolde uygulanmaz.
 - **SUVpeak — 1 cm³ küre (a-nm):** Nükleer panel «SUVpeak» diye artık tek
   voksel maksimumunu değil, EANM/EARL tanımına uygun **1 cm³ küre içi ortalama
   SUV'ların en yükseğini** gösterir (`src/lib/suvPeakSphere.ts`); SUVmaks ayrı
