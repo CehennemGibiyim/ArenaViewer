@@ -176,6 +176,19 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   n<20'de karta yazılmaz. Çıkarımın kendisi bu uçta çalışmaz; skorları
   ai-worker doğrulama betikleri / etiketli batch üretir. Örneklem-içi
   metriktir, dış doğrulama yerine geçmez.
+- **Kanarya değerlendirmesi / geri alma kararı (a-modelops):** iki model
+  sürümünün hekim onay oranları (ve varsa ECE) karşılaştırılır
+  (`src/lib/modelRollback.ts`): Wilson oran aralıkları + fark için **Newcombe
+  hibrit skor aralığı**, `terfi | bekle | geri-al` kararı gerekçeleriyle. Kanarya
+  örneği `minCanaryN` (50) altındaysa karar verilmez; fark GA'sının üst sınırı
+  `−marj` altındaysa geri-al; `minPromoteN` (200) ve `GA alt sınırı > −marj` ve
+  GA 0'ı kesiyorsa terfi; ECE artışı eşiği aşarsa geri-al. Yönetim → AI
+  «Kanarya değerlendirmesi» kartı ve `POST /api/ai/registry/canary` (yönetici,
+  denetim `model.canary_check`). Test: `test:model-canary` (38 assert; Wilson/
+  Newcombe bilinen değerleri, yetersiz örnek, marj/eşik davranışı, ECE, uç
+  girdiler). **Sınır:** onay oranı klinik doğruluk değildir, vaka karışımı
+  düzeltmesi yoktur ve karar **trafiği otomatik değiştirmez** — uygulama insan
+  onayındadır.
 - **Nodül takip önerisi — bağlama duyarlı (a-track):** panel artık Lung-RADS
   özetini her nodüle uygulamıyor; «Kılavuz bağlamı» seçilir. **Rastlantısal**
   bağlamda Fleischner 2017 özeti (`src/lib/noduleFollowUp.ts`): solid (<6 mm
