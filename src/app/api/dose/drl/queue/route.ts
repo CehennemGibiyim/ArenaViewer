@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorize } from "@/lib/server/auth";
 import { loadDrlQueue } from "@/lib/server/doseDrlRepo";
-import { loadDrlNotifyState } from "@/lib/server/doseDrlNotifyRepo";
+import { loadDrlAssignee, loadDrlNotifyState } from "@/lib/server/doseDrlNotifyRepo";
 import { drlQueueNote } from "@/lib/doseDrlQueue";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +21,12 @@ export async function GET(req: NextRequest) {
   const { queue, ready } = await loadDrlQueue({ org: a.user.org, actorId: a.user.id });
   const state = await loadDrlNotifyState(a.user.org);
   return NextResponse.json(
-    { ...queue, ready, note: drlQueueNote(queue), lastNotifyAt: state?.at ?? null, notifyChannels: state?.channels ?? 0 },
+    {
+      ...queue, ready, note: drlQueueNote(queue),
+      lastNotifyAt: state?.at ?? null, notifyChannels: state?.channels ?? 0,
+      // Kişi bazlı atama: kuyruğun kime yönlendirildiği (yetki devri değil).
+      assignee: await loadDrlAssignee(a.user.org),
+    },
     { headers: { "Cache-Control": "no-store" } }
   );
 }
