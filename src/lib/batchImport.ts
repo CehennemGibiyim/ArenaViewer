@@ -143,12 +143,86 @@ export function applyBatchItemOutcome(
 
 /** Kuyruğun bir turu için tasarlanan ögeler: sıra pending → due failed. */
 export function planNextBatchRound(items: BatchItemView[], opts: { limit?: number; now?: number } = {}): BatchItemView[] {
-  const limit = opts.limit ?? 50;
+  return planBatchRoundDetailed(items, { limit: opts.limit, now: opts.now }).round;
+}
+
+export interface BatchRoundPlan {
+  /** Bu turda işlenecek ögeler (durum `processing`e çekilmiş kopyalar). */
+  round: BatchItemView[];
+  /** Turda işlenecek toplam bayt. */
+  bytes: number;
+  /** Uygun olduğu hâlde sığmayan öge sayısı (sonraki tur). */
+  deferred: number;
+  /** Turu hangi sınır kesti? (null → tüm uygun ögeler alındı) */
+  truncatedBy: "adet" | "bayt" | null;
+  /** Bir sonraki tur için imleç: bu turdaki en büyük id (yoksa null). */
+  nextCursor: number | null;
+  /** Tek başına bayt bütçesini aşan öge (tek başına işlenir — kilitlenme yok). */
+  oversized: string | null;
+}
+
+/**
+ * Tur planlaması — **adet + bayt** bütçeli (f-batch).
+ *
+ * Neden: çok büyük klasörlerde tek turda 50 dosya almak ağ/bellek yükünü
+ * sınırlamıyordu; bayt bütçesi olmadan tur süresi öngörülemiyordu.
+ *
+ * Kurallar:
+ * - Sıra: **due failed** (backoff dolmuş) → **pending**; id artan (adil/FIFO).
+ * - `cursorId` verilirse önce ondan **sonraki** ögeler alınır; kalan yoksa başa
+ *   dönülür (aç kalma yok).
+ * - `maxBytes` dolduğunda tur kesilir ve `truncatedBy: "bayt"` döner.
+ * - Tek başına bütçeyi aşan öge **tek başına** alınır (`oversized`), aksi hâlde
+ *   kuyruk tıkanırdı.
+ * - Durum değişikliği yalnız dönen kopyalarda; DB yazımı çağıranın işidir.
+ */
+export function planBatchRoundDetailed(
+  items: BatchItemView[],
+  opts: { limit?: number; maxBytes?: number; now?: number; cursorId?: number | null } = {},
+): BatchRoundPlan {
+  const limit = Math.max(1, opts.limit ?? 50);
+  const maxBytes = Math.max(1, opts.maxBytes ?? Number.POSITIVE_INFINITY);
   const now = opts.now ?? Date.now();
   const pending = items.filter((i) => i.status === "pending");
   const due = items.filter((i) => i.status === "failed" && isRetryableBatchError(i.lastError) && dueForBatchRetry(i, i.lastAttemptAt, now));
-  const ordered = [...due, ...pending].slice(0, limit);
-  return ordered.map((i) => ({ ...i, status: "processing" as const }));
+  // Öncelik korunur: due-failed grubu kendi içinde FIFO, ardından pending FIFO.
+  const eligible = [
+    ...[...due].sort((a, b) => a.id - b.id),
+    ...[...pending].sort((a, b) => a.id - b.id),
+  ];
+
+  const cursor = typeof opts.cursorId === "number" && Number.isFinite(opts.cursorId) ? opts.cursorId : null;
+  const rotated = cursor === null ? eligible : [...eligible.filter((i) => i.id > cursor), ...eligible.filter((i) => i.id <= cursor)];
+
+  const round: BatchItemView[] = [];
+  let bytes = 0;
+  let truncatedBy: BatchRoundPlan["truncatedBy"] = null;
+  let oversized: string | null = null;
+
+  for (const it of rotated) {
+    if (round.length >= limit) { truncatedBy = truncatedBy ?? "adet"; break; }
+    const size = Number.isFinite(it.size) && it.size > 0 ? it.size : 0;
+    if (round.length === 0 && size > maxBytes) {
+      // Tek başına bütçeyi aşan öge: kuyruğu kilitlememek için yalnız o alınır.
+      round.push({ ...it, status: "processing" as const });
+      bytes = size;
+      oversized = it.name;
+      truncatedBy = "bayt";
+      continue;
+    }
+    if (bytes + size > maxBytes) { truncatedBy = "bayt"; break; }
+    round.push({ ...it, status: "processing" as const });
+    bytes += size;
+  }
+
+  return {
+    round,
+    bytes,
+    deferred: Math.max(0, eligible.length - round.length),
+    truncatedBy,
+    nextCursor: round.length > 0 ? Math.max(...round.map((i) => i.id)) : cursor,
+    oversized,
+  };
 }
 
 /** Ilerleme özeti: gerçek durumlar üzerinden, tahmin değil. */
