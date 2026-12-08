@@ -21,6 +21,7 @@ import TicPanel from "../src/components/TicPanel";
 import PatientLetterModal from "../src/components/PatientLetterModal";
 import GapAnalysis from "../src/components/GapAnalysis";
 import StructuredScorePanel from "../src/components/StructuredScorePanel";
+import CalciumPanel from "../src/components/CalciumPanel";
 import type { SeriesData } from "../src/lib/types";
 
 const mirror = renderToStaticMarkup(<MirrorView />);
@@ -179,5 +180,23 @@ for (const c of ["BI-RADS 0", "BI-RADS 4A", "BI-RADS 4B", "BI-RADS 4C", "BI-RADS
 assert.ok(mgPanel.includes("rapora ekle"), "sözlük satırını rapora ekleme düğmesi render edilir");
 assert.ok(mgPanel.includes("kategoriyi hekim seçer"), "kategori atanmadığı panelde yazılı olmalı");
 console.log("PASS BI-RADS sözlüğü: mamografi modunda tanımlayıcı paneli ve kategori seçenekleri render edilir.");
+
+// a-calcium: koroner kalsiyum paneli SSR'da çökmeden render edilir; eşik/ROI
+// kontrolleri ve "model değil" sınırı görünür.
+const calciumSeries = {
+  id: "ct-cal", modality: "CT", description: "Kontrastsız kalp BT", bodyPart: "KALP",
+  patientName: "TEST", patientId: "C1", patientAge: "055Y", patientSex: "E",
+  studyDate: "20260214", institution: "TEST", studyUid: "1.2.3.4",
+  width: 4, height: 4, pixelSpacing: 0.5, sliceThickness: 3,
+  slices: [new Float32Array(16), new Float32Array(16)],
+} as unknown as SeriesData;
+const calcium = renderToStaticMarkup(
+  <CalciumPanel series={calciumSeries} slice={0} onClose={() => {}} onAddToFindings={() => {}} />,
+);
+for (const m of ['data-testid="calcium-panel"', "Koroner kalsiyum · piksel taraması", "Yeniden tara", "≥130 HU", "en küçük odak 1 mm²", "Pikseller taranıyor…", "LAD (sol ön inen)", "ROI yok (tüm kesit)", "hekim doğrulaması gerekir"]) {
+  assert.ok(calcium.includes(m), `kalsiyum panelinde "${m}" bulunmalı`);
+}
+assert.ok(calcium.includes('role="dialog"') && calcium.includes('aria-modal="true"'), "kalsiyum paneli diyalog semantiği taşır");
+console.log("PASS koroner kalsiyum: piksel taraması paneli eşik/ROI kontrolleri ve sınır metniyle render edilir.");
 
 console.log("Tüm arayüz duman testleri geçti.");

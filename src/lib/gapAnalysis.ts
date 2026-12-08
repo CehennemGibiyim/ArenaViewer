@@ -554,8 +554,8 @@ export const BASE_ITEMS: GapItem[] = [
     id: "a-calcium", category: "ai", title: "Agatston kalsiyum skoru + kemik yoğunluğu ölçümü",
     status: "kismi", priority: "P2", effort: "M",
     market: ["Aidoc", "3D Slicer"],
-    ours: "Damar bazlı Agatston (HU ağırlıkları, ≥1 mm² alan eşiği, S0–S4 kategori) + oportünist L1–L4 trabeküler HU kategorisi + PA kardiyotorasik oran hesaplayıcı; hekim ölçü değerlerini girer.",
-    action: "Piksel tabanlı otomatik kalsiyum algılama/segmentasyonu (model veya bağlamsal çekirdek); DEXA korelasyonu.",
+    ours: "**Piksel tabanlı tarama çalışıyor:** Araç çubuğu → 🫀 Kalsiyum (CT). `src/lib/calciumDetect.ts` gerçek piksellerde ≥130 HU eşiği + 8-komşuluk bağlantı analizi yapar, 1 mm² altı gürültüyü ve kenar şeridine değen (kaburga/kemik varsayımı) odakları dışlar; her odak için alan (mm²), tepe HU, Agatston ağırlığı/skoru üretir ve toplam `agatston()` eşikleriyle S0–S4 kategorisine bağlanır. Damar ataması in-plane ROI kutusundan (LM/LAD/LCx/RCA) gelir, sonuç rapora tek satır eklenir. Elle giriş yolu (HU + alan), oportünist L1–L4 trabeküler HU kategorisi ve PA kardiyotorasik oran hesaplayıcı da duruyor. 67 test + panel render kontrolü. SINIR: eğitilmiş segmentasyon modeli, damar merkez çizgisi takibi ve **DEXA korelasyonu YOK**; kenar marjı sezgiseldir, skor kesit kalınlığına duyarlıdır, kontrastlı serilerde kullanılmaz.",
+    action: "Eğitilmiş (veya çok-sınıflı bağlamsal çekirdek) kalsiyum segmentasyonu + damar merkez çizgisi takibiyle ROI'siz otomatik damar ataması; DEXA ile doğrulanmış kemik yoğunluğu korelasyonu.",
   },
   {
     id: "a-lungquant", category: "ai", title: "Akciğer kvantifikasyonu: lob/emphisema (LAA-950)/volüm",

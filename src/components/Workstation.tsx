@@ -27,6 +27,7 @@ import ECGViewer from "./ECGViewer";
 import HangingProtocolEditorModal from "./HangingProtocolEditorModal";
 import SegEditor from "./SegEditor";
 import LungQuantPanel from "./LungQuantPanel";
+import CalciumPanel from "./CalciumPanel";
 import KneeSegPanel from "./KneeSegPanel";
 import NuclearPanel from "./NuclearPanel";
 import TicPanel from "./TicPanel";
@@ -225,6 +226,8 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
   const [ticOpen, setTicOpen] = useState(false);
   // Akciğer kantitasyonu (a-lungquant)
   const [lungQuantOpen, setLungQuantOpen] = useState(false);
+  // Koroner kalsiyum piksel taraması (a-calcium)
+  const [calciumOpen, setCalciumOpen] = useState(false);
   // Diz MR segmentasyonu (a-knee) — araştırma amaçlı
   const [kneeSegOpen, setKneeSegOpen] = useState(false);
   // Radyasyon dozu (RDSR): CTDIvol/DLP + DRL karşılaştırması — yalnız belgede yazılan değerler
@@ -375,7 +378,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
   useEffect(() => {
     const close = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      setMpr(false); setHangingModalOpen(false); setWorklistOpen(false); setPngImage(null); setReportOpen(false); setLungQuantOpen(false); setNuclearOpen(false); setTicOpen(false); setDoseOpen(false);
+      setMpr(false); setHangingModalOpen(false); setWorklistOpen(false); setPngImage(null); setReportOpen(false); setLungQuantOpen(false); setNuclearOpen(false); setTicOpen(false); setDoseOpen(false); setCalciumOpen(false);
     };
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
@@ -2116,6 +2119,9 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
         {series && series.modality === "CT" && series.slices.length > 1 && (
           <Btn on={lungQuantOpen} title="Akciğer kantitasyonu: LAA-950, ortalama HU, PD15, hacim ve kesit dağılımı (kural tabanlı)" onClick={() => { if (lazyGate("Akciğer kantitasyonu yapılamaz")) return; setLungQuantOpen((v) => !v); }}>🫁 Akciğer</Btn>
         )}
+        {series && series.modality === "CT" && series.slices.length > 1 && (
+          <Btn on={calciumOpen} tone="amber" title="Koroner kalsiyum: piksellerden eşik + bağlantı analiziyle Agatston (ROI kutulu, model değil)" onClick={() => { if (lazyGate("Kalsiyum taraması yapılamaz")) return; setCalciumOpen((v) => !v); }}>🫀 Kalsiyum</Btn>
+        )}
         <div className="mx-1 h-5 w-px shrink-0 bg-[var(--t30)]" />
         <Btn on={highContrast} tone="amber" title="Yüksek kontrast teması (ikincil metinleri AA eşiğine çıkarır)" onClick={toggleHighContrast}>◐ Kontrast</Btn>
         <Btn on={invert} tone="amber" onClick={() => setInvert((v) => !v)}>Ters</Btn>
@@ -2304,6 +2310,14 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
           series={series}
           onClose={() => setLungQuantOpen(false)}
           onAddToFindings={(text) => { pushFeed(text, "finding"); void navigator.clipboard?.writeText(text).catch(() => {}); toast("Akciğer kantitasyonu akışa yazıldı ve kopyalandı."); }}
+        />
+      )}
+      {series && calciumOpen && (
+        <CalciumPanel
+          series={series}
+          slice={slice}
+          onClose={() => setCalciumOpen(false)}
+          onAddToFindings={(text) => { pushFeed(text, "finding"); void navigator.clipboard?.writeText(text).catch(() => {}); toast("Kalsiyum özeti akışa yazıldı ve kopyalandı."); }}
         />
       )}
       {series && kneeSegOpen && (

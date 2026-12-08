@@ -52,6 +52,18 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
 - **Akciğer kantitasyonu:** Araç çubuğu → 🫁 Akciğer (CT): LAA-950 (emfizem
   oranı), ortalama HU, PD15, tahmini hacim ve **kesit dağılım profili**. Gövde
   dışı hava dışlanır; lob/fissür ayrımı yoktur, DSBG ile birlikte değerlendirilir.
+- **Koroner kalsiyum piksel taraması (a-calcium):** Araç çubuğu → 🫀 Kalsiyum
+  (CT). `src/lib/calciumDetect.ts` serinin **gerçek piksellerinde** çalışır:
+  ≥130 HU eşiği, 8-komşuluk bağlantı analizi, 1 mm² altı gürültünün ve kenar
+  şeridine değen (kaburga/kemik varsayımı) odakların dışlanması. Her odak için
+  alan (mm²), tepe HU, Agatston ağırlığı ve skor üretilir; toplam skor
+  `structuredReport.agatston()` ile **aynı** kategori/öneri eşiklerinden geçer.
+  Damar ataması kullanıcının çizdiği in-plane **ROI kutusundan** gelir (LM/LAD/
+  LCx/RCA veya ROI'siz "diger"), sonuç rapora tek satır olarak eklenebilir.
+  `test:calcium-detect` (67 assert) + `test:ui-smoke` panel kontrolü. **Sınır:**
+  eğitilmiş segmentasyon modeli, damar merkez çizgisi takibi ve **DEXA
+  korelasyonu YOK**; skor kesit kalınlığına duyarlıdır, kontrastlı serilerde
+  kullanılmaz. Kaburga-kemik ayrımı yapılmadığı için kenar marjı sezgiseldir.
 - **Fotometrik yorum (`f-pixel`):** `src/lib/photometric.ts` — MONOCHROME1 ters
   çevirme (tek sabit, tip korunur), RGB 8/16-bit, **Planar Configuration 1**,
   YBR_FULL, **native 4:2:2 / 4:2:0** açma, **PALETTE COLOR** (ikili US tanımlayıcı,
@@ -1340,6 +1352,7 @@ npm run test:tracking               # lezyon eşleştirme + nodül takibi köpr�
 npm run test:measure-history        # sunucu ölçüm geçmişi serileri + trend + CSV
 npm run test:measure-history-bridge # anotasyon → geçmiş köprüsü (mm/HU, etiket, sınırlar)
 npm run test:lungquant              # LAA-950, PD15, kesit profili, örnekleme
+npm run test:calcium-detect         # piksel tabanlı kalsiyum: eşik, komşuluk, ROI, kenar, rapor satırı
 npm run test:model-registry         # model kayıt defteri + A/B ataması
 npm run test:model-evaluate      # toplu model değerlendirme (AUC/eşik tablosu/Brier/ECE)
 npm run test:access-anomaly      # erişim anomalisi tespiti (KVKK, heuristik kurallar)
