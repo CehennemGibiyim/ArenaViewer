@@ -8,8 +8,10 @@
  * özeti. HTTP/DB dışında tutulur ki sınırlar testle sabitlensin.
  *
  * Sınırlar (bilinçli):
- *  - Zamanlama **kurulum düzeyindedir** (tek HBYS köprüsü); kurum başına ayrı
- *    çekim aralığı yok — FHIR köprüsü zaten ortam değişkenleriyle tektir.
+ *  - Zamanlama **kurum kapsamlıdır** (`his.resultPullSchedule.<org>`) ve
+ *    kurulum kaydına (`his.resultPullSchedule`) düşer: kurum kaydı yoksa
+ *    kurulum değeri, o da yoksa varsayılan (kapalı/15 dk). FHIR **adresi ve
+ *    anahtarı** hâlâ ortam değişkenlerindedir (sır veritabanına yazılmaz).
  *  - `dryRun` turu **son çalışma zamanını ilerletmez** (önizleme gerçek turu
  *    bastırmaz) ve kuyruğa yazmaz.
  *  - Bozuk kayıt sessizce «açık» sayılmaz: ayrıştırma hatası döner, çağıran
@@ -27,6 +29,74 @@ export const PULL_INTERVAL_MIN = 5;
 export const PULL_INTERVAL_MAX = 1440;
 export const PULL_SCHEDULE_KEY = "his.resultPullSchedule";
 export const PULL_LAST_RUN_KEY = "his.resultPullLastRun";
+
+/**
+ * Zamanlama anahtarı: kurum verilirse **kurum kapsamlı** anahtar, verilmezse
+ * kurulum anahtarı. Kurum kodu boşluk kırpılır; anahtar içine ayırıcı sızmaz.
+ */
+export function pullScheduleKey(org?: string | null): string {
+  return withOrg(PULL_SCHEDULE_KEY, org);
+}
+
+/** Son tur anahtarı — zamanlamayla aynı kapsamda tutulur. */
+export function pullLastRunKey(org?: string | null): string {
+  return withOrg(PULL_LAST_RUN_KEY, org);
+}
+
+function withOrg(base: string, org?: string | null): string {
+  const o = String(org ?? "").trim();
+  return o ? `${base}.${o}` : base;
+}
+
+/** Kurum atamasının en uzun uzunluğu (anahtar şişmesini engeller). */
+export const ORG_LABEL_MAX = 64;
+
+/** Kurum kodunu anahtarda kullanılabilir hâle getirir; geçersizse `""`. */
+export function cleanOrgLabel(org: unknown): string {
+  const o = String(org ?? "").trim();
+  if (!o || o.length > ORG_LABEL_MAX) return "";
+  // Anahtarın kendisiyle karışacak ayırıcılar ve kontrol karakterleri yasak.
+  if (/[\u0000-\u001f\u007f]/.test(o)) return "";
+  return o;
+}
+
+/** Zamanlamanın hangi katmandan geldiği. */
+export type ScheduleSource = "kurum" | "kurulum" | "varsayilan";
+
+export interface ResolvedPullSchedule {
+  schedule: PullSchedule;
+  source: ScheduleSource;
+  /** Kurum kaydı bozuksa nedeni (kayıt yok sayılır, üst katmana düşülür). */
+  invalid?: string;
+  /** Kurulum kaydı da bozuksa nedeni (varsayılana düşülür). */
+  parentInvalid?: string;
+}
+
+/**
+ * Katman çözümü: **kurum kaydı > kurulum kaydı > varsayılan**.
+ *
+ * Bozuk kurum kaydı **sessizce yok sayılmaz**: `invalid` ile raporlanır ve
+ * kurulum katmanına düşülür (hangi değerin geçerli olduğu kullanıcıya yazılır).
+ * Bozuk kurulum kaydı da `parentInvalid` ile raporlanır ve varsayılan kullanılır.
+ */
+export function resolvePullSchedule(input: { orgRaw?: string | null; installRaw?: string | null }): ResolvedPullSchedule {
+  const installRaw = (input.installRaw ?? "").trim();
+  const orgRaw = (input.orgRaw ?? "").trim();
+
+  const fromInstall = (invalid?: string): ResolvedPullSchedule => {
+    if (!installRaw) return { schedule: { ...DEFAULT_PULL_SCHEDULE }, source: "varsayilan", ...(invalid ? { invalid } : {}) };
+    const parsed = parsePullSchedule(installRaw);
+    if (!parsed.ok) {
+      return { schedule: { ...DEFAULT_PULL_SCHEDULE }, source: "varsayilan", ...(invalid ? { invalid } : {}), parentInvalid: parsed.error };
+    }
+    return { schedule: parsed.schedule, source: "kurulum", ...(invalid ? { invalid } : {}) };
+  };
+
+  if (!orgRaw) return fromInstall();
+  const orgParsed = parsePullSchedule(orgRaw);
+  if (!orgParsed.ok) return fromInstall(orgParsed.error);
+  return { schedule: orgParsed.schedule, source: "kurum" };
+}
 /** Tur kaydında tutulan en uzun hata metni (sayaç/özet dışı taşınmaz). */
 export const PULL_ERROR_MAX = 300;
 

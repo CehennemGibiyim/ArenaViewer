@@ -2,8 +2,11 @@
  * Sonuç çekiminin **sunucu tarafı zamanlayıcısı** (d-followup kalanı).
  *
  * Sözleşme:
- *  - Zamanlama `app_settings` içinde (`his.resultPullSchedule`) tutulur; son tur
- *    kaydı `his.resultPullLastRun` altında yalnız **sayaç** taşır.
+ *  - Zamanlama **kurum kapsamlıdır**: `his.resultPullSchedule.<org>`; kurum
+ *    kaydı yoksa kurulum kaydı (`his.resultPullSchedule`), o da yoksa varsayılan
+ *    (kapalı/15 dk) geçerlidir. Hangi katmanın geçerli olduğu yanıtta yazılır.
+ *  - Son tur kaydı aynı kapsamda tutulur (`his.resultPullLastRun[.<org>]`) ve
+ *    yalnız **sayaç** taşır.
  *  - Tur gerçekten koştuysa (dryRun hariç) son tur kaydı yazılır; bu, aynı
  *    aralıkta ikinci kez çekim yapılmasını engeller.
  *  - `dryRun` kuyruğa yazmaz, görev kapatmaz ve **son tur zamanını ilerletmez**.
@@ -11,24 +14,40 @@
  *  - Sonuç metni/hasta kimliği kayda ve denetime yazılmaz (yalnız sayaçlar).
  */
 import { audit, type Actor } from "./audit";
-import { getSetting, setSetting } from "./settings";
+import { deleteSetting, getSetting, listSettingKeys, setSetting } from "./settings";
 import {
-  DEFAULT_PULL_SCHEDULE, PULL_ERROR_MAX, PULL_LAST_RUN_KEY, PULL_SCHEDULE_KEY,
-  missingPullEnv, nextDueAt, parsePullSchedule, pullStatus, serializePullSchedule, summarizeRun,
-  type PullRunRecord, type PullSchedule, type PullStatus,
+  PULL_ERROR_MAX, PULL_SCHEDULE_KEY,
+  cleanOrgLabel, missingPullEnv, nextDueAt, parsePullSchedule, pullLastRunKey, pullScheduleKey,
+  pullStatus, resolvePullSchedule, sanitizeRunRecord, serializePullSchedule, summarizeRun,
+  type PullRunRecord, type PullSchedule, type PullStatus, type ScheduleSource,
 } from "@/lib/resultPullSchedule";
 import { bundleToResults, resultPullConfigFromEnv, validateResultConfig } from "@/lib/resultPull";
 
+/** Kurum kodu (boş = kurulum geneli). Anahtar üretiminde normalize edilir. */
+export type PullScope = string;
+
 export interface PullState {
+  /** Geçerli zamanlamanın kaynağı: kurum kaydı > kurulum kaydı > varsayılan. */
+  scheduleSource: ScheduleSource;
   schedule: PullSchedule;
-  /** Zamanlama kaydı bozuksa neden (varsayılana düşüldü). */
+  /** Kurum kaydı yoksa geçerli olan kurulum kaydı (bilgi amaçlı). */
+  installSchedule?: PullSchedule;
+  /** Kurum kaydı bozuksa neden (kayıt yok sayıldı, üst katmana düşüldü). */
   scheduleInvalid?: string;
+  /** Kurulum kaydı da bozuksa neden (varsayılana düşüldü). */
+  installInvalid?: string;
+  /** Kapsam: kurum kodu ya da "" (kurulum geneli). */
+  org: string;
   last: PullRunRecord | null;
   status: PullStatus;
   lastSummary: string;
   /** Eksik ortam değişken **adları** (değerler asla dönmez). */
   missingEnv: string[];
   configured: boolean;
+  /** Kurum kaydı var mı (yoksa değer kurulum/varsayılan katmanından geliyor). */
+  orgOverride: boolean;
+  /** Kurum yaması olan kurumlar (kurulum geneli görünümde dolu). */
+  scheduledOrgs?: string[];
 }
 
 async function readRaw(key: string): Promise<string> {
@@ -39,53 +58,124 @@ async function readRaw(key: string): Promise<string> {
   }
 }
 
-export async function loadPullSchedule(): Promise<{ schedule: PullSchedule; invalid?: string }> {
-  const raw = await readRaw(PULL_SCHEDULE_KEY);
-  if (!raw.trim()) return { schedule: { ...DEFAULT_PULL_SCHEDULE } };
-  const parsed = parsePullSchedule(raw);
-  if (!parsed.ok) return { schedule: { ...DEFAULT_PULL_SCHEDULE }, invalid: parsed.error };
-  return { schedule: parsed.schedule };
+/**
+ * Kapsamı anahtar için normalize eder. Geçersiz kurum kodu **sessizce
+ * kuruluma düşmez**: `null` döner ve çağıran 400 verir (yazma yanlış yere
+ * gitmesin). Boş/`undefined` = kurulum geneli.
+ */
+export function normalizeScope(org: unknown): PullScope | null {
+  if (org === undefined || org === null) return "";
+  const raw = String(org).trim();
+  if (!raw) return "";
+  const cleaned = cleanOrgLabel(raw);
+  return cleaned ? cleaned : null;
 }
 
-export async function loadLastRun(): Promise<PullRunRecord | null> {
-  const raw = await readRaw(PULL_LAST_RUN_KEY);
-  if (!raw.trim()) return null;
-  const { sanitizeRunRecord } = await import("@/lib/resultPullSchedule");
-  return sanitizeRunRecord(raw);
-}
-
-export async function pullState(now = new Date()): Promise<PullState> {
-  const { schedule, invalid } = await loadPullSchedule();
-  const last = await loadLastRun();
-  const missingEnv = missingPullEnv(process.env);
+export async function loadPullSchedule(org: PullScope = ""): Promise<{
+  schedule: PullSchedule;
+  source: ScheduleSource;
+  install?: PullSchedule;
+  invalid?: string;
+  installInvalid?: string;
+  orgOverride: boolean;
+}> {
+  const orgKey = pullScheduleKey(org);
+  const orgRaw = org ? await readRaw(orgKey) : "";
+  const installRaw = await readRaw(PULL_SCHEDULE_KEY);
+  const resolved = resolvePullSchedule({ orgRaw, installRaw });
+  let install: PullSchedule | undefined;
+  const installParsed = parsePullSchedule(installRaw || "");
+  if (installRaw.trim() && installParsed.ok) install = installParsed.schedule;
   return {
-    schedule,
-    ...(invalid ? { scheduleInvalid: invalid } : {}),
-    last,
-    status: pullStatus(schedule, last, now),
-    lastSummary: summarizeRun(last),
-    missingEnv,
-    configured: missingEnv.length === 0,
+    schedule: resolved.schedule,
+    source: resolved.source,
+    ...(install ? { install } : {}),
+    ...(resolved.invalid ? { invalid: resolved.invalid } : {}),
+    ...(resolved.parentInvalid ? { installInvalid: resolved.parentInvalid } : {}),
+    orgOverride: Boolean(org) && orgRaw.trim().length > 0,
   };
 }
 
-/** Zamanlama ayarını kaydeder; doğrulama hatası sessizce yutulmaz. */
+export async function loadLastRun(org: PullScope = ""): Promise<PullRunRecord | null> {
+  const raw = await readRaw(pullLastRunKey(org));
+  if (!raw.trim()) return null;
+  return sanitizeRunRecord(raw);
+}
+
+/** Kurum yaması bulunan kurumlar (kurulum anahtarı hariç). */
+export async function listScheduledOrgs(): Promise<string[]> {
+  try {
+    const keys = await listSettingKeys(`${PULL_SCHEDULE_KEY}.`);
+    const orgs = keys
+      .map((k) => k.slice(PULL_SCHEDULE_KEY.length + 1))
+      .filter((o) => o.length > 0 && cleanOrgLabel(o) === o);
+    return [...new Set(orgs)].sort((a, b) => a.localeCompare(b, "tr"));
+  } catch {
+    return [];
+  }
+}
+
+export async function pullState(org: PullScope = "", now = new Date()): Promise<PullState> {
+  const loaded = await loadPullSchedule(org);
+  const last = await loadLastRun(org);
+  const missingEnv = missingPullEnv(process.env);
+  const state: PullState = {
+    scheduleSource: loaded.source,
+    schedule: loaded.schedule,
+    ...(loaded.install ? { installSchedule: loaded.install } : {}),
+    ...(loaded.invalid ? { scheduleInvalid: loaded.invalid } : {}),
+    ...(loaded.installInvalid ? { installInvalid: loaded.installInvalid } : {}),
+    org,
+    last,
+    status: pullStatus(loaded.schedule, last, now),
+    lastSummary: summarizeRun(last),
+    missingEnv,
+    configured: missingEnv.length === 0,
+    orgOverride: loaded.orgOverride,
+  };
+  // Kurulum geneli görünümde, yaması olan kurumlar da listelenir (cron icin).
+  if (!org) state.scheduledOrgs = await listScheduledOrgs();
+  return state;
+}
+
+/** Zamanlama ayarını kaydeder (kurum verilirse **kurum yaması**). */
 export async function savePullSchedule(
   input: unknown,
-  actor: Actor | null
+  actor: Actor | null,
+  org: PullScope = ""
 ): Promise<{ ok: true; schedule: PullSchedule } | { ok: false; error: string }> {
   const parsed = parsePullSchedule(input);
   if (!parsed.ok) return { ok: false, error: parsed.error };
-  await setSetting(PULL_SCHEDULE_KEY, JSON.stringify(serializePullSchedule(parsed.schedule)));
-  await audit(actor, "his.result_pull_schedule", "app_settings", PULL_SCHEDULE_KEY, {
+  const key = pullScheduleKey(org);
+  await setSetting(key, JSON.stringify(serializePullSchedule(parsed.schedule)));
+  await audit(actor, "his.result_pull_schedule", "app_settings", key, {
+    scope: org ? "kurum" : "kurulum",
+    ...(org ? { org } : {}),
     enabled: parsed.schedule.enabled,
     intervalMin: parsed.schedule.intervalMin,
   });
   return { ok: true, schedule: parsed.schedule };
 }
 
-async function recordRun(record: PullRunRecord): Promise<void> {
-  await setSetting(PULL_LAST_RUN_KEY, JSON.stringify(record));
+/**
+ * Kurum yamasını siler (üst katmana döner). Kayıt yoksa **sessizce başarılı
+ * sayılmaz**: `notFound` döner (arayüz «zaten kurulum değeri geçerli» der).
+ */
+export async function clearPullSchedule(
+  actor: Actor | null,
+  org: PullScope
+): Promise<{ ok: true } | { ok: false; notFound: true }> {
+  if (!org) return { ok: false, notFound: true };
+  const key = pullScheduleKey(org);
+  const existing = await readRaw(key);
+  if (!existing.trim()) return { ok: false, notFound: true };
+  await deleteSetting(key);
+  await audit(actor, "his.result_pull_schedule_clear", "app_settings", key, { org });
+  return { ok: true };
+}
+
+async function recordRun(record: PullRunRecord, org: PullScope): Promise<void> {
+  await setSetting(pullLastRunKey(org), JSON.stringify(record));
 }
 
 export interface RunPullOptions {
@@ -95,31 +185,34 @@ export interface RunPullOptions {
   force?: boolean;
   actor?: Actor | null;
   via?: "cron" | "session" | "manual";
+  /** Kapsam: kurum kodu ya da "" (kurulum geneli). */
+  org?: PullScope;
   /** Test/köprü enjeksiyonu: FHIR Bundle'ı döndürür (verilirse ortam şartı aranmaz). */
   fetchBundle?: () => Promise<unknown>;
   now?: Date;
 }
 
 export type RunPullResult =
-  | { ok: true; ran: false; reason: "kapalı" | "erken"; schedule: PullSchedule; last: PullRunRecord | null; nextDueAt: string | null }
-  | { ok: true; ran: true; dryRun: boolean; accepted: number; skipped: number; matched: number; unmatched: number; batchId: string; durationMs: number; nextDueAt: string | null }
-  | { ok: false; error: string; configured: false; missing: string[] }
-  | { ok: false; error: string; configured: true };
+  | { ok: true; ran: false; reason: "kapalı" | "erken"; schedule: PullSchedule; last: PullRunRecord | null; nextDueAt: string | null; org: string }
+  | { ok: true; ran: true; dryRun: boolean; accepted: number; skipped: number; matched: number; unmatched: number; batchId: string; durationMs: number; nextDueAt: string | null; org: string }
+  | { ok: false; error: string; configured: false; missing: string[]; org: string }
+  | { ok: false; error: string; configured: true; org: string };
 
-/** Zamanlanmış/elle sonuç çekimi turu. */
+/** Zamanlanmış/elle sonuç çekimi turu — kapsam (kurum) bazında. */
 export async function runResultPull(opts: RunPullOptions = {}): Promise<RunPullResult> {
   const now = opts.now ?? new Date();
   const dryRun = opts.dryRun === true;
   const force = opts.force === true;
   const via = opts.via ?? "manual";
+  const org = opts.org ?? "";
 
-  const { schedule } = await loadPullSchedule();
-  const last = await loadLastRun();
+  const { schedule } = await loadPullSchedule(org);
+  const last = await loadLastRun(org);
 
   if (!force) {
     const status = pullStatus(schedule, last, now);
     if (status.blocked) {
-      return { ok: true, ran: false, reason: status.blocked, schedule, last, nextDueAt: status.nextDueAt };
+      return { ok: true, ran: false, reason: status.blocked, schedule, last, nextDueAt: status.nextDueAt, org };
     }
   }
 
@@ -131,12 +224,13 @@ export async function runResultPull(opts: RunPullOptions = {}): Promise<RunPullR
       await recordRun({
         at: now.toISOString(), ok: false, dryRun: false, accepted: 0, skipped: 0, matched: 0,
         unmatched: 0, durationMs: 0, batchId: "", error: cfgError.slice(0, PULL_ERROR_MAX),
-      });
+      }, org);
     }
     await audit(opts.actor ?? null, "his.result_pull", "his_results", "", {
       ok: false, dryRun, via, error: cfgError.slice(0, PULL_ERROR_MAX), missingEnv: missing,
+      ...(org ? { org } : {}),
     });
-    return { ok: false, error: cfgError, configured: false, missing };
+    return { ok: false, error: cfgError, configured: false, missing, org };
   }
 
   const started = Date.now();
@@ -155,11 +249,12 @@ export async function runResultPull(opts: RunPullOptions = {}): Promise<RunPullR
     if (dryRun) {
       await audit(opts.actor ?? null, "his.result_pull", "his_results", "", {
         ok: true, dryRun: true, via, wouldAccept: results.length, wouldSkip: skipped.length,
+        ...(org ? { org } : {}),
       });
       return {
         ok: true, ran: true, dryRun: true, accepted: results.length, skipped: skipped.length,
         matched: 0, unmatched: 0, batchId: "", durationMs: elapsed(),
-        nextDueAt: nextDueAt(last?.at ?? null, schedule.intervalMin),
+        nextDueAt: nextDueAt(last?.at ?? null, schedule.intervalMin), org,
       };
     }
 
@@ -181,15 +276,15 @@ export async function runResultPull(opts: RunPullOptions = {}): Promise<RunPullR
       at: now.toISOString(), ok: true, dryRun: false, accepted, skipped: skipped.length,
       matched, unmatched, durationMs: elapsed(), batchId, error: "",
     };
-    await recordRun(record);
+    await recordRun(record, org);
     await audit(opts.actor ?? null, "his.result_pull", "his_results", batchId, {
       ok: true, dryRun: false, via, accepted, skipped: skipped.length, matched, unmatched,
-      durationMs: record.durationMs,
+      durationMs: record.durationMs, ...(org ? { org } : {}),
     });
     return {
       ok: true, ran: true, dryRun: false, accepted, skipped: skipped.length, matched, unmatched,
       batchId, durationMs: record.durationMs,
-      nextDueAt: nextDueAt(record.at, schedule.intervalMin),
+      nextDueAt: nextDueAt(record.at, schedule.intervalMin), org,
     };
   } catch (e) {
     const error = (e instanceof Error ? e.message : String(e)).slice(0, PULL_ERROR_MAX);
@@ -198,11 +293,63 @@ export async function runResultPull(opts: RunPullOptions = {}): Promise<RunPullR
       await recordRun({
         at: now.toISOString(), ok: false, dryRun: false, accepted: 0, skipped: 0, matched: 0,
         unmatched: 0, durationMs: Date.now() - started, batchId: "", error,
-      });
+      }, org);
     }
     await audit(opts.actor ?? null, "his.result_pull", "his_results", "", {
-      ok: false, dryRun, via, error, durationMs: Date.now() - started,
+      ok: false, dryRun, via, error, durationMs: Date.now() - started, ...(org ? { org } : {}),
     });
-    return { ok: false, error, configured: true };
+    return { ok: false, error, configured: true, org };
   }
+}
+
+export interface ScopeRunSummary {
+  org: string;
+  ran: boolean;
+  reason?: "kapalı" | "erken";
+  dryRun?: boolean;
+  accepted?: number;
+  matched?: number;
+  unmatched?: number;
+  nextDueAt?: string | null;
+  error?: string;
+  configured?: boolean;
+}
+
+/**
+ * Kurulum geneli + **tüm kurum yamaları** için tur (cron keşfi).
+ *
+ * Neden: kurum başına ayrı zamanlama varsa tek bir cron çağrısı tüm kurumları
+ * dolaşmalı; aksi hâlde her kurum için ayrı çağrı gerekir ve biri unutulur.
+ * Kurulum kaydı da kapsama girer (yamayı kaldırmış kurumlar için).
+ * `dryRun` hiçbir kapsamda son turu ilerletmez.
+ */
+export async function runScheduledScopes(opts: RunPullOptions = {}): Promise<{
+  scopes: ScopeRunSummary[];
+  ran: number;
+  skipped: number;
+  failed: number;
+}> {
+  const orgs = [""].concat(await listScheduledOrgs());
+  const scopes: ScopeRunSummary[] = [];
+  for (const org of orgs) {
+    const r = await runResultPull({ ...opts, org });
+    if (!r.ok) {
+      scopes.push({ org, ran: false, error: r.error, configured: r.configured });
+      continue;
+    }
+    if (!r.ran) {
+      scopes.push({ org, ran: false, reason: r.reason, nextDueAt: r.nextDueAt });
+      continue;
+    }
+    scopes.push({
+      org, ran: true, dryRun: r.dryRun, accepted: r.accepted,
+      matched: r.matched, unmatched: r.unmatched, nextDueAt: r.nextDueAt,
+    });
+  }
+  return {
+    scopes,
+    ran: scopes.filter((s) => s.ran).length,
+    skipped: scopes.filter((s) => !s.ran && !s.error).length,
+    failed: scopes.filter((s) => s.error).length,
+  };
 }

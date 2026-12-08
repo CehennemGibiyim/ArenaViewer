@@ -6,11 +6,18 @@
  * ilk tur hemen çalışır; `nextDueAt` ve `blocked` nedenleri doğru; tur kaydı
  * yalnız sayaç taşır (bozuk kayıt «son tur yok»); özet metni hasta kimliği
  * içermez; eksik ortam değişken **adları** değer sızdırmadan listelenir.
+ * **Kurum katmanı (d-followup kalanı):** anahtar üretimi, kurum > kurulum >
+ * varsayılan çözümü, bozuk kurum kaydının **raporlanarak** üst katmana
+ * düşmesi ve geçersiz kurum kodunun anahtar üretmemesi.
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
-  DEFAULT_PULL_SCHEDULE, PULL_ERROR_MAX, PULL_INTERVAL_MAX, PULL_INTERVAL_MIN,
-  isPullDue, missingPullEnv, nextDueAt, parseAt, parsePullSchedule, pullStatus,
+  DEFAULT_PULL_SCHEDULE, ORG_LABEL_MAX, PULL_ERROR_MAX, PULL_INTERVAL_MAX, PULL_INTERVAL_MIN,
+  PULL_LAST_RUN_KEY, PULL_SCHEDULE_KEY, cleanOrgLabel,
+  isPullDue, missingPullEnv, nextDueAt, parseAt, parsePullSchedule, pullLastRunKey, pullStatus,
+  pullScheduleKey, resolvePullSchedule,
   sanitizeRunRecord, serializePullSchedule, summarizeRun, type PullRunRecord,
 } from "../src/lib/resultPullSchedule";
 
@@ -94,5 +101,39 @@ ok(missingPullEnv({ FHIR_URL: "https://x", FHIR_TOKEN: "t" }).length === 0, "tok
 ok(missingPullEnv({ FHIR_URL: "https://x", FHIR_USER: "u", FHIR_PASSWORD: "p" }).length === 0, "kullanıcı/parola yeterli");
 ok(missingPullEnv({ FHIR_URL: "https://x" }).join(",").includes("FHIR_TOKEN"), "kimlik yoksa ad listelenir");
 
-if (n < 40) { console.error(`Beklenen en az 40 doğrulama, ${n} çalıştı`); process.exit(1); }
+// ── 6) Kurum katmanı: anahtar + çözüm ──
+ok(pullScheduleKey("") === PULL_SCHEDULE_KEY && pullScheduleKey(null) === PULL_SCHEDULE_KEY, "kurum yoksa kurulum anahtarı");
+ok(pullScheduleKey("  IST-01  ") === `${PULL_SCHEDULE_KEY}.IST-01`, "kurum anahtarı kırpılarak üretilir");
+ok(pullLastRunKey("IST-01") === `${PULL_LAST_RUN_KEY}.IST-01`, "son tur anahtarı aynı kapsamda");
+ok(pullScheduleKey("") !== pullScheduleKey("IST-01"), "kurum ve kurulum anahtarları ayrışır");
+ok(cleanOrgLabel("IST-01") === "IST-01" && cleanOrgLabel("") === "", "kurum kodu temizlenir");
+ok(cleanOrgLabel("x".repeat(ORG_LABEL_MAX + 1)) === "", "aşırı uzun kurum kodu reddedilir");
+ok(cleanOrgLabel("kötü\u0007kurum") === "", "kontrol karakterli kurum kodu reddedilir");
+
+const rOrg = resolvePullSchedule({ orgRaw: '{"enabled":true,"intervalMin":60}', installRaw: '{"enabled":true,"intervalMin":30}' });
+ok(rOrg.source === "kurum" && rOrg.schedule.intervalMin === 60, "kurum kaydı kurulumu ezer");
+const rInherit = resolvePullSchedule({ orgRaw: "", installRaw: '{"enabled":true,"intervalMin":30}' });
+ok(rInherit.source === "kurulum" && rInherit.schedule.intervalMin === 30, "kurum kaydı yoksa kurulum devralınır");
+const rDefault = resolvePullSchedule({ orgRaw: "", installRaw: "" });
+ok(rDefault.source === "varsayilan" && rDefault.schedule.enabled === false && rDefault.schedule.intervalMin === 15, "iki kayıt da yoksa varsayılan (kapalı)");
+const rBadOrg = resolvePullSchedule({ orgRaw: "{bozuk", installRaw: '{"enabled":true,"intervalMin":25}' });
+ok(rBadOrg.source === "kurulum" && rBadOrg.schedule.intervalMin === 25, "bozuk kurum kaydı üst katmana düşer");
+ok(!!rBadOrg.invalid?.includes("bozuk"), "bozuk kurum kaydı **raporlanır** (sessiz yutma yok)");
+const rBadInstall = resolvePullSchedule({ orgRaw: "{bozuk", installRaw: "{de bozuk" });
+ok(rBadInstall.source === "varsayilan" && rBadInstall.schedule.enabled === false, "bozuk kurulum kaydı varsayılana düşer");
+ok(!!rBadInstall.invalid && !!rBadInstall.parentInvalid, "iki katmanın hatası ayrı ayrı yazılır");
+const rOrgOff = resolvePullSchedule({ orgRaw: '{"enabled":false,"intervalMin":45}', installRaw: '{"enabled":true,"intervalMin":30}' });
+ok(rOrgOff.source === "kurum" && rOrgOff.schedule.enabled === false, "kurum kaydı kurulumu kapatabilir (açık kayıt kazanır)");
+
+// ── 7) Sözleşme: uç kapsamı kimlikten/parametreden alır, sır taşımaz ──
+const route = readFileSync(join(process.cwd(), "src/app/api/his/results/sweep/route.ts"), "utf8");
+// Not: `"...org"` biçiminde alan adına benzeyen dizge araması CodeQL'de
+// «eksik URL alt dizge denetimi» olarak işaretlenir; bu yüzden çağrı biçimi
+// aranır (anlam aynı, yanlış pozitif yok).
+ok(route.includes("scopeOf(") && route.includes("gate.via") && route.includes("Kurum kodu geçersiz"), "kapsam kapıdan çözülür, geçersiz kod 400");
+ok(route.includes("allOrgs") && route.includes('gate.via !== "cron"'), "tüm kurumlar turu yalnız Bearer");
+ok(route.includes("clearSchedule"), "yama kaldırma yolu var");
+ok(!/FHIR_TOKEN\s*[:=]/.test(route), "uç kimlik bilgisi taşımaz");
+
+if (n < 55) { console.error(`Beklenen en az 55 doğrulama, ${n} çalıştı`); process.exit(1); }
 console.log(`Tüm sonuç-çekimi zamanlama testleri geçti (${n} doğrulama).`);
