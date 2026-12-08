@@ -388,6 +388,18 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   eşiklerde (e-posta `yuksek`, SMS/pager `kritik`) atama bildirimi gitmez; kurum
   kanal tanımında `minSeverity` değerini `orta` ya da altına çekerse gider —
   bu bilinçli, uyarı yorgunluğunu önler.
+  **Teslim kuyruğu (bu tur):** başarısız kanal gönderimi artık kaybolmaz.
+  `src/lib/notifyOutbox.ts` (+ `server/notifyOutboxRepo.ts`) hatayı `notify.outbox`
+  anahtarına yazar ve **30 sn → 2 dk → 10 dk** aralıklarla yeniden dener; dört
+  başarısız denemeden sonra satır **ölü mektup** olarak işaretlenir ve Yönetim →
+  Entegrasyon «Teslim kuyruğu» kartında sayısı görünür. `POST
+  /api/notifications/outbox/retry` (`Bearer CRON_SECRET` ya da radyolog/yönetici
+  oturumu; `dryRun` yalnız vade sayar) zamanlanmış denemeyi yapar, `GET
+  /api/notifications/outbox` maskeli görünümü verir. Kuyruk yalnız **kimliksiz
+  olay gövdesini** saklar; görünümde hedef adresin yalnız sunucu adı kalır, hata
+  metnindeki adresler maskelenir, denetime sayaç + kanal kimlikleri yazılır.
+  En fazla 100 satır; 7 günü geçen teslim kayıtları düşer (düşen sayısı yazılır).
+  Test: `test:notify-outbox` (70 assert).
 - **Denetim → SIEM:** Her denetim olayı aynı işlemde `audit_delivery` kuyruğuna
   CEF olarak yazılır. `AUDIT_SIEM_URL` (+ isteğe bağlı `AUDIT_SIEM_SECRET`) tanımlıysa
   HMAC-SHA256 imzalı POST ile gönderilir; hata olursa üstel geri çekilmeyle

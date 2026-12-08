@@ -361,6 +361,21 @@ başarısız tur kaydedilir ve bir sonraki deneme aralık kadar bekler. Sonuç m
 hasta kimliği bu kartta/tur kaydında tutulmaz. Zamanlama **kurulum düzeyindedir**;
 kurum başına ayrı aralık yoktur.
 
+### Bildirim teslim kuyruğu (a-notify)
+
+Kritik bulgu bildirimi kanallarından biri (e-posta/SMS/çağrı/webhook) **başarısız olursa**
+gönderim kaybolmaz: `/yonetim` → **Entegrasyon** sekmesindeki «Teslim kuyruğu» kartı
+başarısız gönderimi saklar ve **30 sn → 2 dk → 10 dk** aralıklarla yeniden dener.
+Dört başarısız denemeden sonra satır **ölü mektup** olarak işaretlenir (sessizce silinmez).
+
+- Yeniden deneme `POST /api/notifications/outbox/retry` ile yapılır; uç `Bearer CRON_SECRET`
+  ya da hesap modunda radyolog/yönetici oturumu ister, `dryRun` ile yalnız vade sayısını döner.
+- Kartta **bekleyen / vadesi gelmiş / ölü mektup / teslim** sayıları, sonraki deneme zamanı ve
+  kanal satırları (**maskeli** hedef sunucu adı, deneme sayısı, olay türü) görünür.
+- Kuyruk **kimliksiz olay gövdesi** saklar (hasta adı/numarası yok); hedef adresin yolu ve
+  sorgu parametreleri görünümde maskelenir, denetime yalnız sayaç ve kanal kimlikleri yazılır.
+- Kuyruk en fazla 100 satır tutar; 7 günü geçen teslim edilmiş kayıtlar düşer (düşen sayısı yazılır).
+
 ### Resimli anlatım tam olarak nerede? (dört yer)
 
 Kullanıcılar en çok bunu soruyor; bu yüzden sayfa **dört ayrı yerden** açılıyor:

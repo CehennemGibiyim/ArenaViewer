@@ -196,6 +196,11 @@ export const MACHINE_ROUTES: readonly { path: string; auth: string; note: string
     note: "zamanlanmış ikinci okuma hatırlatması/eşik yükseltme",
   },
   {
+    path: "/api/notifications/outbox/retry",
+    auth: "CRON_SECRET (ya da radyolog/yönetici oturumu)",
+    note: "zamanlanmış bildirim teslim kuyruğu denemesi (a-notify)",
+  },
+  {
     path: "/api/auth/oidc/backchannel-logout",
     auth: "imzalı logout_token (OIDC)",
     note: "IdP oturum kapatma bildirimi; token imzası doğrulanmadan hiçbir oturum iptal edilmez",
