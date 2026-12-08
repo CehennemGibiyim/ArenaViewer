@@ -1,5 +1,6 @@
 import { parseChannels, planDispatch, type NotifyChannel, type NotifyEvent } from "@/lib/notifyChannels";
 import { getSetting } from "@/lib/server/settings";
+import { recordFailures } from "@/lib/server/notifyOutboxRepo";
 
 export interface SendResult {
   id: string;
@@ -8,6 +9,8 @@ export interface SendResult {
   status: number | null;
   ms: number;
   error?: string;
+  /** Başarısız gönderim teslim kuyruğuna yazıldı mı (a-notify outbox). */
+  queued?: boolean;
 }
 
 /**
@@ -35,6 +38,7 @@ export async function sendToChannels(
   timeoutMs = 8000
 ): Promise<SendResult[]> {
   const results: SendResult[] = [];
+  const failures: { channelId: string; kind: string; url: string; body: Record<string, unknown>; error?: string }[] = [];
   // Gövde biçimi tek kaynaktan gelir (src/lib/notifyChannels.ts → buildRequest).
   for (const req of planDispatch(channels, ev)) {
     const started = Date.now();
@@ -46,9 +50,24 @@ export async function sendToChannels(
         signal: AbortSignal.timeout(timeoutMs),
       });
       results.push({ id: req.channel.id, kind: req.channel.kind, ok: r.ok, status: r.status, ms: Date.now() - started });
+      if (!r.ok) failures.push({ channelId: req.channel.id, kind: req.channel.kind, url: req.url, body: req.body, error: `HTTP ${r.status}` });
     } catch (e) {
       const error = e instanceof Error ? (e.name === "TimeoutError" ? "zaman aşımı" : e.message) : "hata";
       results.push({ id: req.channel.id, kind: req.channel.kind, ok: false, status: null, ms: Date.now() - started, error });
+      failures.push({ channelId: req.channel.id, kind: req.channel.kind, url: req.url, body: req.body, error });
+    }
+  }
+  // Başarısız gönderimler **kaybolmasın**: sonlu geri çekilmeli kuyruğa alınır
+  // (30 sn → 2 dk → 10 dk, 4. hatada ölü mektup). Kuyruk yazımı gönderim
+  // sonucunu değiştirmez; hata yutulur ama denetim özetinde görünür.
+  if (failures.length > 0) {
+    try {
+      const q = await recordFailures(ev, failures);
+      for (const r of results) {
+        if (!r.ok) (r as SendResult & { queued?: boolean }).queued = q.queued;
+      }
+    } catch {
+      for (const r of results) if (!r.ok) (r as SendResult & { queued?: boolean }).queued = false;
     }
   }
   return results;
@@ -60,5 +79,6 @@ export function summarizeSend(results: SendResult[]): Record<string, unknown> {
     channels: results.length,
     ok: results.filter((r) => r.ok).length,
     failed: results.filter((r) => !r.ok).map((r) => r.id),
+    queued: results.filter((r) => !r.ok && r.queued).length,
   };
 }

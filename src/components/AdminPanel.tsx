@@ -231,6 +231,14 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
   const [canaryBusy, setCanaryBusy] = useState(false);
   const [canary, setCanary] = useState<CanaryResp | null>(null);
   const [notifyTesting, setNotifyTesting] = useState(false);
+  // Bildirim teslim kuyruğu (a-notify): başarısız kanal gönderimleri sonlu
+  // geri çekilmeyle yeniden denenir; ölü mektup sayısı burada görünür.
+  const [outbox, setOutbox] = useState<{ summary: { pending: number; dead: number; delivered: number; due: number; nextAt: string | null; lastError: string | null }; items: { key: string; channelId: string; kind: string; target: string; attempts: number; state: string; nextAt: string; lastError: string | null; event: string }[]; skipped: number } | null>(null);
+  const [outboxBusy, setOutboxBusy] = useState(false);
+  const loadOutbox = useCallback(async () => {
+    const r = await api<{ summary: { pending: number; dead: number; delivered: number; due: number; nextAt: string | null; lastError: string | null }; items: { key: string; channelId: string; kind: string; target: string; attempts: number; state: string; nextAt: string; lastError: string | null; event: string }[]; skipped: number; error?: string }>("/api/notifications/outbox");
+    if (r.ok) setOutbox(r.data);
+  }, []);
   const [notifyTest, setNotifyTest] = useState<{ results: { id: string; kind: string; ok: boolean; status: number | null; ms: number; error?: string }[] } | null>(null);
   const flash = (m: string) => { setMsg(m); setTimeout(() => setMsg(""), 4000); };
   const loadRegistry = useCallback(async () => {
@@ -529,9 +537,10 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
       if (tab === "sharing") { await loadShares(); await loadSettings(); }
       if (tab === "stats") { await loadStats(targetHoursRef.current, trendModalityRef.current); await loadPeer(); await loadPeerAssign(); }
       if (["security", "integration", "compliance"].includes(tab)) await loadSettings();
+      if (tab === "integration") await loadOutbox();
       if (tab === "security") { await loadKeyring(); await loadAnomalies(); }
     })();
-  }, [tab, loadProfile, loadAudit, loadSiem, loadStats, loadSettings, loadUsers, loadMfa, loadMembership, loadKeyring, loadSessions, loadRegistry, loadPeer, loadPeerAssign, loadAnomalies, loadHealth, loadDrill, loadShares, loadShadow]);
+  }, [tab, loadProfile, loadAudit, loadSiem, loadStats, loadSettings, loadUsers, loadMfa, loadMembership, loadKeyring, loadSessions, loadRegistry, loadPeer, loadPeerAssign, loadAnomalies, loadHealth, loadDrill, loadShares, loadShadow, loadOutbox]);
 
   const saveSettings = async (patch: Record<string, unknown>) => {
     const r = await api<{ error?: string }>("/api/settings", json("PUT", patch));
@@ -2288,6 +2297,42 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                     setNotifyTest({ results: r.data.results });
                     flash(r.data.results.every((x) => x.ok) ? "Test iletildi" : "Bazı kanallar başarısız");
                   }}>{notifyTesting ? "Gönderiliyor…" : "Test gönder"}</button>
+              </div>
+              <div className="mt-3 rounded border border-[var(--t25)] p-2" data-testid="notify-outbox">
+                <div className="flex flex-wrap items-center gap-2">
+                  <b className="text-[11px] text-[var(--sl200)]">Teslim kuyruğu</b>
+                  <span className="text-[10px] text-[var(--sl500)]">
+                    başarısız gönderim 30 sn → 2 dk → 10 dk yeniden denenir; 4. hatada ölü mektup
+                  </span>
+                  <button className={`${btn} ml-auto border border-[var(--sl500)]/40 text-[var(--sl300)]`} onClick={() => void loadOutbox()} aria-label="Teslim kuyruğunu yenile" title="Teslim kuyruğunu yenile">↻</button>
+                  <button className={`${btn} border border-cyan-400/40 text-[var(--ac-cyan200)] hover:bg-cyan-400/10`} disabled={outboxBusy}
+                    onClick={async () => {
+                      setOutboxBusy(true);
+                      const r = await api<{ ran?: boolean; due?: number; sent?: number; failed?: number; dead?: number; remaining?: number; error?: string }>("/api/notifications/outbox/retry", { method: "POST" });
+                      setOutboxBusy(false);
+                      flash(r.ok ? `Kuyruk: ${r.data.due ?? 0} vade, ${r.data.sent ?? 0} iletildi, ${r.data.failed ?? 0} başarısız${r.data.error ? ` — ${r.data.error}` : ""}` : (r.data.error ?? "Kuyruk denenemedi (CRON_SECRET gerekebilir)"));
+                      await loadOutbox();
+                    }}>{outboxBusy ? "Deneniyor…" : "Şimdi dene"}</button>
+                </div>
+                {outbox && (
+                  <div className="mt-1.5 text-[10.5px] text-[var(--sl400)]">
+                    {outbox.summary.pending} bekleyen · {outbox.summary.due} vadesi gelmiş · {outbox.summary.dead} ölü mektup · {outbox.summary.delivered} teslim
+                    {outbox.summary.nextAt ? ` · sonraki deneme ${new Date(outbox.summary.nextAt).toLocaleString("tr-TR")}` : ""}
+                    {outbox.summary.lastError ? ` · son hata: ${outbox.summary.lastError}` : ""}
+                    {outbox.skipped > 0 ? ` · ${outbox.skipped} bozuk satır atlandı` : ""}
+                  </div>
+                )}
+                {outbox && outbox.items.length > 0 && (
+                  <ul className="mt-1 space-y-0.5 text-[10px]">
+                    {outbox.items.map((it) => (
+                      <li key={it.key} className={it.state === "olu" ? "text-[var(--ac-rose300)]" : it.state === "bekliyor" ? "text-[var(--ac-amber300)]" : "text-[var(--sl500)]"}>
+                        {it.state === "olu" ? "✕ ölü" : it.state === "bekliyor" ? "⏳" : "✓"} {it.channelId} ({it.kind} → {it.target}) · {it.attempts}. deneme · {it.event}
+                        {it.lastError ? ` — ${it.lastError}` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <p className="mt-1 text-[10px] text-[var(--sl500)]">Kuyruk yalnız kimliksiz olay gövdesini saklar; hedef adres maskeli gösterilir, denetime sayaç yazılır.</p>
               </div>
             </div>
             <div className={card}>
