@@ -333,6 +333,23 @@ hesabınızdan yüklendi»). Kaydedilemezse (oturum yok/çevrimdışı) filtrele
 arama metni sizin yazdığınız serbest metindir ve 80 karakterle sınırlanır.
 **Sütun görünürlüğü henüz kişiselleştirilemez** (liste sütunları sabittir).
 
+### PACS'ten açma: hızlı (iskelet) açılış
+
+PACS sekmesinden bir çalışma açıldığında görüntüleyici önce yalnız künye listesini
+(QIDO) çeker, serilerin boş iskeletini kurar ve görüntüyü **indirme bitmeden** açar.
+Pikseller dalgalar hâlinde dolar; sağ üstte «◉ Kesitler indiriliyor — X/N» rozeti
+ilerlemeyi gösterir. Bu sırada ölçüm, anotasyon, cine, MPR, segmentasyon, analiz ve
+dışa aktarım **kilitlidir** (eksik kesitle yanıltıcı sonuç üretilmemesi için).
+
+**Çok kareli örnekler** (US cine, anjiyografi, PET gibi tek dosyada N kare taşıyan
+DICOM'lar) iskelette **kare sayısı kadar kesit** kaplar: tek indirme kendi kesit
+aralığını doldurur, kare sırası korunur. Böyle bir seride kesit sayısı örnek (dosya)
+sayısından büyük olabilir. Kare sayısı dosyadan beklenenden az/çok gelirse yalnız
+sığan kesitler dolar; kalan kesitler siyah kalır ve çalışma sonunda kaç kesidin
+doldurulamadığı yazılır. Seri iskeleti bellek tavanını aştığında (çok kareli seriler
+tavanı daha hızlı doldurur) o seri **gerekçesiyle** atlanır ve bildirilir. Tüm
+kesitler inene kadar analiz/dışa aktarım kilitli kalır.
+
 ### Şablon endikasyonları (yönetici)
 
 **Yönetim → Şablon endikasyonları** sekmesi, kurumun kendi endikasyon etiketlerini yönetir

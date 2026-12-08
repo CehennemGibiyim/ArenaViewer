@@ -12,7 +12,7 @@ import WorklistModal from "./WorklistModal";
 import NotificationsBell from "./NotificationsBell";
 import VolumeView from "./VolumeView";
 import { planLazySkeletons, skeletonToSeriesData, type LazyPacsInstance } from "@/lib/lazySeries";
-import { fillSkeletonSlice } from "@/lib/lazyFill";
+import { fillSkeletonFrames } from "@/lib/lazyFill";
 import ExportMenu from "./ExportMenu";
 import NoduleTracker from "./NoduleTracker";
 import DosePanel from "./DosePanel";
@@ -1085,26 +1085,28 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
         sk: e.skeleton,
         sd: skeletonToSeriesData(e.skeleton, { patientName: s.patientName, patientId: s.patientId, studyDate: s.studyDate }),
         instances: e.instances,
-        pending: e.instances.length,
+        // pending = KESİT (kare) sayısı: çok kareli örnek tek indirmeyle N kesit doldurur.
+        pending: e.skeleton.slices.length,
+        filledFrames: 0,
       }));
       const primary = made[0];
       openedIds = made.map((m) => m.sd.id);
       setLoaded((p) => [...made.map((m) => m.sd), ...p]);
       selectSeries(primary.sd, [primary.sd]);
-      // Tüm serilerin kesitleri tek dalga akışında dolar; SOP → (seri, kesit) eşlemesi.
-      const sopTargets = new Map<string, { m: number; i: number }>();
+      // Tüm serilerin kesitleri tek dalga akışında dolar; SOP → (seri, kesit aralığı)
+      // eşlemesi. Çok kareli örnek tek WADO indirmesiyle kendi aralığını doldurur.
+      const sopTargets = new Map<string, { m: number; start: number; count: number }>();
       const akis: { m: number; inst: LazyPacsInstance }[] = [];
       made.forEach((x, m) => {
-        x.instances.forEach((inst, i) => {
-          sopTargets.set(inst.sopUid, { m, i });
-          akis.push({ m, inst });
-        });
+        for (const r of x.sk.frameRanges) sopTargets.set(r.sopUid, { m, start: r.start, count: r.count });
+        x.instances.forEach((inst) => akis.push({ m, inst }));
       });
-      setProgress({ count: 0, total: akis.length });
+      const totalFrames = made.reduce((a, x) => a + x.sk.slices.length, 0);
+      setProgress({ count: 0, total: totalFrames });
       toast(
         made.length > 1
-          ? `Çalışma açıldı — ${made.length} seri, ${akis.length} kesit yükleniyor…`
-          : `Çalışma açıldı — ${akis.length} kesit yükleniyor…`,
+          ? `Çalışma açıldı — ${made.length} seri, ${totalFrames} kesit yükleniyor…`
+          : `Çalışma açıldı — ${totalFrames} kesit yükleniyor…`,
         4000,
       );
       const filled = new Set<number>();
@@ -1122,9 +1124,8 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
           if (!r.ok) throw new Error("Görüntü alınamadı");
           return new File([await r.blob()], `${x.inst.sopUid}.dcm`);
         },
-        onWave: async ({ items, loaded }) => {
+        onWave: async ({ items }) => {
           if (importRef.current !== controller || signal.aborted) return;
-          setProgress({ count: loaded, total: akis.length });
           const changed = new Set<number>();
           // items kümülatif dizidir (dalga 2, dalga 1'i yeniden içerir): yalnız YENİ gelenleri parse et.
           for (let i = 0; i < items.length; i++) {
@@ -1137,16 +1138,22 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
               if (!ps) { bad++; continue; }
               const sop = ps.sopUids?.[0];
               const hedef = sop ? sopTargets.get(sop) : undefined;
-              // Çok kareli örnek ya da eşleşmeyen SOP → kesit doldurulamaz; uyumsuz sayılır
-              if (!hedef || ps.slices.length !== 1) { bad++; continue; }
+              // Eşleşmeyen SOP → kesit doldurulamaz; uyumsuz sayılır.
+              if (!hedef) { bad++; continue; }
               const x = made[hedef.m];
               if (ps.width !== x.sk.width || ps.height !== x.sk.height) { bad++; continue; }
-              const out = fillSkeletonSlice(x.sd.slices, hedef.i, ps.slices[0]);
-              if (out === "incompatible") bad++;
-              else { x.pending--; changed.add(hedef.m); }
+              // Çok kareli örnek: N kare kendi aralığına yazılır (tek indirme = N kesit).
+              const out = fillSkeletonFrames(x.sd.slices, hedef.start, ps.slices);
+              if (out.filled === 0) { bad++; continue; }
+              if (out.incompatible > 0) bad += out.incompatible;
+              x.pending -= out.filled;
+              x.filledFrames += out.filled;
+              changed.add(hedef.m);
             } catch { /* tek dosya hatası kesit atlanır, sayaç pending'de kalır */ bad++; }
           }
           if (changed.size) {
+            const framesDone = made.reduce((a, x) => a + x.filledFrames, 0);
+            setProgress({ count: framesDone, total: totalFrames });
             setLoaded((prev) => prev.map((seri) => {
               const m = made.findIndex((x) => x.sd.id === seri.id);
               return m >= 0 ? { ...seri, lazyPending: made[m].pending } : seri;

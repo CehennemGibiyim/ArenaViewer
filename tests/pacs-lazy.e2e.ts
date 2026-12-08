@@ -6,7 +6,9 @@
  * (Adım 1 parse doğrulaması: rows/cols/instanceNumber/sliceLocation/pixelSpacing/thickness)
  * → `orderInstances` (z sırası) → `buildSeriesSkeleton` (sıfır Int16Array, sopUids hizası)
  * → her kesit için WADO-RS `wadoInstance` → baytlar `decodeUint16Samples` ile çözüm →
- * `fillSkeletonSlice` ile yerinde doldurma.
+ * `fillSkeletonSlice` ile yerinde doldurma. Ayrıca **çok kareli** bir örnek (3 kare)
+ * STOW edilip QIDO NumberOfFrames → iskelet kare genişletmesi → tek indirme →
+ * `fillSkeletonFrames` ile N kesit doldurma doğrulanır.
  *
  * Çalıştırma (CI pacs-e2e işi ya da yerel):
  *   ORTHANC_URL=http://localhost:8042 ORTHANC_USER=orthanc ORTHANC_PASS=orthanc \
@@ -20,8 +22,8 @@
 import { randomInt } from "node:crypto";
 import { qidoInstances, stowInstance, wadoInstance } from "../src/lib/server/pacs";
 import { DEFAULT_PACS } from "../src/lib/pacsPresets";
-import { groupInstancesBySeries, orderInstances, buildSeriesSkeleton, skeletonToSeriesData } from "../src/lib/lazySeries";
-import { fillSkeletonSlice } from "../src/lib/lazyFill";
+import { groupInstancesBySeries, orderInstances, buildSeriesSkeleton, skeletonToSeriesData, totalFrameCount } from "../src/lib/lazySeries";
+import { fillSkeletonSlice, fillSkeletonFrames } from "../src/lib/lazyFill";
 import { minimalDicom, decodeUint16Samples } from "./dicomFactory";
 import { deleteStudyFromOrthanc } from "./orthancClient";
 
@@ -127,6 +129,30 @@ async function main() {
       ok(sk2.slices[idx] === idBefore[idx], `Int16 yolu: dilim ${idx} dizi kimliği korundu`);
       ok(sk2.slices[idx][0] === seed, `Int16 yolu: dilim ${idx} değerleri doğru`);
     }
+
+    // 4d) Çok kareli örnek: QIDO NumberOfFrames → iskelet genişletmesi → tek indirme
+    const mfSeriesUid = `${root}.${randomInt(0, 1_000_000)}.${Date.now() + 4}`;
+    const mfSop = `${root}.${randomInt(0, 1_000_000)}.${Date.now() + 5}`;
+    const mfSeed = 700;
+    const dcmMf = minimalDicom({ patientId, patientName: "Lazy^E2E", studyUid, seriesUid: mfSeriesUid, sopUid: mfSop },
+      { frames: 3, pixelSeed: mfSeed, instanceNumber: 1, sliceLocation: 0, sliceThickness: 2, pixelSpacing: 0.5 });
+    const stMf = await stowInstance(cfg, dcmMf);
+    ok(stMf.ok && stMf.stored === 1, "STOW: çok kareli örnek (3 kare) kabul edildi");
+    const mfItems = (await qidoInstances(cfg, studyUid)).filter((i) => i.seriesUid === mfSeriesUid);
+    ok(mfItems.length === 1, "QIDO: çok kareli seri tek örnek döndürdü");
+    ok(mfItems[0]?.numberOfFrames === 3, `QIDO: NumberOfFrames=3 parse edildi (${mfItems[0]?.numberOfFrames})`);
+    ok(totalFrameCount(mfItems) === 3, "Toplam kare sayısı 3 (örnek sayısı değil)");
+    const skMf = buildSeriesSkeleton({ instances: mfItems, studyUid, modality: "US", description: "mf-e2e", pixelSpacing: 0.5 });
+    ok(skMf.slices.length === 3 && skMf.instanceCount === 1 && skMf.multiFrameInstances === 1, "İskelet: 1 örnek → 3 kesit");
+    ok(skMf.sopUids.join(",") === [mfSop, mfSop, mfSop].join(","), "İskelet: sopUids her kare için tekrarlandı");
+    const mfBytes = await wadoInstance(cfg, studyUid, mfSeriesUid, mfSop);
+    const mfSamples = decodeUint16Samples(mfBytes);
+    ok(mfSamples.length === 48, `WADO: 3 kare × 16 örnek = 48 (${mfSamples.length})`);
+    const mfFrames = [0, 1, 2].map((k) => mfSamples.slice(k * 16, (k + 1) * 16));
+    ok(mfFrames[0][0] === mfSeed && mfFrames[2][15] === mfSeed + 47, "WADO: kare sırası ve değerleri beklenen desende");
+    const rMf = fillSkeletonFrames(skMf.slices, skMf.frameRanges[0].start, mfFrames);
+    ok(rMf.filled === 3 && rMf.complete, "Doldurma: tek indirme 3 kesiti doldurdu");
+    ok(skMf.slices.map((s) => s[0]).join(",") === [mfSeed, mfSeed + 16, mfSeed + 32].join(","), "Doldurma: her kare doğru kesitte");
 
     // 4c) Uyumsuz boyut: hiçbir şey değişmemeli
     const sk3 = buildSeriesSkeleton({

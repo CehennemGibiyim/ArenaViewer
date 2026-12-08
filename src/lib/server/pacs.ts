@@ -41,6 +41,12 @@ export interface PacsInstance {
   /** Pixel Spacing[0] (0028,0030) — mm/px */
   pixelSpacing?: number;
   /**
+   * Number of Frames (0028,0008) — `includefield` ile istenir.
+   * >1 ise örnek **çok kareli**dir: iskelette tek kesit değil bu kadar kesit
+   * kaplar (US cine, XA, PET). Alan gelmezse 1 varsayılır.
+   */
+  numberOfFrames?: number;
+  /**
    * SOP Class UID (0008,0016) — `includefield` ile istenir. RDSR gibi **nesne
    * türüne göre** seçim yapan yollar (doz paneli) bunu kullanır; PACS alanı
    * döndürmezse boş kalır ve çağıran katman "bilinmiyor" davranışını seçer.
@@ -92,6 +98,7 @@ export function parseQidoInstances(arr: DJson[]): PacsInstance[] {
       rows: numVal(o, "00280010"),
       cols: numVal(o, "00280011"),
       pixelSpacing: dsFirst(o, "00280030"),
+      numberOfFrames: numVal(o, "00280008"),
       sopClassUid: val(o, "00080016") || undefined,
     });
   }
@@ -301,7 +308,7 @@ export async function qidoInstances(
   if (cfg.includefield) {
     // includefield yoksa (strict PACS) eski iki alanla yetinilir; iskelet tahsisi için
     // rows/cols gerekir — eksikse istemci metadata yoluna düşer.
-    for (const f of ["0020000E", "00080018", "00080016", "00200013", "00200032", "00201041", "00180050", "00280010", "00280011", "00280030"]) {
+    for (const f of ["0020000E", "00080018", "00080016", "00200013", "00200032", "00201041", "00180050", "00280010", "00280011", "00280030", "00280008"]) {
       params.append("includefield", f);
     }
   }
