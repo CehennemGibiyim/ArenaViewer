@@ -205,6 +205,15 @@ const LEVEL_STYLE: Record<CheckLevel, string> = {
   kritik: "border-rose-500/50 bg-rose-500/10 text-[var(--ac-rose200)]",
   bilgi: "border-[var(--t32)] bg-[var(--t10)] text-[var(--sl300)]",
 };
+type CanaryResp = {
+  decision: "terfi" | "bekle" | "geri-al";
+  delta: number | null;
+  ci95: { lo: number; hi: number } | null;
+  baselineRate: number | null;
+  canaryRate: number | null;
+  reasons: string[];
+  note: string;
+};
 const LEVEL_LABEL: Record<CheckLevel, string> = { ok: "TAMAM", uyari: "UYARI", kritik: "KRİTİK", bilgi: "BİLGİ" };
 
 export default function AdminPanel({ user }: { user: UserInfo }) {
@@ -214,6 +223,10 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
   const [registry, setRegistry] = useState<RegistryState | null>(null);
   const [regForm, setRegForm] = useState({ name: "", version: "", modality: "CT", task: "nodule", stage: "aday" as RegistryRow["stage"], trafficPercent: "0", notes: "" });
   const [regBusy, setRegBusy] = useState(false);
+  // Kanarya değerlendirmesi (a-modelops): iki kolun onay sayıları → karar.
+  const [canaryForm, setCanaryForm] = useState({ bN: "", bOk: "", bEce: "", cN: "", cOk: "", cEce: "" });
+  const [canaryBusy, setCanaryBusy] = useState(false);
+  const [canary, setCanary] = useState<CanaryResp | null>(null);
   const [notifyTesting, setNotifyTesting] = useState(false);
   const [notifyTest, setNotifyTest] = useState<{ results: { id: string; kind: string; ok: boolean; status: number | null; ms: number; error?: string }[] } | null>(null);
   const flash = (m: string) => { setMsg(m); setTimeout(() => setMsg(""), 4000); };
@@ -643,6 +656,19 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
     await saveSettings({ peerReviewSamplePct: Math.max(0, Math.min(100, Math.round(n))) });
     await loadPeer();
     await loadPeerAssign();
+  };
+
+  const checkCanary = async () => {
+    const num = (v: string) => Number(v.replace(",", "."));
+    const body = {
+      baseline: { n: num(canaryForm.bN), approved: num(canaryForm.bOk), ...(canaryForm.bEce.trim() ? { ece: num(canaryForm.bEce) } : {}) },
+      canary: { n: num(canaryForm.cN), approved: num(canaryForm.cOk), ...(canaryForm.cEce.trim() ? { ece: num(canaryForm.cEce) } : {}) },
+    };
+    setCanaryBusy(true);
+    const r = await api<CanaryResp & { error?: string }>("/api/ai/registry/canary", json("POST", body));
+    setCanaryBusy(false);
+    if (!r.ok) { flash(r.data?.error ?? "Kanarya değerlendirmesi başarısız."); return; }
+    setCanary(r.data);
   };
 
   const saveModel = async () => {
@@ -1416,6 +1442,35 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                 Aynı ad + sürüm üzerine yazılır; aşama değişiklikleri denetim izine ({`model.activate`} / {`model.register`}) yazılır.
                 A/B ataması tohum (ör. çalışma UID&apos;si) ile deterministiktir; aynı çalışma her zaman aynı modele düşer.
                 Kayıt defteri çıkarım yolunu kendiliğinden değiştirmez — dağıtım planıdır.
+              </div>
+            </div>
+
+            <div className={`${card} space-y-2`} data-testid="canary-check">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <b className="text-xs text-[var(--sl200)]">Kanarya değerlendirmesi</b>
+                <span className="text-[10.5px] text-[var(--sl500)]">hekim onay sayıları → terfi / bekle / geri-al</span>
+              </div>
+              <div className="grid gap-1.5 md:grid-cols-7">
+                <input aria-label="Bazal n" className={input} placeholder="bazal n" value={canaryForm.bN} onChange={(e) => setCanaryForm((f) => ({ ...f, bN: e.target.value }))} />
+                <input aria-label="Bazal onay" className={input} placeholder="bazal onay" value={canaryForm.bOk} onChange={(e) => setCanaryForm((f) => ({ ...f, bOk: e.target.value }))} />
+                <input aria-label="Bazal ECE" className={input} placeholder="ECE (isteğe bağlı)" value={canaryForm.bEce} onChange={(e) => setCanaryForm((f) => ({ ...f, bEce: e.target.value }))} />
+                <input aria-label="Kanarya n" className={input} placeholder="kanarya n" value={canaryForm.cN} onChange={(e) => setCanaryForm((f) => ({ ...f, cN: e.target.value }))} />
+                <input aria-label="Kanarya onay" className={input} placeholder="kanarya onay" value={canaryForm.cOk} onChange={(e) => setCanaryForm((f) => ({ ...f, cOk: e.target.value }))} />
+                <input aria-label="Kanarya ECE" className={input} placeholder="ECE (isteğe bağlı)" value={canaryForm.cEce} onChange={(e) => setCanaryForm((f) => ({ ...f, cEce: e.target.value }))} />
+                <button disabled={canaryBusy} onClick={() => void checkCanary()} className={`${btn} bg-violet-400/15 text-[var(--ac-violet200)] ring-1 ring-violet-400/40 disabled:opacity-40`}>Değerlendir</button>
+              </div>
+              {canary && (
+                <div className={`rounded border px-2 py-1.5 text-[11px] leading-relaxed ${canary.decision === "geri-al" ? "border-rose-400/40 bg-rose-400/10" : canary.decision === "terfi" ? "border-emerald-400/40 bg-emerald-400/10" : "border-[var(--t32)] bg-[var(--t08)]"}`}>
+                  <div className="font-bold">
+                    Karar: {canary.decision === "geri-al" ? "GERİ AL" : canary.decision === "terfi" ? "TERFİ" : "BEKLE"}
+                    {canary.ci95 && <> · fark {canary.delta !== null ? `${(canary.delta * 100).toFixed(1)} puan` : "—"} (%95 GA {(canary.ci95.lo * 100).toFixed(1)}…{(canary.ci95.hi * 100).toFixed(1)})</>}
+                  </div>
+                  <ul className="mt-1 list-disc pl-4 text-[10.5px] text-[var(--sl400)]">{canary.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
+                  <div className="mt-0.5 text-[10px] text-[var(--sl500)]">{canary.note}</div>
+                </div>
+              )}
+              <div className="text-[10px] leading-relaxed text-[var(--sl500)]">
+                Oranlar hekimin AI önerisini onaylamasına dayanır (klinik doğruluk değildir). Karar trafiği <b>değiştirmez</b>; kayıt defterindeki aşama/trafik insan onayıyla güncellenir ve denetime {"model.canary_check"} yazılır.
               </div>
             </div>
           </div>

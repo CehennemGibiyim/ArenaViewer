@@ -386,6 +386,14 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
   }
   // Hekim geri bildirim döngüsü (a-feedback) — üretimle AYNI saf hesap, kurgusal girdiyle.
   if (p === "/api/ai/feedback" && method === "GET") return json(demoFeedback);
+  // Kanarya değerlendirmesi (a-modelops) — üretimle AYNI saf hesap.
+  if (p === "/api/ai/registry/canary" && method === "POST") {
+    const { evaluateCanary } = await import("@/lib/modelRollback");
+    const b = await body<{ baseline?: { n: number; approved: number; ece?: number }; canary?: { n: number; approved: number; ece?: number } }>();
+    if (!b?.baseline || !b?.canary) return fail("baseline ve canary sayıları gerekli");
+    const r = evaluateCanary(b.baseline, b.canary);
+    return r.valid ? json(r) : fail(r.reasons[0] ?? "Geçersiz sayılar");
+  }
   if (p === "/api/ai/registry") {
     if (method === "GET") return json(registryState());
     if (method === "POST") {
