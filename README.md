@@ -176,6 +176,17 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   n<20'de karta yazılmaz. Çıkarımın kendisi bu uçta çalışmaz; skorları
   ai-worker doğrulama betikleri / etiketli batch üretir. Örneklem-içi
   metriktir, dış doğrulama yerine geçmez.
+- **BI-RADS sözlüğü (a-mg):** skor panelinde kategori seçiminin yanında
+  **tanımlayıcı** girişi var (`src/lib/biradsLexicon.ts`): kitle şekli/kenarı/
+  dansitesi, kalsifikasyon morfolojisi, eşlik eden bulgular, konum ve boyut.
+  Seçimler standart BI-RADS terimleriyle Türkçe cümleye dönüşür, kategoriye göre
+  yönetim satırı eklenir ve **tutarlılık uyarıları** üretilir (kategori 1–2 +
+  şüpheli tanımlayıcı, kategori 3 + şüpheli, kategori 4/5 ama şüpheli tanımlayıcı
+  yok, 0 kategorisi, 6 kategorisi, geçersiz boyut). Kategori **panelde atanmaz**,
+  hekim seçer. Test: `test:birads-lexicon` (40 assert) + `test:ui-smoke`
+  (mamografi modunda panelin gerçekten render edildiği SSR kontrolü). **Sınır:** BI-RADS 5.
+  baskı sözlüğünün özetidir; mamografi + US + klinik birleşimi ve hekim doğrulaması
+  gerekir, otomatik yoğunluk segmentasyonu yoktur.
 - **Toplu içe aktarma: turlu planlama (f-batch):** tur artık **adet + bayt**
   bütçesiyle planlanır (`planBatchRoundDetailed`, `src/lib/batchImport.ts`);
   due-failed ögeler (backoff dolmuş) kendi içinde FIFO olarak pending'lerden önce
