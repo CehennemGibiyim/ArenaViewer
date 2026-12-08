@@ -302,9 +302,22 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   kimlik içerebilir). CSV hücreleri tırnak/CRLF kaçışı ve formül enjeksiyonu
   savunmasından geçer; en çok 50 satır (`X-Export-Truncated` bayrağı — sessiz
   kırpma yok). Dışa aktarım denetime `dose.drl_export` olarak yalnız format,
-  satır sayısı ve `notes` bayrağıyla yazılır. Test: `test:dose-export` (47 assert).
+  satır sayısı ve `notes` bayrağıyla yazılır. Test: `test:dose-export` (49 assert).
   **Sınır:** dosya DRL'nin kendisini (kalite kanıtı) belgelemez; kurum DRL
   çalışmasının onaylı belgesi ayrı süreçtir.
+- **Onay geri almanın iki kişi kuralına bağlanması (r-dose):** kurum politikası
+  `GET/PUT /api/dose/drl/revoke-policy` (`dose.drlRevoke[.<org>]`, okuma oturumlu
+  herkese, yazma yalnız radyolog/yönetici; değişiklik `dose.drl_revoke_mode`
+  denetimine). **Varsayılan `izin`:** gerekçeli geri alma serbest — onay hatasını
+  düzeltmek yeni bir onay değildir. **`ayri_kisi`:** onayı **veren kişi kendi
+  onayını geri alamaz**; ikinci bir radyolog/yönetici gerekir (uç 409 ve gerekçe,
+  geçmiş satırında `canRevoke:false` + `revokeError`, panelde «onayı veren geri
+  alamaz» notu — sessiz kilit yok). Ayar okunamazsa geri alma **kısıtlayıcı**
+  yönde uygulanır ve yanıt bunu söyler. Geri alma izi (kim/ne zaman/neden) her
+  modda tutulur. Test: `test:dose-drl-revoke-policy` (34 assert) + entegrasyon
+  bölümü (401/403/400, onaylayan 409, ikinci kişi serbest, mod geri alınınca
+  engelin kalkması, denetim). **Sınır:** tek kişilik kurulumda `ayri_kisi`
+  geri almayı kilitler; politika kişi bazlı istisna tanımaz.
 - **Şablon endikasyon seçim listeleri (r-template):** rapor penceresindeki
   şablon seçici modalite + gövde bölgesine göre **önerilen endikasyon**
   listesi sunar (`src/lib/templateIndications.ts`): bölgeye özel maddeler →

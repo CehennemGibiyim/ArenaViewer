@@ -45,6 +45,35 @@ export function approvalModeSettingKey(org?: string | null): string {
   return clean ? `${DRL_APPROVAL_KEY}.${clean}` : DRL_APPROVAL_KEY;
 }
 
+/**
+ * Onay **geri alma** politikası — kurum kararıdır.
+ *
+ * - `izin` (varsayılan): gerekçeli geri alma serbesttir; onay hatasını düzeltmek
+ *   yeni bir onay değildir, iz bırakır (kim/ne zaman/neden).
+ * - `ayri_kisi`: **onayı veren kişi kendi onayını geri alamaz** — ikinci bir
+ *   radyolog/yönetici gerekir. Tek kişilik kurulumda bu mod geri almayı
+ *   kilitler; panel bunu açıkça yazar (sessiz kilit yok).
+ */
+export type DrlRevokeMode = "izin" | "ayri_kisi";
+export const DRL_REVOKE_MODES: DrlRevokeMode[] = ["izin", "ayri_kisi"];
+export const DRL_REVOKE_DEFAULT: DrlRevokeMode = "izin";
+export const DRL_REVOKE_LABEL: Record<DrlRevokeMode, string> = {
+  izin: "Geri alma serbest (gerekçeli)",
+  ayri_kisi: "Onayı veren geri alamaz (iki kişi kuralı)",
+};
+/** Ayarlar tablosundaki anahtar (kurum kapsamı `dose.drlRevoke.<org>`). */
+export const DRL_REVOKE_KEY = "dose.drlRevoke";
+
+export function parseRevokeMode(raw: unknown): DrlRevokeMode | null {
+  const v = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  return (DRL_REVOKE_MODES as string[]).includes(v) ? (v as DrlRevokeMode) : null;
+}
+
+export function revokeModeSettingKey(org?: string | null): string {
+  const clean = (org ?? "").trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "");
+  return clean ? `${DRL_REVOKE_KEY}.${clean}` : DRL_REVOKE_KEY;
+}
+
 /** Reddetme gerekçesi: boş gerekçe gözden geçirme kaydı üretmez. */
 export const DRL_REJECT_REASON_MIN = 3;
 export const DRL_REJECT_REASON_MAX = 300;
@@ -258,6 +287,8 @@ export interface DrlHistoryRow {
   rejectReason?: string;
   rejectedByName?: string;
   rejectedAt?: string;
+  /** Onayı veren kullanıcı id'si (0 = bilinmiyor) — iki kişi kuralı bunu kullanır. */
+  approvedById?: number;
   /** Onay geri alma izi: kim, ne zaman, hangi gerekçeyle. */
   revokeReason?: string;
   revokedByName?: string;
@@ -299,7 +330,7 @@ export function drlVersionAt(history: DrlHistoryRow[], at: string | Date): { ent
 export function parseDrlHistoryRow(raw: {
   id: number; scope: unknown; entries: unknown; changes: unknown; changeCount: unknown;
   savedByName: unknown; savedAt: unknown;
-  status?: unknown; savedById?: unknown; approvedByName?: unknown; approvedAt?: unknown;
+  status?: unknown; savedById?: unknown; approvedById?: unknown; approvedByName?: unknown; approvedAt?: unknown;
   rejectReason?: unknown; rejectedByName?: unknown; rejectedAt?: unknown;
   revokeReason?: unknown; revokedByName?: unknown; revokedAt?: unknown;
 }): DrlHistoryRow | null {
@@ -320,6 +351,7 @@ export function parseDrlHistoryRow(raw: {
     scope: raw.scope === "genel" ? "genel" : "kurum",
     status: (DRL_REVIEW_STATUSES as string[]).includes(String(raw.status)) ? (raw.status as DrlReviewStatus) : "bekliyor",
     savedById: Number(raw.savedById) > 0 ? Number(raw.savedById) : 0,
+    ...(Number(raw.approvedById) > 0 ? { approvedById: Number(raw.approvedById) } : {}),
     ...(typeof raw.approvedByName === "string" && raw.approvedByName ? { approvedByName: raw.approvedByName.slice(0, 80) } : {}),
     ...(Number.isFinite(Date.parse(approvedAtRaw)) && approvedAtRaw ? { approvedAt: approvedAtRaw } : {}),
     ...(typeof raw.rejectReason === "string" && raw.rejectReason ? { rejectReason: raw.rejectReason.slice(0, DRL_REJECT_REASON_MAX) } : {}),
@@ -356,13 +388,28 @@ export function canRejectDrl(actorId: number, row: Pick<DrlHistoryRow, "status" 
  *
  * Neden ayrı kural: onayı geri almak, canlı DRL'i önceki onaylı sürüme (yoksa
  * boşaltmaya) döndürür — yani kalite eşiğini değiştirir. Bu yüzden yalnız
- * **onaylanmış** sürüm geri alınabilir; onayın kendisi gibi iki kişi kuralına
- * tabi değildir (anlaşılan bir onay hatasını düzeltmek, yeni bir onay değildir)
- * ama gerekçe zorunludur ve iz bırakır.
+ * **onaylanmış** sürüm geri alınabilir ve gerekçe zorunludur.
+ *
+ * Kurum politikası (`mode`):
+ * - `izin` (varsayılan): her radyolog/yönetici gerekçeyle geri alabilir —
+ *   anlaşılan bir onay hatasını düzeltmek yeni bir onay değildir.
+ * - `ayri_kisi`: **onayı veren kişi kendi onayını geri alamaz**; ikinci bir
+ *   kişi gerekir. Bu mod tek kişilik kurulumda geri almayı kilitler — panel ve
+ *   uç bunu açıkça söyler (sessiz kilit yok).
  */
-export function canRevokeDrl(actorId: number, row: Pick<DrlHistoryRow, "status">): { ok: true } | { ok: false; error: string } {
+export function canRevokeDrl(
+  actorId: number,
+  row: Pick<DrlHistoryRow, "status"> & { approvedById?: number },
+  mode: DrlRevokeMode = DRL_REVOKE_DEFAULT,
+): { ok: true } | { ok: false; error: string } {
   if (row.status !== "onaylandi") return { ok: false, error: "Yalnız onaylanmış sürümün onayı geri alınabilir" };
   if (!actorId) return { ok: false, error: "Kullanıcı kimliği okunamadı" };
+  if (mode === "ayri_kisi" && row.approvedById && row.approvedById === actorId) {
+    return {
+      ok: false,
+      error: "Onayı veren kişi kendi onayını geri alamaz (iki kişi kuralı); başka bir radyolog/yönetici geri almalı",
+    };
+  }
   return { ok: true };
 }
 

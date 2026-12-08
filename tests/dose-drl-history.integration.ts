@@ -32,7 +32,7 @@ async function main() {
   const { issueSessionCookie, SESSION_COOKIE } = await import("../src/lib/server/session");
   const { setActiveOrg } = await import("../src/lib/server/membershipRepo");
   const { ensureDrlHistorySchema, saveDrl } = await import("../src/lib/server/doseDrlRepo");
-  const { drlSettingKey } = await import("../src/lib/doseDrl");
+  const { drlSettingKey, revokeModeSettingKey } = await import("../src/lib/doseDrl");
   const route = await import("../src/app/api/dose/drl/history/route");
   const approveRoute = await import("../src/app/api/dose/drl/history/[id]/approve/route");
   const rejectRoute = await import("../src/app/api/dose/drl/history/[id]/reject/route");
@@ -47,6 +47,7 @@ async function main() {
   const { approvalModeSettingKey } = await import("../src/lib/doseDrl");
   const qualityRoute = await import("../src/app/api/dose/quality/route");
   const exportRoute = await import("../src/app/api/dose/drl/history/export/route");
+  const revokePolicyRoute = await import("../src/app/api/dose/drl/revoke-policy/route");
   const { loadDrlNotifyState, sweepDrlQueueNotify } = await import("../src/lib/server/doseDrlNotifyRepo");
 
   const tag = randomUUID().slice(0, 8);
@@ -393,6 +394,61 @@ async function main() {
     assert.ok(exAll.some((d) => d.notes === false), "varsayılan dışa aktarım notes=false yazar");
     assert.ok(!JSON.stringify(exDetail ?? {}).includes("chest.dlp"), "denetim dosya içeriğini kopyalamaz");
 
+    // 5c) Geri alma politikası: `ayri_kisi` modunda onayı veren kendi onayını geri alamaz
+    const polUrl = "http://localhost/api/dose/drl/revoke-policy";
+    const polGet = (h: Record<string, string> = cRad) => revokePolicyRoute.GET(new NextRequest(polUrl, { headers: h }));
+    const polPut = (body: unknown, h: Record<string, string> = cRad) =>
+      revokePolicyRoute.PUT(new NextRequest(polUrl, {
+        method: "PUT", headers: { ...h, "content-type": "application/json" }, body: JSON.stringify(body),
+      }));
+    assert.equal((await polGet({})).status, 401, "oturumsuz politika okuma 401");
+    assert.equal((await polPut({ mode: "ayri_kisi" }, {})).status, 401, "oturumsuz politika yazma 401");
+    assert.equal((await polPut({ mode: "ayri_kisi" }, cTek)).status, 403, "teknisyen politikayı değiştiremez (403)");
+    const polDefault = (await (await polGet()).json()) as { mode: string; modes: string[] };
+    assert.equal(polDefault.mode, "izin", "varsayılan geri alma modu serbest");
+    assert.deepEqual(polDefault.modes, ["izin", "ayri_kisi"], "iki mod duyurulur");
+    assert.equal((await polPut({ mode: "serbest" })).status, 400, "bilinmeyen mod 400");
+    const polSet = await polPut({ mode: "ayri_kisi" });
+    assert.equal(polSet.status, 200, "radyolog politikayı yazdı");
+    const polNote = ((await polSet.json()) as { note: string }).note;
+    assert.ok(/ikinci bir radyolog/.test(polNote), "yanıt iki kişi kuralını açıkça söyler");
+    keys.push(revokeModeSettingKey(orgA));
+
+    // `body.rows[0]` sürümünün onayı **cRad2** (rad2) tarafından verildi.
+    const approverCookie = cRad2;
+    const approverBlocked = await revokeRoute.POST(
+      new NextRequest(`http://localhost/api/dose/drl/history/${body.rows[0].id}/revoke`, {
+        method: "POST", headers: { ...approverCookie, "content-type": "application/json" },
+        body: JSON.stringify({ reason: "kendi onayımı geri alıyorum" }),
+      }),
+      { params: Promise.resolve({ id: String(body.rows[0].id) }) },
+    );
+    assert.equal(approverBlocked.status, 409, "ayri_kisi: onayı veren geri alamaz (409)");
+    assert.match(((await approverBlocked.json()) as { error: string }).error, /iki kişi kuralı/, "gerekçe iki kişi kuralını adlandırır");
+
+    const approverHist = (await (await get("?limit=10", cRad2)).json()) as {
+      rows: { id: number; canRevoke: boolean; revokeError?: string }[];
+      revoke: { mode: string; label: string };
+    };
+    assert.equal(approverHist.revoke.mode, "ayri_kisi", "geçmiş yanıtı politikayı yansıtır");
+    assert.ok(approverHist.revoke.label.includes("iki kişi"), "politika etiketi okunur");
+    const approverRow = approverHist.rows.find((r) => r.id === body.rows[0].id)!;
+    assert.equal(approverRow.canRevoke, false, "onaylayan için geri alma kapalı");
+    assert.ok((approverRow.revokeError ?? "").includes("iki kişi kuralı"), "satır gerekçeyi taşır (sessiz kilit yok)");
+
+    const otherHist = (await (await get("?limit=10", cRad)).json()) as { rows: { id: number; canRevoke: boolean }[] };
+    assert.equal(otherHist.rows.find((r) => r.id === body.rows[0].id)?.canRevoke, true, "ikinci kişi geri alabilir");
+
+    // Politika geri alınınca engel kalkar (onaylayan yine geri alabilir).
+    assert.equal((await polPut({ mode: "izin" })).status, 200, "politika serbest moda alındı");
+    const unblocked = (await (await get("?limit=10", cRad2)).json()) as { rows: { id: number; canRevoke: boolean; revokeError?: string }[] };
+    const unblockedRow = unblocked.rows.find((r) => r.id === body.rows[0].id)!;
+    assert.equal(unblockedRow.canRevoke, true, "izin modunda onaylayan geri alabilir");
+    assert.equal(unblockedRow.revokeError, undefined, "izin modunda engel gerekçesi yok");
+    const polAudits = await db.select().from(auditLogs).where(eq(auditLogs.action, "dose.drl_revoke_mode"));
+    assert.ok(polAudits.length >= 2, "her politika değişikliği denetime yazıldı");
+    assert.ok(!/TEST\^HASTA|P-/.test(String(polAudits.at(-1)?.details ?? "")), "denetimde hasta kimliği yok");
+
     // 6) Onay geri alma: canlı DRL önceki onaylı sürüme döner, kim/neden iz bırakır
     keys.push(drlSettingKey(orgA), approvalModeSettingKey(orgA), drlNotifyStateKey(orgA));
     const rvUrl = (id: unknown) => `http://localhost/api/dose/drl/history/${String(id)}/revoke`;
@@ -479,7 +535,7 @@ async function main() {
     assert.equal(rv2.restoredFromId, approvedRow.id, "bir önceki onaylı sürüm geri yazıldı");
     assert.equal((await loadDrl(orgA)).entries.find((e) => e.region === "chest")?.dlp, 777, "canlı 777'ye döndü");
 
-    console.log("PASS DRL geçmişi: 401 → 403 → 400 → iki sürüm → ?at= eski sürüm → kendi onayı 409 → ikinci kişi onayı → gerekçeli ret (canlı değişmez) → onay zorunlu modu (kayıt canlıya yazılmaz, onayla yazılır) → eski sürüm onayı 409 → onay kuyruğu (yaş/kendi kaydı/rol) → dış bildirim (kanalsız dürüstlük, kanal + tekrar koruması) → zamanlanmış tarama → kalite izi → kurum ayrımı → gizlilik → dışa aktarım (401/403/400, CSV başlığı, gerekçe kapısı, JSON eşikleri, denetim) → onay geri alma (canlı önceki onaylı sürüme döner, tek onaysa silinir, yeniden onaylanabilir).");
+    console.log("PASS DRL geçmişi: 401 → 403 → 400 → iki sürüm → ?at= eski sürüm → kendi onayı 409 → ikinci kişi onayı → gerekçeli ret (canlı değişmez) → onay zorunlu modu (kayıt canlıya yazılmaz, onayla yazılır) → eski sürüm onayı 409 → onay kuyruğu (yaş/kendi kaydı/rol) → dış bildirim (kanalsız dürüstlük, kanal + tekrar koruması) → zamanlanmış tarama → kalite izi → kurum ayrımı → gizlilik → dışa aktarım (401/403/400, CSV başlığı, gerekçe kapısı, JSON eşikleri, denetim) → geri alma politikası (ayri_kisi: onayı veren 409, ikinci kişi serbest, denetim) → onay geri alma (canlı önceki onaylı sürüme döner, tek onaysa silinir, yeniden onaylanabilir).");
   } finally {
     await db.delete(doseDrlHistory).where(inArray(doseDrlHistory.org, [orgA, orgB])).catch(() => {});
     await db.delete(userMemberships).where(inArray(userMemberships.org, [orgA, orgB])).catch(() => {});

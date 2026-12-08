@@ -5,8 +5,9 @@ import { audit } from "./audit";
 import { canRunDdl } from "./schemaDdl";
 import { dbDownRecently } from "./dbGuard";
 import {
-  DRL_APPROVAL_DEFAULT, approvalModeSettingKey, canApproveDrl, canRejectDrl, canRevokeDrl, parseApprovalMode,
-  parseDrlHistoryRow, parseRejectReason, type DrlApprovalMode, type DrlHistoryRow, type DrlReviewStatus,
+  DRL_APPROVAL_DEFAULT, DRL_REVOKE_DEFAULT, approvalModeSettingKey, canApproveDrl, canRejectDrl, canRevokeDrl,
+  parseApprovalMode, parseDrlHistoryRow, parseRejectReason, parseRevokeMode, revokeModeSettingKey,
+  type DrlApprovalMode, type DrlHistoryRow, type DrlReviewStatus, type DrlRevokeMode,
 } from "@/lib/doseDrl";
 import { buildDrlQueue, type DrlQueueSummary } from "@/lib/doseDrlQueue";
 import { getSetting, setSetting } from "./settings";
@@ -43,6 +44,57 @@ export async function saveApprovalMode(p: {
     return false;
   }
   await audit(p.actor, "dose.drl_approval_mode", "setting", approvalModeSettingKey(p.org), {
+    scope: (p.org ?? "") ? "kurum" : "genel",
+    mode: p.mode,
+  });
+  return true;
+}
+
+/**
+ * Kurum **geri alma** politikası: `izin` (varsayılan) | `ayri_kisi`.
+ *
+ * Okunamazsa varsayılan döner — ama `ayri_kisi` yazılmışken okunamaması
+ * geri almayı serbest bırakmamalı: bu yüzden çağıran `revokeDrlHistory`
+ * okuma hatasında **kısıtlayıcı** davranır (aşağıda `revokeModeSafe`).
+ */
+export async function loadRevokeMode(org?: string | null): Promise<DrlRevokeMode> {
+  try {
+    const raw = await getSetting(revokeModeSettingKey(org));
+    return parseRevokeMode(raw) ?? DRL_REVOKE_DEFAULT;
+  } catch {
+    return DRL_REVOKE_DEFAULT;
+  }
+}
+
+/**
+ * Geri alma **yazımı** için mod: ayar okunamazsa `ayri_kisi` varsayılır.
+ * Neden: politika «onayı veren geri alamaz» ise ve ayar okunamıyorsa, sessizce
+ * serbest bırakmak kuralı delmek olurdu; kilit yönünde hata yapılır ve uç
+ * gerekçeyi kullanıcıya söyler.
+ */
+async function revokeModeStrict(org?: string | null): Promise<{ mode: DrlRevokeMode; readFailed: boolean }> {
+  try {
+    const raw = await getSetting(revokeModeSettingKey(org));
+    const mode = parseRevokeMode(raw) ?? DRL_REVOKE_DEFAULT;
+    // Ayar hiç yoksa (null) varsayılan; okuma hatası catch'te yakalanır.
+    return { mode, readFailed: false };
+  } catch {
+    return { mode: "ayri_kisi", readFailed: true };
+  }
+}
+
+/** Geri alma politikasını yazar; değişiklik denetime yazılır. */
+export async function saveRevokeMode(p: {
+  mode: DrlRevokeMode;
+  actor: { id: number; username: string; org?: string };
+  org?: string | null;
+}): Promise<boolean> {
+  try {
+    await setSetting(revokeModeSettingKey(p.org), p.mode);
+  } catch {
+    return false;
+  }
+  await audit(p.actor, "dose.drl_revoke_mode", "setting", revokeModeSettingKey(p.org), {
     scope: (p.org ?? "") ? "kurum" : "genel",
     mode: p.mode,
   });
@@ -247,6 +299,7 @@ export async function loadDrlHistory(p: { org?: string | null; limit?: number; a
         savedAt: doseDrlHistory.savedAt,
         status: doseDrlHistory.status,
         savedById: doseDrlHistory.savedBy,
+        approvedById: doseDrlHistory.approvedBy,
         approvedByName: doseDrlHistory.approvedByName,
         approvedAt: doseDrlHistory.approvedAt,
         rejectReason: doseDrlHistory.rejectReason,
@@ -272,6 +325,7 @@ export async function loadDrlHistory(p: { org?: string | null; limit?: number; a
         savedAt: r.savedAt ? r.savedAt.toISOString() : "",
         status: r.status,
         savedById: r.savedById ?? 0,
+        approvedById: r.approvedById ?? 0,
         approvedByName: r.approvedByName,
         approvedAt: r.approvedAt ? r.approvedAt.toISOString() : "",
         rejectReason: r.rejectReason,
@@ -491,8 +545,19 @@ export async function revokeDrlHistory(p: {
   }
   if (!found) return { ok: false, error: "Sürüm bulunamadı", status: 404 };
 
-  const check = canRevokeDrl(p.actor.id, { status: found.status as DrlReviewStatus });
-  if (!check.ok) return { ok: false, error: check.error, status: 409 };
+  const policy = await revokeModeStrict(org);
+  const check = canRevokeDrl(
+    p.actor.id,
+    { status: found.status as DrlReviewStatus, ...(found.approvedBy ? { approvedById: found.approvedBy } : {}) },
+    policy.mode,
+  );
+  if (!check.ok) {
+    return {
+      ok: false,
+      error: policy.readFailed ? `${check.error} (geri alma politikası okunamadı; kural kısıtlayıcı uygulandı)` : check.error,
+      status: 409,
+    };
+  }
 
   // Daha yeni onaylı sürüm varsa canlı DRL bu satırdan gelmiyor → yanlış geri alma.
   try {
@@ -575,6 +640,8 @@ export async function revokeDrlHistory(p: {
     scope: found.scope,
     reason: reason.reason,
     approvedByName: found.approvedByName,
+    approvedById: found.approvedBy ?? null,
+    revokeMode: policy.mode,
     restoredFromId: prev?.id ?? null,
     liveCleared,
   });

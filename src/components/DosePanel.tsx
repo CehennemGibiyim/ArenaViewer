@@ -80,10 +80,14 @@ interface DrlHistoryPayload {
     revokeReason?: string; revokedByName?: string; revokedAt?: string;
     canApprove: boolean;
     canRevoke: boolean;
+    /** Kurum politikası geri almayı engelliyorsa gerekçe (düğme yok ≠ kural yok). */
+    revokeError?: string;
   }[];
   skipped: number;
   counts: { eklendi: number; degisti: number; kaldirildi: number };
   review?: { pending: number; approved: number; rejected: number; revoked?: number; latestPending: boolean };
+  /** Kurum geri alma politikası. */
+  revoke?: { mode: "izin" | "ayri_kisi"; label: string };
   at?: string;
   effective?: { entries: { region: EffectiveDoseRegion; ctdiVol?: number; dlp?: number }[]; savedAt: string } | null;
   note?: string;
@@ -682,6 +686,27 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
     }
   }, []);
 
+  /** Geri alma politikasını değiştirir (kurum kararı; radyolog/yönetici). */
+  const changeRevokeMode = useCallback(async (mode: "izin" | "ayri_kisi") => {
+    setHistBusy(true); setHistMsg("");
+    try {
+      const res = await apiFetch("/api/dose/drl/revoke-policy", {
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: string; note?: string };
+      if (!res.ok) {
+        setHistMsg(res.status === 403 ? "Geri alma politikasını yalnız radyolog veya yönetici değiştirebilir." : `Değiştirilemedi: ${body.error ?? `HTTP ${res.status}`}`);
+        return;
+      }
+      setHistMsg(body.note ?? "Geri alma politikası güncellendi.");
+      setQualityTick((n) => n + 1);
+    } catch (e) {
+      setHistMsg(`Değiştirilemedi: ${e instanceof Error ? e.message : "bilinmeyen hata"}`);
+    } finally {
+      setHistBusy(false);
+    }
+  }, []);
+
   /** Onayı gerekçeyle geri alır (canlı DRL önceki onaylı sürüme döner). */
   const revokeVersion = useCallback(async (id: number) => {
     const reason = window.prompt(
@@ -1130,6 +1155,27 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                     title="Gerekçe metinlerini de ekleyerek indir (operatör yazımı; kimlik içerebilir, kırpılır)"
                   >⬇ CSV + gerekçe</a>
                 </div>
+                {/* Geri alma politikası (r-dose): onayı veren kendi onayını geri alabilir mi? */}
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400">
+                  <label className="flex items-center gap-1">
+                    Onay geri alma kuralı
+                    <select
+                      aria-label="Onay geri alma kuralı"
+                      value={history?.revoke?.mode ?? "izin"}
+                      disabled={histBusy}
+                      onChange={(e) => void changeRevokeMode(e.target.value as "izin" | "ayri_kisi")}
+                      className="rounded border border-[#223047] bg-[#141b24] px-1 py-0.5 text-[10px] text-slate-200 disabled:opacity-40"
+                    >
+                      <option value="izin">Geri alma serbest (gerekçeli)</option>
+                      <option value="ayri_kisi">Onayı veren geri alamaz (iki kişi)</option>
+                    </select>
+                  </label>
+                  {history?.revoke?.mode === "ayri_kisi" && (
+                    <span className="text-[9.5px] text-amber-200/80">
+                      Tek kişilik kurulumda geri alma kilitlenir; iz (kim/ne zaman/neden) her durumda tutulur.
+                    </span>
+                  )}
+                </div>
 
                 {histAt && history?.effective && (
                   <div className="mt-1.5 rounded border border-cyan-400/30 bg-cyan-400/5 p-1.5 text-[10.5px] text-cyan-100">
@@ -1196,6 +1242,11 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                               title="Onayı geri al: canlı DRL önceki onaylı sürüme döner (önceki yoksa kurum DRL'si silinir). Gerekçe zorunludur."
                               className="cursor-pointer rounded border border-orange-400/50 bg-orange-500/10 px-1.5 py-0.5 text-[10px] font-bold text-orange-200 hover:bg-orange-500/20 disabled:opacity-40"
                             >Onayı geri al</button>
+                          )}
+                          {row.status === "onaylandi" && !row.canRevoke && row.revokeError && (
+                            <span className="text-[9.5px] text-amber-200/80" title={row.revokeError}>
+                              onayı veren geri alamaz — ikinci kişi gerekir
+                            </span>
                           )}
                           {row.status === "bekliyor" && row.canApprove && (
                             <span className="flex items-center gap-1">
