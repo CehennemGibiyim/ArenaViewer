@@ -3,7 +3,7 @@ import { and, desc, eq, ne } from "drizzle-orm";
 import { db } from "@/db";
 import { studies, users } from "@/db/schema";
 import { authorize } from "@/lib/server/auth";
-import { mapStudyRow } from "@/lib/server/studyRepo";
+import { ensureStudyIndicationColumn, mapStudyRow } from "@/lib/server/studyRepo";
 import { sql } from "drizzle-orm";
 import { scopeForUser, studyOrgCondition } from "@/lib/server/tenantRepo";
 import { enterTenantScope } from "@/lib/server/tenantContext";
@@ -30,6 +30,8 @@ export async function GET(req: NextRequest) {
   if (scope.mode === "yok") {
     return NextResponse.json({ items: [], truncated: false, policy: policyBlock }, { headers: { "Cache-Control": "no-store" } });
   }
+  // Eski kurulumda `indication` kolonu yoksa seçimden önce eklenir (yetki yoksa geçilir).
+  await ensureStudyIndicationColumn().catch(() => false);
   const orgCond = studyOrgCondition(scope);
   // Filtre ve sıralama limitten önce uygulanır; onaylı iş durumu kuyruk dışıdır.
   const notApproved = ne(studies.workStatus, "onayli");

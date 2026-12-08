@@ -165,6 +165,8 @@ export async function applyFhirOrders(orders: FhirOrderPayload[], cfg: FhirConfi
           bodyPart: o.bodyPart,
           seriesDescription: o.description,
           ...(o.studyDate ? { studyDate: o.studyDate } : {}),
+          // İstem endikasyonu (d-icd): yalnız metin geldiğinde yazılır.
+          ...(o.indication ? { indication: o.indication } : {}),
         },
         "fhir"
       );

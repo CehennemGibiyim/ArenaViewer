@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useFocusTrap } from "@/lib/useFocusTrap";
 import type { StudyRow, UserInfo } from "@/lib/types";
 import { apiFetch } from "@/lib/csrfClient";
+import { appropriatenessFor } from "@/lib/icd10";
+import { rulesForScoring, type InstitutionAppropriatenessRule } from "@/lib/icdCatalog";
 import TriageQueue from "./TriageQueue";
 import StudyLabelsDialog from "./StudyLabelsDialog";
 import CohortPanel from "./CohortPanel";
@@ -44,9 +46,40 @@ interface MwlRow {
   stepId: string;
   studyInstanceUid: string;
   priority: string;
+  /** İstem formu endikasyonu (d-icd): uygunluk puanı bundan hesaplanır. */
+  indication?: string;
 }
 
 const MWL_STATUS: Record<string, string> = { SCHEDULED: "Planlandı", ARRIVED: "Geldi", STARTED: "Başladı", COMPLETED: "Tamamlandı", CANCELLED: "İptal" };
+
+/**
+ * İstem formu endikasyonu + yaklaşık uygunluk puanı (d-icd).
+ *
+ * Puan yalnız **eşleşme varsa** gösterilir; eşleşme yoksa neden yazılır
+ * (sessiz «0» ya da uydurma puan yok). Kurum kuralları önce denenir.
+ */
+function MwlIndicationCell({ row, rules }: { row: MwlRow; rules: InstitutionAppropriatenessRule[] }) {
+  const ind = (row.indication ?? "").trim();
+  if (!ind) {
+    return (
+      <span className="text-[10px] italic text-[var(--sl500)]" title="İstem formunda endikasyon alanı boş (0040,1002)">
+        endikasyon yok
+      </span>
+    );
+  }
+  const a = appropriatenessFor(row.modality, row.bodyPart, ind, { institutionRules: rulesForScoring(rules) });
+  const tone = a.score == null
+    ? "text-[var(--sl400)]"
+    : a.score >= 7 ? "text-[var(--ac-emerald300)]" : a.score >= 4 ? "text-[var(--ac-amber300)]" : "text-[var(--ac-rose300)]";
+  return (
+    <div className="max-w-[18rem]">
+      <div className="truncate" title={ind}>{ind}</div>
+      <div className={`mt-0.5 text-[9.5px] font-semibold ${tone}`} title={a.note}>
+        {a.score == null ? `uygunluk puanlanmadı · ${a.note}` : `uygunluk ${a.score}/9${a.source === "kurum" ? " · kurum kuralı" : ""}`}
+      </div>
+    </div>
+  );
+}
 
 interface Props {
   open: boolean;
@@ -80,6 +113,8 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
   const [pq, setPq] = useState("");
   const [pacsErr, setPacsErr] = useState("");
   const [mwl, setMwl] = useState<MwlRow[]>([]);
+  /** Kurum uygunluk kuralları (d-icd); okunamazsa yalnız yerleşik kurallar. */
+  const [icdRules, setIcdRules] = useState<InstitutionAppropriatenessRule[]>([]);
   const [mwlDate, setMwlDate] = useState("");
   const [mwlModality, setMwlModality] = useState("");
   const [mwlOpen, setMwlOpen] = useState(true);
@@ -94,6 +129,16 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
   // Odak tuzağı: çalışma listesi ve üstteki PACS önizlemesi (i-a11y).
   useFocusTrap(dialogRef, open);
   useFocusTrap(previewRef, open && preview !== null);
+  // Kurum uygunluk kuralları (d-icd): MWL satırındaki puanı kurum tablosu belirler.
+  // Okunamazsa liste yalnız yerleşik kurallarla çalışır (ekran kilitlenmez).
+  useEffect(() => {
+    if (!open) return;
+    apiFetch("/api/templates/icd")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { rules?: InstitutionAppropriatenessRule[] } | null) =>
+        setIcdRules(Array.isArray(d?.rules) ? d!.rules : []))
+      .catch(() => {});
+  }, [open]);
   const [previewBusy, setPreviewBusy] = useState(false);
   const [previewErr, setPreviewErr] = useState("");
   const [previewShot, setPreviewShot] = useState<{ width: number; height: number; rgba: Uint8Array; wl: number; ww: number; min: number; max: number; frames: number } | null>(null);
@@ -347,7 +392,8 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
     const d = (await r.json().catch(() => ({}))) as { error?: string; created?: boolean; id?: number };
     if (!r.ok) setMwlNote(d.error ?? "Çalışmaya alınamadı");
     else {
-      setMwlNote(d.created ? `Yeni çalışma açıldı (#${d.id})` : `Mevcut çalışma güncellendi (#${d.id})`);
+      const indNote = (row.indication ?? "").trim() ? " · istem endikasyonu kayda işlendi" : "";
+      setMwlNote(`${d.created ? "Yeni çalışma açıldı" : "Mevcut çalışma güncellendi"} (#${d.id})${indNote}`);
       setMwl((prev) => prev.map((x) => (x.stepId === row.stepId && x.accession === row.accession ? { ...x, status: "ARRIVED" } : x)));
     }
     setMwlBusy(false);
@@ -482,9 +528,9 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
             {mwlNote && <div className="border-b border-[var(--t25)] px-4 py-2 text-xs font-semibold text-[var(--ac-emerald300)]">{mwlNote}</div>}
             <div className="min-h-0 flex-1 overflow-auto">
               <table className="w-full border-collapse text-[11px]">
-                <thead className="sticky top-0 bg-[var(--t05)] text-left text-[var(--sl500)]"><tr>{["Başlangıç", "Hasta", "ID", "Modalite", "Açıklama", "İstek no", "İstasyon", "Durum", ""].map((h) => <th key={h} className="border-b border-[var(--t25)] px-3 py-2 font-semibold">{h}</th>)}</tr></thead>
+                <thead className="sticky top-0 bg-[var(--t05)] text-left text-[var(--sl500)]"><tr>{["Başlangıç", "Hasta", "ID", "Modalite", "Açıklama", "Endikasyon / uygunluk", "İstek no", "İstasyon", "Durum", ""].map((h) => <th key={h} className="border-b border-[var(--t25)] px-3 py-2 font-semibold">{h}</th>)}</tr></thead>
                 <tbody>
-                  {mwl.length === 0 && <tr><td colSpan={9} className="px-3 py-8 text-center text-[var(--sl500)]">{mwlBusy ? "Sorgulanıyor…" : "Bu tarihte iş yok. HBYS'de istek oluşturulduğundan emin olun."}</td></tr>}
+                  {mwl.length === 0 && <tr><td colSpan={10} className="px-3 py-8 text-center text-[var(--sl500)]">{mwlBusy ? "Sorgulanıyor…" : "Bu tarihte iş yok. HBYS'de istek oluşturulduğundan emin olun."}</td></tr>}
                   {mwl.map((m) => (
                     <tr key={`${m.stepId || m.accession}-${m.patientId}`} className="hover:bg-[var(--t14)]">
                       <td className="border-b border-[var(--t18)] px-3 py-2 font-mono text-[var(--sl400)]">{m.scheduledStart.replace("T", " ")}</td>
@@ -492,6 +538,7 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
                       <td className="border-b border-[var(--t18)] px-3 py-2 font-mono text-[var(--sl400)]">{m.patientId}</td>
                       <td className="border-b border-[var(--t18)] px-3 py-2 font-bold text-[var(--ac-cyan300)]">{m.modality || "—"}</td>
                       <td className="border-b border-[var(--t18)] px-3 py-2 text-[var(--sl300)]">{m.description || m.bodyPart || "—"}</td>
+                      <td className="border-b border-[var(--t18)] px-3 py-2 text-[var(--sl300)]"><MwlIndicationCell row={m} rules={icdRules} /></td>
                       <td className="border-b border-[var(--t18)] px-3 py-2 font-mono text-[var(--sl400)]">{m.accession || m.stepId}</td>
                       <td className="border-b border-[var(--t18)] px-3 py-2 text-[var(--sl400)]">{m.stationAeTitle || "—"}</td>
                       <td className="border-b border-[var(--t18)] px-3 py-2 text-[var(--sl300)]">{MWL_STATUS[m.status] ?? m.status}</td>

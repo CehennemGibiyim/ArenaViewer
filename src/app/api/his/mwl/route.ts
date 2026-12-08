@@ -81,6 +81,7 @@ export async function POST(req: NextRequest) {
     stepId: b.stepId ?? "",
     studyInstanceUid: b.studyInstanceUid ?? "",
     priority: "",
+    indication: b.indication ?? "",
   });
   if (!order) return NextResponse.json({ error: "Hasta kimliği ve istek/işlem kimliği gerekli" }, { status: 400 });
 
@@ -97,6 +98,7 @@ export async function POST(req: NextRequest) {
       seriesDescription: order.description,
       sliceCount: 0,
       accession: order.accessionNumber,
+      indication: order.indication ?? "",
     },
     "his",
   );
@@ -104,6 +106,8 @@ export async function POST(req: NextRequest) {
     accession: order.accessionNumber,
     modality: order.modality,
     created: r.created,
+    // Endikasyon metni denetime **yazılmaz** (kurum içi klinik metin).
+    hasIndication: Boolean(order.indication),
   });
   return NextResponse.json({ ok: true, ...r, studyUid: order.studyUid });
 }

@@ -36,6 +36,12 @@ export interface MwlItem {
   studyInstanceUid: string;
   /** Öncelik: STAT / HIGH / ROUTINE / "" */
   priority: string;
+  /**
+   * İstem formundaki klinik endikasyon (d-icd). Kaynaklar sırayla:
+   * `0040,1002` Reason for the Requested Procedure, `0040,1400` Requested
+   * Procedure Comments, `0032,4000` Study Comments. Yoksa boş.
+   */
+  indication: string;
 }
 
 /** DICOM JSON modelindeki tek bir değer ögesi. */
@@ -133,6 +139,7 @@ export function mwlFromDicomJson(json: unknown): MwlItem[] {
       stepId,
       studyInstanceUid: str(v, "0020000D"),
       priority: str(sps, "00400005"),
+      indication: str(v, "00401002") || str(v, "00401400") || str(v, "00324000"),
     });
   }
   return out;
@@ -170,7 +177,7 @@ export function filterMwl(items: MwlItem[], f: MwlFilter): MwlItem[] {
     if (f.date && it.scheduledStart.slice(0, 10) !== f.date) return false;
     if (f.onlyOpen && (it.status === "COMPLETED" || it.status === "CANCELLED")) return false;
     if (!q) return true;
-    const hay = [it.patientName, it.patientId, it.accession, it.description, it.bodyPart, it.modality]
+    const hay = [it.patientName, it.patientId, it.accession, it.description, it.bodyPart, it.modality, it.indication ?? ""]
       .join(" ")
       .toLocaleLowerCase("tr-TR");
     return hay.includes(q);
@@ -203,6 +210,8 @@ export function mwlToOrder(item: MwlItem): {
   description: string;
   studyDate?: string;
   studyUid: string;
+  /** İstem endikasyonu (boşsa alan gönderilmez; çalışma kaydına yazılmaz). */
+  indication?: string;
 } | null {
   if (!isUsableMwlItem(item)) return null;
   const accessionNumber = item.accession || item.stepId;
@@ -218,6 +227,7 @@ export function mwlToOrder(item: MwlItem): {
     description: item.description || "MWL isteği",
     ...(item.scheduledStart ? { studyDate: item.scheduledStart } : {}),
     studyUid: item.studyInstanceUid || `mwl.${accessionNumber}`,
+    ...((item.indication ?? "").trim() ? { indication: (item.indication ?? "").trim() } : {}),
   };
 }
 
@@ -274,6 +284,8 @@ const VR: Record<number, string> = {
   0x00400001: "AE", 0x00400002: "DA", 0x00400003: "TM", 0x00400005: "SH", 0x00400006: "PN",
   0x00400007: "LO", 0x00400008: "SQ", 0x00400009: "SH", 0x00400010: "SH", 0x00400011: "SH",
   0x00400020: "CS", 0x00400100: "SQ", 0x00401001: "SH",
+  // İstem endikasyonu (d-icd): istenen işlemin gerekçesi / işlem ve çalışma notları.
+  0x00401002: "LO", 0x00401400: "LT", 0x00324000: "LT",
   // MPPS (0040,02xx) — N-CREATE/N-SET veri kümesi. Bunlar tabloda yoksa
   // (0040,0270) gibi SQ'lar `UN` sayılır ve **dizi hiç açılmaz**: MPPS olayı
   // çalışma UID'sine bağlanamaz. Etiketler DICOM PS3.3 C.4.10'dan.

@@ -21,11 +21,43 @@ export interface StudyMeta {
   stationName?: string;
   /** DICOM ProtocolName (0018,1030) — protokol kırılımı. */
   protocolName?: string;
+  /** İstem formu endikasyonu (MWL 0040,1002 vb.) — klinik bilgi, kimlik değildir. */
+  indication?: string;
   sliceCount?: number;
   accession?: string;
 }
 
 let metaColumnsReady: boolean | null = null;
+let indicationColumnReady: boolean | null = null;
+
+/**
+ * `studies.indication` kolonunu **gerekiyorsa** ekler (d-icd).
+ *
+ * Aynı disiplin: önce `information_schema` ile ölç, sonra `canRunDdl()` izni
+ * varsa `ADD COLUMN IF NOT EXISTS` çalıştır. Yetki yoksa sessiz geçilir —
+ * kolon eklenemezse istem endikasyonu **yazılmaz ve iddia edilmez** (rota
+ * endikasyonu yalnız alan varsa gönderir, ekran kaynağı boş gösterir).
+ */
+export async function ensureStudyIndicationColumn(): Promise<boolean> {
+  if (indicationColumnReady === true) return true;
+  try {
+    const probe = await db.execute(sql`
+      select count(*)::int as n from information_schema.columns
+      where table_name = 'studies' and column_name = 'indication'`);
+    const row = ((probe as unknown as { rows?: { n?: number }[] }).rows ?? [])[0] ?? {};
+    if (Number(row.n ?? 0) >= 1) { indicationColumnReady = true; return true; }
+  } catch {
+    return false;
+  }
+  if (!(await canRunDdl())) return false;
+  try {
+    await db.execute(sql.raw(`ALTER TABLE studies ADD COLUMN IF NOT EXISTS indication text NOT NULL DEFAULT ''`));
+    indicationColumnReady = true;
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * `studies.station_name` / `protocol_name` kolonlarını **gerekiyorsa** ekler.
@@ -78,6 +110,12 @@ export async function upsertStudy(m: StudyMeta, source: string, org = ""): Promi
         ...((m.protocolName ?? "").trim() ? { protocolName: (m.protocolName ?? "").trim().slice(0, 64) } : {}),
       }
     : {};
+  // İstem endikasyonu yalnız kolon hazırsa yazılır; boş gönderim bilinen
+  // değeri **silmez** (klinik bilgi kaybı olmasın).
+  const indicationOk = (m.indication ?? "").trim() ? await ensureStudyIndicationColumn() : false;
+  const indicationMeta = indicationOk
+    ? { indication: (m.indication ?? "").trim().slice(0, 500) }
+    : {};
   // 1) Kurum içinde var mı?
   const scope = org ? and(eq(studies.studyUid, m.studyUid), eq(studies.org, org)) : eq(studies.studyUid, m.studyUid);
   const ex = await db.select({ id: studies.id, org: studies.org }).from(studies).where(scope).limit(1);
@@ -93,6 +131,7 @@ export async function upsertStudy(m: StudyMeta, source: string, org = ""): Promi
         // Yalnız değer geldiğinde yazılır: eski kayıt boşken bilinen değer ezilmez,
         // bilinen değer de boş gönderimle silinmez.
         ...meta,
+        ...indicationMeta,
         updatedAt: new Date(),
       })
       .where(eq(studies.id, ex[0].id));
@@ -133,6 +172,7 @@ export async function upsertStudy(m: StudyMeta, source: string, org = ""): Promi
         bodyPart: m.bodyPart,
         seriesDescription: m.seriesDescription,
         ...meta,
+        ...indicationMeta,
         sliceCount: m.sliceCount ?? 1,
         accession: m.accession ?? "",
         source,
@@ -181,6 +221,7 @@ export function mapStudyRow(s: Study, assignedName: string | null, reportStatus:
     triageLevel: s.triageLevel,
     triageScore: s.triageScore,
     aiEngine: s.aiEngine,
+    indication: (s as { indication?: string }).indication ?? "",
     source: s.source,
     hasFiles: s.hasFiles,
     reportStatus: reportStatus === "taslak" || reportStatus === "onaylandi" ? reportStatus : null,

@@ -9,7 +9,10 @@ export const dynamic = "force-dynamic";
 
 /**
  * HBYS/RIS istem alımı (REST). Başlık: x-api-key = HIS_API_KEY ortam değişkeni.
- * Gövde: { patientName, patientId, patientAge?, patientSex?, accessionNumber, modality, bodyPart, description, studyUid? }
+ * Gövde: { patientName, patientId, patientAge?, patientSex?, accessionNumber, modality,
+ *          bodyPart, description, studyUid?, indication?, clinicalInfo? }
+ * `indication`/`clinicalInfo` istem endikasyonudur (d-icd): rapor ekranında
+ * uygunluk puanı bu metinden hesaplanır, kodlama önerisi üretmez.
  * Not: HL7 v2 (MLLP/TCP) alıcısı bu sürümde yoktur; bir arabirim motoru (ör. Mirth) ile bu uca köprülenebilir.
  */
 export async function POST(req: NextRequest) {
@@ -30,7 +33,7 @@ export async function POST(req: NextRequest) {
     if (look.status === "hata") return NextResponse.json({ error: "Kurum bilgisi okunamadı (geçici hata)" }, { status: 503 });
   }
   const r = await upsertStudy(
-    { studyUid, patientName: b.patientName, patientId: b.patientId, patientAge: b.patientAge, patientSex: b.patientSex, accession: b.accessionNumber, modality: b.modality, bodyPart: b.bodyPart ?? "", seriesDescription: b.description ?? "HBYS istemi", sliceCount: 0 },
+    { studyUid, patientName: b.patientName, patientId: b.patientId, patientAge: b.patientAge, patientSex: b.patientSex, accession: b.accessionNumber, modality: b.modality, bodyPart: b.bodyPart ?? "", seriesDescription: b.description ?? "HBYS istemi", sliceCount: 0, indication: b.indication ?? b.clinicalInfo ?? "" },
     "his",
     org
   );

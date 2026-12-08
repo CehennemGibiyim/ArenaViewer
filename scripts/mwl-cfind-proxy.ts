@@ -75,6 +75,9 @@ function findscuArgs(q: FindArgs): string[] {
   if (q.stationAE) args.push("-k", `0040,0001=${q.stationAE}`);
   args.push("-k", "0040,0100", "-k", "0010,0010", "-k", "0010,0020", "-k", "0008,0050", "-k", "0020,000D");
   args.push("-k", "0008,0060", "-k", "0040,0007", "-k", "0040,0009", "-k", "0040,0020");
+  // İstem endikasyonu (d-icd): 0040,1002 gerekçe; 0040,1400 ve 0032,4000 notlar.
+  // Bu anahtarlar **istenmezse** MWL SCP'leri endikasyonu yanıta koymaz.
+  args.push("-k", "0040,1002", "-k", "0040,1400", "-k", "0032,4000", "-k", "0032,1060");
   args.push("--limit", String(q.limit), "--", PACS_HOST, String(PACS_PORT), "--json-out", "-");
   return args;
 }

@@ -626,6 +626,19 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
 - **ICD-10 / istem uygunluğu:** Rapor metninden yaklaşık ICD-10 önerileri ve
   ACR tarzı istem uygunluğu puanı (`src/lib/icd10.ts`). Öneriler raporda açıkça
   "yaklaşık eşleme; radyolog onayı şart" olarak etiketlenir.
+  **Kurum kodlama veritabanı:** **Yönetim → Kodlama (ICD-10)** sekmesi kurumun
+  kendi kısa kod listesini (kod + etiket + düz metin eşleme terimleri) ve kendi
+  uygunluk kurallarını (modalite/bölge/terim/puan 1–9/gerekçe) yönetir
+  (`src/lib/icdCatalog.ts`, `/api/templates/icd`, ayar `template.icd[.<org>]`).
+  Rapor ekranında kurum kodları ◆ ile önce gelir; aynı kod iki kez önerilmez.
+  **İstem endikasyonu:** MWL `0040,1002` (yedek `0040,1400`/`0032,4000`) ve FHIR
+  `ServiceRequest.reasonCode`/`note` metni çalışma kaydına yazılır
+  (`studies.indication`), iş listesinde
+  satır başına uygunluk puanı gösterilir, çalışma açıldığında klinik bilgi
+  boşsa ön doldurulur ve rapor ekranı puanı **istem formu** kaynağıyla hesaplar.
+  Puan yalnız kural eşleşirse yazılır (eşleşmezse gerekçeli boş). **Sınır:**
+  ACR/ICD tam tabloları lisanslıdır, kopyalanmaz — kurum kendi kısa listesini
+  yönetir; öneriler kesin kodlama değildir (hekim onayı zorunlu).
 - **Mobil/PWA:** `public/manifest.webmanifest` (tr-TR, tek başına ekran), 192/512 simgeler
   ve hizmet işçisi (`public/sw.js`). İşçi yalnızca statik varlıkları önbelleğe alır;
   API yanıtları ve paylaşım sayfaları önbelleğe girmez (`public/offline.html`).
@@ -1403,6 +1416,7 @@ npm run test:mpr                    # MPR geometrisi + trilinear yeniden kesit
 npm run test:dictate                 # sesle dikte: sayılar, komutlar, tıbbi sözlük
 npm run test:pwa                     # manifest + hizmet işçisi kapsamı
 npm run test:icd10                   # ICD-10 öneri + istem uygunluğu
+npm run test:icd-catalog             # kurum kodlama DB + istem endikasyonu + puan önceliği
 npm run test:msk                     # MSK protokol hesapları + nokta yapışması
 npm run test:esign                   # imza kaydı + NES sınır etiketi
 npm run test:report-version       # sürüm diff/geri yükleme + ek imza kaydı ilişkisi
