@@ -301,10 +301,21 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   (`GET /api/templates?indication=…`, POST/PATCH). Liste endikasyona göre
   gruplanır (önerilen → özel alfabetik → endikasyonsuz en sonda) ve
   «N şablon · M endikasyon · K endikasyonsuz» özeti gösterilir. Test:
-  `test:template-indications` (42 assert). **Sınır:** liste projenin kendi
-  yerel etiketleridir; RSNA RadReport/ACR paketleri ve standart endikasyon
-  sözlükleri lisans/kurum onayı gerektirir, kuruma özel listenin merkezî
-  yönetim ekranı yoktur.
+  `test:template-indications` (42 assert). **Kuruma özel katalog (bu tur):**
+  Yönetim → **Şablon endikasyonları** ekranı (`IndicationCatalogPanel` +
+  `src/lib/indicationCatalog.ts` + `src/lib/server/indicationCatalogRepo.ts`):
+  modalite/gövde bölgesi/etiket girişleri eklenir-silinir, `GET/POST/DELETE
+  /api/templates/indications` ile kurum kapsamında saklanır (ayar anahtarı
+  `template.indications[.<org>]`, yazma denetime `template.indications_save`
+  olarak **sayı + modalite listesi** halinde düşer). Doğrulama kırpmaz: geçersiz
+  modalite / boş / 120 karakteri aşan etiket / 40 karakteri aşan bölge 400,
+  aynı kapsamda yinelenen 409, katalog sınırı 200 giriş. Rapor ekranındaki
+  öneri listesi kataloğu **yerleşik önerilerden sonra, şablon verisinden
+  önce** ve bölgeye özel → modalite geneli → alfabetik sırayla ekler; yinelenen
+  metin tek kez yazılır. Test: `test:indication-catalog` (47 assert).
+  **Sınır:** liste projenin/kurumun kendi yerel etiketleridir; RSNA RadReport/ACR
+  şablon paketleri ve standart endikasyon sözlükleri lisans/kurum onayı
+  gerektirir — katalog klinik sınıflama üretmez.
 - **RECIST 1.1 (tam):** Hedef lezyon seçim denetimi (≥10 mm; lenf nodu kısa eksen
   ≥15 mm; organ başına ≤2, toplam ≤5), non-hedef bileşkesi ve **genel yanıt
   tablosu** (yeni lezyon → PD; hedef CR + non-hedef CR → CR). Nodül takibi
@@ -1339,6 +1350,7 @@ npm run test:notify                 # masaüstü bildirimi + izin akışı
 npm run test:prior                  # önceki tetkik ölçüm karşılaştırması
 npm run test:uncert                 # belirsizlik bandı + CXR bulgu notu
 npm run test:template               # şablon yer tutucuları + onay öncesi uyarı
+npm run test:indication-catalog     # kurum endikasyon kataloğu: doğrulama, tekilleştirme, birleştirme sırası
 npm run test:style                  # üslup örneği seçimi + LLM prompt entegrasyonu
 npm run test:pacssend               # KO/PR → PACS gönderim planı ve uç sözleşmesi
 npm run test:siem                   # SIEM kuyruğu, yeniden deneme, HMAC imza
