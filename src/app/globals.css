@@ -99,6 +99,30 @@ input[type="range"]::-webkit-slider-thumb {
 .hc [class*="opacity-4"],
 .hc [class*="opacity-5"] { opacity: 1 !important; }
 
+/* ── i-mobile: bölgesel yazı tipi ve kontrast ölçeği ─────────────────────── */
+
+/* Kök yazı tipi büyür; Tailwind'in rem tabanlı tipografi/boşluk sınıfları birlikte
+   ölçeklenir. Görüntü tuvali (kesit, ölçüm çizgileri) kendi piksel ölçüsünde
+   çizildiği için tıbbi ölçüm etkilenmez; px ile sabitlenmiş mikro etiketler
+   (`text-[10px]`) bilinçli olarak sabit kalır. JS kapalıysa da nitelik yoksa
+   varsayılan 16px geçerlidir. */
+html[data-font-scale="1.1"] { font-size: 17.6px; }
+html[data-font-scale="1.25"] { font-size: 20px; }
+html[data-font-scale="1.4"] { font-size: 22.4px; }
+
+/* Bölgesel kontrast: yalnız ikincil/etiket metin değişkenleri belirginleşir.
+   Tam kontrast (`.hc`, tüm sayfalar) ayrı tercihtir ve bunu da kapsar. */
+html[data-contrast="artan"] {
+  --sl500: #cbd5e1;
+  --sl400: #e2e8f0;
+}
+html[data-contrast="yuksek"] {
+  --sl600: #cbd5e1;
+  --sl500: #e2e8f0;
+  --sl400: #f8fafc;
+  --sl300: #ffffff;
+}
+
 /* Hareket azaltma tercihi: geçiş/animasyonları kapat. */
 @media (prefers-reduced-motion: reduce) {
   *,

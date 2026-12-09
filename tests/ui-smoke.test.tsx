@@ -23,6 +23,7 @@ import GapAnalysis from "../src/components/GapAnalysis";
 import StructuredScorePanel from "../src/components/StructuredScorePanel";
 import CalciumPanel from "../src/components/CalciumPanel";
 import IndicationCatalogPanel from "../src/components/IndicationCatalogPanel";
+import LayoutPicker from "../src/components/LayoutPicker";
 import type { SeriesData } from "../src/lib/types";
 
 const mirror = renderToStaticMarkup(<MirrorView />);
@@ -30,6 +31,15 @@ assert.ok(mirror.includes("İKİNCİ EKRAN"), "ikinci ekran başlığı render e
 assert.ok(mirror.includes("yayın bekleniyor"), "yayın gelmeden bekleme durumu gösterilir");
 assert.ok(!mirror.includes("Kesit 1"), "veri yokken sahte kesit etiketi yazılmaz");
 console.log("PASS ikinci ekran: boş durum çökmeden render edilir.");
+
+// i-mobile: kaydırmalı düzen seçici SSR'da çökmeden 8 radyo düğmesi üretir;
+// seçili düzen `aria-checked` ile bildirilir (etkileşim testi: display-scale.test.ts).
+const pickerHtml = renderToStaticMarkup(<LayoutPicker value="2x2" onChange={() => {}} />);
+assert.ok(pickerHtml.includes('role="radiogroup"'), "düzen seçici radyo grubu olarak render edilir");
+assert.equal((pickerHtml.match(/role="radio"/g) ?? []).length, 8, "sekiz düzen düğmesi basılır");
+assert.ok(pickerHtml.includes('aria-checked="true"'), "seçili düzen işaretlenir");
+assert.ok(pickerHtml.includes('aria-label="2×2 — 4 panel"'), "düzen düğmesi panel sayısını bildirir");
+console.log("PASS i-mobile: kaydırmalı düzen seçici SSR'da çökmeden render edilir.");
 
 const series = {
   id: "test-1", modality: "CT", description: "Beyin BT", bodyPart: "BEYİN",

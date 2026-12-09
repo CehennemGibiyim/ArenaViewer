@@ -78,7 +78,7 @@ Sağ üstteki sayfa düğmeleri: **📦 Kurulum** (`/paketler`), **📊 Kıyasla
 
 | Denetim | İşlev |
 |---|---|
-| **Izgara düzeni** (`1×1 … 3×2`) | Paneller arası ızgara: `1×1 ▯`, `1×2`, `2×1`, `2×2`, `1×3`, `3×1`, `2×3`, `3×2`. Seçim sonrası otomatik düzen kapatılır. |
+| **Izgara düzeni** (`1×1 … 3×2`) | Paneller arası ızgara: `1×1`, `1×2`, `2×1`, `2×2`, `1×3`, `3×1`, `2×3`, `3×2`. Seçenekler **kaydırmalı şerit** olarak görünür (dar ekranda yatay kayar; her düğme ≥36 px, ok tuşlarıyla gezinilir, `aria-checked` ile bildirilir). Seçim sonrası otomatik düzen kapatılır. |
 | **Oto-düzen** | `Hanging protocol: modaliteye göre otomatik düzen` — modalite/vücut bölgesine göre panelleri kendisi yerleştirir. |
 | ⚙ **Protokoller** | `Özel Asma Protokolü Kuralları Editörü` — kural tabanlı özel hanging protocol tanımlar. |
 
@@ -509,6 +509,26 @@ metin/not alanı yoktur — etiket hasta kimliği taşımaz. Her değişiklik
 - **Dürüst sınır:** etiketler **çalışma düzeyi** işaretlerdir; bölge/lezyon
   düzeyi etiketleme ve dış etiketleme platformu (MONAI Label) köprüsü yoktur;
   çalışma başına 500 olay sınırı vardır.
+
+### Bölgesel yazı tipi/kontrast ölçeği ve kaydırmalı düzen seçici (i-mobile)
+
+`🧰 Tercihler` → **Kullanıcı tercihleri** sayfasında iki yeni **bölgesel** ayar vardır;
+ikisi de seçildiği anda uygulanır, «Kaydet» ile hesaba ve bu tarayıcıya yazılır:
+
+| Ayar | Kademeler | Etkisi |
+|---|---|---|
+| **Yazı tipi ölçeği** | `%100` · `%110` · `%125` · `%140` | Kök yazı tipini büyütür; rem tabanlı tipografi ve boşluklar birlikte ölçeklenir (`src/lib/displayScale.ts`, `html[data-font-scale]`). |
+| **Kontrast ölçeği** | `Normal` · `Etiketler belirgin` · `En belirgin` | Yalnız ikincil/etiket metin değişkenlerini (`--sl300…--sl600`) belirginleştirir (`html[data-contrast]`). |
+
+- **Neden «bölgesel»:** görüntü tuvali (kesit, ölçüm çizgileri, DICOM yerleşimi) kendi
+  piksel ölçüsüyle çizilir; ölçek büyütmek **tıbbi ölçümü değiştirmez**. `hc` (◐ Kontrast)
+  ise tüm sayfalarda geçerli **tam** kontrast temasıdır ve bundan bağımsızdır.
+- **Dürüst sınır:** px ile sabitlenmiş mikro etiketler (`text-[10px]`) bilinçli olarak
+  sabit kalır — yalnız rem tabanlı metin/boşluk büyür; ölçek bir zoom değildir.
+- **Kaydırmalı düzen seçici:** iş istasyonunun üst çubuğunda açılır liste yerine 8 düğmeli
+  yatay şerit vardır (`src/components/LayoutPicker.tsx`). Dokunmatikte şerit kayar,
+  `aria-label` «2×2 — 4 panel» gibi panel sayısını söyler; ok tuşları döngüsel gezer.
+  `prefers-reduced-motion` tercihinde kaydırma animasyonu kapanır.
 
 ### Bildirim teslim kuyruğu (a-notify)
 

@@ -13,9 +13,17 @@
  *     hesabın seçimini sessizce ezmez.
  */
 import { DEFAULT_PREFS, mergePrefs, sanitizePrefs, type UserPrefs } from "@/lib/prefs";
+import {
+  CONTRAST_ATTR, CONTRAST_SCALE_LABELS, FONT_SCALE_ATTR, displayScaleFrom, rootFontSizePx,
+  type ContrastScale, type FontScale,
+} from "@/lib/displayScale";
 
 export const PREFS_STORAGE_KEY = "atik-prefs";
 export const THEME_STORAGE_KEY = "atik-theme";
+/** i-mobile: ölçek tercihleri tema gibi ayrı anahtarlarda da tutulur; sayfa açılışında
+ *  prefs kaydı okunmadan (FOUC olmadan) uygulanabilsin. */
+export const FONT_SCALE_STORAGE_KEY = "atik-font-scale";
+export const CONTRAST_STORAGE_KEY = "atik-contrast";
 
 export type PrefSource = "sunucu" | "cihaz" | "varsayılan";
 
@@ -126,4 +134,55 @@ export function applyTheme(theme: string): void {
 export function readStoredTheme(): string {
   const s = storage();
   try { return s?.getItem(THEME_STORAGE_KEY) ?? ""; } catch { return ""; }
+}
+
+/**
+ * i-mobile: bölgesel yazı tipi/kontrast ölçeğini belgeye uygular ve cihaza yazar.
+ *
+ * Uygulama **köke** yapılır ama yalnız metin katmanını etkiler: `data-font-scale`
+ * kök yazı tipini büyütür (rem tabanlı tipografi/boşluk ölçeklenir), `data-contrast`
+ * ise yalnız ikincil metin değişkenlerini ezer. Görüntü tuvali kendi piksel
+ * ölçüsüyle çizildiği için değişmez (bkz. `displayScale.ts`). SSR'de sessizce döner.
+ */
+export function applyDisplayScale(fontScale: FontScale, contrast: ContrastScale): void {
+  if (typeof document === "undefined") return;
+  const el = document.documentElement;
+  el.setAttribute(FONT_SCALE_ATTR, String(fontScale));
+  el.style.fontSize = `${rootFontSizePx(fontScale)}px`;
+  if (contrast === "normal") el.removeAttribute(CONTRAST_ATTR);
+  else el.setAttribute(CONTRAST_ATTR, contrast);
+  const s = storage();
+  if (!s) return;
+  try {
+    s.setItem(FONT_SCALE_STORAGE_KEY, String(fontScale));
+    s.setItem(CONTRAST_STORAGE_KEY, contrast);
+  } catch {
+    /* kota/gizli sekme: uygulama sürer, kalıcılık yok — arayüz bunu ayrıca söylemez */
+  }
+}
+
+/** Cihazda saklı ölçek tercihi (yoksa normal). */
+export function readStoredDisplay(): { fontScale: FontScale; contrast: ContrastScale } {
+  const stored = loadStoredPrefs();
+  const s = storage();
+  let raw: Record<string, unknown> = {};
+  if (s) {
+    try {
+      raw = {
+        fontScale: s.getItem(FONT_SCALE_STORAGE_KEY) ?? stored?.fontScale,
+        contrast: s.getItem(CONTRAST_STORAGE_KEY) ?? stored?.contrast,
+      };
+    } catch {
+      raw = { fontScale: stored?.fontScale, contrast: stored?.contrast };
+    }
+  } else {
+    raw = { fontScale: stored?.fontScale, contrast: stored?.contrast };
+  }
+  return displayScaleFrom(raw);
+}
+
+/** Panel/başlangıç için tek satır özet (ör. «Büyük (%110) · Etiketler belirgin»). */
+export function displayScaleSummary(fontScale: FontScale, contrast: ContrastScale): string {
+  const fs = `%${Math.round(fontScale * 100)}`;
+  return contrast === "normal" ? fs : `${fs} · ${CONTRAST_SCALE_LABELS[contrast]}`;
 }

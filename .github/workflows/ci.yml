@@ -59,6 +59,11 @@ jobs:
       - name: Birim testleri
         run: npm test
 
+      # i-mobile: bölgesel yazı tipi/kontrast ölçeği + kaydırmalı düzen seçici
+      # kapısı. `npm test` içinde de koşar; burada ayrı adım olarak görünür.
+      - name: Bölgesel ölçek ve düzen seçici testi
+        run: npm run test:display-scale
+
       # h-model-eval: değerlendirme hattının regresyon kapısı (sentetik fixture).
       # Gerçek klinik performans/dış kohort doğrulaması DEĞİLDİR; `npm test`
       # içinde de koşar, burada ayrı adım olarak görünür kılınır.

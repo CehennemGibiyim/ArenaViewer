@@ -4,6 +4,7 @@ import ClientRecovery from "@/components/ClientRecovery";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
 import UpdateNotice from "@/components/UpdateNotice";
 import HighContrastInit from "@/components/HighContrastInit";
+import DisplayScaleInit from "@/components/DisplayScaleInit";
 import "./globals.css";
 
 // GitHub Pages'te site `/ArenaViewer/` altında yayımlanır. Kök mutlak yollar
@@ -34,7 +35,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="tr">
-      <body className="bg-[var(--t02)] text-[var(--sl200)] antialiased"><ClientRecovery /><HighContrastInit />{children}<UpdateNotice /><ServiceWorkerRegister /></body>
+      <body className="bg-[var(--t02)] text-[var(--sl200)] antialiased"><ClientRecovery /><HighContrastInit /><DisplayScaleInit />{children}<UpdateNotice /><ServiceWorkerRegister /></body>
     </html>
   );
 }
