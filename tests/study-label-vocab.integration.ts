@@ -43,7 +43,7 @@ async function main() {
   const notifUids: string[] = [];
 
   const mkStudy = async (org: string) => {
-    const uid = `1.2.3.9.${tag}.${Math.random().toString(36).slice(2, 8)}`;
+    const uid = `1.2.3.9.${tag}.${randomUUID().slice(0, 6)}`;
     const [row] = await db.insert(studies).values({
       studyUid: uid,
       org,

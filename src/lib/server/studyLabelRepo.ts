@@ -9,7 +9,7 @@
  * kilit altında üretilir; `(study_id, seq)` benzersiz indeksi yarışı DB'de de
  * reddeder. Kurallar (sözlük, katlama, sürüm) `src/lib/studyLabels.ts` içinde.
  */
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { asc, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { notifications, studies, studyLabelEvents } from "@/db/schema";
 import { canRunDdl } from "./schemaDdl";
