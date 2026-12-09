@@ -1410,6 +1410,16 @@ ayarı. S3 istemcisi AWS SigV4 kullanır (AWS/MinIO/R2/Wasabi uyumlu).
   hiçbir dosyayı silmez; aynı özetliler atlanır.
 - İşletim playbook'u (pg_dump, felaket senaryoları, tatbikat listesi):
   [docs/YEDEK_VE_DR.md](docs/YEDEK_VE_DR.md)
+- **Nesne deposu duruşu:** `GET /api/admin/backup/posture` (sürümleme + Object
+  Lock yapılandırması) ve `?probe=1` (kilitli sonda nesnesi yazıp
+  `s3:PutObjectRetention` yetkisini **kanıtlar**, nesneyi temizler; `backup.posture`
+  denetim kaydı). Yerel disk arka ucunda Object Lock/sürümleme yoktur — panel bunu
+  yeşil saymaz; 403 yetki yokluğu **kritik** olarak yazılır.
+- **DR defteri:** `GET /api/admin/backup/ledger` (+`?format=csv|jsonl`),
+  `POST /api/admin/backup/ledger` son tatbikatı **hash zinciriyle** deftere işler
+  (aynı kayıt iki kez işlenmez, `backup.ledger` denetimi). Zincir kırılırsa panel
+  kırılma sırasını gösterir. Sınır: kurumun e-imzalı DR defterine aktarım ve dış
+  zaman damgası kurumdadır.
 
 > `DATA_ENCRYPTION_KEY` yedekten **ayrı** saklanmalıdır; anahtarsız şifreli
 > dosyalar kurtarılamaz.
@@ -1752,6 +1762,8 @@ npm run test:cstore                 # C-STORE (DIMSE) sözleşmesi (durum kodu, 
 npm run test:webhard                # hız sınırı + CSRF + CSP
 npm run test:supplychain            # SBOM + SHA256SUMS + SLSA köken doğrulaması
 npm run test:backupdr               # depolama adaptörü + yedek/geri yükleme
+npm run test:backup-posture          # sürümleme/Object Lock duruşu + yazma sondası
+npm run test:dr-ledger               # DR defteri hash zinciri + CSV/JSONL
 npm run test:kms                    # anahtar halkası + rotasyon
 npm run test:codecs                 # WASM codec (J2K / JPEG-LS) piksel testleri
 

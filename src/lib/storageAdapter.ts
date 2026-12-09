@@ -21,7 +21,7 @@
  *    ve çakışmaların nasıl çözüleceğini belirler (idempotent geri yükleme).
  */
 
-import { createHash, createHmac } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -210,9 +210,132 @@ export class S3Storage implements StorageAdapter {
     return parseS3List(await res.text());
   }
 
+  /**
+   * Kova sürümleme durumu (GetBucketVersioning). Object Lock, sürümleme
+   * olmadan çalışmaz; bu yüzden ilk bakılan şeydir.
+   */
+  async bucketVersioning(): Promise<VersioningState> {
+    const res = await this.request("GET", this.url("", { versioning: "" }));
+    if (!res.ok) throw new Error(`S3 GET ?versioning ${res.status}`);
+    return parseBucketVersioning(await res.text());
+  }
+
+  /** Kova Object Lock yapılandırması (GetObjectLockConfiguration). */
+  async objectLockConfiguration(): Promise<ObjectLockConfig> {
+    const res = await this.request("GET", this.url("", { "object-lock": "" }));
+    if (res.status === 404) return { enabled: false, notConfigured: true };
+    if (!res.ok) throw new Error(`S3 GET ?object-lock ${res.status}`);
+    return parseObjectLockConfig(await res.text());
+  }
+
+  /**
+   * `s3:PutObjectRetention` yetkisini **gerçekten** dener: küçük bir sonda
+   * nesnesi Object Lock (GOVERNANCE, 5 dk) ile yazılır, sürüm kimliği alınır,
+   * `PUT ?retention` çağrılır ve nesne `x-amz-bypass-governance-retention` ile
+   * silinir. Yetki yoksa 403 açıkça raporlanır — "Object Lock var" demek için
+   * yapılandırma okumak yetmez, yazma yetkisi de gerekir.
+   *
+   * Not: temizlik başarısız olursa (403) sonda nesnesi saklama süresi (5 dk)
+   * dolunca silinebilir hâle gelir; bu durum raporda açıkça yazılır.
+   */
+  async probeObjectRetention(prefix = "_dr-probe"): Promise<RetentionProbe> {
+    const key = safeKey(`${prefix}/${Date.now()}-${randomBytes(6).toString("hex")}.bin`);
+    const retainUntil = new Date(Date.now() + 5 * 60_000);
+    const putRes = await this.request("PUT", this.url(key), Buffer.from("probe"), {
+      "content-type": "application/octet-stream",
+      "x-amz-object-lock-mode": "GOVERNANCE",
+      "x-amz-object-lock-retain-until-date": `${retainUntil.toISOString().slice(0, 19)}Z`,
+    });
+    if (!putRes.ok) {
+      return { ok: false, step: "put", versioned: false, retentionStatus: 0, cleanupStatus: 0, error: `S3 PUT ${putRes.status}` };
+    }
+    const versionId = putRes.headers.get("x-amz-version-id") ?? "";
+    if (!versionId) {
+      // Object Lock'sız kova sürüm kimliği döndürmez; yazım kilitsiz kabul edilmiş olabilir.
+      return {
+        ok: false, step: "retention", versioned: false, retentionStatus: 0, cleanupStatus: 0,
+        error: "S3 sürüm kimliği döndürmedi (Object Lock etkin değil ya da sürümleme kapalı)",
+      };
+    }
+    const body = Buffer.from(
+      `<Retention xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Mode>GOVERNANCE</Mode>` +
+      `<RetainUntilDate>${retainUntil.toISOString()}</RetainUntilDate></Retention>`,
+    );
+    const retRes = await this.request("PUT", this.url(key, { retention: "", versionId }), body, {
+      "content-type": "application/xml",
+    });
+    const cleanupRes = await this.request("DELETE", this.url(key, { versionId }), Buffer.alloc(0), {
+      "x-amz-bypass-governance-retention": "true",
+    });
+    const cleanupStatus = cleanupRes.ok || cleanupRes.status === 404 ? cleanupRes.status : cleanupRes.status;
+    return {
+      ok: retRes.ok,
+      step: retRes.ok ? "tamam" : "retention",
+      versioned: true,
+      retentionStatus: retRes.status,
+      cleanupStatus,
+      error: retRes.ok ? undefined : `S3 PUT ?retention ${retRes.status}${retRes.status === 403 ? " (s3:PutObjectRetention yetkisi yok)" : ""}`,
+    };
+  }
+
   describe(): string {
     return `S3 ${this.base.host}/${this.o.bucket} (${this.o.region ?? "us-east-1"})`;
   }
+}
+
+// ───────────── Kova duruşu (Versioning / Object Lock) ─────────────
+
+export type VersioningState = "Enabled" | "Suspended" | "bilinmiyor";
+
+/** `GetBucketVersioning` XML'inden sürümleme durumu (saf fonksiyon). */
+export function parseBucketVersioning(xml: string): VersioningState {
+  const v = xmlValues(xml, "Status")[0];
+  return v === "Enabled" || v === "Suspended" ? v : "bilinmiyor";
+}
+
+export interface ObjectLockConfig {
+  enabled: boolean;
+  /** Kova hiç Object Lock ile oluşturulmamış (404 / notConfigured). */
+  notConfigured: boolean;
+  mode?: "GOVERNANCE" | "COMPLIANCE";
+  days?: number;
+}
+
+/** `GetObjectLockConfiguration` XML'ini çözer (saf fonksiyon). */
+export function parseObjectLockConfig(xml: string): ObjectLockConfig {
+  const enabled = xmlValues(xml, "ObjectLockEnabled")[0] === "Enabled";
+  const modeRaw = xmlValues(xml, "Mode")[0];
+  const daysRaw = xmlValues(xml, "Days")[0];
+  const mode = modeRaw === "GOVERNANCE" || modeRaw === "COMPLIANCE" ? modeRaw : undefined;
+  const days = daysRaw && /^\d+$/.test(daysRaw) ? Number(daysRaw) : undefined;
+  return { enabled, notConfigured: !enabled, mode, days };
+}
+
+export interface RetentionProbe {
+  ok: boolean;
+  /** Hangi adımda durdu: put / retention / cleanup. */
+  step: "put" | "retention" | "cleanup" | "tamam";
+  /** Kova sürüm kimliği döndürdü mü (Object Lock'lı yazımın kanıtı). */
+  versioned: boolean;
+  /** `PUT ?retention` HTTP durumu (0 = denenmedi). */
+  retentionStatus: number;
+  /** Temizlik (DELETE + bypass) HTTP durumu (0 = denenmedi). */
+  cleanupStatus: number;
+  error?: string;
+}
+
+export interface BucketPosture {
+  versioning: VersioningState;
+  objectLock: ObjectLockConfig;
+  probe?: RetentionProbe;
+  errors: string[];
+}
+
+/** S3 kova duruşu sorguları; yalnız S3 adaptöründe anlamlıdır. */
+export interface BucketPostureCapable {
+  bucketVersioning(): Promise<VersioningState>;
+  objectLockConfiguration(): Promise<ObjectLockConfig>;
+  probeObjectRetention(prefix?: string): Promise<RetentionProbe>;
 }
 
 /** Ortam değişkenlerinden S3 yapılandırması (yoksa null). */

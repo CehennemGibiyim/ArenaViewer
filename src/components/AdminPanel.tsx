@@ -395,6 +395,37 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
     flash(r.data.report.ok ? "Tatbikat başarılı: yedek geri yüklenebilir." : "Tatbikat HATALI — ayrıntı ekranda.");
     await loadDrill();
   };
+  // Nesne deposu duruşu (Versioning + Object Lock + yazma sondası)
+  type PostureCheckView = { id: string; label: string; state: CheckLevel; detail: string };
+  type PostureView = { level: CheckLevel; text: string; checks: PostureCheckView[]; probed: boolean; at: string; kind: string; errors: string[]; error?: string };
+  const [posture, setPosture] = useState<PostureView | null>(null);
+  const [postureBusy, setPostureBusy] = useState(false);
+  const [postureErr, setPostureErr] = useState("");
+  const loadPosture = useCallback(async (probe: boolean) => {
+    setPostureBusy(true); setPostureErr("");
+    const r = await api<PostureView>("/api/admin/backup/posture" + (probe ? "?probe=1" : ""));
+    setPostureBusy(false);
+    if (r.ok) setPosture(r.data);
+    else setPostureErr(r.data?.error ?? "Duruş denetimi alınamadı");
+  }, []);
+  // DR defteri (hash zincirli kayıt + CSV/JSONL dışa aktarma)
+  type LedgerEntryView = { seq: number; at: string; by: string; kind: string; summary: string; hash: string };
+  type LedgerVerifyView = { ok: boolean; entries: number; brokenAt: number | null; truncated: boolean; reason: string };
+  const [ledger, setLedger] = useState<{ verify: LedgerVerifyView; entries: LedgerEntryView[] } | null>(null);
+  const [ledgerMsg, setLedgerMsg] = useState("");
+  const loadLedger = useCallback(async () => {
+    const r = await api<{ verify: LedgerVerifyView; entries: LedgerEntryView[]; error?: string }>("/api/admin/backup/ledger");
+    if (r.ok) setLedger({ verify: r.data.verify, entries: r.data.entries });
+    else setLedgerMsg(r.data?.error ?? "DR defteri okunamadı");
+  }, []);
+  const appendLedger = async () => {
+    const r = await api<{ added: boolean; reason?: string; verify: LedgerVerifyView; error?: string }>(
+      "/api/admin/backup/ledger", json("POST", { note: "" }),
+    );
+    if (!r.ok) { setLedgerMsg(r.data?.error ?? "Deftere işlenemedi"); return; }
+    setLedgerMsg(r.data.added ? "Son tatbikat deftere işlendi (hash zinciriyle)." : (r.data.reason ?? "Kayıt eklenmedi."));
+    await loadLedger();
+  };
   // Paylaşım bağlantıları — Yönetim → Paylaşım
   const [shares, setShares] = useState<ShareRowView[]>([]);
   const [sharesErr, setSharesErr] = useState("");
@@ -717,14 +748,14 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
         await loadShadow();
       }
       if (tab === "health") await loadHealth();
-      if (tab === "backup") await loadDrill();
+      if (tab === "backup") { await loadDrill(); await loadPosture(false); await loadLedger(); }
       if (tab === "sharing") { await loadShares(); await loadSettings(); }
       if (tab === "stats") { await loadStats(targetHoursRef.current, trendModalityRef.current); await loadPeer(); await loadPeerAssign(); await loadPeerConf(); await loadLabelVocab(); }
       if (["security", "integration", "compliance"].includes(tab)) await loadSettings();
       if (tab === "integration") await loadOutbox();
       if (tab === "security") { await loadKeyring(); await loadAnomalies(); }
     })();
-  }, [tab, loadProfile, loadAudit, loadSiem, loadStats, loadSettings, loadUsers, loadMfa, loadMembership, loadKeyring, loadSessions, loadRegistry, loadPeer, loadPeerAssign, loadPeerConf, loadLabelVocab, loadAnomalies, loadHealth, loadDrill, loadShares, loadShadow, loadOutbox]);
+  }, [tab, loadProfile, loadAudit, loadSiem, loadStats, loadSettings, loadUsers, loadMfa, loadMembership, loadKeyring, loadSessions, loadRegistry, loadPeer, loadPeerAssign, loadPeerConf, loadLabelVocab, loadAnomalies, loadHealth, loadDrill, loadShares, loadShadow, loadOutbox, loadPosture, loadLedger]);
 
   const saveSettings = async (patch: Record<string, unknown>) => {
     const r = await api<{ error?: string }>("/api/settings", json("PUT", patch));
@@ -2454,6 +2485,42 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
               yazıcıya yazıp geri okur. Depoya <b>yazmaz</b>, dosya <b>silmez</b>. Manifest indirmek yedek değildir: veritabanı
               yedeği <code>pg_dump</code> ile alınır (docs/YEDEK_VE_DR.md) ve yedek şifreleme anahtarı ayrıca saklanmalıdır.
             </p>
+            <div className={`${card} space-y-2`} data-testid="dr-posture-card">
+              <div className="flex flex-wrap items-center gap-2">
+                <b className="text-sm text-[var(--sl100)]">Nesne deposu duruşu (Versioning / Object Lock)</b>
+                <span className="text-[11px] text-[var(--sl500)]">{posture ? (posture.kind === "s3" ? "S3" : "yerel disk") : "…"}</span>
+                <div className="ml-auto flex flex-wrap gap-2">
+                  <button data-testid="dr-posture-read" className={`${btn} border border-[var(--sl400)]/40 text-[var(--sl300)] disabled:opacity-40`} disabled={postureBusy} onClick={() => void loadPosture(false)}>
+                    Duruşu oku
+                  </button>
+                  <button data-testid="dr-posture-probe" className={`${btn} border border-cyan-400/50 text-[var(--ac-cyan200)] hover:bg-cyan-400/10 disabled:opacity-40`} disabled={postureBusy} onClick={() => void loadPosture(true)}>
+                    {postureBusy ? "Denetleniyor…" : "Duruşu denetle (yazma sondası)"}
+                  </button>
+                </div>
+              </div>
+              {postureErr && <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-[var(--ac-rose200)]">{postureErr}</div>}
+              {posture && (
+                <div className={`rounded-lg border p-3 text-xs ${LEVEL_STYLE[posture.level]}`} data-testid="dr-posture">
+                  <div><b className="mr-2">{LEVEL_LABEL[posture.level]}</b>{posture.text}</div>
+                  <ul className="mt-1.5 space-y-0.5">
+                    {posture.checks.map((c) => (
+                      <li key={c.id} className="leading-relaxed">
+                        <span className="mr-1 font-mono text-[10px] font-black">{LEVEL_LABEL[c.state]}</span>
+                        <b>{c.label}:</b> {c.detail}
+                      </li>
+                    ))}
+                  </ul>
+                  {posture.errors.length > 0 && (
+                    <ul className="mt-1 space-y-0.5 text-[10.5px] opacity-90">{posture.errors.map((e) => <li key={e}>• {e}</li>)}</ul>
+                  )}
+                </div>
+              )}
+              <p className="text-[10.5px] leading-relaxed text-[var(--sl500)]">
+                «Yazma sondası» depoya küçük bir sonda nesnesi yazar, <code>PUT ?retention</code> ile <code>s3:PutObjectRetention</code> yetkisini
+                kanıtlar ve nesneyi siler (GOVERNANCE + bypass). Sonda yalnız düğmeyle çalışır ve <code>backup.posture</code> denetimine yazılır.
+                Yerel disk arka ucunda Object Lock/sürümleme <b>yoktur</b> — panel bunu yeşil saymaz.
+              </p>
+            </div>
             {drillErr && <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-[var(--ac-rose200)]">{drillErr}</div>}
             {drill?.readiness && (
               <div className={`rounded-lg border p-3 text-xs ${LEVEL_STYLE[drill.readiness.level]}`}>
@@ -2501,13 +2568,56 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                 </div>
               );
             })()}
+            <div className={`${card} space-y-2`} data-testid="dr-ledger-card">
+              <div className="flex flex-wrap items-center gap-2">
+                <b className="text-sm text-[var(--sl100)]">DR defteri (hash zincirli)</b>
+                <span className="text-[11px] text-[var(--sl500)]">
+                  {ledger ? `${ledger.verify.entries} kayıt · ${ledger.verify.ok ? "zincir bütün" : `ZİNCİR KIRIK (sıra ${ledger.verify.brokenAt})`}${ledger.verify.truncated ? " · kırpılmış" : ""}` : "…"}
+                </span>
+                <div className="ml-auto flex flex-wrap gap-2">
+                  <button data-testid="dr-ledger-append" className={`${btn} border border-emerald-400/40 text-[var(--ac-emerald200)] hover:bg-emerald-400/10`} onClick={() => void appendLedger()}>
+                    Son tatbikatı deftere işle
+                  </button>
+                  <a className={`${btn} border border-[var(--sl400)]/40 text-[var(--sl300)]`} href={`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/admin/backup/ledger?format=csv`}>⤓ CSV</a>
+                  <a className={`${btn} border border-[var(--sl400)]/40 text-[var(--sl300)]`} href={`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/admin/backup/ledger?format=jsonl`}>⤓ JSONL</a>
+                </div>
+              </div>
+              {ledgerMsg && <div className="rounded-lg border border-amber-400/30 bg-amber-400/5 px-3 py-2 text-[11px] text-[var(--ac-amber200)]">{ledgerMsg}</div>}
+              {ledger && ledger.entries.length > 0 ? (
+                <div className="max-h-[32vh] overflow-auto rounded border border-[var(--t25)]">
+                  <table className="w-full text-[11px]">
+                    <thead className="sticky top-0 bg-[var(--t06)] text-left text-[var(--sl500)]">
+                      <tr>{["Sıra", "Zaman", "İşleyen", "Tür", "Özet", "Kayıt özeti"].map((h) => <th key={h} className="border-b border-[var(--t25)] px-2 py-1.5 font-semibold">{h}</th>)}</tr>
+                    </thead>
+                    <tbody>
+                      {[...ledger.entries].reverse().slice(0, 20).map((e) => (
+                        <tr key={e.seq}>
+                          <td className="border-b border-[var(--t18)] px-2 py-1 font-mono text-[10px] text-[var(--sl400)]">{e.seq}</td>
+                          <td className="border-b border-[var(--t18)] px-2 py-1 text-[10.5px] text-[var(--sl300)]">{new Date(e.at).toLocaleString("tr-TR")}</td>
+                          <td className="border-b border-[var(--t18)] px-2 py-1 text-[10.5px] text-[var(--sl300)]">{e.by}</td>
+                          <td className="border-b border-[var(--t18)] px-2 py-1 font-mono text-[10px] text-[var(--sl400)]">{e.kind}</td>
+                          <td className="max-w-[320px] truncate border-b border-[var(--t18)] px-2 py-1 text-[10.5px] text-[var(--sl400)]" title={e.summary}>{e.summary}</td>
+                          <td className="border-b border-[var(--t18)] px-2 py-1 font-mono text-[9.5px] text-[var(--sl500)]">{e.hash.slice(0, 12)}…</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="text-[11px] text-[var(--sl500)]">Defter boş — tatbikat koştuktan sonra «Son tatbikatı deftere işle» ile kayıt ekleyin. Aynı kayıt iki kez işlenmez.</p>
+              )}
+              <p className="text-[10.5px] leading-relaxed text-[var(--sl500)]">
+                Her kayıt önceki kaydın özetini taşır; satır değişirse zincir kırılır ve panel bunu gösterir. Bu defter uygulama içi bütünlük kanıtıdır —
+                kurumun kendi (e-imzalı) DR defterine aktarım ve dış zaman damgası kurumun sorumluluğundadır.
+              </p>
+            </div>
             <div className={`${card} space-y-1 text-[11px] leading-relaxed text-[var(--sl400)]`}>
               <b className="text-[var(--sl200)]">DR kontrol listesi</b>
               <ul className="list-disc space-y-0.5 pl-4">
                 <li>Veritabanı: <code>pg_dump</code> günlük; geri yükleme ayrı sunucuda denenmeli.</li>
                 <li>Şifreleme anahtarı: <code>DATA_ENCRYPTION_KEYS</code> yedekten <b>ayrı</b> saklanır (anahtarsız yedek açılamaz).</li>
-                <li>Nesne deposu: yaşam döngüsü + nesne kilidi (WORM) kurum politikasına göre.</li>
-                <li>Tatbikat kaydı: her çalıştırma denetim zincirine <code>backup.drill</code> olarak yazılır.</li>
+                <li>Nesne deposu: sürümleme + Object Lock (WORM); duruşu «Duruşu denetle (yazma sondası)» ile kanıtlayın.</li>
+                <li>Tatbikat kaydı: her çalıştırma denetim zincirine <code>backup.drill</code> olarak, deftere işlenen kayıt <code>backup.ledger</code> olarak yazılır.</li>
               </ul>
             </div>
           </div>

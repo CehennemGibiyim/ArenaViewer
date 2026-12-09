@@ -156,6 +156,56 @@ Sözleşmeler:
 Hazırlık değerlendirmesi (`readiness`): yedek yok veya >30 gün → **kritik**,
 >7 gün → **uyarı**, son doğrulama başarısız → **kritik**.
 
+### 3.2 Nesne deposu duruşu (`/api/admin/backup/posture`)
+
+"Object Lock var" demek yapılandırmayı okumakla kanıtlanmaz: yedeklerin **kilitli
+yazılabildiğini** ve uygulamanın `s3:PutObjectRetention` yetkisi olduğunu
+göstermek gerekir. Panel: **Yönetim → Yedekleme & DR → Nesne deposu duruşu**.
+
+```bash
+# Salt okuma: sürümleme + Object Lock yapılandırması
+curl -s -b cookies.txt https://radyo.kurum.local/api/admin/backup/posture
+
+# Yazma sondası: kilitli sonda nesnesi yaz → PUT ?retention → temizle
+curl -s -b cookies.txt "https://radyo.kurum.local/api/admin/backup/posture?probe=1"
+```
+
+- Sürümleme `Suspended` ya da Object Lock yok + yedek kilidi zorunlu
+  (`S3_BACKUP_OBJECT_LOCK_DAYS`) → **kritik**.
+- Sonda `PUT ?retention` **403** dönerse `s3:PutObjectRetention` yetkisi yok →
+  **kritik**; yedekler kilitli yazılamaz.
+- Sonda nesnesi `_dr-probe/` altına yazılır, GOVERNANCE (5 dk) ile kilitlenir ve
+  `x-amz-bypass-governance-retention` ile silinir. Temizlik başarısız olursa nesne
+  saklama süresi dolunca silinebilir hâle gelir (raporda görünür).
+- Yerel disk arka ucunda sürümleme/Object Lock **yoktur**; panel bunu yeşil saymaz.
+- Sonda yalnız düğmeyle çalışır ve `backup.posture` denetim kaydı üretir.
+
+### 3.3 DR defteri (`/api/admin/backup/ledger`)
+
+Tatbikat sonucunun kurumun DR defterine **kanıtla** aktarılması:
+
+```bash
+# Defter + hash zinciri doğrulaması
+curl -s -b cookies.txt https://radyo.kurum.local/api/admin/backup/ledger
+
+# Son tatbikatı deftere işle (aynı kayıt ikinci kez işlenmez)
+curl -s -b cookies.txt -X POST -H 'Content-Type: application/json' \
+     -H "x-csrf-token: $(grep av_csrf cookies.txt | awk '{print $7}')" \
+     -d '{"note":"yıllık DR tatbikatı"}' \
+     https://radyo.kurum.local/api/admin/backup/ledger
+
+# Kurum defterine/Excel'e aktarım
+curl -s -b cookies.txt -OJ "https://radyo.kurum.local/api/admin/backup/ledger?format=csv"
+```
+
+- Her kayıt `prevHash` taşır; bir satır değişirse **zincir kırılır** ve panel
+  kırılma sırasını gösterir (`verify.brokenAt`).
+- Defter 500 kayıtta kırpılır; kırpılmış defter geçerlidir ve `truncated: true`
+  ile bildirilir.
+- **Sınır:** bu, kurumun kendi DR defteri değildir; e-imzalı deftere aktarım ve
+  dış zaman damgası kurumun sorumluluğundadır. Zincir yalnız uygulama içi
+  bütünlüğü kanıtlar.
+
 ## 4. Felaket senaryoları
 
 ### 4.1 Disk arızası (veritabanı sağlam, dosyalar gitti)
@@ -192,6 +242,8 @@ kurtarılamaz. **Anahtar kaybı = veri kaybı**; bu yüzden anahtar yedeği zoru
 - [ ] Silinen dosya `verify` ile **hata** olarak raporlandı (negatif test)
 - [ ] Anahtar ayrı kasada; yedekle aynı ortamda değil
 - [ ] Tatbikat tarihi, süresi ve sonucu arşivlendi
+- [ ] `/api/admin/backup/posture?probe=1` → sürümleme + Object Lock + `s3:PutObjectRetention` doğrulandı
+- [ ] Tatbikat sonucu DR defterine işlendi (`POST /api/admin/backup/ledger`) ve CSV arşivlendi
 - [ ] `/api/admin/backup/drill` (POST, `restoreTrial: true`) → `ok: true`, `readiness.level: ok`
 - [ ] Bozulmuş kopya ile tatbikat **başarısız** dönüyor (negatif test: bir dosyanın son baytını değiştir)
 

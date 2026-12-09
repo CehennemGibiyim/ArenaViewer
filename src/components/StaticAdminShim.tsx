@@ -505,6 +505,49 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
     }
   }
 
+  // ── Nesne deposu duruşu (demo): yerel disk — Object Lock yok, panel bunu yeşil saymaz ──
+  if (p === "/api/admin/backup/posture" && method === "GET") {
+    return json({
+      ok: false,
+      level: "kritik",
+      text: "DEMO — statik demoda depo yerel disktir; sürümleme/Object Lock yok.",
+      checks: [
+        { id: "store", label: "Depo arka ucu", state: "kritik", detail: "fs:./.data (demo) — yerel disk WORM sağlamaz." },
+        { id: "retention", label: "Yazma/saklama yetkisi", state: "bilgi", detail: "DEMO — yazma sondası çalıştırılmadı." },
+      ],
+      store: "fs:./.data (demo)",
+      kind: "fs",
+      probed: false,
+      versioning: null,
+      objectLock: null,
+      probe: null,
+      errors: ["DEMO — canlı depo denetlenmedi."],
+      at: new Date().toISOString(),
+    });
+  }
+
+  // ── DR defteri (demo): kurgusal ama gerçek biçimde hash zinciri ──
+  if (p === "/api/admin/backup/ledger") {
+    if (method === "GET") {
+      const demo = (seq: number, prevHash: string, at: string, by: string, summary: string) => {
+        const seed = `demo-${seq}-${summary}`;
+        const hash = seed.repeat(Math.ceil(64 / seed.length)).slice(0, 64);
+        const prev = prevHash;
+        return { seq, at, by, kind: "drill" as const, summary, reportHash: "0".repeat(64), prevHash: prev, hash };
+      };
+      const e1 = demo(1, "", iso(9 * DAY), "Demo Yönetici", "4 dosya · 4 sağlam · prova başarılı (demo)");
+      const e2 = demo(2, e1.hash, iso(2 * DAY), "Demo Yönetici", "4 dosya · 4 sağlam · prova başarılı (demo)");
+      return json({
+        verify: { ok: true, entries: 2, brokenAt: null, truncated: false, reason: "Zincir bütün. (demo)" },
+        entries: [e1, e2].map((e) => ({ ...e, reportHash: "0".repeat(64) })),
+        at: new Date().toISOString(),
+      });
+    }
+    if (method === "POST") {
+      return json({ added: true, entry: null, verify: { ok: true, entries: 3, brokenAt: null, truncated: false, reason: "DEMO" }, entries: 3 });
+    }
+  }
+
   // ── Paylaşım bağlantıları (demo): token'lar kurgusal, gerçek /paylas sayfası yok ──
   if (p === "/api/shares") {
     if (method === "GET") {
