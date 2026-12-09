@@ -1882,7 +1882,7 @@ docs/             Yayınlama ve işletim kılavuzları (görsel + videolu: docs/
   güvenmeden **yeniden hesaplanabilir**. `GET /api/audit/verify` (yalnız yönetici) tabloyu
   `id` imleciyle parça parça tarar (`batch` ≤ 20000, `maxChunks` ≤ 200); her parça önceki
   parçanın son özetine **çapalanır**, yani parçalama kanıtı zayıflatmaz (`done:false` →
-  `nextFromId` ile devam). `?report=1` **makine-okur kanıt raporu** indirir: doğrulanan
+  `nextFromId` ile devam). `/api/audit/verify/report` (sabit yol) **makine-okur kanıt raporu** indirir: doğrulanan
   aralık (ilk/son id), satır sayısı, son özet, zaman ve sonuç; rapor `AUDIT_ARCHIVE_KEY`
   (yoksa ana anahtardan türetilen sır) ile HMAC-SHA256 **imzalanır** — anahtar yoksa
   `signed:false` yazar, "imzalı" denmez. Aynı doğrulama DB'siz çalışan bir araçla da

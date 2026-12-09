@@ -1312,7 +1312,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                 <button className={`${btn} border border-emerald-400/40 text-[var(--ac-emerald300)] hover:bg-emerald-400/10 disabled:opacity-40`} disabled={!!vfy?.running} onClick={() => void verifyChainChunked()} title="Tabloyu id imleciyle parça parça tarar; her parça önceki özetin devamı olmalı">
                   {vfy?.running ? "⏳ Taranıyor…" : "⛓ Parçalı zincir doğrula"}
                 </button>
-                <a className={`${btn} border border-violet-400/40 text-[var(--ac-violet200)] hover:bg-violet-400/10`} href="/api/audit/verify?report=1" download title="HMAC-SHA256 imzalı makine-okur kanıt raporu (AUDIT_ARCHIVE_KEY)">
+                <a className={`${btn} border border-violet-400/40 text-[var(--ac-violet200)] hover:bg-violet-400/10`} href="/api/audit/verify/report" download title="HMAC-SHA256 imzalı makine-okur kanıt raporu (AUDIT_ARCHIVE_KEY)">
                   ⬇ İmzalı kanıt raporu
                 </a>
               </div>

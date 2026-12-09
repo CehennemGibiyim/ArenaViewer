@@ -371,8 +371,8 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
   }
   // Bağımsız zincir doğrulaması (w-audit) — statik demoda canlı tablo yok:
   // sahte "doğrulandı" üretmek yerine 0 kayıt ve nedeni açıkça döner.
+  if (p === "/api/audit/verify/report") return fail("Statik demoda imzalı kanıt raporu üretilemez: canlı denetim tablosu ve arşiv anahtarı sunucudadır.", 503);
   if (p === "/api/audit/verify") {
-    if (url.searchParams.get("report") === "1") return fail("Statik demoda imzalı kanıt raporu üretilemez: canlı denetim tablosu ve arşiv anahtarı sunucudadır.", 503);
     return json({
       ok: true, done: true, checked: 0, chunks: 0, firstId: null, lastId: null, lastHash: "GENESIS",
       brokenAtId: null, reason: "Statik demoda canlı denetim tablosu yok — doğrulanacak kayıt 0.", nextFromId: null, last: null,

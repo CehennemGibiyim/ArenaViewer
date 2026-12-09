@@ -153,7 +153,6 @@ async function verifyDb() {
 
 // ───────────────────────────── 2) Dosya ─────────────────────────────
 function verifyFile(path) {
-  if (!path || !existsSync(path)) die(`dosya yok: ${path ?? "(—)"}`);
   const text = readFileSync(path, "utf8");
   // Sondan satır silinmesi dosya içinde iz bırakmaz: kanıt raporundaki son özet
   // (`lastHash`) ve satır sayısı `--expect-last` / `--expect-count` ile verilirse
@@ -181,7 +180,6 @@ function verifyFile(path) {
 
 // ───────────────────────────── 3) Arşiv manifestosu ─────────────────────────────
 function verifyArchive(manifestPath, cipherPath) {
-  if (!manifestPath || !existsSync(manifestPath)) die(`manifesto yok: ${manifestPath ?? "(—)"}`);
   const checks = [];
   let parsed;
   try {
@@ -215,9 +213,15 @@ function verifyArchive(manifestPath, cipherPath) {
 const filePath = value("file");
 const manifestPath = value("archive");
 let result;
-if (filePath) result = verifyFile(filePath);
-else if (manifestPath) result = verifyArchive(manifestPath, value("cipher"));
-else result = await verifyDb();
+if (filePath) {
+  if (!existsSync(filePath)) die(`dosya yok: ${filePath}`);
+  result = verifyFile(filePath);
+} else if (manifestPath) {
+  if (!existsSync(manifestPath)) die(`manifesto yok: ${manifestPath}`);
+  result = verifyArchive(manifestPath, value("cipher"));
+} else {
+  result = await verifyDb();
+}
 
 print(result);
 
