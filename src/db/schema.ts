@@ -536,6 +536,40 @@ export const peerAssignments = pgTable(
   ]
 );
 
+/**
+ * RADPEER **kalite toplantısı** kaydı (d-peer).
+ *
+ * Neden: ikinci okuma sonucu ve atama kişi bazlıdır; kurumun kalite
+ * toplantısında hangi vakaların tartışıldığı ve hangi kararın çıktığı
+ * izlenemiyordu. Gündem `cases` (JSONB) içinde **rapor kimliği + RADPEER puanı
+ * + karar + sorumlu/termin** olarak tutulur; hasta adı/numarası yazılmaz.
+ * `minutes` kurumun kendi notudur (hasta bilgisi içerebilir) → dışa aktarımda
+ * yalnız bilinçli olarak eklenir, kanallara gönderilmez.
+ */
+export const peerConferences = pgTable(
+  "peer_conferences",
+  {
+    id: serial("id").primaryKey(),
+    /** Kurum kodu (çoklu üyelik); boş = atanmamış eski satır. */
+    org: text("org").notNull().default(""),
+    title: text("title").notNull(),
+    /** Toplantı tarihi YYYY-MM-DD (metin: saat dilimi kayması olmasın). */
+    heldAt: text("held_at").notNull().default(""),
+    chair: text("chair").notNull().default(""),
+    participants: jsonb("participants").notNull().default([]),
+    minutes: text("minutes").notNull().default(""),
+    /** planlandi | yapildi | iptal — terminal durumdan çıkış yok. */
+    status: text("status").notNull().default("planlandi"),
+    cases: jsonb("cases").notNull().default([]),
+    cancelReason: text("cancel_reason").notNull().default(""),
+    createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdByName: text("created_by_name").notNull().default(""),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("peer_conferences_org_idx").on(t.org, t.heldAt)],
+);
+
 /** Seri bazlı ölçüm/anotasyon ve anahtar kesitler. keyImages şifreli JSON. */
 export const studyState = pgTable(
   "study_state",

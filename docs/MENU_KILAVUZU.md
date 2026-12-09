@@ -448,6 +448,38 @@ kurum kodu en fazla 64 karakter olabilir; kontrol karakteri/taşma **400** döne
 yazılmaz) — yani tüm kurumlar aynı HBYS köprüsünü kullanır; kurum başına ayrı FHIR
 kimliği bu sürümde yoktur.
 
+### Yönetim → İş akışı: RADPEER kalite toplantısı (konferans)
+
+`/yonetim` → **İş akışı** sekmesindeki «İkinci okuma (RADPEER)» kartının altındaki
+«Kalite toplantısı (konferans)» bölümü, ikinci okuma sonuçlarının **kurum
+toplantısında** nasıl ele alındığını kaydeder.
+
+1. **Toplantı oluştur:** başlık, tarih (YYYY-MM-DD), başkan ve katılımcılar (virgülle).
+   Toplantı `Planlandı` durumunda açılır.
+2. **Gündeme vaka ekle:** rapor numarası yazılır ya da «Kuyruktan doldur» ile son
+   ikinci okuma vakalarından biri seçilir. Vaka **yalnız gerçek bir rapora**
+   bağlanabilir; olmayan ya da başka kuruma ait rapor **400** döner, aynı rapor
+   toplantıya iki kez eklenmez (toplantı başına en fazla 40 vaka).
+   RADPEER puanı ve uyuşmazlık türü **sunucuda** son ikinci okuma kaydından çözülür —
+   ekranda puan yazılmaz; ikinci okuma yoksa vaka **«puansız»** sayılır ve uydurulmaz.
+3. **Karar ver:** `Tartışıldı`, `Eylem gerekli`, `Eğitim konusu`, `Klinik etki yok —
+   kapatıldı`. **«Eylem»** kararı **sorumlu kişi + termin** (gerçek takvim günü)
+   zorunlu kılar; termini geçen eylemler kartta **gecikmiş** sayılır (sistem eylemi
+   kendiliğinden kapatmaz).
+4. **Kapat / iptal:** «Yapıldı olarak kapat» en az bir vaka ister; «İptal» gerekçe
+   ister. Her ikisi de **terminaldir**: yapılmış/iptal toplantı geri alınmaz, gündemi
+   değişmez — düzeltme **yeni toplantıyla** kayda geçer.
+5. **Tutanak:** toplantı yapıldıktan sonra da yazılabilir (iptal toplantıya yazılmaz).
+   «Tutanak metnini kopyala» **kimliksiz** metni panoya verir: vaka sıra numarası,
+   RADPEER puanı, karar, sorumlu ve termin yazılır; **rapor numarası ve vaka notu
+   yazılmaz**. Kurumun kendi notu metnin sonunda açık bir «Kurum notu (hasta bilgisi
+   içerebilir; paylaşmadan önce gözden geçirin)» başlığıyla eklenir.
+
+Vaka notu yalnız bu ekranda görünür; tutanağa, dışa aktarıma ve denetim kaydına
+girmez. Dürüst sınırlar: toplantı **takvim/davet entegrasyonu değildir** (davet
+gönderilmez), dışa aktarım panoya kopyalanan **metin** ile sınırlıdır (DOCX/PDF
+üretilmez) ve toplantı hatırlatma e-postası ayrı bir şablon değildir.
+
 ### Bildirim teslim kuyruğu (a-notify)
 
 Kritik bulgu bildirimi kanallarından biri (e-posta/SMS/çağrı/webhook) **başarısız olursa**

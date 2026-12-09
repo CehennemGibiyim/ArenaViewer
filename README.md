@@ -124,6 +124,17 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   İş akışı'nda **RADPEER panosu**: deterministik **örneklem** (oran ayarlanabilir,
   varsayılan %5), hedef takibi (beklenen/kalan), uyum oranı, puan dağılımı,
   uyuşmazlık türleri, hekim başına uyumsuzluk ve takip listesi.
+- **RADPEER kalite toplantısı (konferans):** aynı kartın altında kurum toplantı
+  kaydı: gündeme **yalnız gerçek rapora** bağlı vakalar eklenir (RADPEER puanı ve
+  uyuşmazlık türü sunucuda son ikinci okuma kaydından çözülür; ikinci okuma yoksa
+  vaka «puansız» sayılır), vaka kararı **tartışıldı / eylem / eğitim / kapatıldı**
+  ve «eylem» kararı **sorumlu + termin** zorunlu kılar. Durum geçişi monotondur
+  (`planlandı → yapıldı | iptal`; yapılmış/iptal toplantı geri alınmaz — düzeltme
+  yeni toplantıyla). **Tutanak metni kimliksizdir:** karar/sorumlu/termin yazar,
+  **rapor numarası ve vaka notu yazmaz**; kurumun kendi notu ayrı «hasta bilgisi
+  içerebilir» başlığıyla eklenir ve panoya kopyalanır (`src/lib/peerConference.ts`,
+  `/api/reports/peer-conferences`). Kalan sınır: takvim/davet entegrasyonu ve
+  DOCX/PDF çıktısı yok.
 - **Hasta mektubu:** Rapor ekranı → 💬 Hasta mektubu: onaylı rapordan **TR/EN/DE**
   dillerinde, **sade/standart** okuma düzeyinde özet; sade düzeyde tıbbi terimler
   günlük karşılıklarına çevrilir, yazdırma/PDF ve panoya kopyalama var. Onaysız

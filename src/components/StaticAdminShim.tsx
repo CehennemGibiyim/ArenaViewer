@@ -558,6 +558,37 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
       note: "DEMO VERİSİ — örneklem kuyruğu kurgusaldır (deterministik örnekleme bu sayfada uygulanmaz).",
     });
   }
+  // RADPEER kalite toplantısı (d-peer kalanı): gündem + tutanak. Demo kaydı
+  // gerçek uçla aynı biçimde döner; oluşturma sunucu gerektirir (sahte başarı yok).
+  if (p === "/api/reports/peer-conferences" && method === "GET") {
+    return json({
+      conferences: [
+        {
+          id: 21, title: "Aylık kalite toplantısı (örnek)", heldAt: "2026-11-12", chair: "Demo Radyolog (örnek)",
+          participants: ["Ayşe Demir (örnek)", "Mehmet Kaya (örnek)"],
+          minutes: "DEMO — örnek tutanak notu (hasta bilgisi yok).", status: "yapildi", cancelReason: "",
+          cases: [
+            { reportId: 1183, reviewId: 901, score: 3, discrepancyType: "Bulgu atlanması", decision: "eylem", owner: "Ayşe Demir (örnek)", dueDate: "2026-11-30", note: "DEMO vaka notu (tutanağa girmez)" },
+            { reportId: 1204, reviewId: 902, score: 1, discrepancyType: "", decision: "kapatildi", owner: "", dueDate: "", note: "" },
+          ],
+          summary: { cases: 2, actions: 1, overdueActions: 0, unscored: 0 },
+          createdByName: "Demo Radyolog (örnek)",
+        },
+        {
+          id: 22, title: "Planlanan vaka toplantısı (örnek)", heldAt: "2026-12-03", chair: "", participants: [],
+          minutes: "", status: "planlandi", cancelReason: "", cases: [],
+          summary: { cases: 0, actions: 0, overdueActions: 0, unscored: 0 },
+          createdByName: "Demo Radyolog (örnek)",
+        },
+      ],
+      queue: [{ reportId: 1211, reviewId: 903, result: "uyumsuz", discrepancyType: "Ölçüm farkı", reviewedByName: "İkinci Okuyucu (örnek)" }],
+      actions: [{ conferenceId: 21, title: "Aylık kalite toplantısı (örnek)", heldAt: "2026-11-12", reportId: 1183, owner: "Ayşe Demir (örnek)", dueDate: "2026-11-30", overdue: false }],
+      privacyNote: "DEMO — vaka notları yalnız bu ekranda kalır; tutanak metni kurum notudur, hasta bilgisi içerebilir.",
+    });
+  }
+  if (p === "/api/reports/peer-conferences") {
+    return fail("Statik demoda kalite toplantısı kaydedilemez (sunucu gerekir)", 503);
+  }
 
   // Ayarlar + durum + saklama
   if (p === "/api/settings") {
