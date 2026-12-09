@@ -1996,10 +1996,25 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
     } catch { return ""; }
   });
 
+  /** f-prefs: kurum görünüm politikası temayı kilitlediyse seçici kapalıdır. */
+  const [themeLocked, setThemeLocked] = useState(false);
+
   // Sunucudaki tercihler (F3): yalnız açılışta; istasyonda elle değiştirilebilir.
   useEffect(() => {
-    apiFetch("/api/profile/preferences").then((r) => (r.ok ? r.json() : null)).then((d: { prefs?: UserPrefs } | null) => {
+    apiFetch("/api/profile/preferences").then((r) => (r.ok ? r.json() : null)).then((d: {
+      prefs?: UserPrefs;
+      display?: { locked?: string[]; values?: { theme?: string } };
+    } | null) => {
       const p = d?.prefs;
+      // f-prefs: kurum görünüm politikası — kilit her zaman kazanır, seçici kapanır.
+      const locked = d?.display?.locked ?? [];
+      if (locked.includes("theme")) setThemeLocked(true);
+      const orgTheme = d?.display?.values?.theme;
+      if (locked.includes("theme") && orgTheme) {
+        setThemeSel(orgTheme);
+        document.documentElement.setAttribute("data-theme", orgTheme);
+        try { localStorage.setItem("atik-theme", orgTheme); } catch { /* depolama kapalı */ }
+      }
       if (!p) return;
       if ((LAYOUTS as readonly string[]).includes(p.layout)) setLayout(p.layout as Layout);
       if ((WINDOW_PRESETS as readonly string[]).includes(p.defaultWindow) && p.defaultWindow !== "") setDefaultWindow(p.defaultWindow);
@@ -2050,9 +2065,11 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
           <a href={`/?fresh=${APP_BUILD}`} title="Arayüz paketini temiz biçimde yeniden yükle" className="rounded px-1.5 py-1 text-[10px] text-[var(--sl400)] hover:bg-white/10 hover:text-white">↻ Yenile</a>
           <select
             aria-label={t("theme.label")}
+            disabled={themeLocked}
+            title={themeLocked ? "Tema kurum politikasıyla kilitli" : undefined}
             value={themeSel}
             onChange={(e) => { const t = e.target.value; if (t) document.documentElement.setAttribute("data-theme", t); else document.documentElement.removeAttribute("data-theme"); setThemeSel(t); try { localStorage.setItem("atik-theme", t); } catch { /* depolama kapalıysa sessizce geç */ } }}
-            className="rounded-md border border-[var(--t30)] bg-[var(--t10)] px-1.5 py-1 text-[10px] text-[var(--sl300)]"
+            className={`rounded-md border border-[var(--t30)] bg-[var(--t10)] px-1.5 py-1 text-[10px] text-[var(--sl300)] ${themeLocked ? "opacity-60" : ""}`}
           >
             <option value="">{t("theme.dark")}</option>
             <option value="clinic-blue">{t("theme.clinicBlue")}</option>

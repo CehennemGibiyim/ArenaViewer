@@ -417,6 +417,24 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
   }
 
   // ── Sistem sağlığı (demo): gerçek uçla **aynı** saf değerlendirici (`evaluateEnv`) ──
+  // f-prefs: kurum görünüm politikası. Demo'da kurum yok → politika **yok**;
+  // yazma sessizce «kaydedildi» demez, sunucu gerektiğini açıkça söyler.
+  if (p === "/api/admin/preferences/display") {
+    if (method === "GET") {
+      return json({
+        ok: true, org: "", orgLabel: "Kurum atanmamış hesaplar (demo)",
+        policy: null, fields: ["theme", "fontScale", "contrast"],
+        choices: {
+          fields: ["theme", "fontScale", "contrast"],
+          themes: ["koyu", "clinic-blue", "slate-light", "high-contrast"],
+          fontScales: [1, 1.1, 1.25, 1.4],
+          contrasts: ["normal", "artan", "yuksek"],
+        },
+      });
+    }
+    return fail("Statik demoda kurum görünüm politikası yazılamaz: sunucu ve kurum hesabı gerekir.", 503);
+  }
+
   if (p === "/api/admin/health" && method === "GET") {
     const demoEnv: EnvSnapshot = {
       authMode: "hesap", requireTls: "0", hstsMaxAge: "", keySource: "env", keyCount: 2,

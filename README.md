@@ -772,6 +772,24 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   görüntüleme tuşsuz kalmaz). Test: `test:shortcuts`, `test:org-shortcut-policy` (79),
   `test:org-shortcut-policy-integration` (kilit: tuşsuz eylem reddi, kişisel kaydın
   kilitli eylemi ezememesi + raporlanması, kilit kalkınca geçerlilik).
+- **Kurum görünüm politikası (f-prefs):** aynı Yönetim → **Kurum politikası** sekmesinde
+  kurum; **tema**, **yazı tipi ölçeği** (%100/%110/%125/%140) ve **bölgesel kontrast**
+  için varsayılan tanımlar (`src/lib/displayPolicy.ts`, `org_preference_policies` anahtarı
+  `display`; yönetici ucu `GET/PATCH/DELETE /api/admin/preferences/display`). Alan bazında
+  **kilit** vardır: kilitli alan her kullanıcıda kurum değerinden gelir, kişisel kayıt onu
+  ezemez; Tercihler sayfasında alan devre dışı bırakılır ve **«kaynak: kurum»** yazar,
+  kullanıcı yine yazmaya çalışırsa sunucu değeri geri alır ve `displayLockedIgnored` ile
+  **hangi alanın yok sayıldığını** söyler. Kilitli alanın kurum değeri zorunludur (400).
+  Politika açılışta `/api/profile/display` ile uygulanır (ilk boyama cihaz kopyasıyla başlar,
+  sunucu yanıtı gelince politika devreye girer); kilitli tema görüntüleyici üst çubuğundaki
+  seçiciyi de kapatır. `displaySet` işareti sayesinde tercih kaydı tam nesne olarak yazılsa
+  bile kurum varsayılanı sessizce kapanmaz. Değişiklikler `admin.display_policy`
+  (`admin.display_policy.reset`) olarak denetlenir. Statik demoda kurum deposu yoktur; yazma
+  **503** ile açıkça reddedilir. Test: `test:display-policy` (64),
+  `test:display-policy-integration` (org kapsamı, 400'ler, kilit + raporlama, silme, denetim).
+  **Sınır:** politika arayüz metniyle ilgilidir; işletim sistemi/monitör düzeyindeki
+  erişilebilirlik ayarları (OS kontrast teması, renk profili) ve görüntü tuvali ölçeği
+  kapsam dışıdır.
 - **Seri bütünlüğü:** yükleme sırasında kesit aralığı denetlenir; medyan aralığa göre
   **tahmini eksik kesit** ve **yinelenen kesit** sayısı uyarı olarak gösterilir
   (`src/lib/sliceGaps.ts`). Sayım tahmindir; kesitler otomatik doldurulmaz.

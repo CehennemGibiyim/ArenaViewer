@@ -21,6 +21,9 @@ import {
 } from "@/lib/displayScale";
 import LayoutPicker from "@/components/LayoutPicker";
 import {
+  DISPLAY_FIELD_LABELS, type DisplayField, type OrgDisplayPolicy,
+} from "@/lib/displayPolicy";
+import {
   DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, SHORTCUT_LABELS, formatKeyList, loadShortcuts, parseKeyList,
   resetShortcuts, saveShortcuts, shortcutConflicts, type ShortcutAction,
 } from "@/lib/shortcuts";
@@ -36,6 +39,9 @@ export default function PreferencesPanel() {
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const [source, setSource] = useState<PrefSource>("varsayılan");
+  /** f-prefs: kurumun görünüm politikası (varsa) ve alan bazında kaynak. */
+  const [displayPolicy, setDisplayPolicy] = useState<OrgDisplayPolicy | null>(null);
+  const [displaySources, setDisplaySources] = useState<Record<DisplayField, "hesap" | "kurum"> | null>(null);
   const [shortcuts, setShortcuts] = useState<Record<ShortcutAction, string[]>>(DEFAULT_SHORTCUTS);
   const [scMsg, setScMsg] = useState("");
   const [scBusy, setScBusy] = useState(false);
@@ -169,6 +175,7 @@ export default function PreferencesPanel() {
     let server: Partial<UserPrefs> | null = null;
     let serverShortcuts: Record<ShortcutAction, string[]> | null = null;
     let serverShortcutSource: "hesap" | "kurum" | "" = "";
+    let serverDisplay: Pick<UserPrefs, "theme" | "fontScale" | "contrast"> | null = null;
     let serverErr = "";
     try {
       const r = await apiFetch("/api/profile/preferences");
@@ -177,9 +184,23 @@ export default function PreferencesPanel() {
           prefs?: Partial<UserPrefs>; defaults?: UserPrefs;
           shortcuts?: Record<ShortcutAction, string[]>; shortcutsSource?: string;
           shortcutsPolicy?: { updatedByName?: string } | null;
+          display?: {
+            values?: Partial<Pick<UserPrefs, "theme" | "fontScale" | "contrast">>;
+            sources?: Record<DisplayField, "hesap" | "kurum">;
+          } | null;
+          displayPolicy?: OrgDisplayPolicy | null;
         };
         server = d.prefs ?? null;
         if (d.defaults) setDefaults(d.defaults);
+        if (d.displayPolicy !== undefined) setDisplayPolicy(d.displayPolicy ?? null);
+        if (d.display) {
+          // Kurum politikası uygulanmış etkin değerler; panel bunları gösterir.
+          setDisplaySources(d.display.sources ?? null);
+          const v = d.display.values;
+          if (v?.theme && v.fontScale !== undefined && v.contrast) {
+            serverDisplay = { theme: v.theme, fontScale: v.fontScale, contrast: v.contrast };
+          }
+        }
         setScPolicyActive(Boolean(d.shortcutsPolicy));
         setScPolicyName(d.shortcutsPolicy?.updatedByName ?? "");
         if (d.shortcuts && (d.shortcutsSource === "hesap" || d.shortcutsSource === "kurum")) {
@@ -194,7 +215,11 @@ export default function PreferencesPanel() {
       serverErr = e instanceof Error ? e.message : "sunucuya ulaşılamadı";
     }
     const merged = mergeSources(server);
-    setPrefs(merged.prefs);
+    // f-prefs: kurum politikası varsa etkin görünüm ondan gelir (kilit her zaman kazanır).
+    const effectivePrefs: UserPrefs = serverDisplay
+      ? { ...merged.prefs, ...serverDisplay }
+      : merged.prefs;
+    setPrefs(effectivePrefs);
     setSource(merged.source);
     // Hesapta kayıtlı kısayol varsa o kazanır ve cihaza yazılır; yoksa cihaz kopyası.
     if (serverShortcuts) {
@@ -205,10 +230,10 @@ export default function PreferencesPanel() {
       setShortcuts(loadShortcuts());
       setScSource("cihaz");
     }
-    applyTheme(merged.prefs.theme);
+    applyTheme(effectivePrefs.theme);
     // i-mobile: ölçek tercihi panelde seçildiği anda uygulanıyor; yüklenen kopya
     // (hesap ya da cihaz) açılışta aynı şekilde uygulanır.
-    applyDisplayScale(merged.prefs.fontScale, merged.prefs.contrast);
+    applyDisplayScale(effectivePrefs.fontScale, effectivePrefs.contrast);
     setBusy(false);
     const notes: string[] = [];
     if (merged.source === "cihaz") notes.push("Hesap tercihleri okunamadı; bu tarayıcıdaki kayıt yüklendi.");
@@ -227,14 +252,23 @@ export default function PreferencesPanel() {
     // 2) Hesap katmanı varsa güncellenir.
     let serverSaved = false;
     let serverErr = "";
+    let displayIgnored: DisplayField[] = [];
     try {
       const r = await apiFetch("/api/profile/preferences", {
         method: "PATCH", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(next),
       });
-      const d = (await r.json().catch(() => ({}))) as { ok?: boolean; prefs?: UserPrefs; error?: string };
-      if (r.ok && d.prefs) { setPrefs(d.prefs); serverSaved = true; }
-      else serverErr = d.error ?? `HTTP ${r.status}`;
+      const d = (await r.json().catch(() => ({}))) as {
+        ok?: boolean; prefs?: UserPrefs; error?: string;
+        displayLockedIgnored?: DisplayField[]; displayNote?: string;
+        displayLocked?: DisplayField[];
+      };
+      if (r.ok && d.prefs) {
+        setPrefs(d.prefs);
+        serverSaved = true;
+        displayIgnored = d.displayLockedIgnored ?? [];
+        if (d.displayLocked) setDisplayPolicy((p) => (p ? { ...p, locked: d.displayLocked! } : p));
+      } else serverErr = d.error ?? `HTTP ${r.status}`;
     } catch (e) {
       serverErr = e instanceof Error ? e.message : "sunucuya ulaşılamadı";
     }
@@ -242,12 +276,16 @@ export default function PreferencesPanel() {
     if (!deviceSaved && !serverSaved) { setMsg("Kaydedilemedi: tarayıcı depolaması kapalı ve sunucuya ulaşılamadı."); return; }
     if (deviceSaved && serverSaved) setSource("sunucu");
     else if (deviceSaved) setSource("cihaz");
+    const base = deviceSaved && serverSaved
+      ? "Kaydedildi: bu tarayıcı + hesabınız (cihazlar arası taşınır)."
+      : deviceSaved
+        ? `Bu tarayıcıya kaydedildi.${serverErr ? ` Hesap katmanı yazılamadı (${serverErr}) — giriş yapınca tekrar deneyin.` : ""}`
+        : "Yalnız hesaba kaydedildi (bu tarayıcıda depolama kapalı).";
+    // f-prefs: kilitli alanlara yazma denendiyse **açıkça** söylenir (sessiz yutma yok).
     setMsg(
-      deviceSaved && serverSaved
-        ? "Kaydedildi: bu tarayıcı + hesabınız (cihazlar arası taşınır)."
-        : deviceSaved
-          ? `Bu tarayıcıya kaydedildi.${serverErr ? ` Hesap katmanı yazılamadı (${serverErr}) — giriş yapınca tekrar deneyin.` : ""}`
-          : "Yalnız hesaba kaydedildi (bu tarayıcıda depolama kapalı).",
+      displayIgnored.length > 0
+        ? `${base} Kurum politikası kilitledi: ${displayIgnored.map((f) => DISPLAY_FIELD_LABELS[f]).join(", ")} kurum değerinde kaldı.`
+        : base,
     );
   };
 
@@ -293,6 +331,15 @@ export default function PreferencesPanel() {
   }, [load]);
 
   const sel = "rounded border border-[var(--t34)] bg-[var(--t17)] px-2 py-1 text-xs text-[var(--sl200)]";
+  /** f-prefs: kurumun kilitlediği görünüm alanları (kişisel kayıt ezemez). */
+  const lockedFields: DisplayField[] = displayPolicy?.locked ?? [];
+  const isLocked = (f: DisplayField) => lockedFields.includes(f);
+  const sourceChip = (f: DisplayField) =>
+    displaySources?.[f] === "kurum" ? (
+      <span className="ml-1 rounded border border-[var(--ac-cyan300)]/40 px-1 py-0.5 text-[9px] font-bold text-[var(--ac-cyan300)]">
+        kaynak: kurum
+      </span>
+    ) : null;
 
   return (
     <div className="mx-auto max-w-3xl p-6">
@@ -307,6 +354,20 @@ export default function PreferencesPanel() {
         {source === "varsayılan" && " — henüz kayıtlı bir seçiminiz yok."}
       </p>
 
+      {displayPolicy && (
+        <div role="note" className="mt-3 rounded-xl border border-[var(--ac-cyan300)]/35 bg-[var(--ac-cyan300)]/5 p-3">
+          <p className="text-xs font-bold text-[var(--ac-cyan300)]">
+            Kurumunuzun görünüm politikası uygulanıyor
+            {displayPolicy.updatedByName ? <span className="font-normal text-[var(--sl400)]"> · son düzenleyen: {displayPolicy.updatedByName}</span> : null}
+          </p>
+          <p className="mt-1 text-[11px] leading-relaxed text-[var(--sl300)]">
+            Ön tanımlı alanlar sizin seçmediğiniz sürece kurumdan gelir.
+            {lockedFields.length > 0
+              ? <> <b>Kilitli:</b> {lockedFields.map((f) => DISPLAY_FIELD_LABELS[f]).join(", ")} — bu alanlar kişisel kayıtla değiştirilemez.</>
+              : " Kilitli alan yok; seçimleriniz geçerlidir."}
+          </p>
+        </div>
+      )}
       {!prefs && <p className="mt-4 text-sm text-[var(--sl400)]">{msg || (busy ? "Yükleniyor…" : "Tercihler okunuyor…")}</p>}
       {prefs && (
         <div className="mt-4 space-y-4 rounded-xl border border-[var(--t34)] bg-[var(--t07)] p-4">
@@ -338,9 +399,12 @@ export default function PreferencesPanel() {
           </label>
 
           <label className="block text-xs">
-            <span className="font-bold text-[var(--sl200)]">Görünüm teması</span>
+            <span className="font-bold text-[var(--sl200)]">Görünüm teması{sourceChip("theme")}</span>
             <select
-              className={`mt-1 w-full ${sel}`}
+              className={`mt-1 w-full ${sel} ${isLocked("theme") ? "opacity-60" : ""}`}
+              aria-label="Görünüm teması"
+              disabled={isLocked("theme")}
+              title={isLocked("theme") ? "Bu alan kurum politikasıyla kilitli" : undefined}
               value={prefs.theme}
               onChange={(e) => {
                 const theme = e.target.value as ThemeName;
@@ -356,12 +420,13 @@ export default function PreferencesPanel() {
             </select>
             <span className="mt-0.5 block text-[10px] text-[var(--sl500)]">
               Tema, görüntüleyicinin üst çubuğundaki seçiciyle aynı anahtarı (`atik-theme`) kullanır.
+              {isLocked("theme") ? " Kurum politikası kilitledi; değişiklik uygulanmaz." : ""}
             </span>
           </label>
 
           {/* i-mobile: bölgesel yazı tipi ve kontrast ölçeği — seçim anında uygulanır. */}
           <div className="rounded-lg border border-[var(--t30)] bg-[var(--t05)] p-2">
-            <p className="text-xs font-bold text-[var(--sl200)]">Yazı tipi ölçeği <span className="font-normal text-[var(--sl500)]">(bölgesel)</span></p>
+            <p className="text-xs font-bold text-[var(--sl200)]">Yazı tipi ölçeği <span className="font-normal text-[var(--sl500)]">(bölgesel)</span>{sourceChip("fontScale")}</p>
             <div role="radiogroup" aria-label="Yazı tipi ölçeği" className="mt-1 flex flex-wrap gap-1">
               {FONT_SCALES.map((f) => {
                 const on = prefs.fontScale === f;
@@ -371,8 +436,10 @@ export default function PreferencesPanel() {
                     type="button"
                     role="radio"
                     aria-checked={on}
+                    disabled={isLocked("fontScale")}
+                    title={isLocked("fontScale") ? "Bu alan kurum politikasıyla kilitli" : undefined}
                     onClick={() => { setPrefs({ ...prefs, fontScale: f }); applyDisplayScale(f, prefs.contrast); }}
-                    className={`min-h-9 cursor-pointer rounded border px-2 py-1 text-[11px] font-bold ${on ? "border-[var(--ac-cyan300)] bg-[var(--ac-cyan300)]/15 text-[var(--ac-cyan300)]" : "border-[var(--t34)] bg-[var(--t10)] text-[var(--sl400)] hover:text-[var(--sl200)]"}`}
+                    className={`min-h-9 cursor-pointer rounded border px-2 py-1 text-[11px] font-bold disabled:cursor-not-allowed disabled:opacity-50 ${on ? "border-[var(--ac-cyan300)] bg-[var(--ac-cyan300)]/15 text-[var(--ac-cyan300)]" : "border-[var(--t34)] bg-[var(--t10)] text-[var(--sl400)] hover:text-[var(--sl200)]"}`}
                   >
                     {fontScaleLabel(f)}
                   </button>
@@ -383,7 +450,7 @@ export default function PreferencesPanel() {
           </div>
 
           <div className="rounded-lg border border-[var(--t30)] bg-[var(--t05)] p-2">
-            <p className="text-xs font-bold text-[var(--sl200)]">Kontrast ölçeği <span className="font-normal text-[var(--sl500)]">(bölgesel)</span></p>
+            <p className="text-xs font-bold text-[var(--sl200)]">Kontrast ölçeği <span className="font-normal text-[var(--sl500)]">(bölgesel)</span>{sourceChip("contrast")}</p>
             <div role="radiogroup" aria-label="Kontrast ölçeği" className="mt-1 flex flex-wrap gap-1">
               {CONTRAST_SCALES.map((c) => {
                 const on = prefs.contrast === c;
@@ -394,9 +461,12 @@ export default function PreferencesPanel() {
                     type="button"
                     role="radio"
                     aria-checked={on}
-                    title={`${CONTRAST_SCALE_LABELS[c]}${Object.keys(vars).length ? ` — ${Object.keys(vars).join(", ")}` : ""}`}
+                    disabled={isLocked("contrast")}
+                    title={isLocked("contrast")
+                      ? "Bu alan kurum politikasıyla kilitli"
+                      : `${CONTRAST_SCALE_LABELS[c]}${Object.keys(vars).length ? ` — ${Object.keys(vars).join(", ")}` : ""}`}
                     onClick={() => { setPrefs({ ...prefs, contrast: c }); applyDisplayScale(prefs.fontScale, c); }}
-                    className={`min-h-9 cursor-pointer rounded border px-2 py-1 text-[11px] font-bold ${on ? "border-[var(--ac-cyan300)] bg-[var(--ac-cyan300)]/15 text-[var(--ac-cyan300)]" : "border-[var(--t34)] bg-[var(--t10)] text-[var(--sl400)] hover:text-[var(--sl200)]"}`}
+                    className={`min-h-9 cursor-pointer rounded border px-2 py-1 text-[11px] font-bold disabled:cursor-not-allowed disabled:opacity-50 ${on ? "border-[var(--ac-cyan300)] bg-[var(--ac-cyan300)]/15 text-[var(--ac-cyan300)]" : "border-[var(--t34)] bg-[var(--t10)] text-[var(--sl400)] hover:text-[var(--sl200)]"}`}
                   >
                     {CONTRAST_SCALE_LABELS[c]}
                   </button>

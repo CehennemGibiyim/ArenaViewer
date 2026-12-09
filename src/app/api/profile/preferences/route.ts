@@ -17,6 +17,10 @@ import {
 import {
   applyShortcutLock, effectiveShortcuts, ORG_SHORTCUT_POLICY_KEY, policyFromRow,
 } from "@/lib/orgShortcutPolicy";
+import {
+  ORG_DISPLAY_POLICY_KEY, applyDisplayLock, displayPolicyFromRow, displayValuesFromPrefs, effectiveDisplay,
+  storedDisplayFields, type DisplayField,
+} from "@/lib/displayPolicy";
 import { safeGetOrgPolicy } from "@/lib/server/orgPolicyRepo";
 
 export const dynamic = "force-dynamic";
@@ -55,9 +59,22 @@ export async function GET(req: NextRequest) {
   const shortcuts = effective.shortcuts;
   const worklist = readWorklist(stored);
   const hasStoredWorklist = Boolean(stored && typeof stored === "object" && "worklist" in stored);
+  // f-prefs: görünüm politikası (tema/ölçek/kontrast). Kilitli alanlar kişisel
+  // kayıttan ezilemez; `display.sources` alan bazında «hesap»/«kurum» söyler.
+  const displayPolicyRead = await safeGetOrgPolicy(org, ORG_DISPLAY_POLICY_KEY);
+  const displayPolicy = displayPolicyRead.row ? displayPolicyFromRow(displayPolicyRead.row) : null;
+  const display = effectiveDisplay({
+    personal: displayValuesFromPrefs(prefs),
+    personalFields: storedDisplayFields(stored),
+    policy: displayPolicy,
+  });
   return NextResponse.json({
     prefs,
     defaults: DEFAULT_PREFS,
+    display,
+    displayPolicy,
+    displayPolicyAvailable: displayPolicyRead.ok,
+    displayLocked: display.locked,
     shortcuts,
     shortcutsDefault: DEFAULT_SHORTCUTS,
     shortcutsSource: effective.source,
@@ -108,6 +125,7 @@ export async function PATCH(req: NextRequest) {
     }
   }
 
+  const displayFields = (["theme", "fontScale", "contrast"] as const).filter((f) => f in patch);
   if (Object.keys(patch).length === 0 && !shortcutPatch && !worklistPatch) {
     return NextResponse.json({ error: "Geçerli tercih alanı yok" }, { status: 400 });
   }
@@ -140,8 +158,21 @@ export async function PATCH(req: NextRequest) {
   const currentWorklist = readWorklist(current?.prefs);
   const nextWorklist = worklistPatch ? mergeWorklistPrefs(currentWorklist, worklistPatch) : currentWorklist;
 
-  const next = mergePrefs(base, patch);
-  const payload = { ...next, shortcuts: nextShortcuts, worklist: nextWorklist };
+  // f-prefs: kilitli görünüm alanları kişisel kayıtta kurum değerini korur.
+  const displayPolicyRead = displayFields.length > 0
+    ? await safeGetOrgPolicy(org, ORG_DISPLAY_POLICY_KEY)
+    : { ok: true, row: null } as const;
+  const displayPolicy = displayFields.length > 0 && displayPolicyRead.row ? displayPolicyFromRow(displayPolicyRead.row) : null;
+  const displayLock = applyDisplayLock(
+    Object.fromEntries(displayFields.map((f) => [f, (patch as Record<string, unknown>)[f]])),
+    displayPolicy,
+  ) as { values: Partial<typeof patch>; ignored: DisplayField[] };
+  const next = mergePrefs(base, { ...patch, ...displayLock.values });
+  const displayLockedIgnored = displayLock.ignored;
+  // Açıkça seçilen alanlar kalıcı işaretlenir; kayıt tam nesne olduğu için bu
+  // işaret olmadan kurum varsayılanı her kayıttan sonra kapanırdı.
+  const nextDisplaySet = [...new Set([...storedDisplayFields(current?.prefs), ...displayFields])];
+  const payload = { ...next, shortcuts: nextShortcuts, worklist: nextWorklist, displaySet: nextDisplaySet };
   if (current) {
     await db.update(userPreferences).set({ prefs: payload, updatedAt: new Date() }).where(eq(userPreferences.userId, a.user.id));
   } else {
@@ -155,6 +186,16 @@ export async function PATCH(req: NextRequest) {
       actions: Object.keys(shortcutPatch),
       values: shortcutPatch,
       lockedIgnored,
+    });
+  }
+  if (displayFields.length > 0) {
+    // Yalnız alan adları ve seçilen değerler; hasta bağlamı yok.
+    await audit(a.user, "profile.display", "user", a.user.id, {
+      fields: displayFields,
+      theme: next.theme,
+      fontScale: next.fontScale,
+      contrast: next.contrast,
+      lockedIgnored: displayLockedIgnored,
     });
   }
   if (worklistPatch) {
@@ -178,6 +219,13 @@ export async function PATCH(req: NextRequest) {
     // Kilit nedeniyle yok sayılan eylemler **açıkça** döner (sessiz yutma yok).
     ...(lockedIgnored.length > 0 ? { lockedIgnored } : {}),
     ...(lockedIgnored.length > 0 ? { note: "Kilitli eylemlerin tuşu kurum politikasından gelir; kişisel atama uygulanmadı." } : {}),
+    // Kilit nedeniyle yok sayılan görünüm alanları da **açıkça** döner.
+    ...(displayLockedIgnored.length > 0
+      ? {
+        displayLockedIgnored,
+        displayNote: "Kilitli görünüm alanları kurum politikasından gelir; kişisel seçim uygulanmadı.",
+      }
+      : {}),
     worklist: nextWorklist,
   });
 }
@@ -192,10 +240,17 @@ export async function DELETE(req: NextRequest) {
   const policyRead = await safeGetOrgPolicy(a.user.org ?? "", ORG_SHORTCUT_POLICY_KEY);
   const policy = policyRead.row ? policyFromRow(policyRead.row) : null;
   const effective = effectiveShortcuts({ personal: null, policy: policy?.shortcuts ?? null, locked: policy?.locked ?? [] });
+  // Görünüm: kişisel kayıt silindiği için etkin değerler kurum politikasından gelir.
+  const displayPolicyRead = await safeGetOrgPolicy(a.user.org ?? "", ORG_DISPLAY_POLICY_KEY);
+  const displayPolicy = displayPolicyRead.row ? displayPolicyFromRow(displayPolicyRead.row) : null;
+  const display = effectiveDisplay({
+    personal: displayValuesFromPrefs(null), personalFields: [], policy: displayPolicy,
+  });
   return NextResponse.json({
     ok: true, prefs: { ...DEFAULT_PREFS }, shortcuts: effective.shortcuts,
     shortcutsDefault: DEFAULT_SHORTCUTS, shortcutsSource: effective.source,
     shortcutsPolicy: policy, shortcutsLocked: effective.locked,
+    display, displayPolicy, displayPolicyAvailable: displayPolicyRead.ok, displayLocked: display.locked,
     worklist: DEFAULT_WORKLIST_PREFS,
   });
 }
