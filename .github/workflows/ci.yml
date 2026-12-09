@@ -96,6 +96,12 @@ jobs:
 
       # Etiket sözlüğü (h-label kalanı): kurum kapsamı, emekliye ayırma, iş listesi
       # eşlemesi ve kimliksiz etiket bildirimi gerçek PostgreSQL'de sınanır.
+      # f-batch: çoklu worker kilidi + gerçek depolama — PostgreSQL + depolama.
+      - name: PostgreSQL toplu içe aktarma kuyruğu entegrasyon testi
+        env:
+          BATCH_QUEUE_INTEGRATION: "1"
+        run: npm run test:batch-queue-integration
+
       # r-dose: hasta kimlik eşleştirmesi (kümülatif doz) — gerçek PostgreSQL + rotalar.
       - name: PostgreSQL hasta kimlik eşleştirme entegrasyon testi
         env:

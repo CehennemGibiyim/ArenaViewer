@@ -1,16 +1,13 @@
-import path from "node:path";
-import { createHash, randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { storedFiles, studies } from "@/db/schema";
+import { studies } from "@/db/schema";
 import { authorize } from "@/lib/server/auth";
 import { audit } from "@/lib/server/audit";
 import { canAccessStudyId, scopeForUser } from "@/lib/server/tenantRepo";
 import { enterTenantScope } from "@/lib/server/tenantContext";
 import { tenantDeniedMessage } from "@/lib/tenant";
-import { encryptBuffer } from "@/lib/server/crypto";
-import { fileStorage } from "@/lib/server/storage";
+import { storeStudyFileBytes } from "@/lib/server/studyFileRepo";
 
 export const dynamic = "force-dynamic";
 const MAX = 300 * 1024 * 1024;
@@ -32,15 +29,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: tenantDeniedMessage(scope) }, { status: 404 });
   }
 
-  const sha = createHash("sha256").update(buf).digest("hex");
-  const dup = await db.select({ id: storedFiles.id }).from(storedFiles).where(and(eq(storedFiles.studyId, studyId), eq(storedFiles.sha256, sha))).limit(1);
-  if (!dup[0]) {
-    // Depolama adaptörü: yerel disk (.data) veya S3/MinIO (g-backup-dr).
-    const rel = path.join("dicom", String(studyId), `${randomUUID()}.bin`);
-    await fileStorage().put(rel, encryptBuffer(buf));
-    await db.insert(storedFiles).values({ studyId, name, size: buf.length, path: rel, sha256: sha });
-    await db.update(studies).set({ hasFiles: true, updatedAt: new Date() }).where(eq(studies.id, studyId));
-  }
+  // Depolama tek yoldan (studyFileRepo): toplu içe aktarma worker'ı da aynı
+  // yolu kullanır; aynı sha256 ikinci kez yazılmaz.
+  const stored = await storeStudyFileBytes({ studyId, name, bytes: buf });
   if (sp.get("last") === "1") await audit(a.user, "storage.upload", "study", studyId, { files: Number(sp.get("n") ?? 1) });
-  return NextResponse.json({ ok: true, duplicate: !!dup[0] });
+  return NextResponse.json({ ok: true, duplicate: stored.duplicate });
 }

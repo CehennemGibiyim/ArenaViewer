@@ -238,8 +238,31 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   `--max-bytes=` ile sınırı alır, tur sonunda MB/ertelenen/kesen sınır yazar;
   `GET /api/ingest/batch?plan=1` durumu **değiştirmeden** sıradaki turu önizler.
   Test: `test:batch-round` (27 assert: adet/bayt sınırı, imleç dönüşü, due-failed
-  önceliği, kalıcı hata dışlaması, büyük dosya, uç değerler). **Sınır:** gerçek
-  PACS/STOW kuyruğu ve worker pod dağıtımı kurum altyapısındadır.
+  önceliği, kalıcı hata dışlaması, büyük dosya, uç değerler).
+- **Toplu içe aktarma: çoklu worker kilidi + gerçek depolama (f-batch):** aynı
+  kuyruğa bakan birden çok worker artık ögeleri **atomik** sahiplenir
+  (`claimed_by` + `lease_until`, `claimBatchRound`): koşullu `UPDATE` yalnız bir
+  worker'a satır verir, etkin kilidi olan öge başka turda alınmaz, sonucu
+  **yalnız kilit sahibi** yazabilir (`finishBatchClaim`; geç kalan worker
+  başkasının sonucunu ezmez). Worker çökerse kilit süresi dolar ve öge
+  devralınır (`staleReclaimed`); `renewBatchLease` uzun işlerde kilidi uzatır,
+  `releaseBatchClaim` işi `pending`e geri bırakır. Tur önizlemesi
+  (`GET /api/ingest/batch?plan=1`) etkin kilitli ögeleri **saymaz**, öge
+  görünümü `claimedBy`/`leaseActive`/`leaseExpiresAt` taşır (payload yine
+  dönmez). Worker kimliği `--worker-id=` / `BATCH_WORKER_ID` (varsayılan
+  host:süreç), kilit süresi `--lease-ms=` / `BATCH_LEASE_MS`.
+  **Gerçek içe aktarma:** `done` artık doğrulama değil **depoya yazma**dır —
+  worker baytları upload ile aynı yoldan (`studyFileRepo`: `dicom/<studyId>/…`,
+  şifreli, sha256 dedupe) yazar; manifest dosyaları kuyruğa şifreli payload
+  olarak girer. Çalışma kaydı yoksa dosya uydurma çalışmaya yazılmaz: öge açık
+  hatayla `failed` olur ve yeniden denenebilir. `--no-persist` yalnız doğrulama
+  yapar. Testler: `test:batch-lease` (36 assert: kilit etkinliği, uygunluk,
+  sahiplenme, devralma, sayaçlar) + `test:batch-queue-integration` (gerçek PG +
+  depolama: eşzamanlı iki worker çakışmaz, kilit sahibi kontrolü, bırakma,
+  gerçek `stored_files` yazımı, mükerrer yazım yok, devralma, çalışma-yok
+  hatası, API önizlemesi). **Sınır:** pod dağıtımı (K8s Job/CronJob) ve PACS
+  STOW **gönderim** kuyruğuyla ortak yürütücü kurum altyapısındadır; kuyruk
+  K8s'e kendi kendine dağılmaz.
 - **Paylaşım kurum politikası (f-share):** erişim kodu artık isteğe bağlı olmanın
   yanında **kurumca zorunlu** kılınabilir ve geçerlilik süresine tavan konabilir
   (`src/lib/sharePolicy.ts`, Yönetim → Paylaşım). Politika **sunucuda** uygulanır:
@@ -1201,7 +1224,8 @@ FHIR_URL=... FHIR_USER=admin FHIR_PASSWORD=xxx FHIR_INTERVAL=300 npm run fhir:pu
 Klasör/seri toplu içe aktarma (tarayıcı) zaten çalışıyordu; arka plan kuyruğu eklendi:
 
 ```bash
-# Worker: manifest (dosya meta verileri) → kuyruk → gerçek DICOM doğrulama turu
+# Worker: manifest → kuyruk → DICOM doğrulama turu → depoya yazma
+# (--worker-id= / --lease-ms= / --no-persist isteğe bağlı)
 BATCH_MANIFEST=manifest.json npm run batch:worker -- --once
 ```
 
@@ -1214,9 +1238,17 @@ BATCH_MANIFEST=manifest.json npm run batch:worker -- --once
 - **Uçlar:** `POST /api/ingest/batch` (kuyruka öge ekle), `GET /api/ingest/batch?batchId=…`
   (ilerleme + öge listesi, payload sızmaz). Baytlar AES şifreli saklanır.
 - **Worker:** `scripts/batch-worker.ts` gerçek `dicom-parser` ile DICOM doğrular
-  (Study UID/modalite/hasta), hatalı ögeleri backoff ile yeniden dener.
-- Testler: `npm run test:batch-import` (46 assert; gerçek Explicit VR LE DICOM baytları
-  `dicomWrite` ile üretilip `dicom-parser` ile parse edilir).
+  (Study UID/modalite/hasta), hatalı ögeleri backoff ile yeniden dener ve
+  **başarılı ögeyi depoya yazar** (`studyFileRepo`, upload ile aynı yol).
+  Çoklu worker güvenliği: `claimed_by`/`lease_until` ile atomik sahiplenme,
+  yalnız kilit sahibi sonuç yazar, çöken worker'ın kilidi devralınır.
+- **Kuyruk payload'ı:** manifest'teki dosya baytları şifreli olarak kuyruk
+  satırına yazılır (`enqueueBatchItems(..., payloads)`); liste uçları payload'ı
+  asla döndürmez. 300 MB üstü dosya kuyruğa yazılmaz (`skippedOversize`).
+- Testler: `npm run test:batch-import` (46 assert; gerçek Explicit VR LE DICOM
+  baytları `dicomWrite` ile üretilip `dicom-parser` ile parse edilir),
+  `npm run test:batch-lease` (36 assert) ve `npm run test:batch-queue-integration`
+  (gerçek PostgreSQL + depolama).
 
 ## Tedarik zinciri (SBOM + SLSA)
 

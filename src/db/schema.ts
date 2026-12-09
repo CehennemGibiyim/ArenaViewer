@@ -946,6 +946,9 @@ export const batchImportQueue = pgTable(
     /** Şifreli dosya baytları (base64) — crypto.encryptText çıktısı; listelemede dönmez. */
     payloadCipher: text("payload_cipher"),
     owner: text("owner").notNull().default(""),
+    /** Çoklu worker kilidi: ögeyi işleyen worker ve kilidin bitişi. */
+    claimedBy: text("claimed_by").notNull().default(""),
+    leaseUntil: timestamp("lease_until"),
     lastAttemptAt: timestamp("last_attempt_at"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },

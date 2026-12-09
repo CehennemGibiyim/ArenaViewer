@@ -26,19 +26,23 @@ import {
   type BatchItemView,
 } from "../src/lib/batchImport";
 import {
+  claimBatchRound,
   createBatch,
   enqueueBatchItems,
+  finishBatchClaim,
   listBatchItems,
-  recordBatchOutcome,
+  readBatchPayloadById,
 } from "../src/lib/server/batchImportRepo";
 import { readFileSync, existsSync } from "node:fs";
+import os from "node:os";
 
 const BASE = (process.env.HIS_BASE_URL || "http://127.0.0.1:3000").replace(/\/$/, "");
 
 /** Manifest biçimi: { items: [{ name, size?, path?, sha256? }] } */
 export interface BatchManifest {
   batchId?: string;
-  items: { name: string; size?: number; path?: string; sha256?: string }[];
+  /** `studyUid`/`modality` opsiyonel: verilmezse DICOM'dan okunur. */
+  items: { name: string; size?: number; path?: string; sha256?: string; studyUid?: string; modality?: string }[];
 }
 
 /** Manifest dosyasını oku + normalleştir; hata fırlatır. */
@@ -75,55 +79,121 @@ export function inspectDicom(bytes: Uint8Array): { ok: true; studyUid: string; m
 }
 
 /** Bir öge için tek bir ingest adımı: gerçek bayt → inspectDicom → outcome. */
-export async function processBatchItem(item: BatchItemView, bytes: Uint8Array): Promise<"done" | "failed" | "processing"> {
+/**
+ * Ögeyi ayrıntılı doğrular: geçersizse **neden** döner (hata raporu bu metinle
+ * gruplanır; "DICOM ..." içeren mesajlar yeniden denenmez).
+ */
+export function inspectBatchItem(item: BatchItemView, bytes: Uint8Array): { ok: true; studyUid: string; modality: string } | { ok: false; error: string } {
   const v = inspectDicom(bytes);
-  if (!v.ok) return "failed";
-  // Sahte ingest: bayt boyutu azami kontrolü + Study UID'nin UID biçimi.
+  if (!v.ok) return { ok: false, error: v.error };
   if (item.size > 0 && bytes.byteLength !== item.size) {
-    return "failed";
+    return { ok: false, error: `DICOM dosyası bozuk: boyut uyuşmuyor (beklenen ${item.size}, gelen ${bytes.byteLength})` };
   }
-  if (!/^[1-9][0-9.]*$/.test(v.studyUid)) return "failed";
-  return "done";
+  if (!/^[1-9][0-9.]*$/.test(v.studyUid)) {
+    return { ok: false, error: "DICOM dosyası geçersiz: StudyInstanceUID biçimi desteklenmiyor" };
+  }
+  return { ok: true, studyUid: v.studyUid, modality: v.modality };
+}
+
+export async function processBatchItem(item: BatchItemView, bytes: Uint8Array): Promise<"done" | "failed" | "processing"> {
+  return inspectBatchItem(item, bytes).ok ? "done" : "failed";
 }
 
 /** Varsayılan tur bayt bütçesi (BATCH_MAX_BYTES ile değiştirilir). */
 export const DEFAULT_BATCH_MAX_BYTES = 200 * 1024 * 1024;
 
-/** Bir tur çalıştır: tasarlanan ögeleri al → gerçek inspect → outcome kaydet. */
+/**
+ * Bir tur çalıştır: ögeleri **kilitli** sahiplen → gerçek DICOM doğrula →
+ * (istenirse) depoya yaz → sonucu yalnız kilit sahibi olarak kaydet.
+ *
+ * Çoklu worker: `workerId` verilirse her öge atomik sahiplenilir; etkin kilidi
+ * olan öge başka turda alınmaz, süresi dolmuş kilit yeniden sahiplenilir.
+ * `ingest` verilmezse yalnız doğrulama yapılır (test/dry-run); CLI gerçek
+ * depolamayı (`ingestBatchBytes`) geçirir — böylece `done` gerçekten yazılmış
+ * dosya anlamına gelir.
+ */
 export async function runBatchRound(
   batchId: string,
-  opts: { limit?: number; maxBytes?: number; cursorId?: number | null; readPayload?: (item: BatchItemView) => Uint8Array }
-): Promise<{ processed: number; done: number; failed: number; bytes: number; deferred: number; truncatedBy: "adet" | "bayt" | null; nextCursor: number | null; oversized: string | null }> {
-  const items = await listBatchItems(batchId);
-  const plan = planBatchRoundDetailed(items, {
+  opts: {
+    limit?: number;
+    maxBytes?: number;
+    cursorId?: number | null;
+    workerId?: string;
+    leaseMs?: number;
+    readPayload?: (item: BatchItemView) => Uint8Array | Promise<Uint8Array>;
+    ingest?: (item: BatchItemView, bytes: Uint8Array) => Promise<{ ok: true } | { ok: false; error: string }>;
+  },
+): Promise<{
+  processed: number; done: number; failed: number; bytes: number; deferred: number;
+  truncatedBy: "adet" | "bayt" | null; nextCursor: number | null; oversized: string | null;
+  lost: number; staleReclaimed: number; activeLeases: number;
+}> {
+  const workerId = opts.workerId ?? defaultWorkerId();
+  const claimed = await claimBatchRound(batchId, {
+    workerId,
     limit: opts.limit ?? 50,
     maxBytes: opts.maxBytes ?? DEFAULT_BATCH_MAX_BYTES,
     cursorId: opts.cursorId ?? null,
+    leaseMs: opts.leaseMs,
   });
-  const round = plan.round;
+
   let processed = 0;
   let done = 0;
   let failed = 0;
-  for (const it of round) {
+  for (const it of claimed.round) {
     try {
-      const bytes = opts.readPayload ? opts.readPayload(it) : Buffer.alloc(0);
-      const outcome = await processBatchItem(it, bytes);
-      await recordBatchOutcome(it, outcome === "done" ? "done" : "failed", outcome === "done" ? "" : "ingest hatası", "batch-worker");
+      const bytes = opts.readPayload
+        ? await opts.readPayload(it)
+        : ((await readBatchPayloadById(it.id)) ?? Buffer.alloc(0));
+      const inspected = inspectBatchItem(it, bytes);
+      if (!inspected.ok) {
+        await finishBatchClaim({ id: it.id, workerId, outcome: "failed", error: inspected.error, filename: it.name });
+        processed++;
+        failed++;
+        continue;
+      }
+      if (opts.ingest) {
+        // Manifest çalışma UID'si taşımıyorsa DICOM'un kendi StudyInstanceUID'si
+        // kullanılır (uydurma eşleştirme yok; kayıt yoksa ingest açık hata verir).
+        const target = it.studyUid ? it : { ...it, studyUid: inspected.studyUid };
+        const ingested = await opts.ingest(target, bytes);
+        if (!ingested.ok) {
+          await finishBatchClaim({ id: it.id, workerId, outcome: "failed", error: ingested.error, filename: it.name });
+          processed++;
+          failed++;
+          continue;
+        }
+      }
+      const fin = await finishBatchClaim({ id: it.id, workerId, outcome: "done", filename: it.name });
       processed++;
-      if (outcome === "done") done++;
+      if (fin.ok) done++;
+      // Kilit yarışta kaybedildiyse sonuç **yazılmadı**: done sayılmaz.
       else failed++;
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      await recordBatchOutcome(it, "failed", msg, "batch-worker");
+      await finishBatchClaim({ id: it.id, workerId, outcome: "failed", error: msg, filename: it.name }).catch(() => {});
       processed++;
       failed++;
     }
   }
   return {
     processed, done, failed,
-    bytes: plan.bytes, deferred: plan.deferred, truncatedBy: plan.truncatedBy,
-    nextCursor: plan.nextCursor, oversized: plan.oversized,
+    bytes: claimed.bytes,
+    deferred: claimed.deferred,
+    truncatedBy: claimed.truncatedBy,
+    nextCursor: claimed.nextCursor,
+    oversized: claimed.oversized,
+    lost: claimed.lost,
+    staleReclaimed: claimed.staleReclaimed,
+    activeLeases: claimed.activeLeases,
   };
+}
+
+/** Varsayılan worker kimliği: host + süreç (pod'lar birbirinden ayrılır). */
+function defaultWorkerId(): string {
+  const env = (process.env.BATCH_WORKER_ID ?? "").trim();
+  if (env) return env.slice(0, 80);
+  return `${os.hostname()}:${process.pid}`.slice(0, 80);
 }
 
 /** Kuyruk özetini döndürür (ilerleme + hata raporu, payload sızmaz). */
@@ -138,23 +208,46 @@ export async function batchStatus(batchId: string) {
 }
 
 /** Manifest → kuyruka yerleştir + bir tur çalıştır (köprü/CLI için tek çağrı). */
-export async function runManifestOnce(manifestPath: string, opts: { owner?: string; once?: boolean; readPayload?: (item: BatchItemView) => Uint8Array } = {}): Promise<{ batchId: string; accepted: number; round: Awaited<ReturnType<typeof runBatchRound>>; summary: ReturnType<typeof batchProgressSummary> }> {
+export async function runManifestOnce(
+  manifestPath: string,
+  opts: { owner?: string; once?: boolean; workerId?: string; leaseMs?: number; persist?: boolean; readPayload?: (item: BatchItemView) => Uint8Array | Promise<Uint8Array> } = {},
+): Promise<{ batchId: string; accepted: number; skippedOversize: string[]; round: Awaited<ReturnType<typeof runBatchRound>>; summary: ReturnType<typeof batchProgressSummary> }> {
   const manifest = loadManifest(manifestPath);
   const batchId = manifest.batchId ?? `batch.${randomUUID()}`;
   await createBatch(batchId);
+  const payloads = new Map<string, Uint8Array>();
   const items = manifest.items.map((it) => {
-    const sha = it.sha256 ?? (it.path && existsSync(it.path) ? sha256Of(it.path) : "");
+    const hasFile = Boolean(it.path && existsSync(it.path));
+    const bytes = hasFile && it.path ? readFileSync(it.path) : undefined;
+    if (bytes) payloads.set(it.name, bytes);
     return {
       name: it.name,
-      size: it.size ?? (it.path && existsSync(it.path) ? readFileSync(it.path).length : 0),
-      sha256: sha,
+      size: it.size ?? bytes?.length ?? 0,
+      sha256: it.sha256 ?? (it.path && hasFile ? sha256Of(it.path) : ""),
+      ...(it.studyUid ? { studyUid: it.studyUid } : {}),
+      ...(it.modality ? { modality: it.modality } : {}),
     };
   });
-  const enq = await enqueueBatchItems(batchId, opts.owner ?? "batch-worker", items);
+  const enq = await enqueueBatchItems(batchId, opts.owner ?? "batch-worker", items, payloads);
+  // Depolama modülü DB'ye bağlı: yalnız gerçek yazma istendiğinde yüklenir
+  // (saf doğrulama testleri DATABASE_URL olmadan da çalışsın).
+  const persistIngest = opts.persist === false
+    ? undefined
+    : async (item: BatchItemView, bytes: Uint8Array) => {
+        const { ingestBatchBytes } = await import("../src/lib/server/batchIngest");
+        return ingestBatchBytes({ studyUid: item.studyUid, name: item.name, bytes });
+      };
   const maxBytes = Number(process.env.BATCH_MAX_BYTES) > 0 ? Number(process.env.BATCH_MAX_BYTES) : DEFAULT_BATCH_MAX_BYTES;
-  const round = await runBatchRound(batchId, { maxBytes, readPayload: opts.readPayload });
+  const round = await runBatchRound(batchId, {
+    maxBytes,
+    workerId: opts.workerId ?? defaultWorkerId(),
+    leaseMs: opts.leaseMs,
+    readPayload: opts.readPayload,
+    // Gerçek depolama varsayılan: `done` = dosya depoya yazıldı.
+    ingest: persistIngest,
+  });
   const items2 = await listBatchItems(batchId);
-  return { batchId, accepted: enq.accepted, round, summary: batchProgressSummary(items2) };
+  return { batchId, accepted: enq.accepted, skippedOversize: enq.skippedOversize, round, summary: batchProgressSummary(items2) };
 }
 
 async function main(): Promise<number> {
@@ -164,6 +257,11 @@ async function main(): Promise<number> {
     const v = Number(maxBytesArg.split("=")[1]);
     if (Number.isFinite(v) && v > 0) process.env.BATCH_MAX_BYTES = String(Math.floor(v));
   }
+  const workerArg = process.argv.find((a) => a.startsWith("--worker-id="));
+  if (workerArg) process.env.BATCH_WORKER_ID = workerArg.split("=")[1] ?? "";
+  const leaseArg = process.argv.find((a) => a.startsWith("--lease-ms="));
+  const leaseMs = leaseArg ? Number(leaseArg.split("=")[1]) : Number(process.env.BATCH_LEASE_MS);
+  const persist = !process.argv.includes("--no-persist");
   const manifestArg = process.argv.find((a, i) => a.startsWith("--manifest=") ? true : false) ?? "";
   const manifestPath = manifestArg ? manifestArg.split("=")[1] : process.env.BATCH_MANIFEST || "";
   if (!manifestPath) {
@@ -171,9 +269,16 @@ async function main(): Promise<number> {
     return 2;
   }
   try {
-    const r = await runManifestOnce(manifestPath, { once });
+    const r = await runManifestOnce(manifestPath, {
+      once,
+      workerId: defaultWorkerId(),
+      leaseMs: Number.isFinite(leaseMs) && leaseMs > 0 ? leaseMs : undefined,
+      persist,
+    });
     console.log(`[batch] ${r.batchId}: ${r.accepted} öge kuyruğa, tur ${r.round.processed} (${r.round.done} tamam, ${r.round.failed} hata), %${r.summary.percent}`);
     console.log(`[batch] tur: ${(r.round.bytes / 1024 / 1024).toFixed(1)} MB · ertelenen ${r.round.deferred}${r.round.truncatedBy ? ` · kesen sınır: ${r.round.truncatedBy}` : ""}${r.round.oversized ? ` · bütçeyi aşan tek dosya: ${r.round.oversized}` : ""}`);
+    console.log(`[batch] worker=${defaultWorkerId()} · ${persist ? "gerçek depolama" : "yalnız doğrulama (--no-persist)"} · kilit: ${r.round.staleReclaimed} devralındı, ${r.round.activeLeases} başka worker'da, ${r.round.lost} yarışta kaybedildi`);
+    if (r.skippedOversize.length) console.log(`[batch] payload sınırı aşıldı, kuyruğa yazılmadı: ${r.skippedOversize.length} dosya`);
     if (r.round.deferred > 0) console.log("[batch] kuyrukta iş kaldı; worker'ı yeniden çalıştırın (backoff dolan hatalar dahil).");
     if (r.summary.failed) console.log(`[batch] hata raporu: ${r.summary.errorGroups} grup`);
     return once ? 0 : 0;
