@@ -7,9 +7,10 @@
  * satırlarını görürdü. RLS bu garantiyi veritabanına taşır.
  *
  * Kapsam (`src/lib/tenantRlsSql.ts` — tek kaynak):
- *  - `RLS_ORG_TABLES`: kendi `org` sütunu olan 11 tablo (cohorts, dose_*,
- *    lesion_registry, org_preference_policies, patient_aliases, peer_conferences,
- *    reports, studies, study_label_vocabulary, study_state).
+ *  - `RLS_ORG_TABLES`: kendi `org` sütunu olan 12 tablo (cohorts, dose_*,
+ *    lesion_registry, model_change_requests, org_preference_policies,
+ *    patient_aliases, peer_conferences, reports, studies,
+ *    study_label_vocabulary, study_state).
  *  - `RLS_CHILD_TABLES`: ebeveyn kimliğiyle bağlı 6 tablo (report_versions,
  *    report_addenda, peer_reviews, peer_assignments, stored_files,
  *    study_label_events) — `EXISTS` ile ebeveyn kurumuna bakılır.

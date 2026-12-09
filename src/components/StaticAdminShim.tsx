@@ -20,7 +20,7 @@ import { CALIB_MIN_CASES, chooseThreshold, calibrationQuality, fitIsotonic, revi
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
-const fail = (error: string, status = 400) => json({ error }, status);
+const fail = (error: string, status = 400, extra: Record<string, unknown> = {}) => json({ error, ...extra }, status);
 
 const NOW = Date.now();
 const iso = (msAgo: number) => new Date(NOW - msAgo).toISOString();
@@ -198,6 +198,32 @@ const seedRegistry = (): RegistryRow[] => [
   { id: 3, name: "ct-head-ich", version: "1.1.0", modality: "CT", task: "ich-detection", stage: "aday", trafficPercent: 0, fingerprint: "sha256:demo-b204e71a", notes: "ianpan/ct-head-hemorrhage-detection (örnek kayıt)", updatedAt: iso(2 * DAY) },
 ];
 let registry = seedRegistry();
+// Dört göz onayı (a-modelops) — demo: talebi **başka** bir yönetici açmış gibi
+// (id 2), böylece demo kullanıcısı (id 1) onaylayabilir. Karar gerçek uçla
+// **aynı** saf kuralla verilir; kimlik/kalıcılık sunucudadır.
+type DemoApproval = {
+  id: number; org: string; name: string; version: string; task: string;
+  fromStage: "aday" | "aktif" | "emekli"; toStage: "aday" | "aktif" | "emekli";
+  fromTraffic: number; toTraffic: number; reason: string; status: string;
+  requestedById: number; requestedByName: string;
+  approvals: { byId: number; byName: string; at: string; decision: "onay" | "ret"; note: string }[];
+  createdAt: string; expiresAt: string; decidedAt: string | null; appliedAt: string | null;
+};
+let demoApprovals: DemoApproval[] = [{
+  id: 1, org: "", name: "atik-cxr-demo", version: "2.0.0", task: "cxr-classification",
+  fromStage: "aday", toStage: "aktif", fromTraffic: 0, toTraffic: 20,
+  reason: "Yeni sürüm gölge modda 300 vakada aynı onay oranını korudu; %20 kanarya trafiği önerilir.",
+  status: "bekliyor", requestedById: 2, requestedByName: "Uzm. Dr. Başka Yönetici (örnek)",
+  approvals: [], createdAt: iso(3 * HOUR), expiresAt: iso(-69 * HOUR), decidedAt: null, appliedAt: null,
+}];
+const demoApprovalOut = () => ({
+  policy: "zorunlu",
+  ttlHours: 72,
+  pending: demoApprovals.filter((r) => r.status === "bekliyor").length,
+  requests: demoApprovals.map((r) => ({ ...r, canDecide: r.status === "bekliyor" && r.requestedById !== 1, expiringSoon: false })),
+  me: { id: 1, name: "Demo Radyolog (örnek)" },
+  demo: true,
+});
 const registryState = () => {
   const summary: Record<string, number> = { aday: 0, aktif: 0, emekli: 0 };
   for (const e of registry) summary[e.stage] = (summary[e.stage] ?? 0) + 1;
@@ -407,14 +433,50 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
   if (p === "/api/ai/registry/rollback" && method === "POST") {
     return fail("Statik demoda otomatik geri alma çalışmaz: çıkarım koşuları ve rapor sonuçları sunucu veritabanındadır.", 503);
   }
+  // Dört göz onay talepleri (a-modelops) — demo, üretimle aynı saf kuralları kullanır.
+  if (p === "/api/ai/registry/requests" && method === "GET") return json(demoApprovalOut());
+  if (p.startsWith("/api/ai/registry/requests/") && method === "POST") {
+    const id = Number(p.split("/").pop());
+    const b = await body<{ decision?: string; note?: string }>();
+    const { decide } = await import("@/lib/modelChangeApproval");
+    const target = demoApprovals.find((r) => r.id === id);
+    if (!target) return fail("Talep bulunamadı", 404);
+    const verdict = decide(target as never, { id: 1, name: "Demo Radyolog (örnek)" }, b?.decision === "ret" ? "ret" : "onay", new Date(), b?.note ?? "");
+    if (!verdict.ok) return fail(verdict.reason, /kendi talebini/.test(verdict.reason) ? 403 : 409);
+    const decided = verdict.request as DemoApproval;
+    demoApprovals = demoApprovals.map((r) => (r.id === id ? { ...decided, appliedAt: decided.status === "onaylandi" ? new Date().toISOString() : null, status: decided.status === "onaylandi" ? "uygulandi" : decided.status } : r));
+    if (decided.status === "onaylandi") {
+      registry = registry.map((e) => e.name === target.name && e.version === target.version
+        ? { ...e, stage: target.toStage, trafficPercent: target.toTraffic, updatedAt: new Date().toISOString() }
+        : e);
+    }
+    return json({ ok: true, applied: decided.status === "onaylandi", request: demoApprovals.find((r) => r.id === id) });
+  }
   if (p === "/api/ai/registry") {
     if (method === "GET") return json(registryState());
     if (method === "POST") {
-      const b = await body<{ name?: string; version?: string; modality?: string; task?: string; stage?: RegistryRow["stage"]; trafficPercent?: number; notes?: string }>();
+      const b = await body<{ name?: string; version?: string; modality?: string; task?: string; stage?: RegistryRow["stage"]; trafficPercent?: number; notes?: string; reason?: string }>();
       const name = (b?.name ?? "").trim(), version = (b?.version ?? "").trim();
       if (!name || !version) return fail("Model adı ve sürüm gerekli");
       const trafficPercent = Math.max(0, Math.min(100, Math.round(Number(b?.trafficPercent) || 0)));
       const existing = registry.find((e) => e.name === name && e.version === version);
+      const { requiresApproval } = await import("@/lib/modelChangeApproval");
+      const from = { stage: (existing?.stage ?? "aday") as RegistryRow["stage"], trafficPercent: existing?.trafficPercent ?? 0 };
+      const to = { stage: (b?.stage ?? "aday") as RegistryRow["stage"], trafficPercent };
+      if (requiresApproval(from, to)) {
+        if ((b?.reason ?? "").trim().length < 10) {
+          return fail("Bu değişiklik ikinci yönetici onayı gerektirir; onay talebi için en az 10 karakterlik gerekçe verin.", 409);
+        }
+        const dup = demoApprovals.find((r) => r.status === "bekliyor" && r.name === name && r.version === version && r.toStage === to.stage && r.toTraffic === to.trafficPercent);
+        const request = dup ?? {
+          id: demoApprovals.reduce((m, r) => Math.max(m, r.id), 0) + 1, org: "", name, version, task: b?.task ?? existing?.task ?? "",
+          fromStage: from.stage, toStage: to.stage, fromTraffic: from.trafficPercent, toTraffic: trafficPercent,
+          reason: (b?.reason ?? "").trim(), status: "bekliyor", requestedById: 1, requestedByName: "Demo Radyolog (örnek)",
+          approvals: [], createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 72 * 3_600_000).toISOString(), decidedAt: null, appliedAt: null,
+        } as DemoApproval;
+        if (!dup) demoApprovals = [request, ...demoApprovals];
+        return fail("Değişiklik doğrudan uygulanmadı: onay talebi açıldı, ikinci yönetici onayı bekleniyor.", 409, { code: "onay-gerekli", request });
+      }
       if (existing) {
         existing.modality = b?.modality ?? existing.modality;
         existing.task = b?.task ?? existing.task;
