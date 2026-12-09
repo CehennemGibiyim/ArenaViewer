@@ -96,6 +96,12 @@ jobs:
 
       # Etiket sözlüğü (h-label kalanı): kurum kapsamı, emekliye ayırma, iş listesi
       # eşlemesi ve kimliksiz etiket bildirimi gerçek PostgreSQL'de sınanır.
+      # w-export: hasta CD'si / DICOMDIR — gerçek depolama + PostgreSQL + rota.
+      - name: PostgreSQL hasta CD'si (DICOMDIR) entegrasyon testi
+        env:
+          CD_EXPORT_INTEGRATION: "1"
+        run: npm run test:cd-export-integration
+
       # a-modelops: atamanın gerçek /api/analyze isteğine bağlanması (koşu izi,
       # tekilleştirme) + kanarya metrikleriyle **açık onaylı** otomatik geri alma.
       - name: PostgreSQL model hizmet + geri alma entegrasyon testi

@@ -74,6 +74,8 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
   const [anonMeta, setAnonMeta] = useState({ studyDescription: "", bodyPart: "", protocolName: "" });
   const [prog, setProg] = useState<{ done: number; total: number } | null>(null);
   const [sending, setSending] = useState<"ko" | "pr" | "anon" | "seg" | "rtstruct" | null>(null);
+  // Hasta CD'si (w-export): sunucu DICOMDIR + DICOM ağacını ZIP olarak üretir.
+  const [cdBusy, setCdBusy] = useState(false);
   const [stowDlg, setStowDlg] = useState(false);
   const [queueCount, setQueueCount] = useState<number | null>(null);
   const [queueOpen, setQueueOpen] = useState(false);
@@ -157,6 +159,38 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
     } catch (e) { toast(`Dışa aktarma başarısız: ${e instanceof Error ? e.message : "hata"}`, 6000); }
     finally { setProg(null); }
   };
+  const exportCd = async () => {
+    setOpen(false);
+    const studyUid = series?.studyUid?.trim();
+    if (!studyUid) {
+      toast("Bu seride çalışma UID'si yok; hasta CD'si yalnız sunucudaki gerçek çalışmalar için üretilir.", 7000);
+      return;
+    }
+    setCdBusy(true);
+    try {
+      const r = await apiFetch(`/api/studies/cd?studyUid=${encodeURIComponent(studyUid)}`);
+      if (!r.ok) {
+        const j = (await r.json().catch(() => ({}))) as { error?: string };
+        toast(j.error ?? "Hasta CD'si üretilemedi.", 9000);
+        return;
+      }
+      const blob = await r.blob();
+      const files = r.headers.get("x-cd-files") ?? "?";
+      const excluded = Number(r.headers.get("x-cd-excluded") ?? "0");
+      const report = r.headers.get("x-cd-report") === "1";
+      download(blob, `hasta-cd-${studyUid.slice(0, 16).replace(/[^A-Za-z0-9._-]+/g, "-")}.zip`);
+      toast(
+        `Hasta CD'si hazır: ${files} DICOM dosyası + DICOMDIR + INDEX.HTML${report ? " + RAPOR.TXT" : ""}`
+        + `${excluded ? ` · ${excluded} dosya CD'ye alınmadı (nedeni README.TXT)` : ""}.`,
+        9000,
+      );
+    } catch (e) {
+      toast(`Hasta CD'si indirilemedi: ${e instanceof Error ? e.message : "hata"}`, 8000);
+    } finally {
+      setCdBusy(false);
+    }
+  };
+
   const exportKo = () => {
     if (series?.lazyPending) { toast("Çalışma yükleniyor — kesitler inmeden bu işlem yapılamaz.", 6000); return; }
     setOpen(false);
@@ -407,6 +441,7 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
           <button className={item} onClick={() => openDlg("video")}>🎞 Cine video (MP4/WebM)…</button>
           <button className={item} onClick={() => openDlg("zip")}>🖼 Kesitler → PNG (ZIP)…</button>
           <button className={item} onClick={() => openDlg("anon")} title="Sıfırdan yazılmış anonim DICOM serisi; kimlik etiketi, orijinal UID ve kurum bilgisi taşınmaz">🧬 Anonim DICOM (ZIP)…</button>
+          <button className={item} disabled={cdBusy} onClick={() => void exportCd()} title="Sunucuda DICOMDIR + DICOM ağacı + INDEX.HTML içeren ZIP üretir. Kimlik verisi içerir; yalnız radyolog/yönetici, denetime yazılır. ISO kalıbı ve görüntüleyici yazılımı paketlenmez.">💿 Hasta CD&apos;si (DICOMDIR, ZIP){cdBusy ? "…" : ""}</button>
           <button className={item} onClick={exportKo}>★ Anahtar kesitler → DICOM KO</button>
           <button className={item} onClick={exportPr} title="Pencere, döndürme ve çevirme ayarlarını GSPS belgesi olarak kaydeder">🖼 Görünüm → DICOM PR (sunum durumu)</button>
           <div className="my-1 border-t border-[var(--t30)]" />
@@ -420,7 +455,7 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
           <button className={item} disabled={!series} onClick={() => { setOpen(false); setShareOpen(true); }} title={t("share.title")}>🔗 {t("share.menu")}</button>
           <button className={item} onClick={() => codeFileRef.current?.click()} title="Kurumun lisanslı RadLex/SNOMED CT eşleme dosyası (CSV/TSV/JSON) — yalnız özel 99ATIKVIEWER kodları değiştirilir">🔖 Kurum kod eşlemesi yükle…{codeMap ? ` (${codeMap.accepted})` : ""}</button>
           {codeMap && <button className={item} onClick={clearCodeMap} title="Saklanan eşleme tablosunu siler">🗑 Kurum kod eşlemesini kaldır</button>}
-          <div className="px-3 py-1 text-[10px] leading-relaxed text-[var(--sl500)]">Video/PNG görüntü verisini olduğu gibi aktarır; kimlik bilgisi içermez ama anonimleştirme/DICOM etiketi taşımaz.</div>
+          <div className="px-3 py-1 text-[10px] leading-relaxed text-[var(--sl500)]">Video/PNG görüntü verisini olduğu gibi aktarır; kimlik bilgisi içermez ama anonimleştirme/DICOM etiketi taşımaz. <b>Hasta CD&apos;si</b> ise sunucudaki dosyaları kimlik bilgisiyle birlikte paketler.</div>
         </div>
       )}
       {shareOpen && series && (

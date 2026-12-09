@@ -161,6 +161,11 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
       : fail(out.error);
   }
 
+  // Hasta CD'si (w-export): DICOMDIR + DICOM ağacı sunucu depolamasından üretilir.
+  if (p === "/api/studies/cd" && method === "GET") {
+    return fail("Hasta CD'si (DICOMDIR) sunucuda üretilir: statik demoda dosya deposu ve DICOMDIR yazıcı çalışmaz.", 503);
+  }
+
   if (p === "/api/reports" && method === "GET") {
     let rows = load<SavedReport[]>(K_REPORTS, []).map((x) => ({ ...x, keyImageDataUrl: "" }));
     const pid = url.searchParams.get("patientId");
