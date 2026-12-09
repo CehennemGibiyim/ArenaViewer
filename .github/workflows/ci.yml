@@ -77,6 +77,13 @@ jobs:
           PEER_ASSIGN_INTEGRATION: "1"
         run: npm run test:peer-assign-integration
 
+      # RADPEER konferans: toplantı kaydı, gündem (gerçek rapora bağlı), monoton
+      # durum geçişleri ve kimliksiz tutanak metni gerçek uçlardan sınanır.
+      - name: PostgreSQL RADPEER konferans entegrasyon testi
+        env:
+          PEER_CONFERENCE_INTEGRATION: "1"
+        run: npm run test:peer-conference-integration
+
       # SAML SP: sahte IdP (gerçek HTTP + RSA imza) + gerçek PostgreSQL; replay,
       # rol yükseltme, MFA ve kurcalama senaryoları gerçek uçlardan geçer.
       - name: PostgreSQL SAML giriş entegrasyon testi

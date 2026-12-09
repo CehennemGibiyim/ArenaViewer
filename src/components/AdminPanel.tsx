@@ -142,6 +142,29 @@ interface PeerAssignPayload {
   summary: { total: number; pending: number; completed: number; cancelled: number; overdue: number; meanDays: number | null; pendingBy: { name: string; count: number }[]; note: string };
   radiologists?: { id: number; name: string; role: string }[];
 }
+/** RADPEER kalite toplantısı (d-peer kalanı): gündemdeki vaka. */
+interface PeerConfCase {
+  reportId: number; reviewId: number | null; score: 1 | 2 | 3 | null;
+  discrepancyType: string; decision: "tartisildi" | "eylem" | "egitim" | "kapatildi";
+  owner: string; dueDate: string;
+  /** Vaka notu yalnız uygulamada kalır; tutanak metnine girmez. */
+  note: string;
+}
+/** RADPEER kalite toplantısı kaydı. */
+interface PeerConfRow {
+  id: number; title: string; heldAt: string; chair: string; participants: string[];
+  minutes: string; status: "planlandi" | "yapildi" | "iptal"; cancelReason: string;
+  cases: PeerConfCase[]; createdByName: string;
+  summary: { cases: number; actions: number; overdueActions: number; unscored: number };
+}
+interface PeerConfPayload {
+  conferences: PeerConfRow[];
+  /** Toplantıya girmemiş son ikinci okuma vakaları (gündem kuyruğu). */
+  queue?: { reportId: number; reviewId: number; result: string; discrepancyType: string; reviewedByName: string }[];
+  /** Yapılmış toplantılardan açık eylemler (termini geçenler önce). */
+  actions?: { conferenceId: number; title: string; heldAt: string; reportId: number; owner: string; dueDate: string; overdue: boolean }[];
+  privacyNote: string;
+}
 interface TatTarget { status: "hedef-icinde" | "sinirda" | "hedef-disi" | "bilinmiyor"; targetHours: number; ratio: number | null; note: string }
 interface Status { keySource: string; plaintext: { studies: number; reports: number }; totals: Record<string, number>; retentionDraftDays: number }
 type Settings = {
@@ -188,6 +211,7 @@ import { apiFetch } from "@/lib/csrfClient";
 import IntegrationProviders from "./IntegrationProviders";
 import ResultPullSchedulePanel from "./ResultPullSchedulePanel";
 import { riskDossierSummary } from "@/lib/mdrRisk";
+import { CONFERENCE_STATUS_LABELS, DECISION_LABELS, PEER_DECISIONS } from "@/lib/peerConference";
 import { RISK_REGISTER } from "@/lib/riskRegister";
 
 const card = "rounded-xl border border-[var(--t30)] bg-[var(--t06)] p-4";
@@ -431,6 +455,101 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
     const r = await api<{ stats: PeerStats; target: PeerTarget; samplePct: number; approvedReports: number; queue: number[]; note: string }>("/api/reports/peer-stats");
     if (r.ok) { setPeer(r.data); setPeerPct(String(r.data.samplePct ?? 5)); }
   }, []);
+  // RADPEER kalite toplantısı (d-peer kalanı): toplantı → gündem → karar/tutanak.
+  const [peerConf, setPeerConf] = useState<PeerConfPayload | null>(null);
+  const [peerConfForm, setPeerConfForm] = useState({ title: "", heldAt: "", chair: "", participants: "" });
+  const [peerConfOpen, setPeerConfOpen] = useState<number | null>(null);
+  const [peerConfCaseForm, setPeerConfCaseForm] = useState({
+    reportId: "", decision: "tartisildi" as PeerConfCase["decision"], owner: "", dueDate: "", note: "",
+  });
+  const [peerConfCancelReason, setPeerConfCancelReason] = useState("");
+  const [peerConfMinutesDraft, setPeerConfMinutesDraft] = useState("");
+  const [peerConfMsg, setPeerConfMsg] = useState("");
+  const loadPeerConf = useCallback(async () => {
+    const r = await api<PeerConfPayload>("/api/reports/peer-conferences?queue=1");
+    if (r.ok) setPeerConf(r.data);
+  }, []);
+  const openPeerConf = (row: PeerConfRow) => {
+    setPeerConfOpen(row.id);
+    setPeerConfMinutesDraft(row.minutes);
+    setPeerConfCancelReason("");
+    setPeerConfMsg("");
+  };
+  const createPeerConf = async () => {
+    if (!peerConfForm.title.trim()) { setPeerConfMsg("Toplantı başlığı zorunlu."); return; }
+    const r = await api<{ conference?: PeerConfRow; error?: string }>(
+      "/api/reports/peer-conferences",
+      json("POST", {
+        title: peerConfForm.title,
+        heldAt: peerConfForm.heldAt,
+        chair: peerConfForm.chair,
+        participants: peerConfForm.participants,
+      })
+    );
+    if (!r.ok || !r.data.conference) { setPeerConfMsg(r.data.error ?? "Toplantı oluşturulamadı"); return; }
+    setPeerConfMsg(`Toplantı oluşturuldu (#${r.data.conference.id}). Gündeme vaka ekleyin.`);
+    setPeerConfForm((f) => ({ ...f, title: "", participants: "" }));
+    const made = r.data.conference;
+    await loadPeerConf();
+    openPeerConf(made);
+  };
+  const addPeerConfCase = async () => {
+    if (peerConfOpen === null) return;
+    const reportId = Number(peerConfCaseForm.reportId);
+    if (!Number.isInteger(reportId) || reportId <= 0) { setPeerConfMsg("Geçerli bir rapor numarası girin (kuyruktan seçebilirsiniz)."); return; }
+    const r = await api<{ error?: string }>(`/api/reports/peer-conferences/${peerConfOpen}`, json("POST", {
+      reportId,
+      decision: peerConfCaseForm.decision,
+      owner: peerConfCaseForm.owner,
+      dueDate: peerConfCaseForm.dueDate,
+      note: peerConfCaseForm.note,
+    }));
+    setPeerConfMsg(r.ok ? `Rapor #${reportId} gündeme eklendi.` : r.data.error ?? "Vaka eklenemedi");
+    if (r.ok) {
+      setPeerConfCaseForm((f) => ({ ...f, reportId: "", owner: "", dueDate: "", note: "" }));
+      await loadPeerConf();
+    }
+  };
+  const removePeerConfCase = async (reportId: number) => {
+    if (peerConfOpen === null) return;
+    const r = await api<{ error?: string }>(`/api/reports/peer-conferences/${peerConfOpen}?reportId=${reportId}`, { method: "DELETE" });
+    setPeerConfMsg(r.ok ? `Rapor #${reportId} gündemden çıkarıldı.` : r.data.error ?? "Vaka çıkarılamadı");
+    await loadPeerConf();
+  };
+  const setPeerConfStatus = async (status: "yapildi" | "iptal") => {
+    if (peerConfOpen === null) return;
+    const r = await api<{ conference?: PeerConfRow; error?: string }>(
+      `/api/reports/peer-conferences/${peerConfOpen}`,
+      json("PATCH", { status, ...(status === "iptal" ? { cancelReason: peerConfCancelReason } : {}) })
+    );
+    setPeerConfMsg(
+      r.ok
+        ? status === "yapildi"
+          ? "Toplantı yapıldı olarak kapatıldı (geri alınamaz; düzeltme yeni toplantıyla)."
+          : "Toplantı iptal edildi (yeniden açılamaz)."
+        : r.data.error ?? "Durum değiştirilemedi"
+    );
+    await loadPeerConf();
+  };
+  const savePeerConfMinutes = async () => {
+    if (peerConfOpen === null) return;
+    const r = await api<{ error?: string }>(`/api/reports/peer-conferences/${peerConfOpen}`, json("PATCH", { minutes: peerConfMinutesDraft }));
+    setPeerConfMsg(r.ok ? "Tutanak kaydedildi." : r.data.error ?? "Tutanak kaydedilemedi");
+    await loadPeerConf();
+  };
+  const copyPeerConfMinutes = async () => {
+    if (peerConfOpen === null) return;
+    const r = await api<{ text?: string; privacyNote?: string; error?: string }>(
+      `/api/reports/peer-conferences/${peerConfOpen}/minutes`
+    );
+    if (!r.ok || !r.data.text) { setPeerConfMsg(r.data.error ?? "Tutanak metni alınamadı"); return; }
+    const text = r.data.text;
+    void navigator.clipboard?.writeText(text)
+      .then(() => setPeerConfMsg(`Tutanak metni kopyalandı — ${r.data.privacyNote ?? "paylaşmadan önce gözden geçirin."}`))
+      .catch(() => setPeerConfMsg("Kopyalanamadı — metni seçip elle kopyalayın."));
+  };
+  /** Açık toplantı (gündem paneli); listede yoksa (silinmiş) null. */
+  const openConf = peerConf?.conferences.find((c) => c.id === peerConfOpen) ?? null;
   // güvenlik / ayarlar
   const [status, setStatus] = useState<Status | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -469,7 +588,8 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
       try { setComp(JSON.parse(s.data.compliance || "{}")); } catch { setComp({}); }
     }
     if (st.ok) setStatus(st.data);
-  }, []);
+    // Durum ayarlayıcıları kararlıdır; React Compiler çıkarımı için açıkça yazılır.
+  }, [setComp, setMwlEndpoints, setPacs]);
 
   const loadUsers = useCallback(async () => {
     const r = await api<{ users: UserRow[] }>("/api/users");
@@ -536,12 +656,12 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
       if (tab === "health") await loadHealth();
       if (tab === "backup") await loadDrill();
       if (tab === "sharing") { await loadShares(); await loadSettings(); }
-      if (tab === "stats") { await loadStats(targetHoursRef.current, trendModalityRef.current); await loadPeer(); await loadPeerAssign(); }
+      if (tab === "stats") { await loadStats(targetHoursRef.current, trendModalityRef.current); await loadPeer(); await loadPeerAssign(); await loadPeerConf(); }
       if (["security", "integration", "compliance"].includes(tab)) await loadSettings();
       if (tab === "integration") await loadOutbox();
       if (tab === "security") { await loadKeyring(); await loadAnomalies(); }
     })();
-  }, [tab, loadProfile, loadAudit, loadSiem, loadStats, loadSettings, loadUsers, loadMfa, loadMembership, loadKeyring, loadSessions, loadRegistry, loadPeer, loadPeerAssign, loadAnomalies, loadHealth, loadDrill, loadShares, loadShadow, loadOutbox]);
+  }, [tab, loadProfile, loadAudit, loadSiem, loadStats, loadSettings, loadUsers, loadMfa, loadMembership, loadKeyring, loadSessions, loadRegistry, loadPeer, loadPeerAssign, loadPeerConf, loadAnomalies, loadHealth, loadDrill, loadShares, loadShadow, loadOutbox]);
 
   const saveSettings = async (patch: Record<string, unknown>) => {
     const r = await api<{ error?: string }>("/api/settings", json("PUT", patch));
@@ -1690,6 +1810,143 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                         {peerAssignState.summary.overdue} atama 14 günü aştı — hatırlatın.
                       </div>
                     ) : null}
+                  </div>
+
+                  {/* RADPEER kalite toplantısı (konferans): gündem → karar → tutanak.
+                      Vaka notu yalnız bu ekranda görünür; tutanak metni (rapor numarası
+                      ve vaka notu olmadan) panoya kopyalanır. */}
+                  <div className="rounded border border-[var(--t22)] bg-[var(--t08)] p-2">
+                    <div className="flex flex-wrap items-center gap-2 text-[10.5px] text-[var(--sl300)]">
+                      <b className="text-[11px] text-[var(--sl200)]">Kalite toplantısı (konferans)</b>
+                      <input value={peerConfForm.title} onChange={(e) => setPeerConfForm((f) => ({ ...f, title: e.target.value }))}
+                        placeholder="toplantı başlığı" aria-label="Kalite toplantısı başlığı" maxLength={120} className={`${input} w-48`} />
+                      <input type="date" value={peerConfForm.heldAt} onChange={(e) => setPeerConfForm((f) => ({ ...f, heldAt: e.target.value }))}
+                        aria-label="Kalite toplantısı tarihi" className={`${input} w-36`} />
+                      <input value={peerConfForm.chair} onChange={(e) => setPeerConfForm((f) => ({ ...f, chair: e.target.value }))}
+                        placeholder="başkan" aria-label="Toplantı başkanı" maxLength={80} className={`${input} w-32`} />
+                      <input value={peerConfForm.participants} onChange={(e) => setPeerConfForm((f) => ({ ...f, participants: e.target.value }))}
+                        placeholder="katılımcılar (virgülle)" aria-label="Toplantı katılımcıları" className={`${input} w-48`} />
+                      <button onClick={() => void createPeerConf()} className={`${btn} bg-cyan-400/15 text-[var(--ac-cyan200)] ring-1 ring-cyan-400/40`}>Toplantı oluştur</button>
+                    </div>
+                    {peerConfMsg && <div className="mt-1 text-[10.5px] text-[var(--ac-amber200)]">{peerConfMsg}</div>}
+                    {peerConf && peerConf.conferences.length === 0 && (
+                      <div className="mt-1 text-[10.5px] text-[var(--sl500)]">
+                        Kayıtlı kalite toplantısı yok. Toplantı oluşturup gündeme ikinci okuma vakalarını ekleyin.
+                      </div>
+                    )}
+                    {!!peerConf?.conferences.length && (
+                      <ul className="mt-1 space-y-0.5">
+                        {peerConf.conferences.slice(0, 8).map((c) => (
+                          <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-[var(--sl400)]">
+                            <span className="min-w-0 truncate">
+                              <span className={`mr-1 rounded px-1 py-0.5 text-[9.5px] font-black ${c.status === "yapildi" ? "bg-emerald-500/20 text-[var(--ac-emerald200)]" : c.status === "iptal" ? "bg-rose-500/20 text-[var(--ac-rose200)]" : "bg-cyan-400/15 text-[var(--ac-cyan200)]"}`}>
+                                {CONFERENCE_STATUS_LABELS[c.status]}
+                              </span>
+                              {c.heldAt} · <b className="text-[var(--sl200)]">{c.title}</b>
+                              {c.chair ? ` · başkan ${c.chair}` : ""}
+                              <span className="ml-1 text-[var(--sl500)]">
+                                ({c.summary.cases} vaka · {c.summary.actions} eylem
+                                {c.summary.overdueActions ? ` · ${c.summary.overdueActions} gecikmiş` : ""}
+                                {c.summary.unscored ? ` · ${c.summary.unscored} puansız` : ""})
+                              </span>
+                              {c.status === "iptal" && c.cancelReason ? <span className="ml-1 text-[var(--sl500)]">— iptal: {c.cancelReason}</span> : null}
+                            </span>
+                            <button onClick={() => (peerConfOpen === c.id ? setPeerConfOpen(null) : openPeerConf(c))}
+                              className={`${btn} bg-[var(--t12)] text-[var(--sl300)]`}>
+                              {peerConfOpen === c.id ? "Kapat" : "Gündem"}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {openConf && (
+                      <div className="mt-2 space-y-2 rounded border border-[var(--t22)] p-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <b className="text-[11px] text-[var(--sl200)]">Gündem #{openConf.id} — {openConf.heldAt} · {openConf.title}</b>
+                          <div className="flex flex-wrap items-center gap-1">
+                            {openConf.status === "planlandi" && (
+                              <>
+                                <input value={peerConfCancelReason} onChange={(e) => setPeerConfCancelReason(e.target.value)}
+                                  placeholder="iptal gerekçesi" aria-label="İptal gerekçesi" maxLength={200} className={`${input} w-36`} />
+                                <button onClick={() => void setPeerConfStatus("iptal")} className={`${btn} bg-rose-400/15 text-[var(--ac-rose200)]`}>İptal</button>
+                                <button onClick={() => void setPeerConfStatus("yapildi")} className={`${btn} bg-emerald-400/15 text-[var(--ac-emerald200)]`}>Yapıldı olarak kapat</button>
+                              </>
+                            )}
+                            <button onClick={() => void copyPeerConfMinutes()} className={`${btn} bg-[var(--t12)] text-[var(--sl300)]`}>Tutanak metnini kopyala</button>
+                          </div>
+                        </div>
+                        {openConf.cases.length === 0 ? (
+                          <div className="text-[10.5px] text-[var(--sl500)]">Gündem boş — aşağıdan vaka ekleyin.</div>
+                        ) : (
+                          <ul className="space-y-0.5">
+                            {openConf.cases.map((x, i) => (
+                              <li key={x.reportId} className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-[var(--sl400)]">
+                                <span className="min-w-0">
+                                  {i + 1}. <b className="text-[var(--sl200)]">#{x.reportId}</b>
+                                  <span className="ml-1">{x.score ? `RADPEER ${x.score}` : "puan yok"}</span>
+                                  <span className="ml-1 text-[var(--sl300)]">{DECISION_LABELS[x.decision]}</span>
+                                  {x.discrepancyType ? <span className="ml-1 text-[var(--sl500)]">· fark: {x.discrepancyType}</span> : null}
+                                  {x.decision === "eylem" ? <span className="ml-1 text-[var(--ac-amber200)]">· sorumlu {x.owner} · termin {x.dueDate}</span> : null}
+                                  {x.note ? (
+                                    <span className="ml-1 max-w-[22rem] truncate align-bottom italic text-[var(--sl500)]" title={x.note}>
+                                      · not: {x.note}
+                                    </span>
+                                  ) : null}
+                                </span>
+                                {openConf.status === "planlandi" && (
+                                  <button onClick={() => void removePeerConfCase(x.reportId)} className={`${btn} bg-rose-400/15 text-[var(--ac-rose200)]`}>Çıkar</button>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {openConf.status === "planlandi" && (
+                          <div className="flex flex-wrap items-center gap-1 border-t border-[var(--t17)] pt-1 text-[10.5px]">
+                            <input value={peerConfCaseForm.reportId} onChange={(e) => setPeerConfCaseForm((f) => ({ ...f, reportId: e.target.value }))}
+                              placeholder="rapor no" aria-label="Gündem rapor numarası" className={`${input} w-24`} />
+                            {!!peerConf?.queue?.length && (
+                              <button onClick={() => setPeerConfCaseForm((f) => ({ ...f, reportId: String(peerConf.queue?.[0]?.reportId ?? "") }))}
+                                className={`${btn} bg-[var(--t12)] text-[var(--sl300)]`}>Kuyruktan doldur</button>
+                            )}
+                            <select value={peerConfCaseForm.decision} onChange={(e) => setPeerConfCaseForm((f) => ({ ...f, decision: e.target.value as PeerConfCase["decision"] }))}
+                              aria-label="Vaka kararı" className={`${input} w-52`}>
+                              {PEER_DECISIONS.map((d) => <option key={d} value={d}>{DECISION_LABELS[d]}</option>)}
+                            </select>
+                            <input value={peerConfCaseForm.owner} onChange={(e) => setPeerConfCaseForm((f) => ({ ...f, owner: e.target.value }))}
+                              placeholder="sorumlu" aria-label="Eylem sorumlusu" maxLength={80} className={`${input} w-32`} />
+                            <input type="date" value={peerConfCaseForm.dueDate} onChange={(e) => setPeerConfCaseForm((f) => ({ ...f, dueDate: e.target.value }))}
+                              aria-label="Eylem termini" className={`${input} w-36`} />
+                            <input value={peerConfCaseForm.note} onChange={(e) => setPeerConfCaseForm((f) => ({ ...f, note: e.target.value }))}
+                              placeholder="vaka notu (tutanağa girmez)" aria-label="Vaka notu" maxLength={300} className={`${input} w-52`} />
+                            <button onClick={() => void addPeerConfCase()} className={`${btn} bg-cyan-400/15 text-[var(--ac-cyan200)] ring-1 ring-cyan-400/40`}>Gündeme ekle</button>
+                          </div>
+                        )}
+                        {openConf.status !== "iptal" && (
+                          <div className="space-y-1">
+                            <label htmlFor={`peer-conf-minutes-${openConf.id}`} className="block text-[10px] text-[var(--sl500)]">
+                              Toplantı tutanağı (kurum notu — hasta bilgisi içerebilir; paylaşmadan önce gözden geçirin)
+                            </label>
+                            <textarea id={`peer-conf-minutes-${openConf.id}`} value={peerConfMinutesDraft}
+                              onChange={(e) => setPeerConfMinutesDraft(e.target.value)} rows={3} maxLength={4000}
+                              className={`${input} w-full`} placeholder="Toplantı notu…" />
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button onClick={() => void savePeerConfMinutes()} className={`${btn} bg-[var(--t12)] text-[var(--sl300)]`}>Tutanak kaydet</button>
+                              <span className="text-[10px] text-[var(--sl500)]">
+                                Vaka notları ve rapor numaraları tutanak metnine/dışa aktarıma girmez; kurum notu ayrı başlıkla eklenir.
+                              </span>
+                            </div>
+                          </div>
+                        )}
+                        {openConf.status === "yapildi" && <div className="text-[10px] text-[var(--sl500)]">Yapılmış toplantı değişmez; düzeltme yeni toplantıyla kayda geçer.</div>}
+                      </div>
+                    )}
+                    {!!peerConf?.actions?.length && (
+                      <div className="mt-1 rounded border border-amber-400/40 bg-amber-400/10 px-2 py-1 text-[10.5px] text-[var(--ac-amber200)]">
+                        Açık eylemler: {peerConf.actions.slice(0, 6).map((a) => `#${a.reportId} → ${a.owner} (${a.dueDate || "termin yok"}${a.overdue ? ", gecikmiş" : ""})`).join(" • ")}
+                        {peerConf.actions.length > 6 ? ` … (+${peerConf.actions.length - 6})` : ""}
+                      </div>
+                    )}
+                    {peerConf?.privacyNote && <div className="mt-1 text-[10px] text-[var(--sl500)]">{peerConf.privacyNote}</div>}
                   </div>
                 </>
               )}
