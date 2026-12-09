@@ -52,6 +52,23 @@ function walk(dir: string, out: string[] = []): string[] {
 const files = walk(apiDir).sort();
 ok(files.length > 80, `rota dosyaları bulundu (${files.length})`);
 
+/**
+ * RLS kapsamındaki tablolara yazan/okuyan depolar. Bunları içe aktaran uç,
+ * kapsamı bağlama bildirmek zorunda: RLS açıldığında kapsamsız sorgu **boş**
+ * döner (sessiz veri kaybı görüntüsü).
+ */
+const RLS_REPO_HINTS = [
+  "doseDrlRepo",
+  "doseRecordRepo",
+  "patientAliasRepo",
+  "lesionRepo",
+  "peerConferenceRepo",
+  "studyLabelVocabularyRepo",
+  "cohortRepo",
+  "orgPolicyRepo",
+  "studyLabelRepo",
+];
+
 const usingScope: string[] = [];
 const missing: string[] = [];
 for (const f of files) {
@@ -66,6 +83,22 @@ for (const f of files) {
 
 ok(usingScope.length > 10, `kapsama bakan uç sayısı ${usingScope.length}`);
 ok(missing.length === 0, `kapsamı bağlama bildirmeyen uç yok${missing.length ? ` — eksik: ${missing.join(", ")}` : ""}`);
+
+// İkinci kural: RLS kapsamındaki depoları kullanan uç kapsamı bildirmeli.
+const repoMissing: string[] = [];
+let repoRoutes = 0;
+for (const f of files) {
+  const rel = relative(root, f).split("\\").join("/");
+  const src = readFileSync(f, "utf8");
+  const hits = RLS_REPO_HINTS.filter((h) => src.includes(`"@/lib/server/${h}"`));
+  if (!hits.length) continue;
+  repoRoutes++;
+  if (ALLOW[rel]) continue;
+  if (!src.includes("enterTenantScope(") && !src.includes("withTenantScope(")) repoMissing.push(`${rel} (${hits.join(",")})`);
+}
+ok(repoRoutes > 10, `RLS depolarını kullanan uç sayısı ${repoRoutes}`);
+ok(repoMissing.length === 0,
+  `RLS depolarını kullanan her uç kapsamı bağlama bildiriyor${repoMissing.length ? ` — eksik: ${repoMissing.join(", ")}` : ""}`);
 
 // İstisna listesi gerçekten muaf mı (dosya silinmişse bayat giriş kalmasın)?
 for (const rel of Object.keys(ALLOW)) {

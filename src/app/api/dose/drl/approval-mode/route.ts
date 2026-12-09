@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorize } from "@/lib/server/auth";
+import { enterTenantScope } from "@/lib/server/tenantContext";
+import { scopeForUser } from "@/lib/server/tenantRepo";
 import { loadApprovalMode, saveApprovalMode } from "@/lib/server/doseDrlRepo";
 import { DRL_APPROVAL_MODES, parseApprovalMode } from "@/lib/doseDrl";
 
@@ -16,6 +18,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const a = await authorize(req);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
   return NextResponse.json(
     { mode: await loadApprovalMode(a.user.org), modes: DRL_APPROVAL_MODES },
     { headers: { "Cache-Control": "no-store" } }
@@ -25,6 +28,7 @@ export async function GET(req: NextRequest) {
 export async function PUT(req: NextRequest) {
   const a = await authorize(req, ["yonetici", "radyolog"]);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
   const body = (await req.json().catch(() => null)) as { mode?: unknown } | null;
   const mode = parseApprovalMode(body?.mode);
   if (!mode) return NextResponse.json({ error: "Geçersiz mod (izin | zorunlu)" }, { status: 400 });

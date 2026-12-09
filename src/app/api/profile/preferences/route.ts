@@ -4,6 +4,8 @@ import { db } from "@/db";
 import { userPreferences } from "@/db/schema";
 import { audit } from "@/lib/server/audit";
 import { authorize } from "@/lib/server/auth";
+import { enterTenantScope } from "@/lib/server/tenantContext";
+import { scopeForUser } from "@/lib/server/tenantRepo";
 import { DEFAULT_PREFS, mergePrefs, sanitizePrefs, type UserPrefs } from "@/lib/prefs";
 import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS } from "@/lib/shortcuts";
 import {
@@ -41,6 +43,7 @@ function readWorklist(prefs: unknown): WorklistPrefs {
 export async function GET(req: NextRequest) {
   const a = await authorize(req);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
   const row = (await db.select().from(userPreferences).where(eq(userPreferences.userId, a.user.id)).limit(1))[0];
   const prefs = row ? mergePrefs(DEFAULT_PREFS, row.prefs as object) : { ...DEFAULT_PREFS };
   const stored = row?.prefs as Record<string, unknown> | undefined;
@@ -96,6 +99,7 @@ export async function GET(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   const a = await authorize(req);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
 
   const current = (await db.select().from(userPreferences).where(eq(userPreferences.userId, a.user.id)).limit(1))[0];
@@ -234,6 +238,7 @@ export async function PATCH(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   const a = await authorize(req);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
   await db.delete(userPreferences).where(eq(userPreferences.userId, a.user.id));
   await audit(a.user, "profile.preferences.reset", "user", a.user.id, {});
   // Kişisel kayıt silindikten sonra etkin harita kurum politikasına döner.

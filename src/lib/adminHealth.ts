@@ -40,6 +40,10 @@ export interface TenantRlsSnapshot {
   /** Rol düzeyinde `BYPASSRLS` (politika her zaman atlanır). */
   bypassRls?: boolean;
   tables: { table: string; enabled: boolean; forced: boolean; policy: boolean; owner: string }[];
+  /** Henüz oluşmamış (çalışma anında açılan) kapsam tabloları. */
+  missingTables?: string[];
+  /** Kapsanan tablo sayısı / beklenen. */
+  coverage?: { expected: number; present: number; covered: number };
   /** Bağlantı rolü politikayı fiilen atlıyor (süper kullanıcı ya da sahip+FORCE yok). */
   bypassed: boolean;
 }
@@ -143,11 +147,21 @@ export function tenantRlsCheck(s: TenantRlsSnapshot | null): EnvCheck {
   }
   const missing = s.tables.filter((t) => !t.policy).map((t) => `${t.table} politikası`);
   const notEnabled = s.tables.filter((t) => t.policy && !t.enabled).map((t) => `${t.table} RLS kapalı`);
+  // Tablo henüz oluşmadıysa politika da kurulamaz: bu "eksik" değil, "bekliyor".
+  const pending = s.missingTables ?? [];
   if (missing.length || notEnabled.length) {
     return {
       id, label, level: "kritik",
       value: `eksik: ${[...missing, ...notEnabled].join(", ")}`,
       hint: "Açılışta otomatik kurulur; kalıcıysa veritabanı yetkilerini denetleyin (tablo sahibi olmayan rol gerekir).",
+      doc,
+    };
+  }
+  if (pending.length) {
+    return {
+      id, label, level: "uyari",
+      value: `politika ${s.coverage?.covered ?? s.tables.length}/${s.coverage?.expected ?? s.tables.length} tabloda — ${pending.length} tablo henüz yok`,
+      hint: `Çalışma anında oluşan tablolar (${pending.slice(0, 4).join(", ")}${pending.length > 4 ? "…" : ""}) ilk kullanımdan sonra politikasız kalır; açılışta/panelde yeniden kurulur (\`npm run db:rls\`).`,
       doc,
     };
   }
@@ -163,7 +177,7 @@ export function tenantRlsCheck(s: TenantRlsSnapshot | null): EnvCheck {
   }
   return {
     id, label, level: "ok",
-    value: `etkin (${s.mode === "zorla" ? "FORCE" : "politika"}, rol: ${s.currentUser})`,
+    value: `etkin (${s.coverage ? `${s.coverage.covered}/${s.coverage.expected} tablo, ` : ""}${s.mode === "zorla" ? "FORCE" : "politika"}, rol: ${s.currentUser})`,
     hint: "Kapsam yazılmadığında kurum tabloları boş döner; başka kurum adına yazma da reddedilir. Eşleşmeyen her sorgu 4. adımdaki fail-closed testiyle kanıtlanır.",
     doc,
   };

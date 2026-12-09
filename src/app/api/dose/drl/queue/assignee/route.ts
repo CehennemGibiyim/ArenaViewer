@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorize } from "@/lib/server/auth";
+import { enterTenantScope } from "@/lib/server/tenantContext";
+import { scopeForUser } from "@/lib/server/tenantRepo";
 import {
   listDrlAssigneeCandidates, loadDrlAssignee, saveDrlAssignee,
 } from "@/lib/server/doseDrlNotifyRepo";
@@ -27,6 +29,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const a = await authorize(req);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
   const [assignee, candidates] = await Promise.all([
     loadDrlAssignee(a.user.org),
     listDrlAssigneeCandidates(),
@@ -40,6 +43,7 @@ export async function GET(req: NextRequest) {
 export async function PUT(req: NextRequest) {
   const a = await authorize(req, ["yonetici", "radyolog"]);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
   const body = (await req.json().catch(() => null)) as { username?: unknown } | null;
   const parsed = parseDrlAssignee(body?.username ?? null);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });

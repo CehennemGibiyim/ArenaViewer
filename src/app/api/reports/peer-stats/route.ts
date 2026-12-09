@@ -3,6 +3,8 @@ import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { peerReviews, reports } from "@/db/schema";
 import { authorize } from "@/lib/server/auth";
+import { enterTenantScope } from "@/lib/server/tenantContext";
+import { scopeForUser } from "@/lib/server/tenantRepo";
 import { getSetting } from "@/lib/server/settings";
 import { peerStats, samplingTarget, shouldSampleReport, type PeerReviewRow } from "@/lib/peerReview";
 
@@ -20,6 +22,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const a = await authorize(req, ["radyolog", "yonetici"]);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
 
   const rows = await db
     .select({

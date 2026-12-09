@@ -4,6 +4,8 @@ import { db } from "@/db";
 import { peerReviews, reports } from "@/db/schema";
 import { audit } from "@/lib/server/audit";
 import { authorize } from "@/lib/server/auth";
+import { enterTenantScope } from "@/lib/server/tenantContext";
+import { scopeForUser } from "@/lib/server/tenantRepo";
 import { peerAdvice, summarizePeerReviews, validatePeerReview, type PeerReviewRow } from "@/lib/peerReview";
 import { completeAssignmentForReport } from "@/lib/server/peerAssignRepo";
 
@@ -15,6 +17,7 @@ type Ctx = { params: Promise<{ id: string }> };
 export async function GET(req: NextRequest, { params }: Ctx) {
   const a = await authorize(req, ["radyolog", "yonetici"]);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
   const id = Number((await params).id);
   const rows = await db.select().from(peerReviews).where(eq(peerReviews.reportId, id)).orderBy(desc(peerReviews.id));
   await audit(a.user, "report.peer_review_view", "report", id, { count: rows.length });
@@ -28,6 +31,7 @@ export async function GET(req: NextRequest, { params }: Ctx) {
 export async function POST(req: NextRequest, { params }: Ctx) {
   const a = await authorize(req, ["radyolog", "yonetici"]);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
   const id = Number((await params).id);
 
   const r = (await db.select({ status: reports.status, createdBy: reports.createdBy, contentHash: reports.contentHash }).from(reports).where(eq(reports.id, id)).limit(1))[0];

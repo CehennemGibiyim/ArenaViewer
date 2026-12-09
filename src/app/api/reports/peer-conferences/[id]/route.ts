@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorize } from "@/lib/server/auth";
+import { enterTenantScope } from "@/lib/server/tenantContext";
+import { scopeForUser } from "@/lib/server/tenantRepo";
 import { audit } from "@/lib/server/audit";
 import {
   addConferenceCase,
@@ -31,6 +33,7 @@ const paramId = (raw: string): number | null => {
 export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const a = await authorize(req, ["radyolog", "yonetici"]);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
   const { id: raw } = await ctx.params;
   const id = paramId(raw);
   if (!id) return NextResponse.json({ error: "Geçersiz toplantı numarası" }, { status: 400 });
@@ -46,6 +49,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const a = await authorize(req, ["radyolog", "yonetici"]);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
   const { id: raw } = await ctx.params;
   const id = paramId(raw);
   if (!id) return NextResponse.json({ error: "Geçersiz toplantı numarası" }, { status: 400 });
@@ -91,6 +95,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const a = await authorize(req, ["radyolog", "yonetici"]);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
   const { id: raw } = await ctx.params;
   const id = paramId(raw);
   if (!id) return NextResponse.json({ error: "Geçersiz toplantı numarası" }, { status: 400 });
@@ -111,6 +116,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 export async function DELETE(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const a = await authorize(req, ["radyolog", "yonetici"]);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
   const { id: raw } = await ctx.params;
   const id = paramId(raw);
   if (!id) return NextResponse.json({ error: "Geçersiz toplantı numarası" }, { status: 400 });

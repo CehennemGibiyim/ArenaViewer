@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorize } from "@/lib/server/auth";
+import { enterTenantScope } from "@/lib/server/tenantContext";
+import { scopeForUser } from "@/lib/server/tenantRepo";
 import { audit } from "@/lib/server/audit";
 import { loadDrlHistory } from "@/lib/server/doseDrlRepo";
 import {
@@ -27,6 +29,7 @@ const noStore = { "Cache-Control": "no-store" } as const;
 export async function GET(req: NextRequest) {
   const a = await authorize(req, ["yonetici", "radyolog"]);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
 
   const sp = req.nextUrl.searchParams;
   const format = (sp.get("format") ?? "csv").trim().toLowerCase();

@@ -36,7 +36,10 @@ export async function register() {
 
       const { ensureTenantRls } = await import("./lib/server/tenantRls");
       const rls = await ensureTenantRls();
-      if (rls.applied) log().info("tenant", `RLS politikası kuruldu (${rls.mode}: studies, reports)`);
+      if (rls.applied) {
+        const missing = rls.missing.length ? `; henüz yok: ${rls.missing.length} tablo` : "";
+        log().info("tenant", `RLS politikası kuruldu (${rls.mode}: ${rls.tables.length} tablo${missing})`);
+      }
       else if (rls.error) log().warn("tenant", `RLS politikası kurulamadı: ${rls.error}`);
       else log().info("tenant", "RLS kapalı (TENANT_RLS boş) — garanti uygulama katmanında");
     } catch (e) {

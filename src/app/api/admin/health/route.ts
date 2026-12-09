@@ -138,6 +138,15 @@ export async function GET(req: NextRequest) {
     try {
       const { tenantRlsState } = await import("@/lib/server/tenantRls");
       tenantRls = await tenantRlsState();
+      // Çalışma anında oluşan tablolar politikasız kalabilir: panel açıldığında
+      // eksik politikalar bir kez daha kurulur (DDL zaten idempotent).
+      if (tenantRls.mode !== "kapali" && (tenantRls.missingTables?.length ?? 0) > 0) {
+        try {
+          const { ensureTenantRls } = await import("@/lib/server/tenantRls");
+          await ensureTenantRls();
+          tenantRls = await tenantRlsState();
+        } catch { /* ölçüm yine de raporlanır */ }
+      }
     } catch {
       tenantRls = null;
     }
