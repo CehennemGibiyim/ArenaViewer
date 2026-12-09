@@ -46,6 +46,23 @@ jobs:
           node scripts/supplychain.mjs manifest --dir dist
           cat dist/SHA256SUMS
 
+      - name: SBOM ve kaynak arşivini imzala (Ed25519)
+        env:
+          SUPPLYCHAIN_SIGNING_KEY: ${{ secrets.SUPPLYCHAIN_SIGNING_KEY }}
+        run: |
+          if [ -n "$SUPPLYCHAIN_SIGNING_KEY" ]; then
+            node scripts/supplychain-sign.mjs sign --dir dist --identity "github-actions:${GITHUB_REPOSITORY}" --out dist/SIGNATURES.json
+            node scripts/supplychain-sign.mjs verify --dir dist --strict
+            echo "SIGNED=1" >> "$GITHUB_ENV"
+          else
+            # Anahtar yoksa yayın imzası ÜRETİLMEZ; yalnız geçici anahtarla
+            # imzalama yolunun çalıştığı sınanır (çıktı sürüme eklenmez).
+            echo "::warning::SUPPLYCHAIN_SIGNING_KEY tanımlı değil — yayın imzalanmadı (geçici anahtarla yalnız sınama)."
+            node scripts/supplychain-sign.mjs sign --dir dist --ephemeral --identity "ephemeral-self-test" --out /tmp/SIGNATURES.json
+            node scripts/supplychain-sign.mjs verify --dir dist --signatures /tmp/SIGNATURES.json
+            echo "SIGNED=0" >> "$GITHUB_ENV"
+          fi
+
       - name: Köken kanıtı (SLSA v1) üret ve imzala
         uses: actions/attest-build-provenance@v4
         with:
@@ -73,6 +90,11 @@ jobs:
             dist/ATIKVIEWER-${GITHUB_REF_NAME}-kaynak.tar.gz \
             dist/ATIKVIEWER-${GITHUB_REF_NAME}-sbom.json \
             dist/SHA256SUMS --clobber
+          # İmza yalnız kalıcı anahtarla atıldıysa yayına eklenir (geçici anahtar
+          # imzası güven kökü değildir; sürüme eklenmez).
+          if [ "$SIGNED" = "1" ]; then
+            gh release upload "${GITHUB_REF_NAME}" dist/SIGNATURES.json --clobber
+          fi
 
       - name: Derleme ürünü olarak sakla
         uses: actions/upload-artifact@v4

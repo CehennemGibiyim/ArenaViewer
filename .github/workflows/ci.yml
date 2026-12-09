@@ -96,6 +96,10 @@ jobs:
 
       # Etiket sözlüğü (h-label kalanı): kurum kapsamı, emekliye ayırma, iş listesi
       # eşlemesi ve kimliksiz etiket bildirimi gerçek PostgreSQL'de sınanır.
+      # g-supplychain: kilit dosyası + SBOM kapsam denetimi (ağ gerekmez).
+      - name: Bağımlılık kilidi denetimi
+        run: npm run supplychain:audit -- --strict
+
       # f-batch: çoklu worker kilidi + gerçek depolama — PostgreSQL + depolama.
       - name: PostgreSQL toplu içe aktarma kuyruğu entegrasyon testi
         env:
