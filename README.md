@@ -171,8 +171,15 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   `aria-live` yalnız `polite|assertive|off`, `<html lang>` zorunlu. Yönetim panelindeki
   işlem sonuçları `role="status" aria-live="polite"` ile duyurulur. İlk koşuda bulunan
   **61 adsız form alanı + 5 tıklanabilir `div`** kapatıldı; denetim CI'da ayrı adımdır.
-  **Sınır:** kaynak denetimi çalışma anındaki erişilebilirlik ağacını doğrulamaz;
-  NVDA/VoiceOver oturumu kurumda yapılmalıdır.
+  **Gerçek tarayıcı (Playwright/Chromium, `npm run test:a11y-browser`)** yalnız `inert`
+  ve odak tuzağını değil, ayrıca: ilk **Tab** durağının «İçeriğe geç» bağlantısı olduğunu,
+  odaklanınca ekranda göründüğünü (`translateY(-200%)` kalkar) ve **Enter** ile odağın
+  `#viewer-main` bölgesine taşındığını; belgenin `lang="tr"` + okunur `title` taşıdığını;
+  görünür **etkileşimli denetimlerin hesaplanmış renkleriyle** WCAG AA kontrastını
+  (4.5 / büyük metin 3.0; saydam katmanlar ata zincirinde harmanlanır, gradyan arkalar
+  ölçüm dışı) sağladığını doğrular. **Sınır:** kaynak/tarayıcı denetimleri gerçek ekran
+  okuyucu konuşmasını ve %200 yakınlaştırmada yeniden akışı doğrulamaz; NVDA/VoiceOver
+  oturumu ve zoom/klavye ile manuel tur kurumda yapılmalıdır.
   Diyalog açıkken **arka plan `inert`** yapılır (`useFocusTrap`): ekran okuyucunun sanal
   imleci kapalı panelin arkasını okuyamaz; diyaloğun ata zinciri korunur, iç içe
   diyaloglar küme tabanlı sayılır, kapanışta önceki `inert`/`aria-hidden` değerleri
