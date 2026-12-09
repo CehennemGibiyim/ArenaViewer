@@ -179,7 +179,7 @@ export default function ErasurePanel() {
                 <td className="px-2 py-1.5">
                   {x.status === "talep" && canDecide ? (
                     <div className="flex flex-col gap-1">
-                      <input value={note[x.id] ?? ""} onChange={(e) => setNote({ ...note, [x.id]: e.target.value })} placeholder="Karar notu (isteğe bağlı)" className="rounded border border-[var(--t34)] bg-[var(--t17)] px-1.5 py-1 text-[10.5px] text-[var(--sl200)]" />
+                      <input aria-label={`Talep ${x.id} karar notu`} value={note[x.id] ?? ""} onChange={(e) => setNote({ ...note, [x.id]: e.target.value })} placeholder="Karar notu (isteğe bağlı)" className="rounded border border-[var(--t34)] bg-[var(--t17)] px-1.5 py-1 text-[10.5px] text-[var(--sl200)]" />
                       <button
                         onClick={() => void runScan(x)}
                         disabled={scanning === x.id}

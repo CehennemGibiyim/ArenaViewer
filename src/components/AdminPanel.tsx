@@ -1038,7 +1038,8 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
         <div className="flex flex-wrap gap-1.5 print:hidden">
           {tabs.map(([id, l]) => <button key={id} onClick={() => setTab(id)} className={`${btn} ${tab === id ? "bg-cyan-400/15 text-[var(--ac-cyan300)] ring-1 ring-cyan-400/40" : "text-[var(--sl400)] hover:text-[var(--sl200)]"}`}>{l}</button>)}
         </div>
-        {msg && <div className="mt-3 rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-3 py-2 text-xs font-semibold text-[var(--ac-cyan200)]">{msg}</div>}
+        {/* Ekran okuyucu: işlem sonuçları sessizce değişmesin (canlı bölge). */}
+        {msg && <div role="status" aria-live="polite" className="mt-3 rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-3 py-2 text-xs font-semibold text-[var(--ac-cyan200)]">{msg}</div>}
 
         {tab === "profile" && (
           <div className="mt-4 grid gap-4 md:grid-cols-2">
@@ -1275,6 +1276,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                         {emailEdit?.id === u.id ? (
                           <span className="flex items-center gap-1">
                             <input
+                              aria-label={`${u.username} e-posta adresi`}
                               value={emailEdit.value}
                               onChange={(e) => setEmailEdit({ id: u.id, value: e.target.value })}
                               placeholder="ad@kurum.gov.tr"
@@ -1291,7 +1293,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                         )}
                       </td>
                       <td className="px-3 py-2">
-                        <select value={u.role} onChange={(e) => void patchUser(u, { role: e.target.value })} className="rounded border border-[var(--t30)] bg-[var(--t10)] px-1.5 py-1 text-[10.5px] text-[var(--sl100)]">
+                        <select aria-label={`${u.username} rolü`} value={u.role} onChange={(e) => void patchUser(u, { role: e.target.value })} className="rounded border border-[var(--t30)] bg-[var(--t10)] px-1.5 py-1 text-[10.5px] text-[var(--sl100)]">
                           <option value="radyolog">radyolog</option><option value="teknisyen">teknisyen</option><option value="arator">arator (salt okunur)</option><option value="yonetici">yonetici</option>
                         </select>
                       </td>
@@ -1322,7 +1324,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
         {tab === "audit" && (
           <div className="mt-4 space-y-3">
             <div className="flex flex-wrap items-center gap-2 print:hidden">
-              <input value={aq} onChange={(e) => setAq(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void loadAudit()} placeholder="Ara: kullanıcı, işlem, kayıt…" className={`${input} w-72`} />
+              <input aria-label="Denetim kayıtlarında ara (kullanıcı, işlem, kayıt)" value={aq} onChange={(e) => setAq(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void loadAudit()} placeholder="Ara: kullanıcı, işlem, kayıt…" className={`${input} w-72`} />
               <button className={`${btn} bg-cyan-500 text-[var(--sl950)]`} onClick={() => void loadAudit()}>Ara</button>
               <button className={`${btn} border border-emerald-400/40 text-[var(--ac-emerald300)] hover:bg-emerald-400/10`} onClick={async () => { const r = await api<{ ok: boolean; count: number; brokenAtId?: number; reason?: string }>("/api/audit?verify=1"); setChain(r.data); }}>🔗 Hash zincirini doğrula</button>
               <button className={`${btn} border border-[var(--sl400)]/40 text-[var(--sl200)] hover:bg-[var(--sl400)]/10`} title="Ekrandaki filtreli listeyi CSV olarak indir" onClick={exportAuditCsv}>⬇ CSV</button>
@@ -1793,19 +1795,20 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                 </table>
               </div>
               <div className="grid gap-1.5 md:grid-cols-6">
-                <input className={input} placeholder="model adı" value={regForm.name} onChange={(e) => setRegForm((f) => ({ ...f, name: e.target.value }))} />
-                <input className={input} placeholder="sürüm" value={regForm.version} onChange={(e) => setRegForm((f) => ({ ...f, version: e.target.value }))} />
-                <input className={input} placeholder="modalite (CT)" value={regForm.modality} onChange={(e) => setRegForm((f) => ({ ...f, modality: e.target.value }))} />
-                <input className={input} placeholder="görev (cv-heuristic)" value={regForm.task} onChange={(e) => setRegForm((f) => ({ ...f, task: e.target.value }))} />
-                <select className={input} value={regForm.stage} onChange={(e) => setRegForm((f) => ({ ...f, stage: e.target.value as RegistryRow["stage"] }))}>
+                <input aria-label="Model adı" className={input} placeholder="model adı" value={regForm.name} onChange={(e) => setRegForm((f) => ({ ...f, name: e.target.value }))} />
+                <input aria-label="Model sürümü" className={input} placeholder="sürüm" value={regForm.version} onChange={(e) => setRegForm((f) => ({ ...f, version: e.target.value }))} />
+                <input aria-label="Modalite (ör. CT)" className={input} placeholder="modalite (CT)" value={regForm.modality} onChange={(e) => setRegForm((f) => ({ ...f, modality: e.target.value }))} />
+                <input aria-label="Model görevi (ör. cv-heuristic)" className={input} placeholder="görev (cv-heuristic)" value={regForm.task} onChange={(e) => setRegForm((f) => ({ ...f, task: e.target.value }))} />
+                <select aria-label="Model aşaması" className={input} value={regForm.stage} onChange={(e) => setRegForm((f) => ({ ...f, stage: e.target.value as RegistryRow["stage"] }))}>
                   {["aday", "aktif", "emekli"].map((st) => <option key={st} value={st}>{st}</option>)}
                 </select>
                 <div className="flex items-center gap-1">
-                  <input className={`${input} w-full`} placeholder="trafik %" value={regForm.trafficPercent} onChange={(e) => setRegForm((f) => ({ ...f, trafficPercent: e.target.value }))} />
+                  <input aria-label="Trafik payı (%)" className={`${input} w-full`} placeholder="trafik %" value={regForm.trafficPercent} onChange={(e) => setRegForm((f) => ({ ...f, trafficPercent: e.target.value }))} />
                   <button disabled={regBusy || !regForm.name.trim() || !regForm.version.trim()} onClick={() => void saveModel()} className={`${btn} shrink-0 bg-cyan-400/15 text-[var(--ac-cyan200)] ring-1 ring-cyan-400/40 disabled:opacity-40`}>Kaydet</button>
                 </div>
               </div>
               <input
+                aria-label="Değişiklik gerekçesi (en az 10 karakter)"
                 className={input}
                 placeholder="Gerekçe (aşama/trafik değişikliğinde zorunlu, en az 10 karakter)"
                 value={regForm.reason}
@@ -2257,7 +2260,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                             <label htmlFor={`peer-conf-minutes-${openConf.id}`} className="block text-[10px] text-[var(--sl500)]">
                               Toplantı tutanağı (kurum notu — hasta bilgisi içerebilir; paylaşmadan önce gözden geçirin)
                             </label>
-                            <textarea id={`peer-conf-minutes-${openConf.id}`} value={peerConfMinutesDraft}
+                            <textarea aria-label="Toplantı tutanağı" id={`peer-conf-minutes-${openConf.id}`} value={peerConfMinutesDraft}
                               onChange={(e) => setPeerConfMinutesDraft(e.target.value)} rows={3} maxLength={4000}
                               className={`${input} w-full`} placeholder="Toplantı notu…" />
                             <div className="flex flex-wrap items-center gap-2">
@@ -2521,7 +2524,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
               <h2 className="text-sm font-bold text-[var(--sl100)]">Saklama politikası</h2>
               <p className="mt-2 text-xs text-[var(--sl300)]">Onaylanmamış taslak raporlar bu süreden sonra silinir (0 = otomatik silme kapalı). Onaylı raporlar silinmez.</p>
               <div className="mt-3 flex items-center gap-2">
-                <input type="number" min={0} defaultValue={settings.retentionDraftDays} id="ret" className={`${input} w-24`} />
+                <input aria-label="Taslak rapor saklama süresi (gün)" type="number" min={0} defaultValue={settings.retentionDraftDays} id="ret" className={`${input} w-24`} />
                 <span className="text-xs text-[var(--sl400)]">gün</span>
                 <button className={`${btn} bg-cyan-500 text-[var(--sl950)]`} onClick={() => void saveSettings({ retentionDraftDays: Number((document.getElementById("ret") as HTMLInputElement).value) })}>Kaydet</button>
                 <button className={`${btn} border border-rose-400/40 text-[var(--ac-rose300)] hover:bg-rose-400/10`} onClick={async () => { if (!window.confirm("Süresi dolan taslaklar kalıcı olarak silinecek. Devam?")) return; const r = await api<{ deleted: number; error?: string }>("/api/admin/purge-drafts", { method: "POST" }); flash(r.ok ? `${r.data.deleted} taslak silindi` : r.data.error ?? "Hata"); }}>Süresi dolanları sil</button>
@@ -2991,10 +2994,10 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                         <option key={p.label} value={i}>{p.label}</option>
                       ))}
                     </select>
-                    <input className={`${input} flex-1`} placeholder="Bağlantı adı (ör. Radyoloji PACS)" value={pacs.name} onChange={(e) => setPacs({ ...pacs, name: e.target.value })} />
+                    <input aria-label="PACS bağlantı adı" className={`${input} flex-1`} placeholder="Bağlantı adı (ör. Radyoloji PACS)" value={pacs.name} onChange={(e) => setPacs({ ...pacs, name: e.target.value })} />
                   </div>
-                  <input className={input} placeholder="QIDO-RS kökü — ör. https://pacs.kurum.local/dicom-web" value={pacs.qidoRoot} onChange={(e) => setPacs({ ...pacs, qidoRoot: e.target.value })} />
-                  <input className={input} placeholder="WADO-RS kökü (farklıysa; boş bırakılırsa QIDO kökü kullanılır)" value={pacs.wadoRoot} onChange={(e) => setPacs({ ...pacs, wadoRoot: e.target.value })} />
+                  <input aria-label="QIDO-RS kök adresi" className={input} placeholder="QIDO-RS kökü — ör. https://pacs.kurum.local/dicom-web" value={pacs.qidoRoot} onChange={(e) => setPacs({ ...pacs, qidoRoot: e.target.value })} />
+                  <input aria-label="WADO-RS kök adresi (boşsa QIDO kökü kullanılır)" className={input} placeholder="WADO-RS kökü (farklıysa; boş bırakılırsa QIDO kökü kullanılır)" value={pacs.wadoRoot} onChange={(e) => setPacs({ ...pacs, wadoRoot: e.target.value })} />
                   <div className="flex flex-wrap items-center gap-2">
                     <select aria-label="Kimlik tipi" className={`${input} shrink-0`} value={pacs.auth.type} onChange={(e) => setPacs({ ...pacs, auth: { ...pacs.auth, type: e.target.value as PacsAuthType } })}>
                       {Object.entries(AUTH_LABELS).map(([k, v]) => (
@@ -3003,26 +3006,26 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                     </select>
                     {pacs.auth.type === "basic" && (
                       <>
-                        <input className={`${input} w-32`} placeholder="Kullanıcı adı" value={pacs.auth.username} onChange={(e) => setPacs({ ...pacs, auth: { ...pacs.auth, username: e.target.value } })} />
-                        <input type="password" className={`${input} w-36`} placeholder={pacs.hasPassword ? "•••• (kayıtlı)" : "Parola"} value={pacs.auth.password} onChange={(e) => setPacs({ ...pacs, auth: { ...pacs.auth, password: e.target.value } })} />
+                        <input aria-label="PACS kullanıcı adı" className={`${input} w-32`} placeholder="Kullanıcı adı" value={pacs.auth.username} onChange={(e) => setPacs({ ...pacs, auth: { ...pacs.auth, username: e.target.value } })} />
+                        <input aria-label="PACS parolası" type="password" className={`${input} w-36`} placeholder={pacs.hasPassword ? "•••• (kayıtlı)" : "Parola"} value={pacs.auth.password} onChange={(e) => setPacs({ ...pacs, auth: { ...pacs.auth, password: e.target.value } })} />
                       </>
                     )}
                     {pacs.auth.type === "bearer" && (
-                      <input type="password" className={`${input} flex-1`} placeholder={pacs.hasToken ? "•••• (kayıtlı)" : "Bearer token / OIDC jetonu"} value={pacs.auth.token} onChange={(e) => setPacs({ ...pacs, auth: { ...pacs.auth, token: e.target.value } })} />
+                      <input aria-label="PACS bearer jetonu" type="password" className={`${input} flex-1`} placeholder={pacs.hasToken ? "•••• (kayıtlı)" : "Bearer token / OIDC jetonu"} value={pacs.auth.token} onChange={(e) => setPacs({ ...pacs, auth: { ...pacs.auth, token: e.target.value } })} />
                     )}
                     {pacs.auth.type === "header" && (
                       <>
-                        <input className={`${input} w-40`} placeholder="Başlık adı (X-Api-Key)" value={pacs.auth.headerName} onChange={(e) => setPacs({ ...pacs, auth: { ...pacs.auth, headerName: e.target.value } })} />
-                        <input type="password" className={`${input} flex-1`} placeholder={pacs.hasHeader ? "•••• (kayıtlı)" : "Başlık değeri"} value={pacs.auth.headerValue} onChange={(e) => setPacs({ ...pacs, auth: { ...pacs.auth, headerValue: e.target.value } })} />
+                        <input aria-label="Kimlik başlığı adı (ör. X-Api-Key)" className={`${input} w-40`} placeholder="Başlık adı (X-Api-Key)" value={pacs.auth.headerName} onChange={(e) => setPacs({ ...pacs, auth: { ...pacs.auth, headerName: e.target.value } })} />
+                        <input aria-label="Kimlik başlığı değeri" type="password" className={`${input} flex-1`} placeholder={pacs.hasHeader ? "•••• (kayıtlı)" : "Başlık değeri"} value={pacs.auth.headerValue} onChange={(e) => setPacs({ ...pacs, auth: { ...pacs.auth, headerValue: e.target.value } })} />
                       </>
                     )}
                   </div>
                   <details className="rounded border border-[var(--t25)] p-2">
                     <summary className="cursor-pointer text-[11px] text-[var(--sl400)]">TLS / mTLS — kurumsal PACS (opsiyonel){pacs.tls.clientCertPem || pacs.hasClientKey ? " · kayıtlı" : ""}</summary>
                     <div className="mt-2 grid gap-1.5">
-                      <textarea className={`${input} h-14 w-full font-mono text-[10px]`} placeholder="CA (PEM) — kurumsal CA'nın kök/ara sertifikası; boşsa sistem CA'ları kullanılır" value={pacs.tls.caPem} onChange={(e) => setPacs({ ...pacs, tls: { ...pacs.tls, caPem: e.target.value } })} />
-                      <textarea className={`${input} h-14 w-full font-mono text-[10px]`} placeholder="İstemci sertifikası (PEM) — mTLS isteyen PACS'lar için; anahtarla birlikte verilmeli" value={pacs.tls.clientCertPem} onChange={(e) => setPacs({ ...pacs, tls: { ...pacs.tls, clientCertPem: e.target.value } })} />
-                      <textarea className={`${input} h-14 w-full font-mono text-[10px]`} placeholder={pacs.hasClientKey ? "•••• (kayıtlı — değiştirmek için yapıştırın)" : "İstemci özel anahtarı (PEM) — sunucuda AES-256-GCM ile şifreli saklanır"} value={pacs.tls.clientKeyPem} onChange={(e) => setPacs({ ...pacs, tls: { ...pacs.tls, clientKeyPem: e.target.value } })} />
+                      <textarea aria-label="Kurumsal CA sertifikası (PEM)" className={`${input} h-14 w-full font-mono text-[10px]`} placeholder="CA (PEM) — kurumsal CA'nın kök/ara sertifikası; boşsa sistem CA'ları kullanılır" value={pacs.tls.caPem} onChange={(e) => setPacs({ ...pacs, tls: { ...pacs.tls, caPem: e.target.value } })} />
+                      <textarea aria-label="İstemci sertifikası (PEM)" className={`${input} h-14 w-full font-mono text-[10px]`} placeholder="İstemci sertifikası (PEM) — mTLS isteyen PACS'lar için; anahtarla birlikte verilmeli" value={pacs.tls.clientCertPem} onChange={(e) => setPacs({ ...pacs, tls: { ...pacs.tls, clientCertPem: e.target.value } })} />
+                      <textarea aria-label="İstemci özel anahtarı (PEM)" className={`${input} h-14 w-full font-mono text-[10px]`} placeholder={pacs.hasClientKey ? "•••• (kayıtlı — değiştirmek için yapıştırın)" : "İstemci özel anahtarı (PEM) — sunucuda AES-256-GCM ile şifreli saklanır"} value={pacs.tls.clientKeyPem} onChange={(e) => setPacs({ ...pacs, tls: { ...pacs.tls, clientKeyPem: e.target.value } })} />
                       <p className="text-[10px] leading-snug text-[var(--sl500)]">AET/IP beyaz listesi, VPN ve AE başlığı PACS altyapısının işidir — notlar alanına yazın. CA/istemci sertifikası gizli değildir; özel anahtar şifrelenir ve yönetim ekranına geri gösterilmez. mTLS için sertifika ve anahtar birlikte girilmelidir.</p>
                     </div>
                   </details>
@@ -3033,10 +3036,10 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                       <input type="number" min={1} max={1000} className={input} style={{ width: 72 }} value={pacs.limit} onChange={(e) => setPacs({ ...pacs, limit: Number(e.target.value) || 50 })} />
                     </span>
                   </label>
-                  <input className={input} placeholder="MWL kökü (farklıysa) — ör. https://pacs/dcm4chee-arc/aets/AET/rs" value={mwlEndpoints.mwlRoot} onChange={(e) => setMwlEndpoints({ ...mwlEndpoints, mwlRoot: e.target.value })} />
-                  <input className={input} placeholder="DIMSE C-FIND köprüsü — ör. http://127.0.0.1:2580/cfind" value={mwlEndpoints.dimseUrl} onChange={(e) => setMwlEndpoints({ ...mwlEndpoints, dimseUrl: e.target.value })} />
+                  <input aria-label="Modality Worklist kök adresi" className={input} placeholder="MWL kökü (farklıysa) — ör. https://pacs/dcm4chee-arc/aets/AET/rs" value={mwlEndpoints.mwlRoot} onChange={(e) => setMwlEndpoints({ ...mwlEndpoints, mwlRoot: e.target.value })} />
+                  <input aria-label="DIMSE C-FIND köprü adresi" className={input} placeholder="DIMSE C-FIND köprüsü — ör. http://127.0.0.1:2580/cfind" value={mwlEndpoints.dimseUrl} onChange={(e) => setMwlEndpoints({ ...mwlEndpoints, dimseUrl: e.target.value })} />
                   <p className="text-[10.5px] text-[var(--sl500)]">İş listesi (MWL) bu sırayla denenir: MWL kökü → DICOMweb → DIMSE köprüsü. Köprü süreci: <code className="text-[var(--sl400)]">npm run mwl:cfind</code>. Köprü ayarını kaydetmek için aşağıdaki Kaydet düğmesi tüm alanları yazar.</p>
-                  <textarea className={`${input} h-16 w-full resize-none`} placeholder="Kurum notları (AE başlığı, port, conformance statement vb.)" value={pacs.notes} onChange={(e) => setPacs({ ...pacs, notes: e.target.value })} />
+                  <textarea aria-label="PACS kurum notları (AE başlığı, port, conformance)" className={`${input} h-16 w-full resize-none`} placeholder="Kurum notları (AE başlığı, port, conformance statement vb.)" value={pacs.notes} onChange={(e) => setPacs({ ...pacs, notes: e.target.value })} />
                   {pacsHint && <p className="text-[11px] text-[var(--ac-cyan300)]/90">💡 {pacsHint}</p>}
                   <div className="flex flex-wrap items-center gap-2">
                     <button className={`${btn} bg-cyan-500 text-[var(--sl950)]`} onClick={() => void savePacs()}>Kaydet</button>
@@ -3066,9 +3069,9 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
             </div>
             <div className={card}>
               <h2 className="text-sm font-bold text-[var(--sl100)]">Kritik bulgu bildirimi (e-posta · SMS · çağrı · webhook)</h2>
-              <input id="hook" defaultValue={settings.criticalWebhookUrl} placeholder="https://… (eski tek webhook, POST JSON)" className={`${input} mt-3 w-full`} />
+              <input aria-label="Kritik bulgu webhook adresi" id="hook" defaultValue={settings.criticalWebhookUrl} placeholder="https://… (eski tek webhook, POST JSON)" className={`${input} mt-3 w-full`} />
               <p className="mt-2 text-[11px] text-[var(--sl500)]">Kritik/yüksek aday bulguda uygulama içi bildirim + aşağıdaki kanallara POST. Aynı olay tüm kanallara <b>kimliksiz</b> gider (önem, çalışma UID, modalite, kısa mesaj) — hasta adı/numarası gönderilmez. Kurumun SMTP relay&apos;i, SMS/pager ağ geçidi veya mobil-push köprüsü tek bir HTTP uç noktası olarak tanımlanır.</p>
-              <textarea id="chans" defaultValue={settings.notifyChannels} rows={8} spellCheck={false}
+              <textarea aria-label="Bildirim kanalları (JSON)" id="chans" defaultValue={settings.notifyChannels} rows={8} spellCheck={false}
                 placeholder={'[\n  {"kind":"email","url":"https://mail.kurum.local/notify","to":"radyolog@kurum.local","minSeverity":"yuksek"},\n  {"kind":"sms","url":"https://sms.kurum.local/send","to":"+90555…"},\n  {"kind":"pager","url":"https://pager.kurum.local/push","to":"0042","minSeverity":"kritik"},\n  {"kind":"webhook","url":"https://bridge.kurum.local/push","minSeverity":"orta"}\n]'}
                 className={`${input} mt-3 w-full font-mono text-[11px]`} />
               <p className="mt-1 text-[10.5px] text-[var(--sl500)]">Varsayılan eşikler: webhook/e-posta <b>yüksek</b>, SMS/çağrı <b>kritik</b>. <code>enabled:false</code> ile kanalı kapatabilirsiniz. Geçersiz kayıt listeyi bozmaz; hata mesajı gösterilir.</p>
@@ -3203,7 +3206,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
             {COMPLIANCE.map((c) => (
               <div key={c.id} className={`${card} flex items-center gap-3 py-3`}>
                 <div className="min-w-0 flex-1"><div className="text-[12.5px] font-bold text-[var(--sl100)]">{c.t}</div>{c.h && <div className="text-[11px] text-[var(--sl500)]">{c.h}</div>}</div>
-                <select value={comp[c.id] ?? "yapilmadi"} onChange={(e) => { const n = { ...comp, [c.id]: e.target.value }; setComp(n); void saveSettings({ compliance: JSON.stringify(n) }); }} className={input}>
+                <select aria-label={`${c.t} uyum durumu`} value={comp[c.id] ?? "yapilmadi"} onChange={(e) => { const n = { ...comp, [c.id]: e.target.value }; setComp(n); void saveSettings({ compliance: JSON.stringify(n) }); }} className={input}>
                   <option value="yapilmadi">Yapılmadı</option><option value="devam">Devam ediyor</option><option value="tamam">Tamamlandı</option>
                 </select>
               </div>

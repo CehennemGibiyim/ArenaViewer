@@ -203,7 +203,7 @@ export default function NuclearPanel({ series, onClose, onAddToFindings }: Props
           {factor === null && (
             <div className="rounded border border-amber-400/40 bg-amber-400/10 px-2 py-1 text-[var(--ac-amber200)]">
               Seride SUV çarpanı yok ({series.suv?.note || "SuvInfo eksik"}). Ölçmek için piksel → SUV çarpanını elle girin.
-              <input value={manualFactor} onChange={(e) => setManualFactor(e.target.value)} placeholder="çarpan" className="ml-2 w-24 rounded border border-[var(--t34)] bg-[var(--t17)] px-1.5 py-0.5 text-[var(--sl100)]" />
+              <input aria-label="SUV çarpanı (elle)" value={manualFactor} onChange={(e) => setManualFactor(e.target.value)} placeholder="çarpan" className="ml-2 w-24 rounded border border-[var(--t34)] bg-[var(--t17)] px-1.5 py-0.5 text-[var(--sl100)]" />
             </div>
           )}
           {/* SUV varyantları: SUVbw seriden; SUVlbm/SUVbsa boy+cinsiyet gerektirir. */}
@@ -252,7 +252,7 @@ export default function NuclearPanel({ series, onClose, onAddToFindings }: Props
             <>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <span className="text-[var(--sl400)]">Eşik:</span>
-                <select value={mode} onChange={(e) => setMode(e.target.value as "mutlak" | "yuzde")} className="rounded border border-[var(--t34)] bg-[var(--t17)] px-1.5 py-0.5">
+                <select aria-label="Eşik modu (mutlak/yüzde)" value={mode} onChange={(e) => setMode(e.target.value as "mutlak" | "yuzde")} className="rounded border border-[var(--t34)] bg-[var(--t17)] px-1.5 py-0.5">
                   <option value="mutlak">mutlak SUV</option>
                   <option value="yuzde">maksimumun %</option>
                 </select>

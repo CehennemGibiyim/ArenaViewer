@@ -2244,7 +2244,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
             <div className="border-t border-[var(--t25)] bg-[var(--t49)] p-3">
               <div className="mb-1 flex justify-between font-mono text-[11px] font-bold"><span className="text-[var(--ac-cyan400)]">KESİT {slice + 1}</span><span className="text-[var(--sl400)]">/ {series.slices.length}</span></div>
               <div className="relative w-full py-1">
-                <input type="range" min={0} max={series.slices.length - 1} value={slice} onChange={(e) => setSlice(Number(e.target.value))} className="w-full cursor-pointer" />
+                <input aria-label={`Kesit seçici (1–${series.slices.length})`} type="range" min={0} max={series.slices.length - 1} value={slice} onChange={(e) => setSlice(Number(e.target.value))} className="w-full cursor-pointer" />
                 {liveFindings.map((f) => revealed.has(f.id) && f.category !== "Sistem" && f.category !== "ROI" ? (
                   <button key={f.id} onClick={() => setSlice(f.sliceIndex)} title={`Kesit ${f.keySliceNumber}: ${f.label}`} className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full border-2 border-[var(--sl900)] shadow-md hover:scale-125" style={{ left: `${(f.sliceIndex / Math.max(1, series.slices.length - 1)) * 100}%`, backgroundColor: slice === f.sliceIndex ? "#22d3ee" : f.severity === "kritik" ? "#ff3b5c" : f.severity === "yuksek" ? "#ff9f1c" : "#ffd60a" }} />
                 ) : null)}

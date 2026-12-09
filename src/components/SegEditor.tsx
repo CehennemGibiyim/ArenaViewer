@@ -486,9 +486,9 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
           <div className="rounded border border-[var(--t25)] p-2">
             <div className="text-[var(--sl400)]">Eşik (HU) — dolgu ve bölge büyütme</div>
             <div className="mt-1 flex items-center gap-1">
-              <input type="number" value={lo} onChange={(e) => setLo(Number(e.target.value))} className="w-20 rounded border border-[var(--t35)] bg-[var(--t05)] px-1 py-0.5 text-[var(--sl200)]" />
+              <input aria-label="Eşik alt sınırı (HU)" type="number" value={lo} onChange={(e) => setLo(Number(e.target.value))} className="w-20 rounded border border-[var(--t35)] bg-[var(--t05)] px-1 py-0.5 text-[var(--sl200)]" />
               <span className="text-[var(--sl500)]">…</span>
-              <input type="number" value={hi} onChange={(e) => setHi(Number(e.target.value))} className="w-20 rounded border border-[var(--t35)] bg-[var(--t05)] px-1 py-0.5 text-[var(--sl200)]" />
+              <input aria-label="Eşik üst sınırı (HU)" type="number" value={hi} onChange={(e) => setHi(Number(e.target.value))} className="w-20 rounded border border-[var(--t35)] bg-[var(--t05)] px-1 py-0.5 text-[var(--sl200)]" />
               <button className="ml-auto rounded border border-[var(--t35)] px-1.5 py-0.5 text-[var(--sl300)] hover:border-cyan-400/50"
                 onClick={() => { setLo(Math.round(wl - ww / 2)); setHi(Math.round(wl + ww / 2)); }}>WL/WW</button>
             </div>
@@ -499,7 +499,7 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
               AI tohumu (model çıktısı)
               <button className="ml-auto rounded border border-[var(--t35)] px-1.5 py-0.5 text-[var(--sl300)] hover:border-cyan-400/50"
                 onClick={() => seedInputRef.current?.click()}>JSON yükle</button>
-              <input ref={seedInputRef} type="file" accept="application/json,.json" className="hidden"
+              <input aria-label="JSON dosyasından segment yükle" ref={seedInputRef} type="file" accept="application/json,.json" className="hidden"
                 onChange={(e) => { const f = e.target.files?.[0]; if (f) void importSeed(f); e.target.value = ""; }} />
             </div>
             {seed ? (
@@ -520,7 +520,7 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
 
           <div className="rounded border border-[var(--t25)] p-2">
             <div className="text-[var(--sl400)]">Segment adı</div>
-            <input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={64} className="mt-1 w-full rounded border border-[var(--t35)] bg-[var(--t05)] px-1.5 py-1 text-[var(--sl200)]" />
+            <input aria-label="Segment adı" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={64} className="mt-1 w-full rounded border border-[var(--t35)] bg-[var(--t05)] px-1.5 py-1 text-[var(--sl200)]" />
           </div>
 
           <div className="grid grid-cols-3 gap-1">

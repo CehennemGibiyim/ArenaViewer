@@ -102,7 +102,7 @@ export default function SetupForm({ accessEnabled }: { accessEnabled: boolean })
             <div className="mt-2 space-y-2">
               {/* eslint-disable-next-line @next/next/no-img-element -- önceden üretilmiş veri URL'si */}
               <img src={qr.qr} alt="MFA QR kodu" className="h-40 w-40 rounded-lg border border-[var(--t34)] bg-white p-1" />
-              <input value={code} onChange={(e) => setCode(e.target.value.replace(/\s/g, ""))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} className="w-full rounded-lg border border-emerald-500/50 bg-[var(--t45)] px-3 py-2 text-center font-mono text-lg tracking-[0.4em] text-[var(--sl100)] outline-none" placeholder="000000" />
+              <input aria-label="Kimlik doğrulayıcı kodu (6 hane)" value={code} onChange={(e) => setCode(e.target.value.replace(/\s/g, ""))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} className="w-full rounded-lg border border-emerald-500/50 bg-[var(--t45)] px-3 py-2 text-center font-mono text-lg tracking-[0.4em] text-[var(--sl100)] outline-none" placeholder="000000" />
             </div>
           )}
         </div>
