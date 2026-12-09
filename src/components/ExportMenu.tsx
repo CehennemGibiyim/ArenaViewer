@@ -428,6 +428,7 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
   return (
     <div className="relative shrink-0">
       <input
+        aria-label="Kod eşleme dosyası (CSV/JSON)"
         ref={codeFileRef}
         type="file"
         accept=".csv,.tsv,.txt,.json,text/csv,application/json"
@@ -528,7 +529,7 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
         </div>
       )}
       {queueOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={() => setQueueOpen(false)}>
+        <div role="presentation" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={() => setQueueOpen(false)}>
           <div ref={queueRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="PACS gönderim kuyruğu" className="max-h-[80vh] w-[34rem] overflow-auto rounded-xl border border-[var(--t39)] bg-[var(--t05)] p-4 text-xs text-[var(--sl200)] shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="mb-2 flex items-center justify-between">
               <div className="text-sm font-bold text-[var(--ac-cyan300)]">⏳ PACS gönderim kuyruğu</div>

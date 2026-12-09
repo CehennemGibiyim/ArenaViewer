@@ -92,6 +92,7 @@ export default function SRViewer({ sr, onJumpToSlice }: Props) {
         </div>
 
         <input
+          aria-label="Rapor içinde ara"
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}

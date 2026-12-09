@@ -166,7 +166,7 @@ export default function RightPanel(p: Props) {
               </p>
             )}
 
-            <textarea value={p.clinicalNote} onChange={(e) => p.setClinicalNote(e.target.value)} placeholder="Klinik bilgi / hekim notu…" rows={2} className="w-full resize-none rounded-lg border border-[var(--t30)] bg-[var(--t10)] p-2.5 text-xs text-[var(--sl200)] placeholder:text-[var(--sl600)] focus:border-cyan-400/50 focus:outline-none" />
+            <textarea aria-label="Klinik bilgi / hekim notu" value={p.clinicalNote} onChange={(e) => p.setClinicalNote(e.target.value)} placeholder="Klinik bilgi / hekim notu…" rows={2} className="w-full resize-none rounded-lg border border-[var(--t30)] bg-[var(--t10)] p-2.5 text-xs text-[var(--sl200)] placeholder:text-[var(--sl600)] focus:border-cyan-400/50 focus:outline-none" />
 
             <button onClick={p.onStart} disabled={!series || busy || !!(series.specialType && series.specialType !== "image")} className="cursor-pointer rounded-lg bg-gradient-to-r from-cyan-500 to-emerald-500 px-4 py-2.5 text-sm font-bold text-[#06131a] shadow-lg disabled:opacity-40">
               {busy ? "Kareler tek tek işleniyor…" : p.resolved === "image-review" ? `▶ ${status === "done" ? "Yeniden incele" : "Görüntü incelemesini başlat"} (${series?.slices.length ?? 0} kare)` : status === "done" ? "⟳ Yeniden analiz et" : `▶ Analizi başlat (${series?.slices.length ?? 0} kesit)`}

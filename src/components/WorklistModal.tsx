@@ -546,7 +546,7 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
                       <td className="border-b border-[var(--t18)] px-3 py-2 text-[var(--sl300)]">{s.seriesDescription}<span className="ml-1 text-[var(--sl600)]">({s.sliceCount})</span></td>
                       <td className="hidden border-b border-[var(--t18)] px-3 py-2 text-[var(--sl400)] sm:table-cell">{s.studyDate}</td>
                       <td className="border-b border-[var(--t18)] px-3 py-2">
-                        <select value={s.workStatus} disabled={!canAssign && s.workStatus === "onayli"} onChange={(e) => void patch(s.id, { workStatus: e.target.value })} className="rounded border border-[var(--t30)] bg-[var(--t10)] px-1 py-0.5 text-[var(--sl200)]">
+                        <select aria-label={`${s.patientId} çalışma durumu`} value={s.workStatus} disabled={!canAssign && s.workStatus === "onayli"} onChange={(e) => void patch(s.id, { workStatus: e.target.value })} className="rounded border border-[var(--t30)] bg-[var(--t10)] px-1 py-0.5 text-[var(--sl200)]">
                           {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k} disabled={k === "onayli" && !canAssign}>{v}</option>)}
                         </select>
                       </td>
@@ -620,7 +620,7 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
         {tab === "pacs" && (
           <>
             <div className="flex items-center gap-2 border-b border-[var(--t25)] px-4 py-2 text-xs">
-              <input value={pq} onChange={(e) => setPq(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void searchPacs()} placeholder="Hasta adı veya ID (QIDO-RS)…" className="w-72 rounded border border-[var(--t30)] bg-[var(--t10)] px-2 py-1.5 text-[var(--sl200)] placeholder:text-[var(--sl600)] focus:outline-none" />
+              <input aria-label="PACS hasta adı veya ID ara (QIDO-RS)" value={pq} onChange={(e) => setPq(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void searchPacs()} placeholder="Hasta adı veya ID (QIDO-RS)…" className="w-72 rounded border border-[var(--t30)] bg-[var(--t10)] px-2 py-1.5 text-[var(--sl200)] placeholder:text-[var(--sl600)] focus:outline-none" />
               <button onClick={() => void searchPacs()} className="cursor-pointer rounded bg-cyan-500 px-3 py-1.5 font-bold text-[var(--sl950)]">Ara</button>
               <span className="text-[var(--sl500)]">PACS adresi: Yönetim → Entegrasyon.</span>
             </div>

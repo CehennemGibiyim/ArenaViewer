@@ -268,13 +268,15 @@ export default function GapAnalysis() {
               Özellik karşılaştırması <span className="font-mono text-[var(--sl500)]">({filtered.length})</span>
             </h2>
             <input
-              value={query}
+              aria-label="Kıyaslama tablosunda ara"
+            value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Ara: MPR, PACS, e-imza…"
               className="w-56 rounded-md border border-[var(--t30)] bg-[var(--t10)] px-3 py-1.5 text-xs text-[var(--sl200)] placeholder:text-[var(--sl600)] focus:border-cyan-400/50 focus:outline-none"
             />
             <select
-              value={status}
+              aria-label="Duruma göre süz"
+            value={status}
               onChange={(e) => setStatus(e.target.value as GapStatus | "all")}
               className="rounded-md border border-[var(--t30)] bg-[var(--t10)] px-2 py-1.5 text-xs text-[var(--sl200)] focus:outline-none"
             >
@@ -284,7 +286,8 @@ export default function GapAnalysis() {
               <option value="var">Var</option>
             </select>
             <select
-              value={priority}
+              aria-label="Önceliğe göre süz"
+            value={priority}
               onChange={(e) => setPriority(e.target.value as GapPriority | "all")}
               className="rounded-md border border-[var(--t30)] bg-[var(--t10)] px-2 py-1.5 text-xs text-[var(--sl200)] focus:outline-none"
             >

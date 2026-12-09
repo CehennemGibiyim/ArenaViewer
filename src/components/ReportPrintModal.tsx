@@ -208,7 +208,7 @@ function ReportField({ name, rows, value, editing, onChange, onMic, onClear, onG
   return (
     <div>
       <div className="flex items-center font-bold uppercase text-[var(--sl900)]">{name}{editing && <MicButton onText={onMic} onClear={onClear} />}</div>
-      {editing ? <textarea value={value} onChange={(e) => onChange(e.target.value)} rows={rows} className="mt-1 w-full rounded border border-[var(--sl300)] p-2 text-xs" /> : <p className="mt-0.5 whitespace-pre-wrap">{linkify(value)}</p>}
+      {editing ? <textarea aria-label={`${name} bölümü metni`} value={value} onChange={(e) => onChange(e.target.value)} rows={rows} className="mt-1 w-full rounded border border-[var(--sl300)] p-2 text-xs" /> : <p className="mt-0.5 whitespace-pre-wrap">{linkify(value)}</p>}
     </div>
   );
 }
@@ -1008,7 +1008,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                 return <option key={ind} value={ind}>{ind}{count ? ` (${count})` : ""}</option>;
               })}
             </select>
-            <select defaultValue="" onChange={(e) => { applyTemplate(e.target.value); e.target.value = ""; }} className="max-w-72 rounded border border-[var(--t30)] bg-[var(--t10)] px-2 py-1 text-[var(--sl200)]">
+            <select aria-label="Rapor şablonu" defaultValue="" onChange={(e) => { applyTemplate(e.target.value); e.target.value = ""; }} className="max-w-72 rounded border border-[var(--t30)] bg-[var(--t10)] px-2 py-1 text-[var(--sl200)]">
               <option value="" disabled>Şablon uygula…</option>
               {tplFiltered.map((t) => (
                 <option key={t.id} value={t.id}>
@@ -1402,7 +1402,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
             {approved && canWrite && report.id && (
               <div className="rounded-lg border border-[var(--t30)] bg-[var(--t05)] p-3">
                 <div className="text-xs font-bold text-[var(--sl200)]">Addendum ekle (onaylı rapor değiştirilemez; düzeltme ek olarak kaydedilir)</div>
-                <textarea value={addText} onChange={(e) => setAddText(e.target.value)} rows={3} className="mt-2 w-full rounded border border-[var(--t30)] bg-[var(--t10)] p-2 text-xs text-[var(--sl200)]" placeholder="Ek bulgu / düzeltme metni…" />
+                <textarea aria-label="Addendum (ek düzeltme) metni" value={addText} onChange={(e) => setAddText(e.target.value)} rows={3} className="mt-2 w-full rounded border border-[var(--t30)] bg-[var(--t10)] p-2 text-xs text-[var(--sl200)]" placeholder="Ek bulgu / düzeltme metni…" />
                 {addDecision && !addDecision.ok && (
                   <p className="mt-1 rounded border border-amber-500/40 bg-amber-500/10 p-1.5 text-[10px] leading-snug text-[var(--ac-amber200)]">{addDecision.message}</p>
                 )}
@@ -1425,7 +1425,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                     <option value="">(tür seç)</option>
                     {["eksik bulgu", "fazladan bulgu", "ölçüm/yerelizasyon hatası", "yanlış yorum", "teknik/kalite", "diğer"].map((t) => <option key={t} value={t}>{t}</option>)}
                   </select>
-                  <input value={peerNote} onChange={(e) => setPeerNote(e.target.value)} maxLength={4000} placeholder={peerResult === "uyumsuz" ? "Açıklama zorunlu…" : "Not (opsiyonel)"} className="min-w-40 flex-1 rounded border border-[var(--t34)] bg-[var(--t17)] px-2 py-1 text-xs text-[var(--sl200)]" />
+                  <input aria-label="Akran değerlendirme notu" value={peerNote} onChange={(e) => setPeerNote(e.target.value)} maxLength={4000} placeholder={peerResult === "uyumsuz" ? "Açıklama zorunlu…" : "Not (opsiyonel)"} className="min-w-40 flex-1 rounded border border-[var(--t34)] bg-[var(--t17)] px-2 py-1 text-xs text-[var(--sl200)]" />
                   <button disabled={busy || (peerResult === "uyumsuz" && peerNote.trim().length < 5)} onClick={() => void sendPeerReview()} className="cursor-pointer rounded bg-violet-500 px-3 py-1 text-xs font-bold text-[var(--sl950)] hover:bg-violet-400 disabled:opacity-40">Kaydet</button>
                 </div>
                 {peerMsg && <div className="mt-2 text-[var(--ac-emerald300)]">✓ {peerMsg}</div>}

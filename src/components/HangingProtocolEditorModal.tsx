@@ -147,7 +147,7 @@ export default function HangingProtocolEditorModal({ open, onClose, onApplyProto
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div role="presentation" className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="hanging-editor-title" className="flex h-full max-h-[90dvh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-[var(--t34)] bg-[var(--t05)] shadow-2xl text-[var(--sl200)]">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--t25)] px-4 py-3 bg-[var(--t08)]">
@@ -193,6 +193,7 @@ export default function HangingProtocolEditorModal({ open, onClose, onApplyProto
           <div className="border-b border-[var(--t25)] bg-[var(--t49)] p-3 text-xs">
             <div className="font-bold text-[var(--sl300)] mb-1">JSON Formatında Asma Protokolü Yapıştırın:</div>
             <textarea
+              aria-label="Asma protokolü JSON metni"
               rows={4}
               value={importJson}
               onChange={(e) => setImportJson(e.target.value)}
@@ -259,6 +260,15 @@ export default function HangingProtocolEditorModal({ open, onClose, onApplyProto
               .map((p) => (
                 <div
                   key={p.id}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setSelectedId(p.id);
+                      setEditingRule(null);
+                    }
+                  }}
                   className={`flex items-center justify-between p-2 rounded-lg mb-1 border cursor-pointer transition-all ${
                     selectedId === p.id || editingRule?.id === p.id
                       ? "border-violet-400/60 bg-violet-400/10 text-[var(--ac-violet200)]"
@@ -342,6 +352,7 @@ export default function HangingProtocolEditorModal({ open, onClose, onApplyProto
                         <label className="text-[11px] font-semibold text-[var(--sl400)]">Protokol Adı:</label>
                         <input
                           type="text"
+                          aria-label="Protokol adı"
                           value={editingRule.name}
                           onChange={(e) => setEditingRule({ ...editingRule, name: e.target.value })}
                           className="w-full mt-1 rounded border border-[var(--t30)] bg-[var(--t45)] px-2.5 py-1.5 text-xs text-white"
@@ -351,6 +362,7 @@ export default function HangingProtocolEditorModal({ open, onClose, onApplyProto
                         <label className="text-[11px] font-semibold text-[var(--sl400)]">Açıklama:</label>
                         <input
                           type="text"
+                          aria-label="Protokol açıklaması"
                           value={editingRule.description}
                           onChange={(e) => setEditingRule({ ...editingRule, description: e.target.value })}
                           className="w-full mt-1 rounded border border-[var(--t30)] bg-[var(--t45)] px-2.5 py-1.5 text-xs text-white"
@@ -374,6 +386,7 @@ export default function HangingProtocolEditorModal({ open, onClose, onApplyProto
                         <label className="font-semibold text-[var(--sl400)]">Modaliteler (virgülle ayırın):</label>
                         <input
                           type="text"
+                          aria-label="Eşleşen modaliteler (virgülle)"
                           value={(editingRule.match.modalities || []).join(", ")}
                           onChange={(e) =>
                             setEditingRule({
@@ -393,6 +406,7 @@ export default function HangingProtocolEditorModal({ open, onClose, onApplyProto
                         <label className="font-semibold text-[var(--sl400)]">Vücut Bölgeleri:</label>
                         <input
                           type="text"
+                          aria-label="Eşleşen vücut bölgeleri (virgülle)"
                           value={(editingRule.match.bodyParts || []).join(", ")}
                           onChange={(e) =>
                             setEditingRule({
@@ -412,6 +426,7 @@ export default function HangingProtocolEditorModal({ open, onClose, onApplyProto
                         <label className="font-semibold text-[var(--sl400)]">Seri Açıklaması Regex / Arama:</label>
                         <input
                           type="text"
+                          aria-label="Seri açıklaması regex / arama"
                           value={editingRule.match.seriesDescriptionRegex || ""}
                           onChange={(e) =>
                             setEditingRule({
@@ -453,6 +468,7 @@ export default function HangingProtocolEditorModal({ open, onClose, onApplyProto
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-semibold text-[var(--sl400)]">Düzen:</span>
                         <select
+                          aria-label="Panel düzeni"
                           value={editingRule.layout}
                           onChange={(e) => {
                             const newLayout = e.target.value as Layout;
@@ -491,6 +507,7 @@ export default function HangingProtocolEditorModal({ open, onClose, onApplyProto
                             <div>
                               <label className="text-[10px] text-[var(--sl500)] font-semibold">Pencere Ön Ayarı:</label>
                               <select
+                                aria-label="Hücre pencere ön ayarı"
                                 value={cell.windowPreset || ""}
                                 onChange={(e) => {
                                   const updatedCells = [...editingRule.cells];

@@ -59,6 +59,12 @@ jobs:
       - name: Birim testleri
         run: npm test
 
+      # i-a11y: kaynak düzeyi erişilebilirlik kapısı — form alanlarının
+      # erişilebilir adı, img alt, pozitif tabIndex, tıklanabilir div, aria-live.
+      # `npm test` içinde de koşar; burada ayrı ve okunur bir adım.
+      - name: Erişilebilirlik kaynak denetimi
+        run: npm run a11y:audit
+
       # i-mobile: bölgesel yazı tipi/kontrast ölçeği + kaydırmalı düzen seçici
       # kapısı. `npm test` içinde de koşar; burada ayrı adım olarak görünür.
       - name: Bölgesel ölçek ve düzen seçici testi

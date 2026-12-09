@@ -34,7 +34,7 @@ export default function ExportImageDialog({ image, onClose }: { image: ImageExpo
   }, [image.dataUrl, onClose]);
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div role="presentation" className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <section ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="png-export-title" className="flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-[var(--t36)] bg-[var(--t06)] shadow-2xl">
         <header className="flex items-center justify-between border-b border-[var(--t30)] p-4">
           <div><h2 id="png-export-title" className="text-sm font-bold text-[var(--ac-cyan200)]">PNG görüntü önizlemesi</h2><p className="mt-1 text-xs text-[var(--sl400)]">{image.sliceLabel} · {image.filename}</p></div>

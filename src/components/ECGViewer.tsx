@@ -276,7 +276,8 @@ export default function ECGViewer({ ecg }: Props) {
 
           {layout === "single" && (
             <select
-              value={selectedLead}
+              aria-label="EKG derivasyonu"
+                  value={selectedLead}
               onChange={(e) => setSelectedLead(Number(e.target.value))}
               className="rounded border border-[var(--t30)] bg-[var(--t46)] px-2 py-1 text-[var(--sl200)]"
             >
@@ -289,7 +290,8 @@ export default function ECGViewer({ ecg }: Props) {
           )}
 
           <select
-            value={gainMmPerMv}
+            aria-label="Kazanç (mm/mV)"
+              value={gainMmPerMv}
             onChange={(e) => setGainMmPerMv(Number(e.target.value))}
             className="rounded border border-[var(--t30)] bg-[var(--t46)] px-2 py-1 text-[var(--sl200)]"
           >
@@ -299,7 +301,8 @@ export default function ECGViewer({ ecg }: Props) {
           </select>
 
           <select
-            value={speedMmPerSec}
+            aria-label="Kağıt hızı (mm/s)"
+              value={speedMmPerSec}
             onChange={(e) => setSpeedMmPerSec(Number(e.target.value))}
             className="rounded border border-[var(--t30)] bg-[var(--t46)] px-2 py-1 text-[var(--sl200)]"
           >

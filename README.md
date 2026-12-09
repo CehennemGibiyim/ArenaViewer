@@ -162,6 +162,17 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   uygulanır, `atik-theme` ile saklanır) ve `prefers-reduced-motion` desteği. WCAG kontrast
   matematiği testlidir (`npm run test:a11y`); diyalog semantiği, odak tuzağı kurulumu
   ve isimsiz simge düğmesi denetimi AST ile sabitlenir (`npm run test:focus-trap`).
+  **Kaynak düzeyi erişilebilirlik kapısı (`npm run a11y:audit`, `test:a11y-audit`):**
+  `src/lib/a11yAudit.ts` + `scripts/a11y-audit.ts` TSX ağacını tarar — **her form alanı**
+  erişilebilir ad taşımalı (`aria-label`, `aria-labelledby`, `<label htmlFor>`+`id` ya da
+  saran `<label>`; *placeholder ad sayılmaz*), `img` için `alt`, statik **pozitif
+  `tabIndex` yasak**, tıklanabilir `div`/`span` ya düğme olmalı ya da
+  `role`+`tabIndex`+klavye işleyicisi taşımalı (dekoratif arka perde `role="presentation"`),
+  `aria-live` yalnız `polite|assertive|off`, `<html lang>` zorunlu. Yönetim panelindeki
+  işlem sonuçları `role="status" aria-live="polite"` ile duyurulur. İlk koşuda bulunan
+  **61 adsız form alanı + 5 tıklanabilir `div`** kapatıldı; denetim CI'da ayrı adımdır.
+  **Sınır:** kaynak denetimi çalışma anındaki erişilebilirlik ağacını doğrulamaz;
+  NVDA/VoiceOver oturumu kurumda yapılmalıdır.
   Diyalog açıkken **arka plan `inert`** yapılır (`useFocusTrap`): ekran okuyucunun sanal
   imleci kapalı panelin arkasını okuyamaz; diyaloğun ata zinciri korunur, iç içe
   diyaloglar küme tabanlı sayılır, kapanışta önceki `inert`/`aria-hidden` değerleri
