@@ -13,8 +13,13 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DEFAULT_PREFS, LAYOUTS, THEMES, WINDOW_PRESETS, type LayoutPref, type ThemeName, type UserPrefs } from "@/lib/prefs";
 import {
-  applyTheme, clearStoredPrefs, loadStoredPrefs, mergeSources, saveStoredPrefs, type PrefSource,
+  applyDisplayScale, applyTheme, clearStoredPrefs, loadStoredPrefs, mergeSources, saveStoredPrefs, type PrefSource,
 } from "@/lib/prefsStore";
+import {
+  CONTRAST_SCALES, CONTRAST_SCALE_LABELS, CONTRAST_SCALE_NOTE, FONT_SCALES, FONT_SCALE_NOTE,
+  contrastOverrides, fontScaleLabel, type ContrastScale, type FontScale,
+} from "@/lib/displayScale";
+import LayoutPicker from "@/components/LayoutPicker";
 import {
   DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, SHORTCUT_LABELS, formatKeyList, loadShortcuts, parseKeyList,
   resetShortcuts, saveShortcuts, shortcutConflicts, type ShortcutAction,
@@ -201,6 +206,9 @@ export default function PreferencesPanel() {
       setScSource("cihaz");
     }
     applyTheme(merged.prefs.theme);
+    // i-mobile: ölçek tercihi panelde seçildiği anda uygulanıyor; yüklenen kopya
+    // (hesap ya da cihaz) açılışta aynı şekilde uygulanır.
+    applyDisplayScale(merged.prefs.fontScale, merged.prefs.contrast);
     setBusy(false);
     const notes: string[] = [];
     if (merged.source === "cihaz") notes.push("Hesap tercihleri okunamadı; bu tarayıcıdaki kayıt yüklendi.");
@@ -215,6 +223,7 @@ export default function PreferencesPanel() {
     // 1) Cihaz katmanı her zaman yazılır (çevrimdışı da çalışsın).
     const deviceSaved = saveStoredPrefs(next);
     applyTheme(next.theme);
+    applyDisplayScale(next.fontScale, next.contrast);
     // 2) Hesap katmanı varsa güncellenir.
     let serverSaved = false;
     let serverErr = "";
@@ -246,13 +255,18 @@ export default function PreferencesPanel() {
     setBusy(true); setMsg("");
     clearStoredPrefs();
     applyTheme(DEFAULT_PREFS.theme);
+    applyDisplayScale(DEFAULT_PREFS.fontScale, DEFAULT_PREFS.contrast);
     setPrefs({ ...DEFAULT_PREFS });
     setSource("varsayılan");
     let serverReset = false;
     try {
       const r = await apiFetch("/api/profile/preferences", { method: "DELETE" });
       const d = (await r.json().catch(() => ({}))) as { prefs?: UserPrefs; shortcuts?: Record<ShortcutAction, string[]> };
-      if (d.prefs) { setPrefs(d.prefs); serverReset = true; }
+      if (d.prefs) {
+        setPrefs(d.prefs);
+        applyDisplayScale(d.prefs.fontScale, d.prefs.contrast);
+        serverReset = true;
+      }
       if (d.shortcuts) {
         const map = sanitizeShortcuts(d.shortcuts);
         setShortcuts(map);
@@ -298,10 +312,12 @@ export default function PreferencesPanel() {
         <div className="mt-4 space-y-4 rounded-xl border border-[var(--t34)] bg-[var(--t07)] p-4">
           <label className="block text-xs">
             <span className="font-bold text-[var(--sl200)]">Açılış düzeni</span>
-            <select className={`mt-1 w-full ${sel}`} value={prefs.layout} onChange={(e) => setPrefs({ ...prefs, layout: e.target.value as LayoutPref })}>
-              {LAYOUTS.map((l) => <option key={l} value={l}>{l}</option>)}
-            </select>
-            <span className="mt-0.5 block text-[10px] text-[var(--sl500)]">Seri seçildiğinde pencere ön ayarı bu değerle başlar (sonra elle değiştirilebilir).</span>
+            <LayoutPicker
+              value={prefs.layout}
+              onChange={(l) => setPrefs({ ...prefs, layout: l })}
+              className="mt-1"
+            />
+            <span className="mt-0.5 block text-[10px] text-[var(--sl500)]">Seri seçildiğinde pencere ön ayarı bu değerle başlar (sonra elle değiştirilebilir). Dokunmatik cihazda şerit yatay kayar.</span>
           </label>
 
           <label className="block text-xs">
@@ -342,6 +358,56 @@ export default function PreferencesPanel() {
               Tema, görüntüleyicinin üst çubuğundaki seçiciyle aynı anahtarı (`atik-theme`) kullanır.
             </span>
           </label>
+
+          {/* i-mobile: bölgesel yazı tipi ve kontrast ölçeği — seçim anında uygulanır. */}
+          <div className="rounded-lg border border-[var(--t30)] bg-[var(--t05)] p-2">
+            <p className="text-xs font-bold text-[var(--sl200)]">Yazı tipi ölçeği <span className="font-normal text-[var(--sl500)]">(bölgesel)</span></p>
+            <div role="radiogroup" aria-label="Yazı tipi ölçeği" className="mt-1 flex flex-wrap gap-1">
+              {FONT_SCALES.map((f) => {
+                const on = prefs.fontScale === f;
+                return (
+                  <button
+                    key={f}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    onClick={() => { setPrefs({ ...prefs, fontScale: f }); applyDisplayScale(f, prefs.contrast); }}
+                    className={`min-h-9 cursor-pointer rounded border px-2 py-1 text-[11px] font-bold ${on ? "border-[var(--ac-cyan300)] bg-[var(--ac-cyan300)]/15 text-[var(--ac-cyan300)]" : "border-[var(--t34)] bg-[var(--t10)] text-[var(--sl400)] hover:text-[var(--sl200)]"}`}
+                  >
+                    {fontScaleLabel(f)}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-1 text-[10px] text-[var(--sl500)]">{FONT_SCALE_NOTE}</p>
+          </div>
+
+          <div className="rounded-lg border border-[var(--t30)] bg-[var(--t05)] p-2">
+            <p className="text-xs font-bold text-[var(--sl200)]">Kontrast ölçeği <span className="font-normal text-[var(--sl500)]">(bölgesel)</span></p>
+            <div role="radiogroup" aria-label="Kontrast ölçeği" className="mt-1 flex flex-wrap gap-1">
+              {CONTRAST_SCALES.map((c) => {
+                const on = prefs.contrast === c;
+                const vars = contrastOverrides(c);
+                return (
+                  <button
+                    key={c}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    title={`${CONTRAST_SCALE_LABELS[c]}${Object.keys(vars).length ? ` — ${Object.keys(vars).join(", ")}` : ""}`}
+                    onClick={() => { setPrefs({ ...prefs, contrast: c }); applyDisplayScale(prefs.fontScale, c); }}
+                    className={`min-h-9 cursor-pointer rounded border px-2 py-1 text-[11px] font-bold ${on ? "border-[var(--ac-cyan300)] bg-[var(--ac-cyan300)]/15 text-[var(--ac-cyan300)]" : "border-[var(--t34)] bg-[var(--t10)] text-[var(--sl400)] hover:text-[var(--sl200)]"}`}
+                  >
+                    {CONTRAST_SCALE_LABELS[c]}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-1 text-[10px] text-[var(--sl500)]">{CONTRAST_SCALE_NOTE}</p>
+            <p className="mt-0.5 text-[10px] text-[var(--sl600)]">
+              Etkin ölçek: %{Math.round(prefs.fontScale * 100)} · {CONTRAST_SCALE_LABELS[prefs.contrast]}
+            </p>
+          </div>
 
           <div className="flex flex-wrap items-center gap-2 pt-2">
             <button disabled={busy} onClick={() => void save(prefs)} className="cursor-pointer rounded bg-cyan-500 px-3 py-1.5 text-xs font-bold text-[var(--sl950)] hover:bg-cyan-400 disabled:opacity-50">Kaydet</button>

@@ -90,6 +90,19 @@ async function main() {
       await page.locator('aside[aria-label="Seri listesi"] [title="PICKER-FIXTURE"]').first().waitFor();
     });
 
+    // i-mobile: ızgara düzeni artık açılır liste değil, kaydırmalı radyo şeridi.
+    // Seçim `aria-checked` ile doğrulanır (etiket: «2×2 — 4 panel»).
+    const layoutGroup = () => page.getByRole("radiogroup", { name: "Izgara düzeni" });
+    const pickLayout = async (layout) => {
+      const label = `${layout.replace("x", "×")} — `;
+      await layoutGroup().getByRole("radio", { name: new RegExp(`^${label}`) }).click();
+    };
+    const currentLayout = async () => {
+      const current = await layoutGroup().locator('[role="radio"][aria-checked="true"]').getAttribute("aria-label");
+      assert(current, "ızgara düzeninde seçili radyo yok");
+      return current.split(" — ")[0].replace("×", "x");
+    };
+
     const selectBrain = async () => {
       await page.locator('aside[aria-label="Seri listesi"]').getByText("Beyin BT (kontrastsız)", { exact: true }).click();
     };
@@ -99,10 +112,11 @@ async function main() {
       const button = page.getByRole("button", { name: "Oto-düzen", exact: true });
       if (await button.getAttribute("aria-pressed") === "true") await button.click();
       assert.equal(await button.getAttribute("aria-pressed"), "false");
-      await page.getByLabel("Izgara düzeni").selectOption("2x2");
+      await pickLayout("2x2");
+      assert.equal(await currentLayout(), "2x2");
       await button.click();
       assert.equal(await button.getAttribute("aria-pressed"), "true");
-      assert.equal(await page.getByLabel("Izgara düzeni").inputValue(), "1x2");
+      assert.equal(await currentLayout(), "1x2");
       assert.equal(await page.getByTestId("reference-panel").count(), 1);
     });
 
@@ -163,7 +177,7 @@ async function main() {
       assert.equal(await dlg.getByText("Panel 4 (Hücre 3)", { exact: true }).count(), 1);
       await dlg.getByRole("button", { name: /Değişiklikleri Kaydet/ }).click();
       await dlg.getByRole("button", { name: /Şimdi Uygula/ }).click();
-      assert.equal(await page.getByLabel("Izgara düzeni").inputValue(), "2x2");
+      assert.equal(await currentLayout(), "2x2");
       assert.equal(await page.getByTestId("reference-panel").count(), 3);
     });
 

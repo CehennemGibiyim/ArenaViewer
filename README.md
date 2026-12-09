@@ -669,6 +669,18 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   24 saat geçerlidir. Sunucuya/PACS'a hiçbir şey yazılmaz; çevrimdışıyken tablo
   salt-okunurdur (çalışma açılamaz) ve «📴 çevrimdışı kopya» şeridi kayıt zamanını
   gösterir. «kopyayı sil» veya çıkış (`logoutWithSso`) kopyayı cihazdan siler.
+  **Bölgesel ölçek ve kaydırmalı düzen seçici (i-mobile):** `🧰 Tercihler` sayfasında
+  **yazı tipi ölçeği** (`%100/%110/%125/%140`) ve **kontrast ölçeği** (`normal` /
+  `etiketler belirgin` / `en belirgin`) seçilir; seçim anında uygulanır, hesaba ve
+  tarayıcıya yazılır (`src/lib/displayScale.ts`, `html[data-font-scale]`,
+  `html[data-contrast]`, açılışta `DisplayScaleInit`). Ölçek yalnız **arayüz
+  metnini** büyütür: görüntü tuvali ve ölçüm çizgileri kendi piksel ölçüsünde kalır,
+  bu yüzden tıbbi ölçüm değişmez. İş istasyonundaki ızgara düzeni açılır listesi yerine
+  8 düğmeli **kaydırmalı şerit** (`src/components/LayoutPicker.tsx`) vardır; dokunmatik
+  hedef ≥36 px, `radiogroup` semantiği, ok tuşlarıyla döngüsel gezinme ve
+  `prefers-reduced-motion` desteği. **Sınır:** px ile sabitlenmiş `text-[10px]`
+  mikro etiketler sabit kalır (ölçek zoom değildir) ve kontrast ölçeği tam WCAG
+  temasının (`.hc`) yerini tutmaz — `hc` tüm sayfalarda geçerli ayrı tercihtir.
   **Sınır:** maskeleme kimlik sızıntısını azaltır ama kopya yine kişisel veridir;
   paylaşılan cihazda yalnız oturum süresince açık tutulmalı, cihaz saati yanlışsa
   TTL yanıltıcı olabilir.

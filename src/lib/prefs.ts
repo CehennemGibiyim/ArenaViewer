@@ -6,6 +6,8 @@
  * tutulabilir.
  */
 
+import { isContrastScale, isFontScale, type ContrastScale, type FontScale } from "./displayScale";
+
 export const THEMES = ["koyu", "clinic-blue", "slate-light", "high-contrast"] as const;
 export type ThemeName = (typeof THEMES)[number];
 
@@ -29,6 +31,10 @@ export interface UserPrefs {
   theme: ThemeName;
   /** Çalışma listesinde son raporlanan çalışmayı otomatik seç */
   autoSelectLatest: boolean;
+  /** i-mobile: arayüz yazı tipi ölçeği (1 = normal, 1.4 = en büyük) */
+  fontScale: FontScale;
+  /** i-mobile: bölgesel kontrast kademesi (`hc` temasından bağımsız) */
+  contrast: ContrastScale;
 }
 
 export const DEFAULT_PREFS: UserPrefs = {
@@ -37,6 +43,8 @@ export const DEFAULT_PREFS: UserPrefs = {
   autoHangingProtocol: true,
   theme: "koyu",
   autoSelectLatest: false,
+  fontScale: 1,
+  contrast: "normal",
 };
 
 const isStr = (v: unknown): v is string => typeof v === "string";
@@ -51,6 +59,9 @@ export function sanitizePrefs(input: unknown): Partial<UserPrefs> {
   if (typeof o.autoHangingProtocol === "boolean") out.autoHangingProtocol = o.autoHangingProtocol;
   if (typeof o.autoSelectLatest === "boolean") out.autoSelectLatest = o.autoSelectLatest;
   if (isStr(o.theme) && (THEMES as readonly string[]).includes(o.theme)) out.theme = o.theme as ThemeName;
+  // Ölçek alanları: yalnız tanımlı kademeler kabul edilir (uydurma değer sessizce atılır).
+  if (isFontScale(o.fontScale)) out.fontScale = Number(o.fontScale) as FontScale;
+  if (isContrastScale(o.contrast)) out.contrast = o.contrast;
   return out;
 }
 

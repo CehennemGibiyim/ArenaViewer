@@ -70,7 +70,8 @@ import type {
   AiMode, AiProtocol, AnalysisResult, Annotation, EngineKind, Finding, FindingApprovalStatus,
   HangingProtocolRule, ImageReview, KeyImage, Layout, Lesion, SavedReport, SeriesData, StudyRow, ToolName, UserInfo, WindowPreset,
 } from "@/lib/types";
-import { LAYOUTS, WINDOW_PRESETS, type UserPrefs } from "@/lib/prefs";
+import { LAYOUTS, WINDOW_PRESETS, type LayoutPref, type UserPrefs } from "@/lib/prefs";
+import LayoutPicker from "@/components/LayoutPicker";
 import { apiFetch } from "@/lib/csrfClient";
 import { annotationsToMeasurements, siteCode } from "@/lib/measurementExport";
 import { buildMeasurementReportSr } from "@/lib/sr1500";
@@ -2069,23 +2070,13 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
         <Btn on={showSeriesPanel} onClick={() => setShowSeriesPanel((v) => !v)} title="Seri listesini göster/gizle">Seriler</Btn>
         <Btn on={showRightPanel} onClick={() => setShowRightPanel((v) => !v)} title="AI, rapor, ölçüm ve DICOM panelini göster/gizle">AI / Rapor paneli</Btn>
 
-        {/* Layout Grid Selector */}
-        <select
-          aria-label="Izgara düzeni"
-          value={layout}
-          onChange={(e) => { const l = e.target.value as Layout; setLayout(l); setAutoLayout(false); }}
-          title="Izgara Düzeni"
-          className="shrink-0 rounded-md border border-[var(--t30)] bg-[var(--t10)] px-1.5 py-1.5 text-xs text-[var(--sl200)] focus:outline-none"
-        >
-          <option value="1x1">▢ 1×1</option>
-          <option value="1x2">▯▯ 1×2</option>
-          <option value="2x1">▭▭ 2×1</option>
-          <option value="2x2">▦ 2×2</option>
-          <option value="1x3">▯▯▯ 1×3</option>
-          <option value="3x1">☰ 3×1</option>
-          <option value="2x3">▤ 2×3</option>
-          <option value="3x2">▥ 3×2</option>
-        </select>
+        {/* i-mobile: kaydırmalı düzen seçici (dokunmatikte görünür, ok tuşlarıyla da gezinir) */}
+        <LayoutPicker
+          value={layout as LayoutPref}
+          onChange={(l) => { setLayout(l as Layout); setAutoLayout(false); }}
+          iconOnly
+          className="max-w-[16rem] shrink-0"
+        />
 
         {/* Hanging Protocols Selector & Editor */}
         <Btn on={autoLayout} tone="violet" onClick={toggleAutoLayout} title="Hanging protocol: modaliteye göre otomatik düzen">
