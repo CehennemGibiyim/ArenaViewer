@@ -40,7 +40,19 @@ export interface BatchItemView {
   lastError: string;
   lastAttemptAt: Date | null;
   createdAt: Date;
+  /** Ögeyi işleyen worker (kilit sahibi); boş = sahipsiz. */
+  claimedBy?: string;
+  /** Kilidin geçerlilik sonu; süre geçmişse öge başka worker'ca sahiplenilebilir. */
+  leaseUntil?: Date | null;
 }
+
+/**
+ * Kilit (lease) süresi: bir worker ögeyi sahiplendikten sonra bu süre boyunca
+ * **başka worker aynı ögeyi almaz**. Worker çökerse kilit kendiliğinden dolar
+ * (kalıcı "processing" kilidi kalmaz) — bu yüzden süre iş süresinden kısa
+ * tutulmamalıdır; uzun işlerde `renewBatchLease` ile uzatılır.
+ */
+export const DEFAULT_BATCH_LEASE_MS = 5 * 60_000;
 
 export interface BatchProgressSummary {
   total: number;
@@ -48,6 +60,10 @@ export interface BatchProgressSummary {
   processing: number;
   done: number;
   failed: number;
+  /** Süresi dolmuş `processing` kilidi (başka worker sahiplenebilir). */
+  reclaimable: number;
+  /** Etkin kilitle işlenen öge sayısı (çift işleme koruması görünür). */
+  leased: number;
   /** Tamamlanan + başarısız öge oranı (0–100, tam sayı). */
   percent: number;
   /** Hata raporu grup sayısı (boş dizi = temiz). */
@@ -125,6 +141,41 @@ export function planBatchImport(items: BatchItemInput[], opts: { maxItems?: numb
   return { accepted, skippedDuplicates };
 }
 
+/**
+ * Kilidin hâlâ geçerli olup olmadığı.
+ *
+ * - `processing` + `leaseUntil` → süre dolmadıkça etkin.
+ * - `processing` + kilit alanı yok (eski/servis dışı satır) → son deneme
+ *   (yoksa oluşturulma) + lease süresi kadar etkin sayılır, sonra sahiplenilebilir;
+ *   böylece çöken bir worker'ın satırı **sonsuza dek** kilitli kalmaz.
+ * - Diğer durumlar → kilit yok.
+ */
+export function leaseIsActive(item: Pick<BatchItemView, "status" | "leaseUntil" | "lastAttemptAt" | "createdAt">, now = Date.now()): boolean {
+  if (item.status !== "processing") return false;
+  if (item.leaseUntil) return new Date(item.leaseUntil).getTime() > now;
+  const from = item.lastAttemptAt ?? item.createdAt;
+  if (!from) return true;
+  return new Date(from).getTime() + DEFAULT_BATCH_LEASE_MS > now;
+}
+
+/** Turda işlenebilir mi? (pending, backoff'u dolmuş yeniden denenebilir failed, süresi dolmuş processing) */
+export function isBatchItemEligible(item: BatchItemView, now = Date.now()): boolean {
+  if (item.status === "pending") return true;
+  if (item.status === "failed") return isRetryableBatchError(item.lastError) && dueForBatchRetry(item, item.lastAttemptAt, now);
+  if (item.status === "processing") return !leaseIsActive(item, now);
+  return false;
+}
+
+/** Ögeyi worker adına sahiplen (saf): durum `processing`, kilit sahibi + bitişi. */
+export function applyBatchClaim(item: BatchItemView, workerId: string, now = new Date(), leaseMs = DEFAULT_BATCH_LEASE_MS): BatchItemView {
+  return {
+    ...item,
+    status: "processing",
+    claimedBy: workerId,
+    leaseUntil: new Date(now.getTime() + Math.max(1, leaseMs)),
+  };
+}
+
 /** Öge durum değişikliği (saf fonksiyon): pending → processing → done/failed. */
 export function applyBatchItemOutcome(
   item: BatchItemView,
@@ -159,6 +210,10 @@ export interface BatchRoundPlan {
   nextCursor: number | null;
   /** Tek başına bayt bütçesini aşan öge (tek başına işlenir — kilitlenme yok). */
   oversized: string | null;
+  /** Süresi dolmuş kilidi yeniden sahiplenilen öge sayısı (çöken worker izi). */
+  staleReclaimed: number;
+  /** Etkin kilidi olduğu için bu turda **alınmayan** öge sayısı. */
+  activeLeases: number;
 }
 
 /**
@@ -178,17 +233,23 @@ export interface BatchRoundPlan {
  */
 export function planBatchRoundDetailed(
   items: BatchItemView[],
-  opts: { limit?: number; maxBytes?: number; now?: number; cursorId?: number | null } = {},
+  opts: { limit?: number; maxBytes?: number; now?: number; cursorId?: number | null; workerId?: string; leaseMs?: number } = {},
 ): BatchRoundPlan {
   const limit = Math.max(1, opts.limit ?? 50);
   const maxBytes = Math.max(1, opts.maxBytes ?? Number.POSITIVE_INFINITY);
   const now = opts.now ?? Date.now();
+  const leaseMs = Math.max(1, opts.leaseMs ?? DEFAULT_BATCH_LEASE_MS);
   const pending = items.filter((i) => i.status === "pending");
   const due = items.filter((i) => i.status === "failed" && isRetryableBatchError(i.lastError) && dueForBatchRetry(i, i.lastAttemptAt, now));
-  // Öncelik korunur: due-failed grubu kendi içinde FIFO, ardından pending FIFO.
+  // Çöken worker'ın süresi dolmuş `processing` satırları sona konur: etkin iş
+  // varsa önce o alınır, kilitli öge asla ikinci kez alınmaz.
+  const stale = items.filter((i) => i.status === "processing" && !leaseIsActive(i, now));
+  const activeLeases = items.filter((i) => leaseIsActive(i, now)).length;
+  // Öncelik korunur: due-failed FIFO → pending FIFO → süresi dolmuş processing FIFO.
   const eligible = [
     ...[...due].sort((a, b) => a.id - b.id),
     ...[...pending].sort((a, b) => a.id - b.id),
+    ...[...stale].sort((a, b) => a.id - b.id),
   ];
 
   const cursor = typeof opts.cursorId === "number" && Number.isFinite(opts.cursorId) ? opts.cursorId : null;
@@ -204,14 +265,14 @@ export function planBatchRoundDetailed(
     const size = Number.isFinite(it.size) && it.size > 0 ? it.size : 0;
     if (round.length === 0 && size > maxBytes) {
       // Tek başına bütçeyi aşan öge: kuyruğu kilitlememek için yalnız o alınır.
-      round.push({ ...it, status: "processing" as const });
+      round.push(opts.workerId ? applyBatchClaim(it, opts.workerId, new Date(now), leaseMs) : { ...it, status: "processing" as const });
       bytes = size;
       oversized = it.name;
       truncatedBy = "bayt";
       continue;
     }
     if (bytes + size > maxBytes) { truncatedBy = "bayt"; break; }
-    round.push({ ...it, status: "processing" as const });
+    round.push(opts.workerId ? applyBatchClaim(it, opts.workerId, new Date(now), leaseMs) : { ...it, status: "processing" as const });
     bytes += size;
   }
 
@@ -222,23 +283,31 @@ export function planBatchRoundDetailed(
     truncatedBy,
     nextCursor: round.length > 0 ? Math.max(...round.map((i) => i.id)) : cursor,
     oversized,
+    staleReclaimed: round.filter((i) => stale.some((s) => s.id === i.id)).length,
+    activeLeases,
   };
 }
 
 /** Ilerleme özeti: gerçek durumlar üzerinden, tahmin değil. */
-export function batchProgressSummary(items: BatchItemView[]): BatchProgressSummary {
+export function batchProgressSummary(items: BatchItemView[], now = Date.now()): BatchProgressSummary {
   const summary: BatchProgressSummary = {
     total: items.length,
     pending: 0,
     processing: 0,
     done: 0,
     failed: 0,
+    reclaimable: 0,
+    leased: 0,
     percent: 0,
     errorGroups: 0,
   };
   for (const it of items) {
     if (it.status === "pending") summary.pending++;
-    else if (it.status === "processing") summary.processing++;
+    else if (it.status === "processing") {
+      summary.processing++;
+      if (leaseIsActive(it, now)) summary.leased++;
+      else summary.reclaimable++;
+    }
     else if (it.status === "done") summary.done++;
     else summary.failed++;
   }
@@ -270,7 +339,7 @@ export function batchErrorReportCsv(items: BatchItemView[]): string {
 }
 
 /** Kuyruğun toplama görünümü: payload/bayt sızdırmaz. */
-export function publicBatchItem(item: BatchItemView) {
+export function publicBatchItem(item: BatchItemView, now = Date.now()) {
   return {
     id: item.id,
     name: item.name,
@@ -282,5 +351,8 @@ export function publicBatchItem(item: BatchItemView) {
     lastError: item.lastError,
     exhausted: item.attempts >= MAX_BATCH_ATTEMPTS,
     createdAt: item.createdAt.toISOString(),
+    claimedBy: item.claimedBy ?? "",
+    leaseExpiresAt: item.leaseUntil ? item.leaseUntil.toISOString() : null,
+    leaseActive: leaseIsActive(item, now),
   };
 }

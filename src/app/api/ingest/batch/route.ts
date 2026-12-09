@@ -16,6 +16,8 @@ export const dynamic = "force-dynamic";
  * - **GET** `/api/ingest/batch?batchId=…&plan=1&limit=50&maxBytes=…` — **sıradaki tur
  *   planı** (adet + bayt bütçesi): kaç öge, kaç bayt, kaçı ertelendi, hangi sınır
  *   kesti, sonraki imleç. Durum **değiştirmez** (önizleme); çalıştırmak worker'ın işi.
+ *   Etkin kilidi olan ögeler (`leaseActive`) sayılmaz, süresi dolmuş kilitler
+ *   `staleReclaimed` olarak görünür.
  *
  * Her kuyruk ögesi `status` ile `pending|processing|done|failed` durumunda;
  * worker (`scripts/batch-worker.ts`) bu durumdan ilerleme/hata raporu üretir.
@@ -58,9 +60,12 @@ export async function GET(req: NextRequest) {
     const rows = await listBatchItems(batchId);
     const limit = Number(sp.get("limit") ?? 50);
     const maxBytes = Number(sp.get("maxBytes") ?? 0);
+    // Etkin kilidi (başka worker işliyor) olan ögeler önizlemeye **girmez**;
+    // süresi dolmuş kilitler yeniden sahiplenilebilir olarak sayılır.
     const p = planBatchRoundDetailed(rows, {
       limit: Number.isFinite(limit) ? limit : 50,
       maxBytes: Number.isFinite(maxBytes) && maxBytes > 0 ? maxBytes : undefined,
+      now: Date.now(),
     });
     return NextResponse.json({
       batchId,
@@ -71,6 +76,8 @@ export async function GET(req: NextRequest) {
         truncatedBy: p.truncatedBy,
         nextCursor: p.nextCursor,
         oversized: p.oversized,
+        activeLeases: p.activeLeases,
+        staleReclaimed: p.staleReclaimed,
       },
     }, { headers: { "Cache-Control": "no-store" } });
   }

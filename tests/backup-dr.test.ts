@@ -276,7 +276,10 @@ async function main() {
   assert.ok(backupRoute.includes('authorize(req, ["yonetici"])'), "yedek ucu yönetici yetkisi ister");
   assert.ok(backupRoute.includes("Content-Disposition"), "manifest indirilebilir");
   const upload = read("src/app/api/storage/upload/route.ts");
-  assert.ok(upload.includes("fileStorage().put"), "yükleme adaptörden geçer");
+  const studyFile = read("src/lib/server/studyFileRepo.ts");
+  // f-batch: yükleme ve toplu içe aktarma **aynı** depolama yolunu kullanır.
+  assert.ok(upload.includes("storeStudyFileBytes"), "yükleme ortak depolama yolundan geçer");
+  assert.ok(studyFile.includes("fileStorage().put"), "depolama adaptörü tek yerde kullanılır");
   assert.ok(!upload.includes("fs.writeFileSync"), "yükleme doğrudan diske yazmaz");
   const fileRoute = read("src/app/api/storage/file/[id]/route.ts");
   assert.ok(fileRoute.includes("fileStorage().get"), "indirme adaptörden geçer");
