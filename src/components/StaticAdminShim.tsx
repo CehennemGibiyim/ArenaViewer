@@ -505,6 +505,19 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
     }
   }
 
+  // ── Harici KMS (demo): yapılandırılmadı — sarmalama gerçek sunucu gerektirir ──
+  if (p === "/api/admin/kms") {
+    if (method === "GET") {
+      return json({
+        configured: false, source: null, provider: null, endpointHost: null, keys: [], error: null, usingKms: false,
+        ring: { current: "demo0000", source: "env", keys: [{ kid: "demo0000", since: iso(30 * DAY), current: true }] },
+        at: new Date().toISOString(),
+        note: "DEMO — KMS yapılandırılmadı; anahtarlar ortam değişkeninden okunur.",
+      });
+    }
+    if (method === "POST") return fail("Statik demoda KMS sarmalama yapılamaz (sunucu ve KMS gerekir)", 503);
+  }
+
   // ── Nesne deposu duruşu (demo): yerel disk — Object Lock yok, panel bunu yeşil saymaz ──
   if (p === "/api/admin/backup/posture" && method === "GET") {
     return json({

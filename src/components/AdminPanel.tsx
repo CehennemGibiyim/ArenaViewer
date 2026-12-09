@@ -653,6 +653,20 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
   const [pacsHint, setPacsHint] = useState("");
   // Anahtar halkası (g-kms): kimlikler + rotasyon durumu; `newKey` yalnız bir kez gösterilir.
   const [keyring, setKeyring] = useState<{ current: string; keys: { kid: string; since: string; current: boolean }[]; rotation: { summary: string; pending: number } } | null>(null);
+  // Harici KMS / imzalı anahtar sarmalama (g-kms)
+  type KmsView = {
+    configured: boolean; source: "env" | "file" | null; provider: string | null;
+    endpointHost: string | null; keys: { kid: string; keyId: string; createdAt: string }[];
+    error: string | null; usingKms: boolean;
+    ring: { current: string; source: string; keys: { kid: string; since: string; current: boolean }[] };
+  };
+  const [kms, setKms] = useState<KmsView | null>(null);
+  const [kmsMsg, setKmsMsg] = useState("");
+  const [kmsWrapped, setKmsWrapped] = useState<{ kid: string; fullConfig: string } | null>(null);
+  const loadKms = useCallback(async () => {
+    const r = await api<KmsView>("/api/admin/kms");
+    if (r.ok) setKms(r.data);
+  }, []);
   const [newKey, setNewKey] = useState<{ key: string; kid: string; dataEncryptionKeys: string } | null>(null);
   const [rotateBusy, setRotateBusy] = useState(false);
   const [mwlEndpoints, setMwlEndpoints] = useState<{ mwlRoot: string; dimseUrl: string }>({ mwlRoot: "", dimseUrl: "" });
@@ -753,9 +767,9 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
       if (tab === "stats") { await loadStats(targetHoursRef.current, trendModalityRef.current); await loadPeer(); await loadPeerAssign(); await loadPeerConf(); await loadLabelVocab(); }
       if (["security", "integration", "compliance"].includes(tab)) await loadSettings();
       if (tab === "integration") await loadOutbox();
-      if (tab === "security") { await loadKeyring(); await loadAnomalies(); }
+      if (tab === "security") { await loadKeyring(); await loadAnomalies(); await loadKms(); }
     })();
-  }, [tab, loadProfile, loadAudit, loadSiem, loadStats, loadSettings, loadUsers, loadMfa, loadMembership, loadKeyring, loadSessions, loadRegistry, loadPeer, loadPeerAssign, loadPeerConf, loadLabelVocab, loadAnomalies, loadHealth, loadDrill, loadShares, loadShadow, loadOutbox, loadPosture, loadLedger]);
+  }, [tab, loadProfile, loadAudit, loadSiem, loadStats, loadSettings, loadUsers, loadMfa, loadMembership, loadKeyring, loadSessions, loadRegistry, loadPeer, loadPeerAssign, loadPeerConf, loadLabelVocab, loadAnomalies, loadHealth, loadDrill, loadShares, loadShadow, loadOutbox, loadPosture, loadLedger, loadKms]);
 
   const saveSettings = async (patch: Record<string, unknown>) => {
     const r = await api<{ error?: string }>("/api/settings", json("PUT", patch));
@@ -2238,8 +2252,8 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
             <ErasurePanel />
             <div className={card}>
               <h2 className="text-sm font-bold text-[var(--sl100)]">Şifreleme (hareketsiz veri)</h2>
-              <p className="mt-2 text-xs leading-relaxed text-[var(--sl300)]">Hasta adı/kimliği, klinik bilgi, anahtar kesit görüntüleri ve sunucuda saklanan DICOM dosyaları <b>AES-256-GCM</b> ile şifrelenir. Anahtar kaynağı: <b className={status.keySource === "env" ? "text-[var(--ac-emerald300)]" : "text-[var(--ac-amber300)]"}>{status.keySource === "env" ? "ortam değişkeni (DATA_ENCRYPTION_KEY)" : "sunucu dosyası (.data/enc.key)"}</b>.</p>
-              {status.keySource !== "env" && <p className="mt-2 rounded border border-amber-400/30 bg-amber-400/5 p-2 text-[11px] text-[var(--ac-amber200)]">Üretimde anahtarı veritabanı/diskten ayrı bir KMS veya gizli yönetim servisinde tutup <code>DATA_ENCRYPTION_KEY</code> (base64, 32 bayt) olarak verin. Anahtar kaybolursa veri geri alınamaz.</p>}
+              <p className="mt-2 text-xs leading-relaxed text-[var(--sl300)]">Hasta adı/kimliği, klinik bilgi, anahtar kesit görüntüleri ve sunucuda saklanan DICOM dosyaları <b>AES-256-GCM</b> ile şifrelenir. Anahtar kaynağı: <b className={status.keySource === "env" || status.keySource === "kms" ? "text-[var(--ac-emerald300)]" : "text-[var(--ac-amber300)]"}>{status.keySource === "env" ? "ortam değişkeni (DATA_ENCRYPTION_KEY)" : status.keySource === "kms" ? "harici KMS (sarmalanmış anahtarlar)" : "sunucu dosyası (.data/enc.key)"}</b>.</p>
+              {status.keySource !== "env" && status.keySource !== "kms" && <p className="mt-2 rounded border border-amber-400/30 bg-amber-400/5 p-2 text-[11px] text-[var(--ac-amber200)]">Üretimde anahtarı veritabanı/diskten ayrı bir KMS veya gizli yönetim servisinde tutup <code>DATA_ENCRYPTION_KEY</code> (base64, 32 bayt) olarak verin. Anahtar kaybolursa veri geri alınamaz.</p>}
               <div className="mt-3 text-xs text-[var(--sl300)]">Düz metin kalan kayıt: <b className={status.plaintext.studies + status.plaintext.reports ? "text-[var(--ac-rose300)]" : "text-[var(--ac-emerald300)]"}>{status.plaintext.studies} çalışma · {status.plaintext.reports} rapor</b></div>
               <button disabled={status.plaintext.studies + status.plaintext.reports === 0} className={`${btn} mt-3 bg-cyan-500 text-[var(--sl950)] disabled:opacity-40`} onClick={async () => { const r = await api<{ studies: number; reports: number; error?: string }>("/api/admin/encrypt-legacy", { method: "POST" }); flash(r.ok ? `Şifrelendi: ${r.data.studies} çalışma, ${r.data.reports} rapor` : r.data.error ?? "Hata"); void loadSettings(); }}>Mevcut kayıtları şifrele</button>
             </div>
@@ -2290,6 +2304,63 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                   if (r.ok) setNewKey({ ...newKey, dataEncryptionKeys: r.data.dataEncryptionKeys });
                 }}>Eski anahtarları çıkar</button>
               </div>
+            </div>
+            <div className={card} data-testid="kms-card">
+              <h2 className="text-sm font-bold text-[var(--sl100)]">Harici KMS — imzalı anahtar sarmalama</h2>
+              <p className="mt-2 text-xs leading-relaxed text-[var(--sl300)]">
+                Ana anahtar (KEK) <b>uygulamaya hiç gelmez</b>: veri anahtarları KMS/Vault üzerinde sarmalanır, yapılandırmada yalnız
+                <code> kms:v1:…</code> kayıtları durur. Açılışta her kayıt çözülür, anahtar kimliği doğrulanır ve halka
+                <b> yalnız bellekte</b> kurulur; istek/yanıt imzası (HMAC-SHA256) tutmazsa çözme yapılmaz.
+              </p>
+              <div className="mt-3 space-y-1 text-[11px] text-[var(--sl400)]" data-testid="kms-status">
+                {!kms && <span>KMS durumu okunamadı (sekmeyi yenileyin).</span>}
+                {kms && !kms.configured && <span className="text-[var(--ac-amber300)]">KMS yapılandırılmadı — anahtarlar ortam değişkeni/dosyadan okunuyor (sarmalama yok).</span>}
+                {kms?.configured && (
+                  <>
+                    <div>Sağlayıcı: <b className="text-[var(--sl200)]">{kms.provider}</b>{kms.endpointHost ? <> · <code>{kms.endpointHost}</code></> : null} · kaynak: <b>{kms.source === "file" ? ".data/enc.keys.wrapped" : "DATA_ENCRYPTION_KEYS_WRAPPED"}</b></div>
+                    <div>Halka: {kms.usingKms ? <b className="text-[var(--ac-emerald300)]">KMS üzerinden kuruldu ({kms.ring.keys.length} anahtar)</b> : <b className="text-[var(--ac-amber300)]">henüz KMS üzerinden kurulmadı</b>}</div>
+                    <div className="space-y-0.5">
+                      {kms.keys.map((k) => (
+                        <div key={k.kid} className="flex items-center gap-2">
+                          <code className={k.kid === kms.ring.current ? "text-[var(--ac-emerald300)]" : "text-[var(--ac-amber300)]"}>{k.kid}</code>
+                          <span>KEK {k.keyId} · {k.createdAt.slice(0, 10)}{k.kid === kms.ring.current ? " · aktif" : ""}</span>
+                        </div>
+                      ))}
+                      {!kms.keys.length && <span>Kayıt çözülemedi — biçim hatası.</span>}
+                    </div>
+                    {kms.error && <div className="text-[var(--ac-rose300)]">Hata: {kms.error}</div>}
+                  </>
+                )}
+              </div>
+              {kmsMsg && <div className="mt-2 rounded border border-amber-400/30 bg-amber-400/5 p-2 text-[10.5px] text-[var(--ac-amber200)]">{kmsMsg}</div>}
+              {kmsWrapped && (
+                <div className="mt-2 rounded border border-cyan-400/30 bg-cyan-400/5 p-2 text-[10.5px] text-[var(--ac-cyan100)]">
+                  <div className="font-bold">Sarmalanmış yeni anahtar ({kmsWrapped.kid}) — DEK açık verilmez:</div>
+                  <code className="mt-1 block break-all text-[10px] text-[var(--ac-cyan200)]">DATA_ENCRYPTION_KEYS_WRAPPED={kmsWrapped.fullConfig}</code>
+                </div>
+              )}
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button data-testid="kms-probe" className={`${btn} bg-cyan-500 text-[var(--sl950)] disabled:opacity-40`} disabled={!kms?.configured} onClick={async () => {
+                  const r = await api<{ ok: boolean; results: { kid: string; ok: boolean; error?: string }[]; error?: string }>("/api/admin/kms", json("POST", { action: "probe" }));
+                  setKmsMsg(r.ok ? `KMS doğrulandı: ${r.data.results.length} anahtar çözüldü.` : (r.data.error ?? r.data.results?.find((x) => !x.ok)?.error ?? "KMS doğrulanamadı"));
+                  void loadKms();
+                }}>KMS bağlantısını dene (unwrap)</button>
+                <button className={`${btn} bg-[var(--sl700)] text-[var(--sl100)] disabled:opacity-40`} disabled={!kms?.configured} onClick={async () => {
+                  const r = await api<{ ok: boolean; kids: string[]; error?: string }>("/api/admin/kms", json("POST", { action: "init" }));
+                  setKmsMsg(r.ok ? `Halka KMS üzerinden kuruldu (${r.data.kids.length} anahtar).` : (r.data.error ?? "Kurulamadı"));
+                  void loadKms(); void loadKeyring();
+                }}>Halkayı KMS üzerinden kur</button>
+                <button className={`${btn} bg-[var(--sl700)] text-[var(--sl100)] disabled:opacity-40`} disabled={!kms?.configured} onClick={async () => {
+                  const r = await api<{ kid: string; fullConfig: string; error?: string }>("/api/admin/kms", json("POST", { action: "generate" }));
+                  if (r.ok) { setKmsWrapped({ kid: r.data.kid, fullConfig: r.data.fullConfig }); setKmsMsg("Yeni veri anahtarı KMS üzerinde sarmalandı; satırı yapılandırmaya ekleyip servisi yeniden başlatın."); }
+                  else setKmsMsg(r.data.error ?? "Sarmalama başarısız");
+                }}>Yeni DEK üret + sarmala</button>
+              </div>
+              <p className="mt-2 text-[10px] leading-relaxed text-[var(--sl500)]">
+                Sınır: KEK anahtarının HSM arkasında tutulması, KMS politikası/erişim denetimi ve KMS denetim kaydı kurumdadır. Bu ekran
+                yalnız istemci tarafını, imza doğrulamasını ve halka kurulumunu yönetir; <code>KMS_STRICT_START=1</code> ile
+                çözme hatasında açılış durdurulur.
+              </p>
             </div>
             <div className={card}>
               <h2 className="text-sm font-bold text-[var(--sl100)]">Saklama politikası</h2>

@@ -63,6 +63,25 @@ export async function register() {
     }
   }
 
+  // g-kms: harici KMS varsa halka **sarmalanmış** anahtarlardan kurulur (KEK
+  // uygulamaya gelmez). Çözme/imza hatası sessiz kalmaz; `KMS_STRICT_START=1`
+  // ise açılış durur (yanlış anahtarla şifreleme veri kaybı riskidir).
+  try {
+    const { kmsConfig, initKeyringFromKms } = await import("./lib/server/kmsKeyring");
+    if (kmsConfig()) {
+      const r = await initKeyringFromKms();
+      if (r.ok) log().info("kms", `anahtar halkası harici KMS'ten kuruldu (${r.provider}, ${r.kids.length} anahtar)`);
+      else {
+        const msg = `KMS anahtar sarmalama çözülemedi: ${r.error ?? "bilinmeyen hata"}`;
+        if (process.env.KMS_STRICT_START === "1") throw new Error(msg);
+        log().warn("kms", msg);
+      }
+    }
+  } catch (e) {
+    if (process.env.KMS_STRICT_START === "1") throw e;
+    log().warn("kms", `KMS kurulumu atlandı: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
   // w-audit: üretimde demo modu sessiz kalmamalı. Davranış değişmez, uyarı yazılır.
   const { authPosture } = await import("./lib/authPosture");
   const posture = authPosture(process.env);
