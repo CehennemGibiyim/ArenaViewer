@@ -201,6 +201,11 @@ export const MACHINE_ROUTES: readonly { path: string; auth: string; note: string
     note: "zamanlanmış bildirim teslim kuyruğu denemesi (a-notify)",
   },
   {
+    path: "/api/ai/registry/rollback",
+    auth: "CRON_SECRET (ya da yönetici oturumu)",
+    note: "a-modelops: kanarya metrikleriyle otomatik geri alma (varsayılan kuru; uygulama açık onaylı, denetim izli)",
+  },
+  {
     path: "/api/auth/oidc/backchannel-logout",
     auth: "imzalı logout_token (OIDC)",
     note: "IdP oturum kapatma bildirimi; token imzası doğrulanmadan hiçbir oturum iptal edilmez",
