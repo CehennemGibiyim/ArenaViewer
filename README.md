@@ -1341,6 +1341,20 @@ geldiğinde yalnız ortam değişkenleri tanımlanır.
   sahte servis veya yarım yapılandırma **409** ile reddedilir, yalnız gerçek sağlayıcı
   makbuzu (`mode=live`) nitelikli imza olarak kayda geçer.
 
+### Gözlem: Prometheus, Grafana ve Loki (g-metrics)
+
+`/api/metrics` Prometheus metin biçiminde **6 metrik** yayımlar (`atik_db_up`,
+`atik_build_info`, `atik_studies_total`, `atik_reports_total`,
+`atik_notifications_total`, `atik_audit_events_total`); `METRICS_TOKEN` tanımlıysa
+`Authorization: Bearer` zorunludur, tanımsızsa uç nokta ağ güvenlik duvarıyla
+sınırlandırılmalıdır. Kurum içi yığın için hazır **örnekler** `ops/observability/`
+altındadır: Prometheus kazıma (`prometheus.yml`), içe aktarılabilir Grafana panosu
+(`grafana-dashboard.json`), Loki (`loki-config.yml`) ve Promtail
+(`promtail-config.yml`). Kurulum adımları, metrik sözlüğü ve dürüst sınırlar:
+**[docs/OBSERVABILITY_KURULUM.md](docs/OBSERVABILITY_KURULUM.md)**.
+Örnekler canlı bir yığında çalıştırılmadı; `npm run test:observability` yalnız yapı
+sözleşmesini ve pano ↔ metrik adı uyumunu denetler (gerçek kazımayı değil).
+
 ## Rol matrisi, veri sahibi başvurusu ve parola sıfırlama
 
 **Rol → izin matrisi (`src/lib/rbac.ts`, f-kimlik-rbac).** "Hangi rol ne yapabilir" tek yerde tanımlıdır: `yonetici` tüm izinler; `radyolog` çalışma/rapor yazma-imzalama-paylaşma, AI ve ölçüm, PACS; `teknisyen` yalnız çalışma durumu, ölçüm, iş listesi ve görüntü aktarımı — **hiçbir rapor izni ve hiçbir yönetim izni yok**; **`arator` (araştırmacı) salt okunur** — yalnız `study.read` + `report.read`, hiçbir yazma/imzalama/atama/PACS izni yok. Bilinmeyen/bozuk rol (DB ya da IdP iddiası) **boş izin kümesi** alır (kapalı varsayılan).
@@ -1619,6 +1633,7 @@ src/
   db/             Drizzle şeması ve istemcisi
 public/codecs/    WASM görüntü çözücüleri (repoda tutulur, CDN değildir)
 ai-worker/        Yerel derin AI worker (MONAI model çıkarımı, Python)
+ops/observability/ Prometheus kazıma, Grafana panosu ve Loki/Promtail ÖRNEKLERİ (docs/OBSERVABILITY_KURULUM.md)
 tests/            Playwright menü + klasör yükleme regresyon testleri
 docs/             Yayınlama ve işletim kılavuzları (görsel + videolu: docs/KURULUM_VE_KULLANIM.md; her düğme: docs/MENU_KILAVUZU.md; uçtan uca görselli: docs/GORSEL_ANLATIM.md; SSS: docs/SSS.md)
 ```
