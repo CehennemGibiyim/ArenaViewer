@@ -333,6 +333,43 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
   const [audit, setAudit] = useState<AuditRow[]>([]);
   const [aq, setAq] = useState("");
   const [chain, setChain] = useState<{ ok: boolean; count: number; brokenAtId?: number; reason?: string } | null>(null);
+  type ChunkVerifyOut = { ok: boolean; done: boolean; checked: number; firstId: number | null; lastId: number | null; lastHash: string; brokenAtId: number | null; reason: string; nextFromId: number | null; error?: string };
+  // Bağımsız zincir doğrulaması (w-audit): tüm tabloyu tek isteğe sığdırmadan,
+  // imleçle parça parça; her parça önceki parçanın son özetine çapalanır.
+  const [vfy, setVfy] = useState<{ running: boolean; ok: boolean; checked: number; firstId: number | null; lastId: number | null; brokenAtId: number | null; reason: string; lastHash: string } | null>(null);
+  const verifyChainChunked = async () => {
+    setVfy({ running: true, ok: true, checked: 0, firstId: null, lastId: null, brokenAtId: null, reason: "", lastHash: "" });
+    let fromId: number | null = null;
+    let checked = 0;
+    let firstId: number | null = null;
+    let lastId: number | null = null;
+    let lastHash = "";
+    for (let i = 0; i < 100; i++) {
+      const cursor: number | null = fromId;
+      const q: string = `/api/audit/verify?batch=5000&maxChunks=5${cursor ? `&fromId=${cursor}` : ""}`;
+      const r = await api<ChunkVerifyOut>(q);
+      if (!r.ok || r.data.error) {
+        setVfy({ running: false, ok: false, checked, firstId, lastId, lastHash, brokenAtId: null, reason: r.data.error ?? "Doğrulama çağrısı başarısız (yönetici yetkisi gerekir)" });
+        return;
+      }
+      const d: ChunkVerifyOut = r.data;
+      checked += d.checked;
+      if (d.firstId !== null && firstId === null) firstId = d.firstId;
+      if (d.lastId !== null) lastId = d.lastId;
+      if (d.lastHash) lastHash = d.lastHash;
+      if (!d.ok) {
+        setVfy({ running: false, ok: false, checked, firstId, lastId, lastHash, brokenAtId: d.brokenAtId, reason: d.reason });
+        return;
+      }
+      if (d.done || d.nextFromId === null) {
+        setVfy({ running: false, ok: true, checked, firstId, lastId, lastHash, brokenAtId: null, reason: d.reason });
+        return;
+      }
+      fromId = d.nextFromId;
+      setVfy({ running: true, ok: true, checked, firstId, lastId, lastHash, brokenAtId: null, reason: `tarama sürüyor… (${checked} kayıt)` });
+    }
+    setVfy({ running: false, ok: true, checked, firstId, lastId, lastHash, brokenAtId: null, reason: "Tarama sınırına ulaşıldı; kalanı için yeniden çalıştırın." });
+  };
   const [siem, setSiem] = useState<{ pending: number; failed: number; sent: number; abandoned: number; configured: boolean; maxAttempts: number } | null>(null);
   const [siemMsg, setSiemMsg] = useState("");
   const loadAudit = useCallback(async () => { const r = await api<AuditRow[]>(`/api/audit?limit=300&q=${encodeURIComponent(aq)}`); if (r.ok) setAudit(r.data); }, [aq]);
@@ -1264,6 +1301,33 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
             )}
             {siemMsg && <p className="text-[11px] text-[var(--ac-cyan300)]">{siemMsg}</p>}
             {chain && <div className={`rounded-lg border px-3 py-2 text-xs font-semibold ${chain.ok ? "border-emerald-500/40 bg-emerald-500/10 text-[var(--ac-emerald300)]" : "border-rose-500/50 bg-rose-500/10 text-[var(--ac-rose300)]"}`}>{chain.ok ? `✓ Zincir bütün: ${chain.count} kayıt, değişiklik/silme yok.` : `✗ Zincir bozuk (kayıt #${chain.brokenAtId}): ${chain.reason}`}</div>}
+
+            {/* Bağımsız doğrulama + imzalı kanıt raporu (w-audit) */}
+            <div className={`${card} space-y-1.5`} data-testid="audit-verify">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <b className="text-xs text-[var(--sl200)]">Bağımsız zincir doğrulaması ve kanıt raporu</b>
+                <span className="text-[10.5px] text-[var(--sl500)]">parçalı · bağımsız araç: <code>npm run audit-verify</code></span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button className={`${btn} border border-emerald-400/40 text-[var(--ac-emerald300)] hover:bg-emerald-400/10 disabled:opacity-40`} disabled={!!vfy?.running} onClick={() => void verifyChainChunked()} title="Tabloyu id imleciyle parça parça tarar; her parça önceki özetin devamı olmalı">
+                  {vfy?.running ? "⏳ Taranıyor…" : "⛓ Parçalı zincir doğrula"}
+                </button>
+                <a className={`${btn} border border-violet-400/40 text-[var(--ac-violet200)] hover:bg-violet-400/10`} href="/api/audit/verify?report=1" download title="HMAC-SHA256 imzalı makine-okur kanıt raporu (AUDIT_ARCHIVE_KEY)">
+                  ⬇ İmzalı kanıt raporu
+                </a>
+              </div>
+              {vfy && (
+                <p className={`text-[10.5px] leading-relaxed ${vfy.ok ? "text-[var(--ac-emerald300)]" : "text-[var(--ac-rose300)]"}`}>
+                  {vfy.running ? `⏳ ${vfy.reason}` : vfy.ok
+                    ? `✓ ${vfy.checked} kayıt doğrulandı${vfy.firstId && vfy.lastId ? ` (id ${vfy.firstId}–${vfy.lastId})` : ""}; son özet ${vfy.lastHash.slice(0, 12)}…`
+                    : `✗ Doğrulama başarısız${vfy.brokenAtId ? ` (kayıt #${vfy.brokenAtId})` : ""}: ${vfy.reason}`}
+                </p>
+              )}
+              <p className="text-[10px] leading-relaxed text-[var(--sl500)]">
+                Kanıt raporu; doğrulanan aralığı, son özeti ve zamanı taşır. İmza, kurumun <code>AUDIT_ARCHIVE_KEY</code> sırrına dayanır; anahtar yoksa rapor
+                imzasız döner (imzalı denmez). Dış zaman damgası/noter yoktur; dosya hâlinde doğrulama için <code>npm run audit-verify -- --file …</code>.
+              </p>
+            </div>
             {/* Şifreli arşiv + saklama politikası (g-audit-export) */}
             <div className={`${card} space-y-1.5`} data-testid="audit-archive">
               <div className="flex flex-wrap items-center justify-between gap-2">
