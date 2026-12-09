@@ -1557,7 +1557,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
       const res = await apiFetch("/api/analyze", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          studyUid: s.studyUid, engine, findings, review, clinicalNote,
+          studyUid: s.studyUid, engine, aiTask: engine, findings, review, clinicalNote,
           meta: { modality: s.modality, bodyPart: s.bodyPart, seriesDescription: s.description, sliceCount: N, sliceThickness: s.sliceThickness },
           roi: stat?.stats ? { mean: stat.stats.mean, std: stat.stats.std, slice: stat.slice } : null,
         }),
@@ -1604,6 +1604,12 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
 
     setLiveFindings(result.findings); setMasks(maskMap); setRevealed(new Set(result.findings.map((f) => f.id)));
     setAnalysis(result); setEngineNotes(notes); setStatus("done");
+    // a-modelops: sunucunun kayıt defterinden atadığı sürüm (kanarya izi).
+    if (result.serving) {
+      pushFeed(`🧩 Hizmet veren model: ${result.serving.name} ${result.serving.version} · trafik %${Math.round(result.serving.trafficPercent)} · kova ${result.serving.bucket} (atama sunucuda, deterministik)`, "info");
+    } else if (result.servingNote) {
+      pushFeed(`🧩 Model ataması: ${result.servingNote}`, "info");
+    }
     setScan({ active: false, sliceProgress: 1, scannedSlices: N, totalSlices: N, phaseLabel: "Tamamlandı" });
     if (engine === "image-review" && result.review) {
       for (const index of result.review.keyFrames) {
@@ -1678,7 +1684,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             studyUid: series?.studyUid || imageSeries[0].studyUid,
-            engine: "cv-heuristic", findings: merged, clinicalNote, meta: staticMeta,
+            engine: "cv-heuristic", aiTask: "cv-heuristic", findings: merged, clinicalNote, meta: staticMeta,
           }),
         });
         if (!sres.ok) throw new Error(((await sres.json()) as { error?: string }).error || "Birleşik analiz başarısız");
@@ -1768,6 +1774,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
             body: JSON.stringify({
               studyUid: series?.studyUid || imageSeries[0].studyUid,
               engine: "cv-heuristic",
+              aiTask: "cv-heuristic",
               findings: finalResult.findings,
               clinicalNote,
               meta: {

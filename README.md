@@ -259,9 +259,25 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   «Kanarya değerlendirmesi» kartı ve `POST /api/ai/registry/canary` (yönetici,
   denetim `model.canary_check`). Test: `test:model-canary` (38 assert; Wilson/
   Newcombe bilinen değerleri, yetersiz örnek, marj/eşik davranışı, ECE, uç
-  girdiler). **Sınır:** onay oranı klinik doğruluk değildir, vaka karışımı
-  düzeltmesi yoktur ve karar **trafiği otomatik değiştirmez** — uygulama insan
-  onayındadır.
+  girdiler). **Sınır:** onay oranı klinik doğruluk değildir ve vaka karışımı
+  düzeltmesi yoktur.
+- **Atama gerçek çıkarım isteğine bağlı + açık onaylı otomatik geri alma
+  (a-modelops kalanı):** `/api/analyze` artık kayıt defterinden sürüm seçip yanıtta
+  `serving` alanıyla döner (`src/lib/modelServing.ts`, tohum = çalışma UID'si;
+  görev = `aiTask` ya da motor adı; `no-model`/`image-review` için atama **yok**).
+  Koşu izi `ai_model_runs` tablosuna yazılır ve 24 saat içinde aynı çalışma/görev/
+  sürüm **çoğaltılmaz**. `POST /api/ai/registry/rollback` (Bearer `CRON_SECRET`
+  ya da yönetici) gerçek koşuları **son rapor durumuyla** (`onaylandi`) eşleştirip
+  bazal/kanarya kollarını kurar; varsayılan **kuru** çalıştırmadır, `dryRun:false`
+  ile yalnız `geri-al` uygulanır (trafik 0, aşama `aday`, gerekçe notu, denetim
+  `model.auto_rollback`). **Terfi otomatik değildir.** Testler: `test:model-serving`
+  (72 assert: tohum/görev anahtarı, determinizm, trafik dağılımı, tekilleştirme,
+  toplama, eşleştirme, politika, yama sınırları) ve `test:model-serving-integration`
+  (gerçek PG + gerçek rotalar: analyze'de atama, koşu tekilleştirme, kurum 404,
+  koşu listesi yetkisi/UID kısaltma, kuru çalıştırmanın kaydı değiştirmemesi,
+  onaylı uygulamada trafik/aşama değişimi ve denetim). **Sınır:** kayıt defteri ve
+  geri alma **platform genelidir**, kurum bazlı değildir; onay oranı klinik
+  doğruluk değildir ve vaka karışımı düzeltmesi yoktur.
 - **Nodül takip önerisi — bağlama duyarlı (a-track):** panel artık Lung-RADS
   özetini her nodüle uygulamıyor; «Kılavuz bağlamı» seçilir. **Rastlantısal**
   bağlamda Fleischner 2017 özeti (`src/lib/noduleFollowUp.ts`): solid (<6 mm

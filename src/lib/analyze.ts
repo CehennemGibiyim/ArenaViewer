@@ -8,12 +8,32 @@ import type { AnalysisResult, Differential, EngineKind, Finding, ImageReview, Se
  */
 export interface AnalyzeBody {
   studyUid?: string;
+  /**
+   * Kayıt defteri **görev** anahtarı (a-modelops). Verilmezse motor adı kullanılır;
+   * `no-model`/`image-review` model çalıştırmadığı için **boş** döner.
+   */
+  aiTask?: string;
   meta: { modality: string; bodyPart: string; seriesDescription: string; sliceCount: number; sliceThickness?: number };
   engine: EngineKind;
   findings: Finding[];
   review?: ImageReview;
   clinicalNote?: string;
   roi?: { mean: number; std: number; slice: number } | null;
+}
+
+/**
+ * Çıkarım isteğinin kayıt defteri görev anahtarı (a-modelops).
+ *
+ * Kural: istemci açıkça `aiTask` verdiyse o esas alınır; yoksa motor adı görev
+ * sayılır (`cv-heuristic`, `cxr-model`). Görüntü incelemesi ve `no-model`
+ * gerçek bir model çalıştırmaz — bu yüzden **boş** döner ve atama yapılmaz
+ * (insan okumasına model atamak sahte bir iz olurdu).
+ */
+export function taskKeyFor(b: Pick<AnalyzeBody, "aiTask" | "engine">): string {
+  const explicit = (b.aiTask ?? "").trim();
+  if (explicit) return explicit.slice(0, 60);
+  if (b.engine === "no-model" || b.engine === "image-review") return "";
+  return String(b.engine ?? "").trim().slice(0, 60);
 }
 
 const rank: Record<Severity, number> = { kritik: 4, yuksek: 3, orta: 2, dusuk: 1, normal: 0 };

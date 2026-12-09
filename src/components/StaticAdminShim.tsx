@@ -201,10 +201,10 @@ let registry = seedRegistry();
 const registryState = () => {
   const summary: Record<string, number> = { aday: 0, aktif: 0, emekli: 0 };
   for (const e of registry) summary[e.stage] = (summary[e.stage] ?? 0) + 1;
-  const issues: string[] = ["Demo: 'aday' aşamasındaki modeller çıkarım yoluna bağlı değildir — kayıt defteri bir dağıtım planıdır."];
+  const issues: string[] = ["Demo: kayıt defteri tarayıcıda tutulur; çıkarım koşuları ve hizmet veren model izi sunucudadır (bu demoda boş)."];
   const activeTraffic = registry.filter((e) => e.stage === "aktif").reduce((s, e) => s + e.trafficPercent, 0);
   if (activeTraffic !== 100 && registry.some((e) => e.stage === "aktif")) issues.push(`Aktif modellerin trafik toplamı %${activeTraffic} (%100 olması önerilir).`);
-  return { entries: registry.slice(), summary, issues };
+  return { entries: registry.slice(), summary, issues, runs: [] };
 };
 
 // ── Kurgusal iş akışı istatistikleri ─────────────────────────────────────────
@@ -393,6 +393,10 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
     if (!b?.baseline || !b?.canary) return fail("baseline ve canary sayıları gerekli");
     const r = evaluateCanary(b.baseline, b.canary);
     return r.valid ? json(r) : fail(r.reasons[0] ?? "Geçersiz sayılar");
+  }
+  // Otomatik geri alma (a-modelops): karar gerçek koşu + rapor verisine dayanır.
+  if (p === "/api/ai/registry/rollback" && method === "POST") {
+    return fail("Statik demoda otomatik geri alma çalışmaz: çıkarım koşuları ve rapor sonuçları sunucu veritabanındadır.", 503);
   }
   if (p === "/api/ai/registry") {
     if (method === "GET") return json(registryState());

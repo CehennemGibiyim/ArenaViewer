@@ -155,7 +155,10 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
     if (!b) return fail("Geçersiz istek");
     const { buildAnalysis } = await import("@/lib/analyze");
     const out = buildAnalysis(b);
-    return out.ok ? json(out.result) : fail(out.error);
+    // a-modelops: statik demoda sunucu kayıt defteri yok → sahte atama yazılmaz.
+    return out.ok
+      ? json({ ...out.result, serving: null, servingNote: "Statik demo: model kayıt defteri ve çıkarım koşuları sunucudadır; tarayıcıda atama yapılmaz." })
+      : fail(out.error);
   }
 
   if (p === "/api/reports" && method === "GET") {
