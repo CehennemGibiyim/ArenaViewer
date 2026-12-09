@@ -84,6 +84,13 @@ jobs:
           PEER_CONFERENCE_INTEGRATION: "1"
         run: npm run test:peer-conference-integration
 
+      # Etiket sözlüğü (h-label kalanı): kurum kapsamı, emekliye ayırma, iş listesi
+      # eşlemesi ve kimliksiz etiket bildirimi gerçek PostgreSQL'de sınanır.
+      - name: PostgreSQL etiket sözlüğü entegrasyon testi
+        env:
+          STUDY_LABEL_VOCAB_INTEGRATION: "1"
+        run: npm run test:study-label-vocab-integration
+
       # SAML SP: sahte IdP (gerçek HTTP + RSA imza) + gerçek PostgreSQL; replay,
       # rol yükseltme, MFA ve kurcalama senaryoları gerçek uçlardan geçer.
       - name: PostgreSQL SAML giriş entegrasyon testi

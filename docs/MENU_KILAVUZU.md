@@ -480,6 +480,36 @@ girmez. Dürüst sınırlar: toplantı **takvim/davet entegrasyonu değildir** (
 gönderilmez), dışa aktarım panoya kopyalanan **metin** ile sınırlıdır (DOCX/PDF
 üretilmez) ve toplantı hatırlatma e-postası ayrı bir şablon değildir.
 
+### Ekip çalışma etiketleri: filtre, rozet ve kurum sözlüğü (h-label)
+
+Çalışma listesindeki 🏷 düğmesi bir çalışmaya **ekip etiketi** ekler/kaldırır
+(tümör konseyi, ikinci okuma, acil, takip, eğitim, araştırma, kalite). Serbest
+metin/not alanı yoktur — etiket hasta kimliği taşımaz. Her değişiklik
+**append-only** geçmişe yazılır; sürüm numarası ve «kim ne zaman» listesi görünür.
+
+- **Etikete göre süzgeç ve rozet:** listenin üstündeki «Etiket:» çubuğunda her
+  etiketin **etkin çalışma sayısı** görünür; bir çipe basınca liste yalnız o
+  etiketi taşıyan çalışmalara iner («Tümü» sıfırlar). Satırlarda en çok üç çip
+  gösterilir, fazlası `+n` olur. Sayılar **kurum kapsamlıdır**; kaldırılmış
+  etiket sayılmaz.
+- **Kuruma özel etiket:** **Yönetim → İş akışı → «Ekip çalışma etiketleri»**
+  kartında yeni etiket tanımlanır (ad, isteğe bağlı kimlik, renk). Kimlik Türkçe
+  metinden üretilir (`Çocuk Nöro` → `cocuk-noro`), yerleşik kimlik/ad ile
+  çakışamaz, kurum başına en fazla 20 etikettir.
+- **Silme yok, emekliye ayırma var:** tanım silinirse geçmiş olaylar tanımsız
+  kalırdı; bu yüzden «Emekliye ayır» yeni işaretlemede önerilmez ama **eski
+  kayıtlar görünür kalır**. «Geri aç» yeniden kullanılabilir yapar; «Adı düzelt»
+  kimliği değiştirmeden adı düzeltir.
+- **Bildirim:** `acil` (yüksek önem) ve `ikinci okuma` (orta) etiketi
+  eklendiğinde zil bildirimi yazılır ve tanımlı dış kanallara (e-posta/SMS/çağrı/
+  webhook) iletilir. İleti **kimliksizdir**: etiket, modalite ve çalışma UID'si
+  yazar; hasta adı/numarası ve serbest not yoktur. Çalışma UID'si yoksa bildirim
+  yazılmaz; diğer etiketler (takip, eğitim, kurum etiketleri) yalnız geçmişe
+  yazılır — bildirim gürültüsü üretmez.
+- **Dürüst sınır:** etiketler **çalışma düzeyi** işaretlerdir; bölge/lezyon
+  düzeyi etiketleme ve dış etiketleme platformu (MONAI Label) köprüsü yoktur;
+  çalışma başına 500 olay sınırı vardır.
+
 ### Bildirim teslim kuyruğu (a-notify)
 
 Kritik bulgu bildirimi kanallarından biri (e-posta/SMS/çağrı/webhook) **başarısız olursa**

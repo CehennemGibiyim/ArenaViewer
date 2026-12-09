@@ -5,6 +5,7 @@ import { studies, users } from "@/db/schema";
 import { authorize } from "@/lib/server/auth";
 import { audit } from "@/lib/server/audit";
 import { ensureStudyIndicationColumn, mapStudyRow, StudyUidTakenError, upsertStudy, type StudyMeta } from "@/lib/server/studyRepo";
+import { studyLabelMap } from "@/lib/server/studyLabelRepo";
 import { fieldVisible, maskIdentifiers } from "@/lib/fieldAccess";
 import { adoptStudyOrg, canAccessStudyUid, scopeForUser, studyOrgCondition } from "@/lib/server/tenantRepo";
 import { enterTenantScope } from "@/lib/server/tenantContext";
@@ -18,6 +19,12 @@ export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
   const status = sp.get("status") ?? "";
   const q = (sp.get("q") ?? "").toLowerCase();
+  /**
+   * Etiket filtresi (h-label kalanı): `?label=acil` yalnız o etiketi **etkin**
+   * taşıyan çalışmaları döndürür. Süzgeç uygulanmış liste 500 satırla sınırlıdır;
+   * etiketsiz durumda davranış değişmez.
+   */
+  const labelFilter = (sp.get("label") ?? "").trim();
 
   // Kurum izolasyonu (f-kimlik-rbac): kapsam kapalıysa koşul yok (tek kurumlu
   // kurulumda davranış aynı). Açıksa yalnız etkin kurumun satırları döner.
@@ -40,6 +47,10 @@ export async function GET(req: NextRequest) {
 
   let out = rows.map((r) => mapStudyRow(r.s, r.assignedName, rs.get(r.s.id) ?? null));
   if (status) out = out.filter((s) => s.workStatus === status);
+  // Etiketler tek sorguda katlanır (aktif kimlikler); filtre de buradan süzülür.
+  const labelMap = await studyLabelMap(out.map((s) => s.id));
+  out = out.map((s) => ({ ...s, labels: labelMap.get(s.id) ?? [] }));
+  if (labelFilter) out = out.filter((s) => (s.labels ?? []).includes(labelFilter));
   if (q) {
     // Arama, role göre görünür alanlar üzerinden yapılır: tam adla arama,
     // maskelenmiş kimliği olan rolde kimlik doğrulama kanalına dönüşmesin.

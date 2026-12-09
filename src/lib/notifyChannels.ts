@@ -133,9 +133,9 @@ export function serializeChannels(channels: NotifyChannel[]): string {
 export interface NotifyEvent {
   /**
    * critical_finding (varsayılan) | ai_disagreement | security_anomaly |
-   * peer_assignment — gövde/başlık etiketini belirler.
+   * peer_assignment | drl_approval | study_label — gövde/başlık etiketini belirler.
    */
-  kind?: "critical_finding" | "ai_disagreement" | "security_anomaly" | "peer_assignment" | "drl_approval";
+  kind?: "critical_finding" | "ai_disagreement" | "security_anomaly" | "peer_assignment" | "drl_approval" | "study_label";
   severity: Severity;
   /** DICOM StudyInstanceUID — hasta kimliği değildir (ai_disagreement'ta boş olabilir). */
   studyUid: string;
@@ -169,6 +169,7 @@ export function emailSubject(ev: NotifyEvent): string {
   if (ev.kind === "security_anomaly") return `[${ev.severity.toUpperCase()}] Erişim anomalisi · ${ev.message.slice(0, 60)}`;
   if (ev.kind === "peer_assignment") return `[${ev.severity.toUpperCase()}] İkinci okuma ataması · ${ev.message.slice(0, 60)}`;
   if (ev.kind === "drl_approval") return `[${ev.severity.toUpperCase()}] DRL sürümü onay bekliyor · ${ev.message.slice(0, 60)}`;
+  if (ev.kind === "study_label") return `[${ev.severity.toUpperCase()}] Çalışma etiketi · ${ev.message.slice(0, 60)}`;
   return `[${ev.severity.toUpperCase()}] Kritik bulgu · ${mod}${ev.studyUid.slice(0, 32)}`;
 }
 
@@ -212,6 +213,21 @@ function emailBody(ev: NotifyEvent): string {
       "«Onay zorunlu» modda yeni DRL eşikleri canlıya ancak ikinci bir radyolog onaylayınca yazılır.",
       "Onay bekleyen sürüm doz panelindeki «Onay kuyruğu» kartında ve bildirim zilinin DRL sekmesinde görünür.",
       "Bu ileti hasta/çalışma kimliği taşımaz; onay ve ret gerekçesi uygulamaya giriş yapılarak verilir.",
+    ].join("\n");
+  }
+  if (ev.kind === "study_label") {
+    return [
+      "ArenaViewer — çalışma etiketi bildirimi",
+      "",
+      `Önem: ${ev.severity}`,
+      `Modalite: ${ev.modality ?? "-"}`,
+      `Çalışma UID: ${ev.studyUid || "-"}`,
+      `Zaman: ${ev.at ?? new Date().toISOString()}`,
+      "",
+      ev.message,
+      "",
+      "Etiketler iş akışı işaretidir (ör. acil, ikinci okuma); klinik karar değildir.",
+      "Bu ileti hasta adı/numarası taşımaz. Ayrıntı: çalışma listesindeki 🏷 düğmesi.",
     ].join("\n");
   }
   if (ev.kind === "security_anomaly") {

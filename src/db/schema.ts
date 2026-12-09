@@ -995,6 +995,37 @@ export const studyLabelEvents = pgTable(
 );
 
 /**
+ * Kuruma özel etiket sözlüğü (h-label kalanı).
+ *
+ * Yerleşik etiketler kodda sabittir (`src/lib/studyLabels.ts`); kurumun kendi
+ * etiketleri burada tutulur. **Silme yoktur**: satır `retired = true` ile
+ * emekliye ayrılır — böylece geçmiş olayların kimlikleri tanımsız kalmaz ve
+ * eski kayıtlar görünür olmaya devam eder. `(org, label_id)` benzersizdir;
+ * kimlik Türkçe metinden slug olarak üretilir ve yerleşik kimliklerle çakışamaz.
+ */
+export const studyLabelVocabulary = pgTable(
+  "study_label_vocabulary",
+  {
+    id: serial("id").primaryKey(),
+    /** Kurum kodu; boş = kurum atanmamış (tek kurumlu) kurulum. */
+    org: text("org").notNull().default(""),
+    labelId: text("label_id").notNull(),
+    label: text("label").notNull(),
+    /** Arayüz rengi (klinik anlam taşımaz). */
+    tone: text("tone").notNull().default("slate"),
+    retired: boolean("retired").notNull().default(false),
+    createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdByName: text("created_by_name").notNull().default(""),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("study_label_vocabulary_org_label_uq").on(t.org, t.labelId),
+    index("study_label_vocabulary_org_idx").on(t.org),
+  ],
+);
+
+/**
  * Kohort tanımları (h-cohort): kaydedilmiş süzgeç. Hasta kimliği taşımaz;
  * tanım JSON'dur, dışa aktarım de-identified manifest üretir.
  * `org` kurum izolasyonu içindir; izolasyon kapalıyken boş dizedir.
