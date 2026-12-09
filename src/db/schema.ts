@@ -1104,5 +1104,42 @@ export const cohorts = pgTable(
   ],
 );
 
+/**
+ * Model değişikliği onay talepleri (a-modelops — dört göz).
+ * Kayıt defteri platform genelidir; talep satırı etkin kurumu taşır ki kurum
+ * kendi onay kuyruğunu görsün (tek kurum kurulumunda `org` boştur).
+ */
+export const modelChangeRequests = pgTable(
+  "model_change_requests",
+  {
+    id: serial("id").primaryKey(),
+    org: text("org").notNull().default(""),
+    name: text("name").notNull(),
+    version: text("version").notNull(),
+    task: text("task").notNull().default(""),
+    fromStage: text("from_stage").notNull().default("aday"),
+    toStage: text("to_stage").notNull(),
+    fromTraffic: real("from_traffic").notNull().default(0),
+    toTraffic: real("to_traffic").notNull().default(0),
+    reason: text("reason").notNull().default(""),
+    /** bekliyor | onaylandi | reddedildi | uygulandi (süre sonu okuma anında hesaplanır) */
+    status: text("status").notNull().default("bekliyor"),
+    requestedBy: integer("requested_by"),
+    requestedByName: text("requested_by_name").notNull().default(""),
+    approvals: jsonb("approvals")
+      .$type<{ byId: number; byName: string; at: string; decision: "onay" | "ret"; note: string }[]>()
+      .notNull()
+      .default([]),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    expiresAt: timestamp("expires_at").notNull(),
+    decidedAt: timestamp("decided_at"),
+    appliedAt: timestamp("applied_at"),
+  },
+  (t) => [
+    index("model_change_requests_status_idx").on(t.org, t.status, t.createdAt),
+    index("model_change_requests_model_idx").on(t.name, t.version),
+  ],
+);
+
 export type Study = typeof studies.$inferSelect;
 export type Report = typeof reports.$inferSelect;

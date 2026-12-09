@@ -34,8 +34,8 @@ varsa **kritik** olarak işaretlenir, "okunamadı" ise uydurma değer yazılmaz.
 
 ## 3) Satır düzeyi güvenlik (RLS) — kuruldu, canlı dumanda kanıtlandı
 
-> **Durum (2026-12):** politika artık **17 tabloda** kurulur — `org` sütunu taşıyan
-> 11 tablo (`studies`, `reports`, `study_state`, `cohorts`, `dose_records`,
+> **Durum (2026-12):** politika artık **18 tabloda** kurulur — `org` sütunu taşıyan
+> 12 tablo (`studies`, `reports`, `study_state`, `cohorts`, `dose_records`,
 > `dose_drl_history`, `patient_aliases`, `lesion_registry`, `peer_conferences`,
 > `study_label_vocabulary`, `org_preference_policies`) ve ebeveyn kimliğiyle
 > bağlı 6 tablo (`report_versions`, `report_addenda`, `peer_reviews`,
@@ -255,7 +255,7 @@ dosya deposu…) uygulama filtresine bağlıydı. Bu adımda:
 - **Çalışma anında açılan tablolar:** `CREATE TABLE IF NOT EXISTS` ile sonradan
   oluşan tablo politikasız kalabilir; `ensureTenantRls` var olmayanları
   **atlar ve bildirir** (`missing`), panel açıldığında ve `npm run db:rls` ile
-  yeniden kurulur. Panel satırı kapsamı `etkin (17/17 tablo, FORCE, rol: …)` ya
+  yeniden kurulur. Panel satırı kapsamı `etkin (18/18 tablo, FORCE, rol: …)` ya
   da `… tablo henüz yok` diye yazar.
 - **Kanıt:** `tests/tenant-rls.test.ts` gerçek PostgreSQL'de yalnız `studies`/
   `reports` değil **`cohorts` (org sütunlu)** ve **`stored_files` (çocuk tablo)**

@@ -27,6 +27,7 @@ export const RLS_ORG_TABLES = [
   "dose_drl_history",
   "dose_records",
   "lesion_registry",
+  "model_change_requests",
   "org_preference_policies",
   "patient_aliases",
   "peer_conferences",

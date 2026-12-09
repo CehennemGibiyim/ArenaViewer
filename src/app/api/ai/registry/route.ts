@@ -8,6 +8,11 @@ import {
   assignModel, registryIssues, stageChangeNote, stageSummary, validateEntry,
   type ModelStage, type RegistryEntry,
 } from "@/lib/modelRegistry";
+import {
+  approvalPolicy, approvalTtlHours, describeChange, findDuplicate, requiresApproval, validateRequest,
+  type ChangeDiff,
+} from "@/lib/modelChangeApproval";
+import { insertChangeRequest, listPendingChangeRequests } from "@/lib/server/modelApprovalRepo";
 import { listRecentRuns } from "@/lib/server/modelServingRepo";
 
 export const dynamic = "force-dynamic";
@@ -77,6 +82,8 @@ export async function GET(req: NextRequest) {
 interface Body {
   name?: string; version?: string; modality?: string; task?: string;
   stage?: string; trafficPercent?: number | string; fingerprint?: string; notes?: string;
+  /** Yayına etki eden değişiklikte zorunlu gerekçe (dört göz talebi için). */
+  reason?: string;
 }
 
 const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v.replace(",", ".")) : NaN);
@@ -105,6 +112,44 @@ export async function POST(req: NextRequest) {
     .from(aiModelRegistry)
     .where(and(eq(aiModelRegistry.name, candidate.name!), eq(aiModelRegistry.version, candidate.version!)))
     .limit(1))[0];
+
+  // Dört göz kuralı (a-modelops): aşama veya trafik payını değiştirmek tek
+  // yöneticinin doğrudan yazabileceği bir alan değildir. `MODEL_CHANGE_APPROVAL=serbest`
+  // ile eski davranışa dönülebilir. Not/modality/görev düzeltmeleri serbesttir.
+  const currentState = existing
+    ? { stage: ((existing.stage as ModelStage) ?? "aday") as ModelStage, trafficPercent: existing.trafficPercent }
+    : { stage: "aday" as ModelStage, trafficPercent: 0 };
+  if (approvalPolicy() === "zorunlu" && requiresApproval(currentState, { stage, trafficPercent: candidate.trafficPercent as number })) {
+    const diff: ChangeDiff = {
+      name: candidate.name!, version: candidate.version!, task: candidate.task ?? "",
+      fromStage: currentState.stage, toStage: stage,
+      fromTraffic: currentState.trafficPercent, toTraffic: candidate.trafficPercent as number,
+      reason: (b.reason ?? "").trim(),
+    };
+    const issues = validateRequest(diff);
+    if (issues.length > 0) {
+      return NextResponse.json({
+        error: "Bu değişiklik ikinci yönetici onayı gerektirir; onay talebi için en az 10 karakterlik gerekçe verin.",
+        code: "onay-gerekli", issues, change: describeChange(diff),
+      }, { status: 409 });
+    }
+    const pending = await listPendingChangeRequests(a.user.org ?? "");
+    const duplicate = findDuplicate(pending, diff);
+    if (duplicate) {
+      return NextResponse.json({
+        error: "Aynı değişiklik için bekleyen onay talebi var; ikinci yönetici onayı bekleniyor.",
+        code: "onay-gerekli", request: duplicate, duplicate: true,
+      }, { status: 409 });
+    }
+    const request = await insertChangeRequest(a.user.org ?? "", diff, { id: a.user.id, name: a.user.fullName || a.user.username }, approvalTtlHours());
+    await audit(a.user, "model.change_request", "ai_model", `${diff.name}@${diff.version}`, {
+      requestId: request.id, change: describeChange(diff), via: "registry-post",
+    }).catch(() => undefined);
+    return NextResponse.json({
+      error: "Değişiklik doğrudan uygulanmadı: onay talebi açıldı, ikinci yönetici onayı bekleniyor.",
+      code: "onay-gerekli", request, applied: false,
+    }, { status: 409 });
+  }
 
   const values = {
     name: candidate.name!,

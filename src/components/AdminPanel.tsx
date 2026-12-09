@@ -277,8 +277,32 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
   const [msg, setMsg] = useState("");
   // Model kayıt defteri (a-modelops)
   const [registry, setRegistry] = useState<RegistryState | null>(null);
-  const [regForm, setRegForm] = useState({ name: "", version: "", modality: "CT", task: "cv-heuristic", stage: "aday" as RegistryRow["stage"], trafficPercent: "0", notes: "" });
+  const [regForm, setRegForm] = useState({ name: "", version: "", modality: "CT", task: "cv-heuristic", stage: "aday" as RegistryRow["stage"], trafficPercent: "0", notes: "", reason: "" });
   const [regBusy, setRegBusy] = useState(false);
+  // Dört göz onayı (a-modelops): aşama/trafik değişikliği ikinci yönetici ister.
+  type ApprovalRow = {
+    id: number; name: string; version: string; fromStage: string; toStage: string;
+    fromTraffic: number; toTraffic: number; reason: string; status: string;
+    requestedById: number; requestedByName: string; createdAt: string; expiresAt: string;
+    approvals: { byName: string; at: string; decision: "onay" | "ret"; note: string }[];
+    canDecide: boolean; expiringSoon: boolean;
+  };
+  const [appr, setAppr] = useState<{ policy: string; ttlHours: number; pending: number; requests: ApprovalRow[]; me: { id: number; name: string } } | null>(null);
+  const [apprBusy, setApprBusy] = useState(0);
+  const loadApprovals = useCallback(async () => {
+    const r = await api<{ policy: string; ttlHours: number; pending: number; requests: ApprovalRow[]; me: { id: number; name: string }; error?: string }>("/api/ai/registry/requests");
+    if (r.ok) setAppr(r.data);
+  }, []);
+  const decideApproval = async (id: number, decision: "onay" | "ret") => {
+    setApprBusy(id);
+    const r = await api<{ ok?: boolean; applied?: boolean; request?: ApprovalRow; error?: string }>(`/api/ai/registry/requests/${id}`, json("POST", { decision }));
+    setApprBusy(0);
+    if (!r.ok) { flash(r.data?.error ?? "Karar kaydedilemedi."); await loadApprovals(); return; }
+    flash(decision === "onay"
+      ? (r.data.applied ? "Onaylandı ve kayıt defterine uygulandı." : "Onay kaydedildi (uygulanmadı; kayıt defteri değişmiş).")
+      : "Talep reddedildi.");
+    await Promise.all([loadApprovals(), loadRegistry()]);
+  };
   // Kanarya değerlendirmesi (a-modelops): iki kolun onay sayıları → karar.
   const [canaryForm, setCanaryForm] = useState({ bN: "", bOk: "", bEce: "", cN: "", cOk: "", cEce: "" });
   const [canaryBusy, setCanaryBusy] = useState(false);
@@ -788,6 +812,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
       if (tab === "users") await loadUsers();
       if (tab === "audit") { await loadAudit(); await loadSiem(); await loadArchive(); }
       if (tab === "ai") {
+        await loadApprovals();
         const r = await api<{ rows: PerfRow[]; note: string; studies?: number; draftReports?: number; disagreement?: DisagreementStats }>("/api/ai/performance");
         if (r.ok) setPerf(r.data);
         // Duyarlılık/özgüllük + yanlış pozitif listesi (a-feedback). Ayrı uç: pano yükü büyümesin.
@@ -806,7 +831,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
       if (tab === "integration") await loadOutbox();
       if (tab === "security") { await loadKeyring(); await loadAnomalies(); await loadKms(); }
     })();
-  }, [tab, loadProfile, loadAudit, loadSiem, loadStats, loadSettings, loadUsers, loadMfa, loadMembership, loadKeyring, loadSessions, loadRegistry, loadPeer, loadPeerAssign, loadPeerConf, loadLabelVocab, loadAnomalies, loadHealth, loadDrill, loadShares, loadShadow, loadOutbox, loadPosture, loadLedger, loadKms]);
+  }, [tab, loadProfile, loadAudit, loadSiem, loadStats, loadSettings, loadUsers, loadMfa, loadMembership, loadKeyring, loadSessions, loadRegistry, loadPeer, loadPeerAssign, loadPeerConf, loadLabelVocab, loadAnomalies, loadHealth, loadDrill, loadShares, loadShadow, loadOutbox, loadPosture, loadLedger, loadKms, loadApprovals]);
 
   const saveSettings = async (patch: Record<string, unknown>) => {
     const r = await api<{ error?: string }>("/api/settings", json("PUT", patch));
@@ -977,12 +1002,23 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
 
   const saveModel = async () => {
     setRegBusy(true);
-    const r = await api<RegistryState & { error?: string }>("/api/ai/registry", json("POST", {
+    const r = await api<RegistryState & { error?: string; code?: string; request?: { id: number } }>("/api/ai/registry", json("POST", {
       ...regForm,
       trafficPercent: Number(regForm.trafficPercent.replace(",", ".")),
+      reason: regForm.reason,
     }));
     setRegBusy(false);
-    if (!r.ok) { flash(r.data?.error ?? "Model kaydı başarısız."); return; }
+    if (!r.ok) {
+      // Dört göz: aşama/trafik değişikliği sessizce uygulanmaz; talep açılır ve
+      // ikinci yönetici beklenir. Panelde talebi görünür kıl.
+      if (r.data?.code === "onay-gerekli") {
+        flash(r.data.request ? `Onay talebi #${r.data.request.id} açıldı — ikinci yönetici onayı bekleniyor.` : (r.data.error ?? "Onay gerekiyor."));
+        await loadApprovals();
+        return;
+      }
+      flash(r.data?.error ?? "Model kaydı başarısız.");
+      return;
+    }
     setRegistry({ entries: r.data.entries ?? [], summary: r.data.summary ?? {}, issues: r.data.issues ?? [] });
     flash(`${regForm.name} ${regForm.version} kaydedildi (${regForm.stage}).`);
   };
@@ -1769,12 +1805,67 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                   <button disabled={regBusy || !regForm.name.trim() || !regForm.version.trim()} onClick={() => void saveModel()} className={`${btn} shrink-0 bg-cyan-400/15 text-[var(--ac-cyan200)] ring-1 ring-cyan-400/40 disabled:opacity-40`}>Kaydet</button>
                 </div>
               </div>
+              <input
+                className={input}
+                placeholder="Gerekçe (aşama/trafik değişikliğinde zorunlu, en az 10 karakter)"
+                value={regForm.reason}
+                onChange={(e) => setRegForm((f) => ({ ...f, reason: e.target.value }))}
+              />
               <div className="text-[10px] leading-relaxed text-[var(--sl500)]">
+                Aşama veya trafik payı değişikliği <b>ikinci bir yöneticinin onayını</b> gerektirir (dört göz): kaydet düğmesi onay talebi açar, değişiklik onayla birlikte uygulanır. Not/modalite/görev düzeltmeleri doğrudan kaydedilir; kurum <code>MODEL_CHANGE_APPROVAL=serbest</code> ile kuralı kapatabilir. Acil geri alma muaftır (denetime kim/ne zaman/neden yazılır).
                 Aynı ad + sürüm üzerine yazılır; aşama değişiklikleri denetim izine ({`model.activate`} / {`model.register`}) yazılır.
                 A/B ataması tohum (ör. çalışma UID&apos;si) ile deterministiktir; aynı çalışma her zaman aynı modele düşer.
                 Atama artık <b>gerçek çıkarım isteğine</b> bağlıdır: <code>/api/analyze</code> görev anahtarıyla (varsayılan: motor adı; istemci <code>aiTask</code> ile açıkça verebilir) kayıt defterinden sürüm seçer ve yanıtta <code>serving</code> alanıyla döner.
                 Aynı görevde iki aktif sürüm varsa kanarya izi oluşur; otomatik geri alma yalnız kötüleşen kanaryayı geri alır.
               </div>
+            </div>
+
+            <div className={`${card} space-y-2`} data-testid="model-approvals">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <b className="text-xs text-[var(--sl200)]">Model değişikliği onay talepleri (dört göz)</b>
+                <span className="text-[10.5px] text-[var(--sl500)]">
+                  {appr ? `politika: ${appr.policy} · bekleyen ${appr.pending} · süre ${appr.ttlHours} sa` : "yükleniyor…"}
+                </span>
+              </div>
+              {appr && appr.policy === "serbest" && (
+                <p className="rounded border border-amber-400/40 bg-amber-400/10 px-2 py-1 text-[10.5px] text-[var(--ac-amber200)]">
+                  Dört göz kuralı <b>kapalı</b> (<code>MODEL_CHANGE_APPROVAL=serbest</code>): yönetici tek başına aşama/trafik değiştirebilir.
+                  Üretimde <code>zorunlu</code> önerilir.
+                </p>
+              )}
+              {(appr?.requests ?? []).length === 0 && <p className="text-[10.5px] text-[var(--sl500)]">Onay talebi yok.</p>}
+              {(appr?.requests ?? []).slice(0, 8).map((r) => (
+                <div key={r.id} className="rounded-lg border border-[var(--t25)] bg-[var(--t08)] px-2.5 py-2">
+                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                    <span className="font-mono text-[var(--ac-cyan300)]">#{r.id}</span>
+                    <b className="text-[var(--sl200)]">{r.name}@{r.version}</b>
+                    <span className="text-[var(--sl400)]">{r.fromStage}/%{r.fromTraffic} → <b className={r.status === "onaylandi" || r.status === "uygulandi" ? "text-[var(--ac-emerald300)]" : "text-[var(--ac-amber300)]"}>{r.toStage}/%{r.toTraffic}</b></span>
+                    <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${r.status === "bekliyor" ? "bg-amber-400/15 text-[var(--ac-amber200)]" : r.status === "reddedildi" ? "bg-rose-400/15 text-[var(--ac-rose300)]" : r.status === "suresi-doldu" ? "bg-[var(--sl400)]/15 text-[var(--sl400)]" : "bg-emerald-400/15 text-[var(--ac-emerald300)]"}`}>{r.status}</span>
+                    {r.expiringSoon && <span className="text-[10px] text-[var(--ac-amber300)]">⏳ süre doluyor</span>}
+                    <span className="ml-auto text-[10px] text-[var(--sl500)]">isteyen: {r.requestedByName} · {new Date(r.createdAt).toLocaleString("tr-TR")}</span>
+                  </div>
+                  <p className="mt-1 text-[10.5px] leading-relaxed text-[var(--sl400)]">{r.reason}</p>
+                  {r.approvals.length > 0 && (
+                    <p className="mt-1 text-[10px] text-[var(--sl500)]">
+                      {r.approvals.map((a) => `${a.decision === "onay" ? "✓" : "✗"} ${a.byName} (${new Date(a.at).toLocaleString("tr-TR")})`).join(" · ")}
+                    </p>
+                  )}
+                  {r.status === "bekliyor" && (
+                    r.canDecide ? (
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        <button disabled={apprBusy === r.id} onClick={() => void decideApproval(r.id, "onay")} className={`${btn} border border-emerald-400/40 text-[var(--ac-emerald300)] hover:bg-emerald-400/10 disabled:opacity-40`}>✓ Onayla ve uygula</button>
+                        <button disabled={apprBusy === r.id} onClick={() => void decideApproval(r.id, "ret")} className={`${btn} border border-rose-400/40 text-[var(--ac-rose300)] hover:bg-rose-400/10 disabled:opacity-40`}>✗ Reddet</button>
+                      </div>
+                    ) : (
+                      <p className="mt-1 text-[10px] text-[var(--ac-amber300)]">Sen talep ettin: dört göz kuralı gereği onayı <b>başka bir yönetici</b> vermeli.</p>
+                    )
+                  )}
+                </div>
+              ))}
+              <p className="text-[10px] leading-relaxed text-[var(--sl500)]">
+                Onayla birlikte kayıt defteri talep anındaki durumdaysa değişiklik uygulanır; bu arada değişmişse uygulanmaz (yeniden talep gerekir).
+                Süresi geçen talep karara kapalıdır. Her talep/karar denetim zincirine yazılır.
+              </p>
             </div>
 
             <div className={`${card} space-y-2`} data-testid="canary-check">

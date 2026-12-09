@@ -208,7 +208,24 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   döndürür. Eski snapshot'larda bu alan tanımlı değildir (tolerans).
 - **Model kayıt defteri:** Yönetim → AI: model sürümleri (aday/aktif/emekli),
   trafik payı, parmak izi; `/api/ai/registry` deterministik **A/B ataması**
-  (tohum → kova) ve aşama değişikliğinde denetim kaydı.
+  (tohum → kova) ve aşama değişikliğinde denetim kaydı. **Dört göz onayı
+  (a-modelops):** aşama veya trafik payı değişikliği tek yöneticinin doğrudan
+  yazabildiği bir alan değildir — `POST /api/ai/registry` bu durumda **409** ile
+  onay talebi açar (`model_change_requests`), değişiklik **ikinci** yöneticinin
+  `POST /api/ai/registry/requests/<id>` kararıyla (`onay`/`ret`) uygulanır ya da
+  reddedilir. Talep sahibi kendi talebini onaylayamaz (403), talep 72 saat
+  geçerlidir (`MODEL_CHANGE_TTL_HOURS`), süresi dolmuş/sonuçlanmış talep karara
+  kapalıdır, talep açıldıktan sonra kayıt defteri değişmişse onay **uygulanmaz**
+  (bayat onay kaydı ezmez) ve aynı değişiklik iki kez açılmaz. Panelde onay
+  kuyruğu («Onayla ve uygula» / «Reddet»); her talep/karar/uygulama denetim
+  zincirine `model.change_request|approve|reject` + `model.activate|register`
+  olarak `requestId` ile yazılır. `MODEL_CHANGE_APPROVAL=serbest` kuralı bilinçli
+  kapatır (varsayılan **zorunlu**). **Acil geri alma** (`/api/ai/registry/rollback`)
+  dört göz kuralından muaftır — olay müdahalesi geciktirilmez; ancak kim/ne
+  zaman/neden denetime yazılır. Testler: `test:model-approval` (43 assert) +
+  `test:model-approval-integration` (gerçek PG + rotalar). **Sınır:** onay aynı
+  rol içindeki iki kişiyi ayırır (kimlik gücü kurum SSO kurulumuna bağlıdır);
+  kayıt defteri platform genelidir, yalnız **onay talepleri** kurum kapsamlıdır.
 - **Toplu model değerlendirme:** `POST /api/ai/evaluate` (yönetici) — kayıt
   defterindeki bir model sürümü için skor/etiket listesi (`[{score, label}]`)
   ROC-AUC (Mann-Whitney, bağlar ortalama sıra), 0.3/0.5/0.7 eşik tablosu
