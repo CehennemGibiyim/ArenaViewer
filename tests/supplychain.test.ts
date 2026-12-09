@@ -12,15 +12,29 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { buildSums, checkProvenance, checkSbom, parseSums, sha256File } from "../scripts/supplychain.mjs";
+import {
+  auditLockfile,
+  buildSignatureManifest,
+  buildSums,
+  checkProvenance,
+  checkSbom,
+  checkSbomCoverage,
+  generateSigningKey,
+  parseSums,
+  sha256File,
+  signArtifact,
+  verifyArtifact,
+  verifySignatureManifest,
+} from "../scripts/supplychain.mjs";
 
 const script = path.join(__dirname, "..", "scripts", "supplychain.mjs");
+const signScript = path.join(__dirname, "..", "scripts", "supplychain-sign.mjs");
 const root = path.join(__dirname, "..");
 
 /** Betiği çalıştırır; çıkış kodu + çıktı döner (hata fırlatmaz). */
-function run(args: string[]): { code: number; out: string } {
+function run(args: string[], scriptPath = script): { code: number; out: string } {
   try {
-    const out = execFileSync(process.execPath, [script, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const out = execFileSync(process.execPath, [scriptPath, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
     return { code: 0, out };
   } catch (e) {
     const err = e as { status?: number; stdout?: string; stderr?: string };
@@ -125,6 +139,12 @@ async function main() {
       predicate: { runDetails: { builder: { id: "https://github.com/actions/runner" } } },
       signatures: [{ sig: "x" }],
     }));
+    // Sürüm varlıkları imzalanır: --strict imzasız yayını kabul etmez.
+    const releaseKey = generateSigningKey();
+    fs.writeFileSync(
+      path.join(dir, "SIGNATURES.json"),
+      JSON.stringify(buildSignatureManifest({ dir, privateKey: releaseKey.privateKey, identity: "test-release", keyKind: "durable" })),
+    );
     const full = run(["verify", "--dir", dir, "--strict"]);
     assert.equal(full.code, 0, `tam doğrulama geçer: ${full.out.slice(-400)}`);
     assert.match(full.out, /SHA256SUMS doğrulandı/, "özetler doğrulanır");
@@ -159,7 +179,157 @@ async function main() {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 
-  // ── 5) İş akışı sözleşmesi ─────────────────────────────────────────────
+  // ── 5) Ed25519 imzalama ────────────────────────────────────────────────
+  const key = generateSigningKey();
+  const sigDir = fs.mkdtempSync(path.join(os.tmpdir(), "av-sig-"));
+  try {
+    fs.writeFileSync(path.join(sigDir, "paket.zip"), "paket");
+    fs.writeFileSync(path.join(sigDir, "sbom.json"), "{}");
+    const digest = sha256File(path.join(sigDir, "paket.zip"));
+    assert.equal(verifyArtifact(key.publicKey, "paket.zip", digest, signArtifact(key.privateKey, "paket.zip", digest)), true, "imza doğrulanır");
+    assert.equal(verifyArtifact(key.publicKey, "paket.zip", "0".repeat(64), signArtifact(key.privateKey, "paket.zip", digest)), false, "farklı özet reddedilir");
+    assert.equal(verifyArtifact(key.publicKey, "baska.zip", digest, signArtifact(key.privateKey, "paket.zip", digest)), false, "imza başka dosya adına taşınamaz");
+    const other = generateSigningKey();
+    assert.equal(verifyArtifact(other.publicKey, "paket.zip", digest, signArtifact(key.privateKey, "paket.zip", digest)), false, "başka anahtarın imzası reddedilir");
+    assert.equal(verifyArtifact("bozuk", "paket.zip", digest, "x"), false, "bozuk anahtar fırlatmaz, false döner");
+
+    const manifest = buildSignatureManifest({ dir: sigDir, privateKey: key.privateKey, identity: "test", keyKind: "durable", signedAt: "2026-01-15T10:00:00Z" });
+    fs.writeFileSync(path.join(sigDir, "SIGNATURES.json"), JSON.stringify(manifest));
+    assert.equal(manifest.format, "atikviewer-supplychain-signatures/v1", "biçim sabiti");
+    assert.equal(manifest.artifacts.length, 2, "SHA256SUMS/imza hariç tüm dosyalar imzalanır");
+    assert.ok(!manifest.artifacts.some((a: { file: string }) => a.file === "SIGNATURES.json"), "imza kendini imzalamaz");
+    const goodSig = verifySignatureManifest({ dir: sigDir, manifest });
+    assert.deepEqual(goodSig.errors, [], "sağlam imza hatasız");
+    assert.equal(goodSig.verified, 2, "iki imza doğrulandı");
+    assert.equal(goodSig.warns.some((w: string) => /geçici/.test(w)), false, "kalıcı anahtarda geçici uyarısı yok");
+
+    // Geçici anahtar → uyarı
+    const eph = buildSignatureManifest({ dir: sigDir, privateKey: key.privateKey, keyKind: "ephemeral" });
+    assert.ok(verifySignatureManifest({ dir: sigDir, manifest: eph }).warns.some((w: string) => /geçici/.test(w)), "geçici anahtar uyarı verir");
+
+    // Dosya oynanırsa imza düşer
+    fs.writeFileSync(path.join(sigDir, "paket.zip"), "paket-DEGISTI");
+    const tamperedSig = verifySignatureManifest({ dir: sigDir, manifest });
+    assert.ok(tamperedSig.errors.some((e: string) => /imzalanan özet dosyayla uyuşmuyor/.test(e)), "oynanmış dosya yakalanır");
+    fs.writeFileSync(path.join(sigDir, "paket.zip"), "paket");
+
+    // Manifestteki özet oynanırsa yakalanır
+    const forged = JSON.parse(JSON.stringify(manifest));
+    forged.artifacts[0].sha256 = "f".repeat(64);
+    assert.ok(verifySignatureManifest({ dir: sigDir, manifest: forged }).errors.length > 0, "manifestteki özet oynanamaz");
+
+    // İmzalanmamış dosya uyarısı
+    fs.writeFileSync(path.join(sigDir, "eklendi.zip"), "yeni");
+    assert.ok(verifySignatureManifest({ dir: sigDir, manifest }).warns.some((w: string) => /imzalanmamış/.test(w)), "imzalanmamış dosya uyarılır");
+    fs.rmSync(path.join(sigDir, "eklendi.zip"));
+
+    // Biçim denetimleri
+    assert.ok(verifySignatureManifest({ dir: sigDir, manifest: { format: "x", artifacts: [] } }).errors.length >= 2, "biçim/algoritma/varlık denetlenir");
+
+    // CLI: sign + verify + --strict + geçici kabul
+    const ephDir = fs.mkdtempSync(path.join(os.tmpdir(), "av-sigcli-"));
+    try {
+      fs.writeFileSync(path.join(ephDir, "v.zip"), "v");
+      const noKey = execFileSync(process.execPath, [signScript, "sign", "--dir", ephDir], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).toString();
+      assert.fail(`anahtarsız sign başarısız olmalıydı: ${noKey}`);
+    } catch (e) {
+      const err = e as { status?: number; stdout?: string; stderr?: string };
+      assert.equal(err.status, 2, "anahtarsız sign 2 ile reddeder");
+      assert.match(`${err.stdout ?? ""}${err.stderr ?? ""}`, /SUPPLYCHAIN_SIGNING_KEY/, "anahtar değişkeni söylenir");
+    }
+    const signed = execFileSync(process.execPath, [signScript, "sign", "--dir", ephDir, "--ephemeral"], { encoding: "utf8" });
+    assert.match(signed, /geçici|ephemeral/, "geçici imza açıkça işaretlenir");
+    assert.equal(fs.existsSync(path.join(ephDir, "SIGNATURES.json")), true, "SIGNATURES.json yazıldı");
+    const ephVerify = execFileSync(process.execPath, [signScript, "verify", "--dir", ephDir], { encoding: "utf8" });
+    assert.match(ephVerify, /geçti/, "geçici imza kendi doğrulamasından geçer");
+    const strictEph = run(["verify", "--dir", ephDir, "--strict"], signScript);
+    assert.equal(strictEph.code, 1, "--strict geçici anahtarı reddeder");
+    // Kalıcı anahtarla strict geçer
+    const durableEnv = { ...process.env, SUPPLYCHAIN_SIGNING_KEY: key.privateKey };
+    const durableSign = execFileSync(process.execPath, [signScript, "sign", "--dir", ephDir, "--out", path.join(ephDir, "SIGNATURES.json")], { encoding: "utf8", env: durableEnv });
+    assert.match(durableSign, /durable/, "kalıcı anahtar kullanılır");
+    const durableVerify = execFileSync(process.execPath, [signScript, "verify", "--dir", ephDir, "--strict"], { encoding: "utf8" });
+    assert.match(durableVerify, /geçti/, "kalıcı imza strict doğrulamadan geçer");
+    fs.rmSync(ephDir, { recursive: true, force: true });
+    console.log("PASS Ed25519 imzalama (üret/doğrula/oynama/geçici anahtar)");
+  } finally {
+    fs.rmSync(sigDir, { recursive: true, force: true });
+  }
+
+  // ── 6) Kilit dosyası + SBOM kapsam denetimi ────────────────────────────
+  {
+    const pkg = { dependencies: { next: "16.5.0", react: "^19.2.0" }, devDependencies: { typescript: "^5.9.0" } };
+    const goodLock = {
+      lockfileVersion: 3,
+      packages: {
+        "": { dependencies: { next: "16.5.0", react: "^19.2.0" }, devDependencies: { typescript: "^5.9.0" } },
+        "node_modules/next": { version: "16.5.0", resolved: "https://registry.npmjs.org/next/-/next-16.5.0.tgz", integrity: "sha512-abc" },
+        "node_modules/react": { version: "19.2.6", resolved: "https://registry.npmjs.org/react/-/react-19.2.6.tgz", integrity: "sha512-def" },
+        "node_modules/typescript": { version: "5.9.3", resolved: "https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz", integrity: "sha512-ghi" },
+      },
+    };
+    assert.deepEqual(auditLockfile({ lock: goodLock, pkg }).errors, [], "temiz kilit dosyası hatasız");
+    assert.deepEqual(auditLockfile({ lock: goodLock, pkg }).warns, [], "temiz kilit dosyası uyarısız");
+
+    const httpLock = JSON.parse(JSON.stringify(goodLock));
+    httpLock.packages["node_modules/react"].resolved = "http://example.com/react.tgz";
+    const httpRes = auditLockfile({ lock: httpLock, pkg });
+    assert.ok(httpRes.errors.some((e: string) => /kayıt defteri dışı kaynak/.test(e)), "http/kayıt defteri dışı kaynak hata");
+
+    const gitLock = JSON.parse(JSON.stringify(goodLock));
+    gitLock.packages["node_modules/react"].resolved = "git+https://evil.example/x.git";
+    assert.ok(auditLockfile({ lock: gitLock, pkg }).errors.some((e: string) => /kayıt defteri dışı/.test(e)), "git bağımlılığı reddedilir");
+
+    const weakLock = JSON.parse(JSON.stringify(goodLock));
+    weakLock.packages["node_modules/react"].integrity = "sha1-deadbeef";
+    assert.ok(auditLockfile({ lock: weakLock, pkg }).warns.some((w: string) => /zayıf integrity/.test(w)), "sha1 integrity uyarı");
+
+    const missingLock = { lockfileVersion: 3, packages: { "": {}, "node_modules/next": { version: "16.5.0" } } };
+    const missingRes = auditLockfile({ lock: missingLock, pkg });
+    assert.ok(missingRes.errors.some((e: string) => /lock'ta yok: react/.test(e)), "eksik bağımlılık hata");
+    assert.ok(missingRes.warns.some((w: string) => /kaynağı belirsiz/.test(w)), "kaynağı belirsiz paket uyarı");
+
+    const versionLock = JSON.parse(JSON.stringify(goodLock));
+    versionLock.packages["node_modules/next"].version = "16.4.0";
+    assert.ok(auditLockfile({ lock: versionLock, pkg }).errors.some((e: string) => /sürüm uyuşmuyor: next/.test(e)), "tam sürüm uyuşmazlığı hata");
+    const oldLock = JSON.parse(JSON.stringify(goodLock));
+    oldLock.lockfileVersion = 2;
+    assert.ok(auditLockfile({ lock: oldLock, pkg }).warns.some((w: string) => /lockfileVersion 2/.test(w)), "eski lock sürümü uyarı");
+
+    const missingSbom = { components: [{ name: "next", version: "16.5.0", purl: "pkg:npm/next@16.5.0" }] };
+    const cov = checkSbomCoverage({ sbom: missingSbom, pkg, lock: goodLock });
+    assert.ok(cov.errors.some((e: string) => /üretim bağımlılığı yok: react/.test(e)), "eksik bağımlılık SBOM'da raporlanır");
+    const staleSbom = {
+      components: [
+        { name: "next", version: "16.5.0", purl: "pkg:npm/next@16.5.0" },
+        { name: "react", version: "19.1.0", purl: "pkg:npm/react@19.1.0" },
+      ],
+    };
+    assert.deepEqual(checkSbomCoverage({ sbom: staleSbom, pkg, lock: goodLock }).errors, [], "tüm bağımlılıklar varsa hata yok");
+    assert.ok(checkSbomCoverage({ sbom: staleSbom, pkg, lock: goodLock }).warns.some((w: string) => /SBOM sürümü bayat: react/.test(w)), "bayat SBOM sürümü uyarı");
+    const full = checkSbomCoverage({
+      sbom: { components: [
+        { name: "next", version: "16.5.0", purl: "pkg:npm/next@16.5.0" },
+        { name: "react", version: "19.2.6", purl: "pkg:npm/react@19.2.6" },
+      ] },
+      pkg,
+      lock: goodLock,
+    });
+    assert.deepEqual(full.errors, [], "tam SBOM hatasız");
+    assert.ok(checkSbomCoverage({ sbom: { components: [] }, pkg, lock: goodLock }).errors.length > 0, "boş SBOM hata");
+
+    // Gerçek depo: kilit dosyası temiz olmalı (CI'da da bu koşar).
+    const realLock = JSON.parse(fs.readFileSync(path.join(root, "package-lock.json"), "utf8"));
+    const realPkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+    const real = auditLockfile({ lock: realLock, pkg: realPkg });
+    assert.deepEqual(real.errors, [], "depo kilit dosyası kayıt defteri dışı kaynak içermez");
+    assert.deepEqual(real.warns, [], "depo kilit dosyası uyarısız");
+    const auditCli = run(["audit-deps", "--strict"]);
+    assert.equal(auditCli.code, 0, `audit-deps --strict geçer: ${auditCli.out.slice(-200)}`);
+    console.log("PASS kilit dosyası + SBOM kapsam denetimi");
+  }
+
+  // ── 7) İş akışı sözleşmesi ─────────────────────────────────────────────
   const sbomWf = fs.readFileSync(path.join(root, ".github/workflows/sbom.yml"), "utf8");
   assert.ok(sbomWf.includes("attest-build-provenance"), "SLSA köken kanıtı üretilir");
   assert.ok(sbomWf.includes("id-token: write") && sbomWf.includes("attestations: write"), "attestation izinleri tanımlı");
@@ -173,7 +343,15 @@ async function main() {
   assert.ok(pkg.scripts["supplychain:verify"]?.includes("supplychain.mjs verify"), "npm betiği kayıtlı");
   assert.ok(pkg.scripts["supplychain:manifest"]?.includes("manifest"), "manifest betiği kayıtlı");
   assert.ok(pkg.scripts["test:supplychain"]?.includes("supplychain.test"), "test betiği kayıtlı");
-  console.log("PASS iş akışı sözleşmesi (SLSA + manifest + doğrulama)");
+  assert.ok(pkg.scripts["supplychain:audit"]?.includes("audit-deps"), "kilit/SBOM denetim betiği kayıtlı");
+  assert.ok(pkg.scripts["supplychain:sign"]?.includes("supplychain-sign"), "imzalama betiği kayıtlı");
+  assert.ok(sbomWf.includes("supplychain-sign.mjs sign"), "yayın adımında imzalama var");
+  assert.ok(sbomWf.includes("SUPPLYCHAIN_SIGNING_KEY"), "imza anahtarı sır olarak okunur");
+  assert.ok(verifyWf.includes("supplychain-sign.mjs verify"), "indirilen sürümde imza doğrulanır");
+  const buildWf = fs.readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8");
+  assert.ok(buildWf.includes("supplychain:audit"), "CI kilit dosyası denetimini çalıştırır");
+  assert.ok(fs.readFileSync(path.join(root, ".env.example"), "utf8").includes("SUPPLYCHAIN_SIGNING_KEY"), "anahtar ortam değişkeni belgeli");
+  console.log("PASS iş akışı sözleşmesi (SLSA + manifest + imza + kilit denetimi)");
 
   console.log("Tüm g-supplychain (SBOM + SLSA köken) testleri geçti.");
 }

@@ -43,6 +43,19 @@ jobs:
           SBOM=$(ls dist/*sbom*.json | head -1)
           node scripts/supplychain.mjs verify --dir dist --sbom "$SBOM"
 
+      - name: İmzaları doğrula (varsa)
+        run: |
+          if [ -f dist/SIGNATURES.json ]; then
+            node scripts/supplychain-sign.mjs verify --dir dist --signatures dist/SIGNATURES.json
+            # Geçici anahtar imzası yayın için kabul edilmez.
+            if grep -q '"keyKind": "ephemeral"' dist/SIGNATURES.json; then
+              echo "::error::Yayın geçici anahtarla imzalanmış (kalıcı güven kökü yok)."
+              exit 1
+            fi
+          else
+            echo "::warning::SIGNATURES.json yok — sürüm imzasız (yalnız SHA256SUMS + attestation)."
+          fi
+
       - name: SLSA köken kanıtını doğrula
         env:
           GH_TOKEN: ${{ github.token }}

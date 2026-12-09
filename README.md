@@ -1269,6 +1269,32 @@ gh attestation verify <dosya> --repo CehennemGibiyim/ArenaViewer   # imzalı kö
 Doğrulayıcı, SBOM'u `--sbom`, kanıtı `--provenance` ile başka yoldan da okur;
 `SHA256SUMS` üretmek için `node scripts/supplychain.mjs manifest --dir dist`.
 
+**Varlık imzalama (Ed25519).** `scripts/supplychain-sign.mjs` her varlığın
+**dosya adı + sha256**'sını Ed25519 ile imzalar (`SIGNATURES.json`; genel anahtar
+dosyada, imza manifest dışına taşınamaz). Anahtar `SUPPLYCHAIN_SIGNING_KEY`
+(PKCS#8 DER base64) sırrından okunur; anahtar yoksa yayın imzası **atılmaz**
+(CI yalnız `--ephemeral` ile yolu sınar ve imzayı sürüme eklemez). `verify`
+komutu imzaları da denetler; `--strict` imzasız/geçici anahtarlı yayını reddeder.
+
+```bash
+npm run supplychain:keygen                       # anahtar üret (özel anahtar 0600)
+SUPPLYCHAIN_SIGNING_KEY=… npm run supplychain:sign -- --dir dist --identity kurum
+npm run supplychain:sign-verify -- --dir dist --strict
+```
+
+**Kilit dosyası + SBOM kapsamı.** `npm run supplychain:audit` (CI'da `--strict`)
+`package-lock.json`'ı denetler: kayıt defteri dışı (`http://`, `git+…`, `file:`)
+kaynak = **hata**, `sha512` olmayan integrity = uyarı, bildirilen bağımlılığın
+lock'ta olmaması/sürüm uyuşmazlığı = hata. `--sbom` verilirse SBOM'un **her
+üretim bağımlılığını** kapsadığı ve sürümlerin bayat olmadığı denetlenir. Bu bir
+**güvenlik açığı tarayıcısı değildir** (o dependency-review'ın işi); amaç
+bağımlılık değişikliğinde kaynak/özet/bildirim tutarlılığını yakalamaktır.
+
+**Dürüst sınırlar:** imza **keyless değildir** — sigstore/Fulcio kimlik
+doğrulaması yoktur; güven, anahtarın kime ait olduğuna dayanır (HSM/KMS ve sır
+yönetimi kurumun işidir). `--ephemeral` yalnız sınama içindir ve doğrulayıcı bunu
+uyarı olarak söyler; yayın doğrulaması geçici anahtarlı imzayı **reddeder**.
+
 ## Bağımlılık bakımı (sürüm politikası)
 
 Sürümler `npm outdated` ile izlenir; **major** yükseltmeler ayrı PR'da ve tam
