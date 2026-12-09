@@ -33,8 +33,23 @@ interface CumPayload {
   thresholds: CumThresholds;
   summary: { totalDlp: number; studyCount: number; level: CumLevel; remainingToNext?: number; note: string };
   studies: { studyUid: string; totalDlp: number; capturedAt?: string; source?: string }[];
+  /** Hasta kimlik eşleştirmesi (r-dose): yalnız numaralar, ad yok. */
+  identity?: {
+    patientId: string;
+    canonical: string;
+    aliases: string[];
+    merged: boolean;
+    cycle: boolean;
+  } | null;
   note: string;
 }
+
+/** Eşleştirme gerekçesi seçenekleri (serbest metin yerine denetlenebilir ifade). */
+const ALIAS_REASONS = [
+  "Aynı hasta (eski/yeni numara)",
+  "Yazım farkı düzeltmesi",
+  "Birleşen hasta kaydı",
+] as const;
 
 /** `/api/dose/quality` yanıtı — yalnız sayaçlar, hasta kimliği yok. */
 interface QualityPayload {
@@ -194,6 +209,11 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
   const [cum, setCum] = useState<CumPayload | null>(null);
   const [cumBusy, setCumBusy] = useState(false);
   const [cumMsg, setCumMsg] = useState("");
+  /** Kimlik eşleştirme (r-dose): başka numara → bu çalışmanın hastası. */
+  const [aliasInput, setAliasInput] = useState("");
+  const [aliasReason, setAliasReason] = useState<string>(ALIAS_REASONS[0]);
+  const [aliasBusy, setAliasBusy] = useState(false);
+  const [aliasMsg, setAliasMsg] = useState("");
   /** Kurum doz kalitesi (bölüm geneli DRL aşım oranı; hasta verisi yok). */
   const [quality, setQuality] = useState<QualityPayload | null>(null);
   const [qualityDays, setQualityDays] = useState(90);
@@ -488,6 +508,54 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
       setCumBusy(false);
     }
   }, [current, studyUid]);
+
+  /**
+   * Kimlik eşleştirmesi ekler: girilen **diğer** numara, bu çalışmanın kanonik
+   * numarasına bağlanır. Kayıtlar değişmez; toplam yeniden hesaplanır.
+   * Otomatik eşleştirme yok — hekimin açık işlemi ve gerekçesi gerekir.
+   */
+  const linkAlias = useCallback(async () => {
+    const other = aliasInput.trim();
+    const canonical = cum?.identity?.canonical || cum?.identity?.patientId || "";
+    if (!studyUid) return;
+    if (!other || !canonical) { setAliasMsg("Eşleştirilecek hasta numarası girin."); return; }
+    setAliasBusy(true); setAliasMsg("");
+    try {
+      const res = await apiFetch("/api/dose/patient-aliases", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ alias: other, canonical, reason: aliasReason }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) { setAliasMsg(`Eşleştirilemedi: ${json.error ?? `HTTP ${res.status}`}`); return; }
+      const fresh = await fetchCumulative(studyUid).catch(() => null);
+      if (fresh) setCum(fresh);
+      setAliasInput("");
+      setAliasMsg(`«${other}» numarası bu hastaya bağlandı; toplam yenilendi.`);
+    } catch (e) {
+      setAliasMsg(`Eşleştirilemedi: ${e instanceof Error ? e.message : "bilinmeyen hata"}`);
+    } finally {
+      setAliasBusy(false);
+    }
+  }, [aliasInput, aliasReason, cum, studyUid, fetchCumulative]);
+
+  /** Eşleştirmeyi kaldırır: toplam yeniden ayrışır (kayıtlar hiç değişmedi). */
+  const unlinkAlias = useCallback(async (alias: string) => {
+    if (!studyUid) return;
+    setAliasBusy(true); setAliasMsg("");
+    try {
+      const res = await apiFetch(`/api/dose/patient-aliases?alias=${encodeURIComponent(alias)}`, { method: "DELETE" });
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) { setAliasMsg(`Kaldırılamadı: ${json.error ?? `HTTP ${res.status}`}`); return; }
+      const fresh = await fetchCumulative(studyUid).catch(() => null);
+      if (fresh) setCum(fresh);
+      setAliasMsg(`«${alias}» eşleştirmesi kaldırıldı.`);
+    } catch (e) {
+      setAliasMsg(`Kaldırılamadı: ${e instanceof Error ? e.message : "bilinmeyen hata"}`);
+    } finally {
+      setAliasBusy(false);
+    }
+  }, [studyUid, fetchCumulative]);
 
   // Kümülatif toplam: çalışma seçiliyken panel açılınca bir kez yüklenir.
   useEffect(() => {
@@ -1453,6 +1521,72 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                     ))}
                     {cum.studies.length > 5 && <li className="text-slate-500">… ve {cum.studies.length - 5} çalışma daha</li>}
                   </ul>
+                )}
+
+                {/* Kimlik eşleştirme: aynı hastanın farklı numaralı çalışmaları. */}
+                {canEditDrl && cum.identity && (
+                  <div className="mt-2 rounded border border-[#223047] bg-[#0b1119] p-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold text-slate-300">Kimlik eşleştirme</span>
+                      <span className="font-mono text-[10px] text-slate-500">kanonik: {cum.identity.canonical}</span>
+                    </div>
+                    <p className="mt-1 text-[10px] leading-snug text-slate-500">
+                      Aynı hasta farklı numaralarla girildiyse numaraları burada eşleştirin; kümülatif toplam birleşir.
+                      Çalışma kayıtlarındaki numaralar <b className="text-slate-400">değişmez</b> ve eşleştirme her an kaldırılabilir.
+                      Otomatik eşleştirme yapılmaz.
+                    </p>
+                    {cum.identity.cycle && (
+                      <p role="alert" className="mt-1 rounded border border-rose-400/40 bg-rose-500/10 p-1 text-[10px] text-rose-200">
+                        Eşleştirme deposunda döngü var; toplam yalnız bu numarayla hesaplandı. Eşleştirmeleri gözden geçirin.
+                      </p>
+                    )}
+                    {cum.identity.aliases.length > 0 && (
+                      <ul className="mt-1 flex flex-wrap gap-1">
+                        {cum.identity.aliases.map((al) => (
+                          <li key={al} className="flex items-center gap-1 rounded border border-cyan-400/30 bg-cyan-500/10 px-1.5 py-0.5 text-[10px] text-cyan-200">
+                            <span className="font-mono">{al}</span>
+                            <button
+                              type="button"
+                              onClick={() => void unlinkAlias(al)}
+                              disabled={aliasBusy}
+                              title="Eşleştirmeyi kaldır (toplam yeniden ayrışır)"
+                              className="cursor-pointer text-cyan-300/80 hover:text-rose-300 disabled:opacity-40"
+                            >
+                              ✕
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                      <input
+                        value={aliasInput}
+                        onChange={(e) => setAliasInput(e.target.value)}
+                        placeholder="Diğer hasta numarası"
+                        aria-label="Eşleştirilecek hasta numarası"
+                        maxLength={64}
+                        className="w-40 rounded border border-[#223047] bg-[#141b24] px-1.5 py-1 text-[10px] text-slate-200"
+                      />
+                      <select
+                        value={aliasReason}
+                        onChange={(e) => setAliasReason(e.target.value)}
+                        aria-label="Eşleştirme gerekçesi"
+                        className="rounded border border-[#223047] bg-[#141b24] px-1 py-1 text-[10px] text-slate-200"
+                      >
+                        {ALIAS_REASONS.map((r) => <option key={r} value={r}>{r}</option>)}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => void linkAlias()}
+                        disabled={aliasBusy || !aliasInput.trim()}
+                        title="Girilen numarayı bu hastaya bağlar. Gerekçe denetime yazılır (numara yazılmaz)."
+                        className="cursor-pointer rounded border border-cyan-400/50 bg-cyan-500/10 px-2 py-1 text-[10px] font-bold text-cyan-200 hover:bg-cyan-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        {aliasBusy ? "…" : "Eşleştir"}
+                      </button>
+                    </div>
+                    {aliasMsg && <p role="status" aria-live="polite" className="mt-1 text-[10px] text-slate-400">{aliasMsg}</p>}
+                  </div>
                 )}
               </>
             )}

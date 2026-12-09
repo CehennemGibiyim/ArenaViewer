@@ -329,6 +329,23 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   `test:dictate-dictionary` (29 assert). **Sınır:** sunucu ASR motoru/Türkçe
   tıbbi akustik model yok (tanıma tarayıcı motorunda); sözlük yazı düzeltmesidir,
   yönetim ekranı yoktur (API ile).
+- **Hasta kimlik eşleştirmesi (r-dose):** kümülatif doz toplamı çalışma
+  kaydındaki hasta numarasına göre gruplanır; aynı hasta farklı numaralarla
+  girilmişse toplam bölünür. Doz panelindeki «Kimlik eşleştirme» bloğuyla
+  (radyolog/yönetici) bir numara diğerine **açıkça** bağlanır
+  (`PUT/DELETE /api/dose/patient-aliases`, kurum kapsamlı `patient_aliases`
+  tablosu; gerekçe zorunlu, `dose.patient_alias_save/remove` denetimine yalnız
+  kurum/eylek/gerekçe uzunluğu yazılır — **hasta numarası denetime girmez**).
+  Zincir serbesttir (P3→P2→P1 hepsi tek toplamda) ama **döngü 409 ile
+  reddedilir**; depoda bozuk döngü bulunursa toplam yalnız kendi numarasıyla
+  hesaplanır ve panel uyarır. Eşleştirme **kayıtları değiştirmez**: yalnız
+  toplama sırasında aile çözülür, kaldırılınca toplam yeniden ayrışır.
+  **Otomatik eşleştirme yoktur** (isim/doğum tarihi benzerliğiyle birleştirme
+  yanlış hastaları tek toplamda gösterebilir); normalleştirme yalnız boşluk
+  kırpmadır — `0012` ile `12` kendiliğinden birleşmez. Testler:
+  `test:patient-identity` (51 assert: doğrulama, zincir, döngü, aile, sınır) +
+  `test:patient-identity-integration` (gerçek PG + rotalar: 401/403, birleşme,
+  zincir, 409/400, kaldırma, kurum ayrımı, denetimde numara yok).
 - **Kümülatif doz notunun otomatik eklenmesi (r-dose):** kurum politikası
   `GET/PUT /api/dose/cum-note-auto` (`dose.cumNoteAuto[.<org>]`, **varsayılan
   kapalı**; yazan radyolog/yönetici, değişiklik `dose.cum_note_auto` denetimine).

@@ -96,6 +96,12 @@ jobs:
 
       # Etiket sözlüğü (h-label kalanı): kurum kapsamı, emekliye ayırma, iş listesi
       # eşlemesi ve kimliksiz etiket bildirimi gerçek PostgreSQL'de sınanır.
+      # r-dose: hasta kimlik eşleştirmesi (kümülatif doz) — gerçek PostgreSQL + rotalar.
+      - name: PostgreSQL hasta kimlik eşleştirme entegrasyon testi
+        env:
+          PATIENT_IDENTITY_INTEGRATION: "1"
+        run: npm run test:patient-identity-integration
+
       # w-export: hasta CD'si / DICOMDIR — gerçek depolama + PostgreSQL + rota.
       - name: PostgreSQL hasta CD'si (DICOMDIR) entegrasyon testi
         env:
