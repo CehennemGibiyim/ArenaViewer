@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorize } from "@/lib/server/auth";
+import { enterTenantScope } from "@/lib/server/tenantContext";
+import { scopeForUser } from "@/lib/server/tenantRepo";
 import { audit } from "@/lib/server/audit";
 import {
   createCustomLabel,
@@ -27,6 +29,7 @@ const NO_STORE = { headers: { "cache-control": "no-store" } } as const;
 export async function GET(req: NextRequest) {
   const a = await authorize(req, ["yonetici"]);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
   const org = a.user.org ?? "";
   const custom = await listCustomLabels(org);
   return NextResponse.json(
@@ -46,6 +49,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const a = await authorize(req, ["yonetici"]);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
   const body = await req.json().catch(() => null);
   const res = await createCustomLabel(a.user.org ?? "", body, { id: a.user.id, name: a.user.fullName || a.user.username });
   if (!res.ok) return NextResponse.json({ error: res.error }, { status: 400 });
@@ -56,6 +60,7 @@ export async function POST(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   const a = await authorize(req, ["yonetici"]);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
   const body = (await req.json().catch(() => null)) as { id?: unknown; retired?: unknown; label?: unknown } | null;
   const id = typeof body?.id === "string" ? body.id.trim() : "";
   if (!id) return NextResponse.json({ error: "`id` gerekli" }, { status: 400 });

@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorize } from "@/lib/server/auth";
+import { enterTenantScope } from "@/lib/server/tenantContext";
+import { scopeForUser } from "@/lib/server/tenantRepo";
 import { loadApprovalMode, loadDrlHistory, loadRevokeMode } from "@/lib/server/doseDrlRepo";
 import {
   DRL_REVOKE_LABEL, canApproveDrl, canRevokeDrl, drlChangeCounts, drlReviewSummary, drlVersionAt,
@@ -26,6 +28,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const a = await authorize(req, ["yonetici", "radyolog"]);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
 
   const sp = req.nextUrl.searchParams;
   const rawLimit = (sp.get("limit") ?? "").trim();

@@ -23,7 +23,7 @@
  * 2 = yapılandırma ya da yetki hatası. Sessizce "tamam" denmez.
  */
 import pg from "pg";
-import { RLS_POLICY_NAME, RLS_TABLES, rlsDdl, tenantRlsMode, type TenantRlsMode } from "../src/lib/tenantRlsSql";
+import { RLS_ORG_TABLES, RLS_POLICY_NAME, RLS_TABLES, rlsDdl, tenantRlsMode, type TenantRlsMode } from "../src/lib/tenantRlsSql";
 
 const args = new Set(process.argv.slice(2));
 const CHECK = args.has("--check");
@@ -58,8 +58,18 @@ async function missingOrgColumns(): Promise<string[]> {
     where n.nspname = 'public' and c.relname = any($1::text[])
       and not exists (select 1 from information_schema.columns col
                       where col.table_schema = 'public' and col.table_name = c.relname and col.column_name = 'org')`,
-    [RLS_TABLES as unknown as string[]])).rows) as { t: string }[];
+    [RLS_ORG_TABLES as unknown as string[]])).rows) as { t: string }[];
   return rows.map((r) => r.t);
+}
+
+/** Veritabanında gerçekten var olan kapsam tabloları (çalışma anında açılanlar için). */
+async function presentTables(): Promise<Set<string>> {
+  const rows = ((await client.query(
+    `select c.relname as t from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and c.relkind in ('r','p') and c.relname = any($1::text[])`,
+    [[...RLS_TABLES]],
+  )).rows) as { t: string }[];
+  return new Set(rows.map((r) => r.t));
 }
 
 async function state() {
@@ -138,12 +148,20 @@ async function main(): Promise<number> {
       );
       return 2;
     }
+    // Çalışma anında oluşan tablolar henüz yok olabilir: sessizce atlanmaz.
+    const present = await presentTables();
+    const skip = RLS_TABLES.filter((t) => !present.has(t));
     for (const t of RLS_TABLES) {
+      if (!present.has(t)) continue;
       for (const stmt of rlsDdl(t, mode)) await client.query(stmt);
       // `rlsDdl` zorla modunda FORCE ekler; politika modunda açıkça kaldırılır.
       if (mode !== "zorla") await client.query(`ALTER TABLE ${t} NO FORCE ROW LEVEL SECURITY`);
     }
-    console.log(`Politika kuruldu (${mode === "zorla" ? "FORCE" : "politika"}).\n`);
+    console.log(`Politika kuruldu (${mode === "zorla" ? "FORCE" : "politika"}, ${present.size}/${RLS_TABLES.length} tablo).`);
+    if (skip.length) {
+      console.log(`ATLANDI henüz oluşmamış tablolar: ${skip.join(", ")} — ilk kullanımdan sonra tekrar çalıştırın.`);
+    }
+    console.log("");
   }
 
   const s = await state();

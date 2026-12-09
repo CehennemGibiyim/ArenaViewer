@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorize } from "@/lib/server/auth";
+import { enterTenantScope } from "@/lib/server/tenantContext";
+import { scopeForUser } from "@/lib/server/tenantRepo";
 import { loadCumNoteAuto, saveCumNoteAuto } from "@/lib/server/doseNoteAutoRepo";
 import { CUM_NOTE_AUTO_MODES, type CumNoteAutoMode } from "@/lib/doseNoteAuto";
 
@@ -18,12 +20,14 @@ const noStore = { "Cache-Control": "no-store" } as const;
 export async function GET(req: NextRequest) {
   const a = await authorize(req);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
   return NextResponse.json({ mode: await loadCumNoteAuto(a.user.org), modes: CUM_NOTE_AUTO_MODES }, { headers: noStore });
 }
 
 export async function PUT(req: NextRequest) {
   const a = await authorize(req, ["yonetici", "radyolog"]);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
   const body = (await req.json().catch(() => null)) as { mode?: unknown } | null;
   const raw = String(body?.mode ?? "").trim().toLowerCase();
   if (!(CUM_NOTE_AUTO_MODES as readonly string[]).includes(raw)) {

@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorize } from "@/lib/server/auth";
+import { enterTenantScope } from "@/lib/server/tenantContext";
+import { scopeForUser } from "@/lib/server/tenantRepo";
 import { notifyDrlQueue } from "@/lib/server/doseDrlNotifyRepo";
 
 export const dynamic = "force-dynamic";
@@ -15,6 +17,7 @@ export const dynamic = "force-dynamic";
 export async function POST(req: NextRequest) {
   const a = await authorize(req, ["yonetici", "radyolog"]);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
   const out = await notifyDrlQueue({
     org: a.user.org,
     actor: { id: a.user.id, username: a.user.username, org: a.user.org },

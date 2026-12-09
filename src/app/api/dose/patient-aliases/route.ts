@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorize } from "@/lib/server/auth";
+import { enterTenantScope } from "@/lib/server/tenantContext";
+import { scopeForUser } from "@/lib/server/tenantRepo";
 import {
   listPatientAliases,
   removePatientAlias,
@@ -46,6 +48,7 @@ const noStore = { "Cache-Control": "no-store" } as const;
 export async function GET(req: NextRequest) {
   const a = await authorize(req, ["radyolog", "yonetici"]);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
   const aliases = await listPatientAliases(a.user.org);
   if (aliases === null) {
     return NextResponse.json(
@@ -59,6 +62,7 @@ export async function GET(req: NextRequest) {
 export async function PUT(req: NextRequest) {
   const a = await authorize(req, ["radyolog", "yonetici"]);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
   const raw = await req.json().catch(() => null);
   const res = await savePatientAlias({ input: raw, actor: a.user, org: a.user.org });
   if (!res.ok) {
@@ -70,6 +74,7 @@ export async function PUT(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   const a = await authorize(req, ["radyolog", "yonetici"]);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
   const alias = (req.nextUrl.searchParams.get("alias") ?? "").trim();
   if (!alias) return NextResponse.json({ error: "alias parametresi gerekli" }, { status: 400 });
   const res = await removePatientAlias({ alias, actor: a.user, org: a.user.org });

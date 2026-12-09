@@ -34,10 +34,15 @@ varsa **kritik** olarak işaretlenir, "okunamadı" ise uydurma değer yazılmaz.
 
 ## 3) Satır düzeyi güvenlik (RLS) — kuruldu, canlı dumanda kanıtlandı
 
-> **Durum (2026-12):** politika `studies`, `reports`, `study_state` üzerinde
-> `FORCE` kuruldu ve **sahip olmayan rolle çalışan gerçek sunucuda** uçtan uca
-> denendi (§6). Üretimde açmak için kalan tek koşul: `DATABASE_URL` rolünün
-> tablo sahibi/süper kullanıcı **olmaması** (aşağıdaki tarif).
+> **Durum (2026-12):** politika artık **17 tabloda** kurulur — `org` sütunu taşıyan
+> 11 tablo (`studies`, `reports`, `study_state`, `cohorts`, `dose_records`,
+> `dose_drl_history`, `patient_aliases`, `lesion_registry`, `peer_conferences`,
+> `study_label_vocabulary`, `org_preference_policies`) ve ebeveyn kimliğiyle
+> bağlı 6 tablo (`report_versions`, `report_addenda`, `peer_reviews`,
+> `peer_assignments`, `stored_files`, `study_label_events`). Kapsam dışı
+> tablolar **gerekçeleriyle** listelenir (aşağıda §3.1). `FORCE` ile **sahip
+> olmayan rolde** uçtan uca denendi (§6). Üretimde açmak için kalan tek koşul:
+> `DATABASE_URL` rolünün tablo sahibi/süper kullanıcı **olmaması** (aşağıdaki tarif).
 
 Postgres RLS, her sorgunun kapsamı bildiği bir bağlantıda çalışmayı gerektirir;
 tüm depolama katmanı (onlarca modül, arka plan işleri) kapsam içine alınmadan
@@ -219,6 +224,43 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO arena_app;
 -- 3) DATABASE_URL=postgresql://arena_app:... ve TENANT_RLS=force
 -- 4) Panelde «Satır düzeyi güvenlik (RLS)» satırı "ok" olmalı.
 ```
+
+**Yapıldı (4. adım) — kapsam genişletme: tüm kurum tabloları.**
+
+RLS önceden yalnız üç tabloyu koruyordu; depolama katmanının geri kalanı
+(`dose_records`, `cohorts`, `lesion_registry`, `share`-dışı rapor alt tabloları,
+dosya deposu…) uygulama filtresine bağlıydı. Bu adımda:
+
+| Aile | Tablolar | Politika |
+|---|---|---|
+| `org` sütunlu | `cohorts`, `dose_drl_history`, `dose_records`, `lesion_registry`, `org_preference_policies`, `patient_aliases`, `peer_conferences`, `reports`, `studies`, `study_label_vocabulary`, `study_state` | `org = current_setting('app.org')` |
+| Ebeveyn kimliğiyle | `peer_assignments`, `peer_reviews`, `report_addenda`, `report_versions` (→ `reports.id`), `stored_files`, `study_label_events` (→ `studies.id`) | `EXISTS (SELECT 1 FROM <ebeveyn> p WHERE p.id = <tablo>.<fk> AND p.org = …)` |
+| Kapsam dışı (gerekçeli) | `user_memberships` (auth çıkmaz sokağı), `share_links` (jetonla kapsamsız erişim), `notifications`/`shadow_findings`/`ai_model_runs`/`his_results` (`study_uid` kurumlar arası benzersiz değil), kuyruklar/`audit_*` (sistem geneli iş) | — |
+
+- **Neden ebeveyn kimliği:** `studies.id`/`reports.id` benzersizdir; `study_uid`
+  ise iki kurumda meşru olarak aynı olabilir, bu yüzden satır sahipliği için
+  kullanılamaz.
+- **Şema bekçisi:** `tests/tenant-rls.test.ts` `src/db/schema.ts`'i tarar; `org`
+  sütunu taşıyan **her** tablo ya kapsamda ya da gerekçeli muafiyet listesinde
+  olmalı. Yeni bir kurum tablosu sessizce RLS dışında kalamaz.
+- **Kapsamı bildirmeyen uç kalmadı:** kapsam girişi eklenen uçlar — tüm `dose/*`
+  (12), `reports/peer-conferences*` (3), `reports/[id]/peer-reviews`,
+  `reports/peer-stats`, `admin/study-labels`, `profile/preferences`,
+  `storage/file/[id]`, `studies/[id]`. Sistem geneli iki yedek ucu
+  (`admin/backup`, `admin/backup/drill`) kapsamı **açıkça `tum`** bildirir —
+  yoksa RLS altında sessizce **boş yedek** üretirlerdi.
+- **Disiplin testi genişledi:** `tests/tenant-scope-routes.test.ts` artık RLS
+  kapsamındaki depolardan birini (`doseRecordRepo`, `cohortRepo`, `lesionRepo`…)
+  içe aktaran her ucun kapsam bildirmesini de zorlar (27 uç).
+- **Çalışma anında açılan tablolar:** `CREATE TABLE IF NOT EXISTS` ile sonradan
+  oluşan tablo politikasız kalabilir; `ensureTenantRls` var olmayanları
+  **atlar ve bildirir** (`missing`), panel açıldığında ve `npm run db:rls` ile
+  yeniden kurulur. Panel satırı kapsamı `etkin (17/17 tablo, FORCE, rol: …)` ya
+  da `… tablo henüz yok` diye yazar.
+- **Kanıt:** `tests/tenant-rls.test.ts` gerçek PostgreSQL'de yalnız `studies`/
+  `reports` değil **`cohorts` (org sütunlu)** ve **`stored_files` (çocuk tablo)**
+  için de ölçer: kapsamsız sorgu boş, `org=A` yalnız A, `mode=tum` tümü, B'nin
+  çalışmasına dosya yazma **42501**.
 
 **Kalan adım (üretimde açmak için):**
 1. ✅ bağlantı başına kapsam GUC'u + kapsamsız sorgu sayacı,

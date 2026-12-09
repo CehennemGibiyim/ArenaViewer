@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { storedFiles } from "@/db/schema";
 import { audit } from "@/lib/server/audit";
 import { authorize } from "@/lib/server/auth";
+import { enterTenantScope } from "@/lib/server/tenantContext";
 import { decryptBuffer } from "@/lib/server/crypto";
 import { fileStorage } from "@/lib/server/storage";
 import { getSetting, setSetting } from "@/lib/server/settings";
@@ -30,6 +31,10 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const a = await authorize(req, ["yonetici"]);
   if ("error" in a) return a.error;
+  // Sistem geneli yedek/tatbikat: kurum filtresi bilinçli olarak YOK (yalnız yönetici);
+  // RLS açıkken `stored_files` politikası yüzünden sessiz boş yedek oluşmasın diye
+  // kapsam açıkça "tum" bildirilir.
+  enterTenantScope({ mode: "tum" });
   const raw = (await getSetting("drill.last", "")).trim();
   let last: unknown = null;
   try {
@@ -54,6 +59,10 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const a = await authorize(req, ["yonetici"]);
   if ("error" in a) return a.error;
+  // Sistem geneli yedek/tatbikat: kurum filtresi bilinçli olarak YOK (yalnız yönetici);
+  // RLS açıkken `stored_files` politikası yüzünden sessiz boş yedek oluşmasın diye
+  // kapsam açıkça "tum" bildirilir.
+  enterTenantScope({ mode: "tum" });
 
   const body = (await req.json().catch(() => ({}))) as { restoreTrial?: boolean; download?: boolean };
   const store = fileStorage();

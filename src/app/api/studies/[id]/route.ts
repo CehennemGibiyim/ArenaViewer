@@ -5,6 +5,8 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { storedFiles, studies } from "@/db/schema";
 import { authorize } from "@/lib/server/auth";
+import { enterTenantScope } from "@/lib/server/tenantContext";
+import { scopeForUser } from "@/lib/server/tenantRepo";
 import { can } from "@/lib/rbac";
 import { audit } from "@/lib/server/audit";
 import { DATA_DIR } from "@/lib/server/crypto";
@@ -16,6 +18,7 @@ type Ctx = { params: Promise<{ id: string }> };
 export async function PATCH(req: NextRequest, { params }: Ctx) {
   const a = await authorize(req);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
   const id = Number((await params).id);
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const set: Partial<typeof studies.$inferInsert> = { updatedAt: new Date() };
@@ -41,6 +44,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
 export async function DELETE(req: NextRequest, { params }: Ctx) {
   const a = await authorize(req, ["yonetici"]);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
   const id = Number((await params).id);
   const files = await db.select({ p: storedFiles.path }).from(storedFiles).where(eq(storedFiles.studyId, id));
   for (const f of files) fs.rmSync(path.join(DATA_DIR, f.p), { force: true });

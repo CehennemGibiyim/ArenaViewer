@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorize } from "@/lib/server/auth";
+import { enterTenantScope } from "@/lib/server/tenantContext";
+import { scopeForUser } from "@/lib/server/tenantRepo";
 import { patientDoseForStudy, saveDoseRecord } from "@/lib/server/doseRecordRepo";
 import { CUM_LEVEL_LABEL, cumulativeSummary, parseDoseRecordInput } from "@/lib/doseCumulative";
 
@@ -46,6 +48,7 @@ function payload(p: Awaited<ReturnType<typeof patientDoseForStudy>>) {
 export async function GET(req: NextRequest) {
   const a = await authorize(req);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
   const studyUid = (req.nextUrl.searchParams.get("studyUid") ?? "").trim();
   if (!/^[0-9]+(\.[0-9]+)*$/.test(studyUid) || studyUid.length > 64) {
     return NextResponse.json({ error: "Geçersiz StudyInstanceUID" }, { status: 400 });
@@ -57,6 +60,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const a = await authorize(req, ["yonetici", "radyolog", "teknisyen"]);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
   const body = (await req.json().catch(() => null)) as unknown;
   if (!body) return NextResponse.json({ error: "Gövde okunamadı (JSON bekleniyor)" }, { status: 400 });
   const parsed = parseDoseRecordInput(body);

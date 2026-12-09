@@ -17,6 +17,8 @@
  * sahte "geçti" yazılmaz.
  */
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 process.env.DATA_ENCRYPTION_KEYS ??= randomBytes(32).toString("base64");
 process.env.DATABASE_URL ??= "postgresql://postgres:postgres@127.0.0.1:5432/app_db";
 
@@ -32,7 +34,8 @@ const atlandi = (what: string) => console.log(`ATLANDI ${what}`);
 const ROLE = "arena_rls_probe";
 
 async function pureSection(): Promise<void> {
-  const { tenantRlsMode, rlsPredicate, rlsDdl, RLS_TABLES } = await import("../src/lib/tenantRlsSql");
+  const { tenantRlsMode, rlsPredicate, rlsDdl, RLS_TABLES, RLS_ORG_TABLES, RLS_CHILD_TABLES, RLS_EXCLUSIONS, rlsPredicateFor } =
+    await import("../src/lib/tenantRlsSql");
   const { tenantRlsCheck } = await import("../src/lib/adminHealth");
 
   const env = (v?: string) => ({ TENANT_RLS: v }) as unknown as NodeJS.ProcessEnv;
@@ -51,8 +54,44 @@ async function pureSection(): Promise<void> {
   ok(ddl.some((s) => s.includes("ENABLE ROW LEVEL SECURITY")), "DDL: RLS etkinleştirilir");
   ok(ddl.some((s) => s.includes("FORCE ROW LEVEL SECURITY")), "DDL: zorla modunda FORCE");
   ok(ddl.some((s) => s.includes("WITH CHECK")), "DDL: yazma da denetlenir");
-  eq(RLS_TABLES.length, 3, "politika üç kurum tablosunu kapsar (studies, reports, study_state)");
-  ok((RLS_TABLES as readonly string[]).includes("study_state"), "study_state politikası da kurulur (ek açıklama/anahtar kesit)");
+  eq(RLS_ORG_TABLES.length, 11, "org sütunlu 11 tablo kapsanır");
+  eq(RLS_CHILD_TABLES.length, 6, "ebeveyn kimliğiyle bağlı 6 tablo kapsanır");
+  eq(RLS_TABLES.length, 17, `toplam 17 tablo kapsanır (${RLS_TABLES.join(", ")})`);
+  ok(RLS_TABLES.includes("study_state"), "study_state politikası da kurulur (ek açıklama/anahtar kesit)");
+  ok(RLS_TABLES.includes("cohorts") && RLS_TABLES.includes("dose_records"), "kohort ve doz tabloları kapsamda");
+  ok(RLS_TABLES.includes("report_versions") && RLS_TABLES.includes("stored_files"), "rapor sürümü ve dosya tabloları kapsamda");
+
+  // Çocuk tablo koşulu: ebeveyn kimliğiyle (EXISTS) kuruma bağlanır.
+  const child = RLS_CHILD_TABLES.find((c) => c.table === "report_versions")!;
+  const childPred = rlsPredicateFor("report_versions");
+  ok(childPred.includes("EXISTS") && childPred.includes("p.id = report_versions.report_id"),
+    "çocuk politika: ebeveyn kimliği üzerinden EXISTS");
+  ok(childPred.includes("current_setting('app.mode', true) = 'tum'"), "çocuk politika: global mod açık kapı");
+  ok(rlsDdl(child.table, "zorla").some((x) => x.includes("FORCE ROW LEVEL SECURITY")), "çocuk DDL: FORCE");
+  let threw = false;
+  try { rlsPredicateFor("olmayan_tablo"); } catch { threw = true; }
+  ok(threw, "kapsam dışı tablo için politika üretilmez (gürültüsüz varsayım yok)");
+
+  // Gerekçeli muafiyetler: sessiz muafiyet yok.
+  ok(!!RLS_EXCLUSIONS.user_memberships, "user_memberships muafiyeti gerekçeli (auth çıkmaz sokağı)");
+  ok(!!RLS_EXCLUSIONS.share_links, "share_links muafiyeti gerekçeli (jetonla kapsamsız erişim)");
+  ok(!RLS_TABLES.some((t) => t in RLS_EXCLUSIONS), "kapsam ve muafiyet listeleri çakışmaz");
+  ok(Object.values(RLS_EXCLUSIONS).every((v) => v.length > 20), "her muafiyetin okunur gerekçesi var");
+
+  // Şema bekçisi: `org` sütunu taşıyan her tablo ya kapsamda ya gerekçeli listede.
+  const schemaSrc = readFileSync(join(__dirname, "..", "src/db/schema.ts"), "utf8");
+  const tables: { name: string; i: number }[] = [];
+  for (const m of schemaSrc.matchAll(/pgTable\(\s*"([^"]+)"/g)) tables.push({ name: m[1], i: m.index ?? 0 });
+  const orgTables = [...schemaSrc.matchAll(/org: text\("org"\)/g)].map((m) => {
+    const before = tables.filter((t) => t.i < (m.index ?? 0));
+    return before[before.length - 1]?.name ?? "?";
+  });
+  eq(orgTables.length, 12, `şemada 12 org sütunlu tablo var (${orgTables.join(", ")})`);
+  const uncovered = orgTables.filter((t) => !RLS_TABLES.includes(t) && !(t in RLS_EXCLUSIONS));
+  eq(uncovered, [], "org sütunlu her tablo kapsamda ya da gerekçeli muafiyette");
+  const bogus = [...RLS_TABLES].filter((t) => !tables.some((x) => x.name === t));
+  eq(bogus, [], "kapsam listesindeki her tablo şemada var");
+  eq(RLS_ORG_TABLES.filter((t) => !tables.some((x) => x.name === t)), [], "org kapsamı şemayla uyumlu");
 
   // Panel satırı: politika yokken "ok" DENMEZ.
   const yok = tenantRlsCheck(null);
@@ -112,7 +151,7 @@ async function dbSection(): Promise<void> {
     END $$`);
     roleCreated = true;
     await c.query(`GRANT USAGE ON SCHEMA public TO ${ROLE}`);
-    await c.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON studies, reports TO ${ROLE}`);
+    await c.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON studies, reports, cohorts, stored_files TO ${ROLE}`);
     await c.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${ROLE}`);
 
     await c.query("BEGIN");
@@ -124,9 +163,19 @@ async function dbSection(): Promise<void> {
         [uid(k), org]);
     }
     await c.query(`insert into reports (study_id, org) select id, org from studies where study_uid like $1`, [`RLS-TEST-${tag}-%`]);
+    // org sütunlu ikinci tablo (cohorts) + çocuk tablo (stored_files, ebeveyn: studies)
+    await c.query(
+      `insert into cohorts (name, definition, org) values ($1, '{}', 'RLS-A'), ($2, '{}', 'RLS-B')`,
+      [`rls-${tag}-a`, `rls-${tag}-b`]);
+    const studyIds = Object.fromEntries(
+      ((await c.query(`select id, study_uid from studies where study_uid like $1`, [`RLS-TEST-${tag}-%`])).rows as { id: number; study_uid: string }[])
+        .map((r) => [r.study_uid.slice(-1), r.id]));
+    await c.query(
+      `insert into stored_files (study_id, name, size, path, sha256) values ($1,'a.dcm',1,'/tmp/a.dcm','x'), ($2,'b.dcm',1,'/tmp/b.dcm','x')`,
+      [studyIds.a, studyIds.b]);
 
     const { rlsDdl } = await import("../src/lib/tenantRlsSql");
-    for (const t of ["studies", "reports"] as const) {
+    for (const t of ["studies", "reports", "cohorts", "stored_files"] as const) {
       for (const stmt of rlsDdl(t, "politika")) await c.query(stmt);
     }
 
@@ -179,12 +228,44 @@ async function dbSection(): Promise<void> {
 
     // İzolasyon bozulmadı: aynı kapsamda yazma sayısı hâlâ A'ya ait.
     eq(await count("studies"), 1, "reddedilen yazmadan sonra kapsam bozulmadı");
+
+    // 6) Kapsam genişledi: org sütunlu tablo (cohorts) ve çocuk tablo
+    //    (stored_files → studies) aynı garantiyi taşır.
+    await setScope("org", "RLS-A", "off");
+    eq({ cohorts: await count("cohorts"), stored_files: await count("stored_files") },
+      { cohorts: 1, stored_files: 1 }, "org=A → kohort ve dosya yalnız A'nın");
+    await setScope("tum", "", "off");
+    eq({ cohorts: await count("cohorts"), stored_files: await count("stored_files") },
+      { cohorts: 2, stored_files: 2 }, "mode=tum → kohort ve dosya tümü");
+    await setScope("org", "RLS-B", "off");
+    eq(await count("stored_files"), 1, "org=B → yalnız B'nin dosyası (çocuk tablo ebeveynden miras)");
+
+    // Çocuk tabloya başka kurumun çalışması için **yazma** reddedilir.
+    await setScope("org", "RLS-A", "off");
+    await c.query("SAVEPOINT yazma2");
+    let childRejected = false;
+    let childCode = "";
+    try {
+      await c.query(
+        `insert into stored_files (study_id, name, size, path, sha256) values ($1,'hack.dcm',1,'/tmp/hack.dcm','x')`,
+        [studyIds.b]);
+    } catch (e) {
+      childRejected = true;
+      childCode = (e as { code?: string }).code ?? "";
+      await c.query("ROLLBACK TO SAVEPOINT yazma2");
+    }
+    ok(childRejected && childCode === "42501", `çocuk tablo WITH CHECK: B'nin çalışmasına dosya yazılamaz (kod ${childCode || "yok"})`);
+
+    // Kapsamsız kohort/dosya sorgusu da boş döner.
+    await c.query("select set_config('app.mode','',true), set_config('app.org','',true)");
+    eq({ cohorts: await count("cohorts"), stored_files: await count("stored_files") },
+      { cohorts: 0, stored_files: 0 }, "kapsam temizlendiğinde yeni tablolar da BOŞ (fail-closed)");
   } finally {
     try { await c.query("ROLLBACK"); } catch { /* işlem yoksa zararsız */ }
     if (roleCreated) {
       // Rol gerçek veritabanında kalmasın: yetkileri geri al, rolü düşür.
       try {
-        await c.query(`REVOKE ALL ON studies, reports FROM ${ROLE}`);
+        await c.query(`REVOKE ALL ON studies, reports, cohorts, stored_files FROM ${ROLE}`);
         await c.query(`REVOKE USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public FROM ${ROLE}`);
         await c.query(`REVOKE USAGE ON SCHEMA public FROM ${ROLE}`);
         await c.query(`DROP ROLE ${ROLE}`);

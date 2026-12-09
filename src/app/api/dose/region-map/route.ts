@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorize } from "@/lib/server/auth";
+import { enterTenantScope } from "@/lib/server/tenantContext";
+import { scopeForUser } from "@/lib/server/tenantRepo";
 import { loadRegionMap, saveRegionMap, REGION_MAP_EDIT_ROLES } from "@/lib/server/regionMapRepo";
 import { parseRegionMapPayload } from "@/lib/regionMap";
 
@@ -18,6 +20,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const a = await authorize(req);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
   const map = await loadRegionMap(a.user.org);
   return NextResponse.json(
     {
@@ -37,6 +40,7 @@ export async function PUT(req: NextRequest) {
   // Rol listesi **birebir** yazılır (RBAC testi uç dosyalarını tarar).
   const a = await authorize(req, ["yonetici", "radyolog"]);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
   const body = (await req.json().catch(() => null)) as unknown;
   if (!body) return NextResponse.json({ error: "Gövde okunamadı (JSON bekleniyor)" }, { status: 400 });
   const parsed = parseRegionMapPayload(body);

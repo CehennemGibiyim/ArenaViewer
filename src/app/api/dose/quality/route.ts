@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorize } from "@/lib/server/auth";
+import { enterTenantScope } from "@/lib/server/tenantContext";
+import { scopeForUser } from "@/lib/server/tenantRepo";
 import { loadDoseQuality } from "@/lib/server/doseQualityRepo";
 import { parseQualityDays } from "@/lib/doseQuality";
 
@@ -18,6 +20,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const a = await authorize(req);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
 
   const days = parseQualityDays(req.nextUrl.searchParams.get("days"));
   if (days === null) {

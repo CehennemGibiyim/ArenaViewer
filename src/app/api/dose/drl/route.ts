@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorize } from "@/lib/server/auth";
+import { enterTenantScope } from "@/lib/server/tenantContext";
+import { scopeForUser } from "@/lib/server/tenantRepo";
 import { DRL_EDIT_ROLES, loadApprovalMode, loadDrl, saveDrl } from "@/lib/server/doseDrlRepo";
 import { parseDrlPayload } from "@/lib/doseDrl";
 
@@ -19,6 +21,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const a = await authorize(req);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
   const drl = await loadDrl(a.user.org);
   return NextResponse.json(
     {
@@ -36,6 +39,7 @@ export async function PUT(req: NextRequest) {
   // çağrılarını tarar; yayılmış sabit liste "boş rol listesi" gibi görünür.
   const a = await authorize(req, ["yonetici", "radyolog"]);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
   const body = (await req.json().catch(() => null)) as unknown;
   if (!body) return NextResponse.json({ error: "Gövde okunamadı (JSON bekleniyor)" }, { status: 400 });
   const parsed = parseDrlPayload(body);
