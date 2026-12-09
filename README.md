@@ -1878,6 +1878,31 @@ docs/             Yayınlama ve işletim kılavuzları (görsel + videolu: docs/
   koşuyu çalıştırır, `/api/audit/archive/verify` imza + içerik + zincir doğrular. Denetim tablosu
   DELETE işlemine kapalı olduğu için silme yapılmaz — saklama DB partisyonuyla uygulanır.
   Ayrıntı: `docs/YEDEK_VE_DR.md`.
+- **Denetim zinciri bağımsız doğrulaması + kanıt raporu (w-audit):** zincir, DB'ye
+  güvenmeden **yeniden hesaplanabilir**. `GET /api/audit/verify` (yalnız yönetici) tabloyu
+  `id` imleciyle parça parça tarar (`batch` ≤ 20000, `maxChunks` ≤ 200); her parça önceki
+  parçanın son özetine **çapalanır**, yani parçalama kanıtı zayıflatmaz (`done:false` →
+  `nextFromId` ile devam). `/api/audit/verify/report` (sabit yol) **makine-okur kanıt raporu** indirir: doğrulanan
+  aralık (ilk/son id), satır sayısı, son özet, zaman ve sonuç; rapor `AUDIT_ARCHIVE_KEY`
+  (yoksa ana anahtardan türetilen sır) ile HMAC-SHA256 **imzalanır** — anahtar yoksa
+  `signed:false` yazar, "imzalı" denmez. Aynı doğrulama DB'siz çalışan bir araçla da
+  yapılabilir:
+
+  ```bash
+  DATABASE_URL=... npm run audit-verify                      # canlı tablo (parçalı)
+  npm run audit-verify -- --file denetim.jsonl               # dışa aktarılmış dosya
+  npm run audit-verify -- --archive m.json --cipher a.enc    # arşiv imzası + SHA-256
+  npm run audit-verify -- --file d.jsonl --expect-last <hash> --report kanit.json
+  ```
+
+  Çıkış kodları: `0` bütün, `1` zincir/imza bozuk, `2` kullanım/yapılandırma. Yönetim →
+  Denetim kaydı'ndaki «⛓ Parçalı zincir doğrula» ve «⬇ İmzalı kanıt raporu» bu uçları
+  kullanır; son sonuç `audit.verify.last` ayarında saklanır. **Dürüst sınır:** araç yalnız
+  zincir tutarlılığını kanıtlar; dosyadan **sondaki** satırın silinmesi dosya içinde iz
+  bırakmaz (`--expect-count`/`--expect-last` ile kapatılır), dış zaman damgası/noter yoktur,
+  arşiv satır zincirinin şifre çözülerek doğrulanması uygulama anahtarı ister
+  (`/api/audit/archive/verify`), SIEM tarafındaki imza doğrulama sözleşmesi kurumdadır.
+  Test: `npm run test:audit-verify`.
 - **CSP raporları:** CSP hem `report-uri` (eski) hem `report-to` taşır; yanıtlarda
   `Reporting-Endpoints: csp-endpoint="/api/csp-report"` + `Report-To` grubu verilir. Rapor ucu
   klasik `csp-report` gövdesini, Reporting API'nin `application/reports+json` dizisini ve tekil
