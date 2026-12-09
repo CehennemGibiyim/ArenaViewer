@@ -2283,6 +2283,10 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                     <b className="text-xs text-[var(--sl200)]">Prometheus metrikleri (ayrıştırılmış)</b>
                     <span className="text-[10.5px] text-[var(--sl500)]">kaynak: /api/metrics · yalnız toplu sayımlar</span>
                   </div>
+                  <p className="text-[10.5px] text-[var(--sl500)]">
+                    Hazır pano/kazıma/günlük örnekleri: <code className="font-mono">ops/observability/</code> — kurulum ve dürüst sınırlar:
+                    <code className="ml-1 font-mono">docs/OBSERVABILITY_KURULUM.md</code>. Örnekler canlı bir yığında çalıştırılmadı.
+                  </p>
                   {!health.metrics.ok && <p className="text-[11px] text-[var(--ac-amber300)]">Metrik ucu okunamadı: {health.metrics.error ?? "bilinmeyen hata"}</p>}
                   {health.metrics.ok && health.metrics.parsed.length === 0 && <p className="text-[11px] text-[var(--sl500)]">Metrik döndü ama seri yok.</p>}
                   {health.metrics.parsed.map((m) => (

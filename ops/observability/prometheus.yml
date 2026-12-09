@@ -1,0 +1,25 @@
+# ATIKVIEWER — Prometheus kazıma ÖRNEĞİ (g-metrics)
+#
+# Bu dosya bir kurulum örneğidir: canlı bir Prometheus/Grafana yığınına karşı
+# çalıştırılıp doğrulanmamıştır. `npm run test:observability` yalnız yapı
+# sözleşmesini denetler (metrik yolu, taşıyıcı token'ın DOSYADAN okunması,
+# satır içi gizli değer olmaması, hedef ve kazıma aralığı).
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+scrape_configs:
+  - job_name: atikviewer
+    metrics_path: /api/metrics
+    # Kurum içi ağda TLS sonlandırma proxy'deyse http; doğrudan TLS varsa https.
+    scheme: http
+    scrape_interval: 30s
+    scrape_timeout: 10s
+    # METRICS_TOKEN tanımlıysa uç nokta `Authorization: Bearer <token>` ister.
+    # Token dosyadan okunur (satır sonu olmadan, izin 0400) — dosya git'e girmez.
+    bearer_token_file: /etc/prometheus/atikviewer-metrics-token
+    static_configs:
+      - targets: ["atikviewer:3000"]
+        labels:
+          ortam: "kurum-ici"
+          uygulama: "atikviewer"

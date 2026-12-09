@@ -64,6 +64,11 @@ jobs:
       - name: Bölgesel ölçek ve düzen seçici testi
         run: npm run test:display-scale
 
+      # g-metrics: gözlem örnekleri (Prometheus/Grafana/Loki) sözleşmesi. Yapı ve
+      # pano ↔ metrik adı uyumu denetlenir; canlı yığına bağlanılmaz.
+      - name: Gözlem örnekleri testi
+        run: npm run test:observability
+
       # h-model-eval: değerlendirme hattının regresyon kapısı (sentetik fixture).
       # Gerçek klinik performans/dış kohort doğrulaması DEĞİLDİR; `npm test`
       # içinde de koşar, burada ayrı adım olarak görünür kılınır.
