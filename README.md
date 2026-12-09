@@ -579,8 +579,28 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   kapsayıcı `MediaRecorder`'ın **gerçekten** desteklediği biçimden seçilir (MP4
   H.264 → WebM VP9 → VP8, `src/lib/videoCodec.ts`). İndirme uzantısı ve bildirim
   aynı seçimden üretilir — ".mp4" adıyla WebM baytları indirilmez; hiçbir kodlayıcı
-  yoksa açık hata verilir (`test:videocodec`). CD/ISO ve süreli paylaşım bağlantısı
-  bu dilimde yoktur.
+  yoksa açık hata verilir (`test:videocodec`).
+- **Hasta CD'si (DICOMDIR, w-export):** Dışa aktarma menüsündeki «💿 Hasta CD'si
+  (DICOMDIR, ZIP)» sunucuda **CD ağacı** üretir: `DICOMDIR` (PS3.10 Media Storage
+  Directory, Explicit VR LE; PATIENT→STUDY→SERIES→IMAGE kayıtları, mutlak
+  `next`/`lower-level` ofsetleri), `DICOM/ST####/SE####/IM####` (uzantısız,
+  dosya-kimliği kuralına uygun), `INDEX.HTML`, `README.TXT` ve çalışmanın onaylı
+  raporu varsa `RAPOR.TXT` (`?rapor=0` ile kapatılabilir). DICOM başlıkları
+  `src/lib/dicomHeader.ts` ile okunur (part-10/ham, explicit/implicit, büyük uçlu,
+  deflated); DICOMDIR `src/lib/dicomCd.ts` ile üretilir ve **yapısal** olarak
+  yeniden okunup doğrulanır (`inspectDicomDir`). Uç `GET /api/studies/cd?studyUid=…`
+  yalnız radyolog/yöneticiye açıktır, kurum dışı çalışma 404, kimlik verisi
+  dışa aktarımı denetime `study.cd_export` (yalnız sayaçlar) yazılır, sınırlar
+  4000 dosya / 700 MB (aşılırsa 413, kırpma yok). DICOM olmayan, bozuk veya
+  **farklı çalışmaya** ait dosyalar sessizce atılmaz: `x-cd-excluded` ve
+  README'de nedeniyle listelenir. Testler: `test:dicom-cd` (73 assert:
+  başlık okuyucu, ağaç/dosya adları, DICOMDIR işaretçileri, metin kaçışı,
+  sınırlar) + `test:cd-export-integration` (gerçek PG + depolama + rota:
+  DICOMDIR/ZIP içeriği, rapor seçimi, 401/403/404/409/422, dışlama raporu,
+  denetim). **Sınır:** ISO kalıbı ve görüntüleyici yazılımı paketlenmez; DICOMDIR
+  ticari görüntüleyicilerle (RadiAnt/Weasis/Horos) bu ortamda **test edilmedi**
+  — bu README'de ve CD içindeki README.TXT'de açıkça yazar. Süreli paylaşım
+  bağlantısı (f-share) ayrı ve zaten mevcuttur.
 - **PACS gönderimi (STOW-RS):** Onaylanmış rapor DICOM SR olarak, anahtar
   kesitler KO ve pencere/döndürme ayarı GSPS (PR) olarak PACS'e gönderilebilir.
   KO/PR gönderiminde kesit UID'leri önce QIDO-RS ile PACS'te doğrulanır;
