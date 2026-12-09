@@ -503,6 +503,32 @@ export const doseRecords = pgTable(
   (t) => [uniqueIndex("dose_records_org_study_uq").on(t.org, t.studyUid)]
 );
 
+/**
+ * Hasta kimlik eşleştirmesi (r-dose): aynı hastanın farklı numaralarla
+ * girilmiş çalışmalarını kümülatif dozda **tek toplamda** göstermek için
+ * kullanıcının açıkça onayladığı alias → kanonik numara kayıtları.
+ *
+ * Otomatik eşleştirme yoktur; `studies.patient_id` / `dose_records.patient_id`
+ * değişmez, yalnız toplama sırasında aile çözülür (geri alınabilir).
+ */
+export const patientAliases = pgTable(
+  "patient_aliases",
+  {
+    id: serial("id").primaryKey(),
+    /** Kurum kodu (tenant); boş = tek kurumlu kurulum. */
+    org: text("org").notNull().default(""),
+    alias: text("alias").notNull(),
+    canonical: text("canonical").notNull(),
+    /** Eşleştirmenin gerekçesi (zorunlu, denetimde metin yerine uzunluğu tutulur). */
+    reason: text("reason").notNull().default(""),
+    createdBy: integer("created_by"),
+    createdByName: text("created_by_name").notNull().default(""),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("patient_aliases_org_alias_uq").on(t.org, t.alias), index("patient_aliases_org_canonical_idx").on(t.org, t.canonical)]
+);
+
 export const peerAssignments = pgTable(
   "peer_assignments",
   {

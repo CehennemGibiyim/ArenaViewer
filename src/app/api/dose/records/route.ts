@@ -23,8 +23,13 @@ function payload(p: Awaited<ReturnType<typeof patientDoseForStudy>>) {
         source: s.source,
         eventCount: s.eventCount,
       })),
+    identity: p.identity,
     note: p.patientKnown
-      ? "Hasta gruplaması çalışma kaydındaki hasta numarasına göredir; farklı numaralarla girilen çalışmalar ayrı toplanır."
+      ? p.identity?.cycle
+        ? "Eşleştirme deposunda bozuk bir döngü var: toplam yalnız bu hastanın kendi numarasıyla hesaplandı. Lütfen eşleştirmeleri gözden geçirin."
+        : p.identity?.merged
+          ? `Bu hasta ${(p.identity.aliases.length + 1)} numara altında birleştirildi (kanonik: ${p.identity.canonical}); toplam eşleştirilmiş tüm çalışmaları içerir.`
+          : "Hasta gruplaması çalışma kaydındaki hasta numarasına göredir; aynı hastanın farklı numaralı çalışmaları ayrı toplanır. Panelden kimlik eşleştirmesi yapılabilir."
       : "Çalışma uygulamada kayıtlı değil: toplam yalnız bu çalışmanın kaydını gösterir.",
   };
 }

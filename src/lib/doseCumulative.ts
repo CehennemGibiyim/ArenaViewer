@@ -14,7 +14,9 @@
  * - Toplam yalnız **kaydedilmiş** çalışmaları içerir; hiç girilmemiş çalışmalar
  *   toplamda yoktur ve bu açıkça yazılır (`unknownStudies` alanı çağıranda).
  * - Hasta gruplaması `patientId` üzerinden yapılır; aynı hastanın farklı
- *   kimliklerle girildiği kurulumda toplam bölünür (kimlik eşleştirme yok).
+ *   kimliklerle girildiği kurulumda toplam, kullanıcının **açıkça** yaptığı
+ *   eşleştirmelerle (`patientIdentity.ts`) birleştirilir. Otomatik eşleştirme
+ *   yoktur; eşleştirme yoksa toplam bölünür.
  */
 
 export const CUM_THRESHOLD_DEFAULT = { infoDlp: 1000, warnDlp: 3000 } as const;

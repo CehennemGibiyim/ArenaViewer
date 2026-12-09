@@ -8,7 +8,7 @@
  *
  * Sınır: karar vermez — kurallar `src/lib/doseCumulative.ts`.
  */
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { doseRecords, studies } from "@/db/schema";
 import { audit } from "./audit";
@@ -16,6 +16,8 @@ import { canRunDdl } from "./schemaDdl";
 import { dbDownRecently } from "./dbGuard";
 import { getSetting } from "./settings";
 import { CUM_THRESHOLD_KEY, parseCumThresholds, type CumStudy, type CumThresholds, type DoseRecordInput } from "@/lib/doseCumulative";
+import { patientFamily } from "@/lib/patientIdentity";
+import { listPatientAliases, type PatientAlias } from "./patientAliasRepo";
 
 let schemaState: boolean | null = null;
 
@@ -71,6 +73,19 @@ export async function ensureDoseRecordSchema(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** Hasta kimliği özeti — yalnız numaralar (ad/doğum tarihi yok). */
+export interface DoseIdentity {
+  /** Çalışmanın kendi hasta numarası (ham). */
+  patientId: string;
+  /** Kümülatif toplamın kanonik numarası (eşleştirme çözüldükten sonra). */
+  canonical: string;
+  /** Köke bağlanmış diğer numaralar (kendi numarası hariç). */
+  aliases: string[];
+  merged: boolean;
+  /** Depoda bozuk bir eşleştirme döngüsü varsa true — birleştirme yapılmadı. */
+  cycle: boolean;
 }
 
 export interface StoredDose extends CumStudy {
@@ -174,10 +189,10 @@ export async function saveDoseRecord(p: {
 export async function patientDoseForStudy(p: {
   studyUid: string;
   org?: string | null;
-}): Promise<{ patientKnown: boolean; studies: StoredDose[]; thresholds: CumThresholds }> {
+}): Promise<{ patientKnown: boolean; studies: StoredDose[]; thresholds: CumThresholds; identity: DoseIdentity | null }> {
   const thresholds = parseCumThresholds(await getSetting(CUM_THRESHOLD_KEY, ""));
   const org = (p.org ?? "").trim();
-  const empty = { patientKnown: false, studies: [] as StoredDose[], thresholds };
+  const empty = { patientKnown: false, studies: [] as StoredDose[], thresholds, identity: null };
   if (!(await ensureDoseRecordSchema())) return empty;
   const study = await studyRow(p.studyUid, org);
   const mapRow = (r: typeof doseRecords.$inferSelect): StoredDose => ({
@@ -195,11 +210,35 @@ export async function patientDoseForStudy(p: {
     const own = await db.select().from(doseRecords)
       .where(and(eq(doseRecords.studyUid, p.studyUid), eq(doseRecords.org, study?.org ?? org)))
       .limit(1);
-    return { patientKnown: Boolean(study), studies: own.map(mapRow), thresholds };
+    const identity: DoseIdentity = {
+      patientId: study?.patientId ?? "",
+      canonical: study?.patientId ?? "",
+      aliases: [],
+      merged: false,
+      cycle: false,
+    };
+    return { patientKnown: Boolean(study), studies: own.map(mapRow), thresholds, identity };
   }
 
+  // Kimlik ailesi: kök + köke çıkan tüm eşleştirilmiş numaralar. Tablo yoksa
+  // (migration öncesi) yalnız kendi numarasıyla toplanır — davranış eskisiyle aynı.
+  const aliasRows: PatientAlias[] = (await listPatientAliases(study.org)) ?? [];
+  const fam = patientFamily(study.patientId, aliasRows);
+  const members = fam.cycle ? [study.patientId] : [...new Set([study.patientId, ...fam.members])];
   const rows = await db.select().from(doseRecords)
-    .where(and(eq(doseRecords.org, study.org), eq(doseRecords.patientId, study.patientId)))
+    .where(and(eq(doseRecords.org, study.org), inArray(doseRecords.patientId, members)))
     .limit(500);
-  return { patientKnown: true, studies: rows.map(mapRow), thresholds };
+  const aliases = fam.cycle ? [] : members.filter((m) => m !== fam.root);
+  return {
+    patientKnown: true,
+    studies: rows.map(mapRow),
+    thresholds,
+    identity: {
+      patientId: study.patientId,
+      canonical: fam.root,
+      aliases,
+      merged: !fam.cycle && aliases.length > 0,
+      cycle: fam.cycle,
+    },
+  };
 }
