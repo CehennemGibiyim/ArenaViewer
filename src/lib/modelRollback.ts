@@ -21,8 +21,9 @@
  *    demektir; iş yükü, vardiya ve vaka karışımından etkilenir.
  *  - Test vaka karışımı (case mix) düzeltmesi yoktur; iki grup farklı hasta
  *    popülasyonundan geliyorsa yorumlanamaz.
- *  - Geri alma **otomatik uygulanmaz**: bu modül karar üretir; trafik değişikliği
- *    insan onayıyla kayıt defterinde yapılır (denetim izli).
+ *  - Bu modül **karar üretir**, kayıt değiştirmez: uygulama `POST
+ *    /api/ai/registry/rollback` ucunda **açık onayla** (`dryRun:false`) yapılır,
+ *    varsayılan kuru çalıştırmadır ve her uygulama denetime yazılır.
  */
 
 export interface CanaryArm {
@@ -126,7 +127,7 @@ export function evaluateCanary(
     reasons: [],
     note:
       "Onay oranı klinik doğruluk değildir (hekimin AI önerisini kabulü); vaka karışımı düzeltmesi yapılmaz. " +
-      "Karar otomatik uygulanmaz — trafik değişikliği insan onayıyla yapılır.",
+      "Karar tek başına trafiği değiştirmez; uygulama açık onaylı uçla (`dryRun:false`) ve denetim iziyle yapılır.",
   };
 
   if (!validArm(baseline) || !validArm(canary)) {

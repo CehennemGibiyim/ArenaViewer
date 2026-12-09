@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { notifications, studies } from "@/db/schema";
+import { aiModelRegistry, notifications, studies } from "@/db/schema";
 import { authorize } from "@/lib/server/auth";
 import { audit } from "@/lib/server/audit";
 import { loadNotifyChannels, sendToChannels, summarizeSend } from "@/lib/server/notifyDispatch";
-import { buildAnalysis, type AnalyzeBody } from "@/lib/analyze";
+import { buildAnalysis, taskKeyFor, type AnalyzeBody } from "@/lib/analyze";
+import { resolveServing, servingAuditDetails, type ServingRecord } from "@/lib/modelServing";
+import { recordModelRun } from "@/lib/server/modelServingRepo";
+import type { ModelStage, RegistryEntry } from "@/lib/modelRegistry";
 import { canAccessStudyUid, scopeForUser } from "@/lib/server/tenantRepo";
 import { enterTenantScope } from "@/lib/server/tenantContext";
 import { tenantDeniedMessage } from "@/lib/tenant";
@@ -35,7 +38,52 @@ export async function POST(req: NextRequest) {
   const out = buildAnalysis(body);
   if (!out.ok) return NextResponse.json({ error: out.error }, { status: 400 });
   const { result } = out;
+
+  // a-modelops: kayıt defterindeki A/B ataması **bu isteğe** bağlanır. Tohum
+  // çalışma UID'sidir (anonim istekte görev+motor); aynı çalışma yeniden analiz
+  // edilirse aynı sürüme düşer. Kayıt defteri okunamazsa yanıt bozulmaz:
+  // `serving: null` + neden döner (sahte atama yazılmaz).
   const { meta, engine } = body;
+  let serving: ServingRecord | null = null;
+  let servingNote = "";
+  try {
+    const registryRows = await db
+      .select()
+      .from(aiModelRegistry)
+      .limit(200);
+    const entries: RegistryEntry[] = registryRows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      version: r.version,
+      modality: r.modality,
+      task: r.task,
+      stage: (r.stage as ModelStage) ?? "aday",
+      trafficPercent: r.trafficPercent,
+      fingerprint: r.fingerprint,
+      notes: r.notes,
+    }));
+    const task = taskKeyFor(body);
+    if (!task) {
+      servingNote = "Bu motor model çalıştırmıyor (görüntü incelemesi / model yok); atama yapılmadı.";
+    } else {
+      const resolved = resolveServing(entries, { studyUid: body.studyUid, task, engine: body.engine });
+      serving = resolved.serving;
+      servingNote = resolved.note;
+    }
+    if (serving && body.studyUid && task) {
+      await recordModelRun({
+        studyUid: body.studyUid,
+        task: serving.task || task,
+        modelName: serving.name,
+        modelVersion: serving.version,
+        bucket: serving.bucket,
+        engine: body.engine,
+      });
+    }
+  } catch (e) {
+    console.error("model ataması yapılamadı:", e);
+    servingNote = "Model kayıt defteri okunamadı; atama yapılmadı.";
+  }
   const { findings, triage } = result;
   const abn = findings.filter((f) => f.severity !== "normal");
   const worst = abn[0]?.severity ?? "normal";
@@ -71,10 +119,13 @@ export async function POST(req: NextRequest) {
         ...(sent.length ? { statuses: sent.map((r) => `${r.id}:${r.ok ? "ok" : "hata"}:${r.status ?? "-"}`) } : { channels: 0 }),
       });
     }
-    await audit(user, "ai.analyze", "study", body.studyUid ?? "", { engine, findings: findings.length, worst, slices: meta.sliceCount });
+    await audit(user, "ai.analyze", "study", body.studyUid ?? "", {
+      engine, findings: findings.length, worst, slices: meta.sliceCount,
+      ...servingAuditDetails(serving),
+    });
   } catch (e) {
     console.error("analyze yan etkileri başarısız:", e);
   }
 
-  return NextResponse.json(result);
+  return NextResponse.json({ ...result, serving, servingNote }, { headers: { "Cache-Control": "no-store" } });
 }

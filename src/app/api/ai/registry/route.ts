@@ -8,6 +8,7 @@ import {
   assignModel, registryIssues, stageChangeNote, stageSummary, validateEntry,
   type ModelStage, type RegistryEntry,
 } from "@/lib/modelRegistry";
+import { listRecentRuns } from "@/lib/server/modelServingRepo";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +32,7 @@ const toEntry = (r: typeof aiModelRegistry.$inferSelect): RegistryEntry => ({
  *
  * GET  /api/ai/registry            → tüm kayıtlar + aşama sayımı + tutarlılık uyarıları
  * GET  /api/ai/registry?task=…&seed=… → deterministik A/B ataması (hangi model)
+ * GET  /api/ai/registry?runs=1      → son çıkarım koşuları (yalnız yönetici; UID kısaltılır)
  * POST /api/ai/registry            → kayıt ekle/güncelle (yalnız yönetici, denetim izli)
  */
 export async function GET(req: NextRequest) {
@@ -48,7 +50,21 @@ export async function GET(req: NextRequest) {
   const assignment = seed
     ? assignModel(entries, { seed, task: task || undefined })
     : null;
+  // Koşu izleri yalnız yöneticiye; çalışma UID'si **kısaltılarak** döner.
+  const wantRuns = sp.get("runs") === "1";
+  const runs = wantRuns && a.user.role === "yonetici"
+    ? (await listRecentRuns(Number(sp.get("limit")) || 10)).map((r) => ({
+        id: r.id,
+        task: r.task,
+        model: `${r.modelName}@${r.modelVersion}`,
+        bucket: r.bucket,
+        engine: r.engine,
+        studyUidShort: r.studyUid ? `${r.studyUid.slice(0, 8)}…` : "",
+        at: new Date(r.createdAt).toISOString(),
+      }))
+    : null;
   return NextResponse.json({
+    runs,
     entries,
     summary: stageSummary(entries),
     issues: registryIssues(entries),

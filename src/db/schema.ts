@@ -650,6 +650,33 @@ export const aiModelRegistry = pgTable(
 );
 
 /**
+ * Çıkarım başına **hizmet veren model** kaydı (a-modelops).
+ *
+ * Atama deterministik tohumla (çalışma UID'si) yapılır; bu tablo hangi sürümün
+ * hangi çalışmaya hizmet verdiğini tutar. Kanarya değerlendirmesi bu satırları
+ * rapor sonucuyla eşleştirir. Kişi verisi yoktur (UID + model kimliği).
+ * Tablo çalışma anında `CREATE TABLE IF NOT EXISTS` ile de hazırlanır
+ * (`src/lib/server/modelServingRepo.ts`).
+ */
+export const aiModelRuns = pgTable(
+  "ai_model_runs",
+  {
+    id: serial("id").primaryKey(),
+    studyUid: text("study_uid").notNull().default(""),
+    task: text("task").notNull().default(""),
+    modelName: text("model_name").notNull(),
+    modelVersion: text("model_version").notNull(),
+    bucket: integer("bucket").notNull().default(0),
+    engine: text("engine").notNull().default(""),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("ai_model_runs_task_idx").on(t.task, t.modelName, t.modelVersion),
+    index("ai_model_runs_study_idx").on(t.studyUid, t.createdAt),
+  ]
+);
+
+/**
  * Ölçüm geçmişi (c-measure-history): hasta + tarih + lezyon başına tek ölçüm.
  * Nodül takibi panelinin tarayıcı kaydına ek olarak sunucuda kalıcı ve paylaşımlı
  * geçmiş tutulur; aynı üçlü yeniden gönderilirse satır güncellenir.

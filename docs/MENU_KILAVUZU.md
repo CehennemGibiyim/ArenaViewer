@@ -438,6 +438,32 @@ Aynı **Yönetim → Kurum politikası** sekmesinde, kısayolların altında **�
   İşletim sistemi/monitör düzeyindeki erişilebilirlik ayarları (işletim sistemi kontrast teması, monitör
   renk profili) kapsam dışıdır.
 
+### Model hizmet izi ve otomatik geri alma (a-modelops)
+
+**Yönetim → AI performans** sekmesindeki **«Hizmet veren model · çıkarım izi»** kartı, kayıt
+defterindeki A/B atamasının **gerçek çıkarım isteğine** bağlandığını gösterir.
+
+- Atama **sunucuda** yapılır: `/api/analyze` istek geldiğinde kayıt defterinden o görevin aktif
+  modelleri alınır, tohum **çalışma UID'si**dir. Aynı çalışma yeniden analiz edilirse **aynı sürüme**
+  düşer; böylece A/B karşılaştırması kirlenmez. Yanıt `serving` alanıyla (ad, sürüm, kova, trafik)
+  döner ve görüntüleyici akışında **«Hizmet veren model»** satırı olarak yazılır.
+- **Görev anahtarı**: istemci `aiTask` gönderirse o kullanılır; göndermezse **motor adı**
+  (`cv-heuristic`, `cxr-model`) görev sayılır. `no-model` ve `image-review` gerçek model
+  çalıştırmadığı için **atama yapılmaz**; yanıt nedeni yazar (insan okumasına model atamak sahte iz olurdu).
+- **Koşu izi** (`ai_model_run`) yalnız sunucu analizinde ve çalışma UID'siyle yazılır; aynı çalışma +
+  görev + sürüm 24 saat içinde tekrar gelirse **yeni satır açılmaz**. Tarayıcı-içi (statik) demo
+  sunucu kayıt defterini kullanmadığı için atama yapmaz ve bunu yazar.
+- **Otomatik geri alma** (`POST /api/ai/registry/rollback`) gerçek veriden karar üretir: aynı görevde
+  trafiği en yüksek aktif model **bazal**, ikinci aktif model **kanarya**dır; onay = çalışmanın **son
+  raporu `onaylandi`** (raporu olmayan koşu onaysız sayılır). Karar `modelRollback` eşikleriyle
+  verilir. Varsayılan **kuru çalıştırmadır**; `dryRun:false` ile **yalnız `geri-al`** uygulanır:
+  kanarya trafiği 0'a iner, aşaması `aday` olur, gerekçe nota eklenir ve `model.auto_rollback`
+  denetime yazılır. **Terfi otomatik değildir** (politika `minPromoteN` erişilemez kılar).
+- **Dürüst sınırlar**: onay oranı **klinik doğruluk değildir**, vaka karışımı düzeltmesi yoktur,
+  örneklem `50`nin altındaysa karar verilmez. Kayıt defteri ve geri alma ucu **platform genelidir**
+  (kurum bazlı değil); bu yüzden uç yalnız yönetici oturumu veya `CRON_SECRET` ile açılır. Çıkarım
+  tarayıcıda çalışabildiği için koşu sayısı sunucudan geçen analizlerle sınırlıdır.
+
 ### Yönetim → Entegrasyon: sonuç çekimi zamanlaması
 
 `/yonetim` → **Entegrasyon** sekmesinin en üstündeki kart, HBYS/RIS sonuç çekimini

@@ -22,7 +22,24 @@ interface AuditRow { id: number; ts: string; username: string; action: string; e
 interface UserRow { id: number; username: string; fullName: string; title: string; regNo: string; role: string; active: boolean; twoFactorEnabled: boolean; lastLoginAt: string | null; ldap?: boolean; ldapDn?: string; emailMasked?: string }
 interface SessionRow { id: string; userId: number; username: string; fullName: string; role: string; createdAt: string; lastSeenAt: string; expiresAt: string; revokedAt: string | null; ip: string; client: string; state: "aktif" | "suresi-dolmus" | "iptal-edilmis"; current: boolean }
 interface RegistryRow { id?: number; name: string; version: string; modality: string; task: string; stage: "aday" | "aktif" | "emekli"; trafficPercent: number; fingerprint: string; notes: string; updatedAt?: string }
-interface RegistryState { entries: RegistryRow[]; summary: Record<string, number>; issues: string[] }
+interface ServingRunRow { id: number; task: string; model: string; bucket: number; engine: string; studyUidShort: string; at: string }
+interface RollbackTaskRow {
+  task: string;
+  applied: boolean;
+  dryRun?: boolean;
+  decision: "terfi" | "bekle" | "geri-al" | null;
+  valid?: boolean;
+  baseline: { name: string; version: string; n: number; approved: number; trafficPercent: number };
+  canary: { name: string; version: string; n: number; approved: number; trafficPercent: number };
+  delta: number | null;
+  ci95: { lo: number; hi: number } | null;
+  reasons: string[];
+  note: string;
+  summary?: string;
+  plannedChange: { stage: string; trafficPercent: number } | null;
+}
+interface RollbackResp { ok?: boolean; dryRun?: boolean; evaluated?: number; appliedCount?: number; results?: RollbackTaskRow[]; note?: string; error?: string; policy?: { minCanaryN: number; margin: number } }
+interface RegistryState { entries: RegistryRow[]; summary: Record<string, number>; issues: string[]; runs?: ServingRunRow[] | null }
 interface PerfRow { engine: string; model?: string; cardVersion?: string; category: string; shown: number; approved: number; rejected: number; edited: number; pending: number; manualAdded: number; ppv: number | null }
 interface AccessAnomalyRow { kind: string; key: string; actor: string; severity: "yuksek" | "orta" | "izle"; title: string; detail: string; count: number; windowMin: number | null; firstAt: string; lastAt: string; entityId?: string }
 interface AccessAnomalyReport { generatedAt: string; windowDays: number; scannedAuditRows: number; scannedAttempts: number; anomalies: AccessAnomalyRow[]; alert: { total: number; high: number; sent: number }; note: string }
@@ -260,12 +277,15 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
   const [msg, setMsg] = useState("");
   // Model kayıt defteri (a-modelops)
   const [registry, setRegistry] = useState<RegistryState | null>(null);
-  const [regForm, setRegForm] = useState({ name: "", version: "", modality: "CT", task: "nodule", stage: "aday" as RegistryRow["stage"], trafficPercent: "0", notes: "" });
+  const [regForm, setRegForm] = useState({ name: "", version: "", modality: "CT", task: "cv-heuristic", stage: "aday" as RegistryRow["stage"], trafficPercent: "0", notes: "" });
   const [regBusy, setRegBusy] = useState(false);
   // Kanarya değerlendirmesi (a-modelops): iki kolun onay sayıları → karar.
   const [canaryForm, setCanaryForm] = useState({ bN: "", bOk: "", bEce: "", cN: "", cOk: "", cEce: "" });
   const [canaryBusy, setCanaryBusy] = useState(false);
   const [canary, setCanary] = useState<CanaryResp | null>(null);
+  // Otomatik geri alma (a-modelops): karar gerçek koşulardan + rapor durumundan.
+  const [rbBusy, setRbBusy] = useState(false);
+  const [rb, setRb] = useState<RollbackResp | null>(null);
   const [notifyTesting, setNotifyTesting] = useState(false);
   // Bildirim teslim kuyruğu (a-notify): başarısız kanal gönderimleri sonlu
   // geri çekilmeyle yeniden denenir; ölü mektup sayısı burada görünür.
@@ -278,7 +298,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
   const [notifyTest, setNotifyTest] = useState<{ results: { id: string; kind: string; ok: boolean; status: number | null; ms: number; error?: string }[] } | null>(null);
   const flash = (m: string) => { setMsg(m); setTimeout(() => setMsg(""), 4000); };
   const loadRegistry = useCallback(async () => {
-    const r = await api<RegistryState>("/api/ai/registry");
+    const r = await api<RegistryState>("/api/ai/registry?runs=1&limit=10");
     if (r.ok) setRegistry(r.data);
   }, []);
 
@@ -859,6 +879,18 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
     setCanaryBusy(false);
     if (!r.ok) { flash(r.data?.error ?? "Kanarya değerlendirmesi başarısız."); return; }
     setCanary(r.data);
+  };
+
+  const runAutoRollback = async (apply: boolean) => {
+    setRbBusy(true);
+    const r = await api<RollbackResp>("/api/ai/registry/rollback", json("POST", { dryRun: !apply }));
+    setRbBusy(false);
+    if (!r.ok) { flash(r.data?.error ?? "Geri alma değerlendirmesi başarısız."); return; }
+    setRb(r.data);
+    await loadRegistry();
+    flash(apply
+      ? `${r.data.appliedCount ?? 0} kanarya geri alındı (yalnız geri-al kararı).`
+      : `Kuru değerlendirme: ${r.data.evaluated ?? 0} görev incelendi, kayıt değişmedi.`);
   };
 
   const saveModel = async () => {
@@ -1619,7 +1651,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                 <input className={input} placeholder="model adı" value={regForm.name} onChange={(e) => setRegForm((f) => ({ ...f, name: e.target.value }))} />
                 <input className={input} placeholder="sürüm" value={regForm.version} onChange={(e) => setRegForm((f) => ({ ...f, version: e.target.value }))} />
                 <input className={input} placeholder="modalite (CT)" value={regForm.modality} onChange={(e) => setRegForm((f) => ({ ...f, modality: e.target.value }))} />
-                <input className={input} placeholder="görev (nodule)" value={regForm.task} onChange={(e) => setRegForm((f) => ({ ...f, task: e.target.value }))} />
+                <input className={input} placeholder="görev (cv-heuristic)" value={regForm.task} onChange={(e) => setRegForm((f) => ({ ...f, task: e.target.value }))} />
                 <select className={input} value={regForm.stage} onChange={(e) => setRegForm((f) => ({ ...f, stage: e.target.value as RegistryRow["stage"] }))}>
                   {["aday", "aktif", "emekli"].map((st) => <option key={st} value={st}>{st}</option>)}
                 </select>
@@ -1631,7 +1663,8 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
               <div className="text-[10px] leading-relaxed text-[var(--sl500)]">
                 Aynı ad + sürüm üzerine yazılır; aşama değişiklikleri denetim izine ({`model.activate`} / {`model.register`}) yazılır.
                 A/B ataması tohum (ör. çalışma UID&apos;si) ile deterministiktir; aynı çalışma her zaman aynı modele düşer.
-                Kayıt defteri çıkarım yolunu kendiliğinden değiştirmez — dağıtım planıdır.
+                Atama artık <b>gerçek çıkarım isteğine</b> bağlıdır: <code>/api/analyze</code> görev anahtarıyla (varsayılan: motor adı; istemci <code>aiTask</code> ile açıkça verebilir) kayıt defterinden sürüm seçer ve yanıtta <code>serving</code> alanıyla döner.
+                Aynı görevde iki aktif sürüm varsa kanarya izi oluşur; otomatik geri alma yalnız kötüleşen kanaryayı geri alır.
               </div>
             </div>
 
@@ -1661,6 +1694,61 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
               )}
               <div className="text-[10px] leading-relaxed text-[var(--sl500)]">
                 Oranlar hekimin AI önerisini onaylamasına dayanır (klinik doğruluk değildir). Karar trafiği <b>değiştirmez</b>; kayıt defterindeki aşama/trafik insan onayıyla güncellenir ve denetime {"model.canary_check"} yazılır.
+              </div>
+            </div>
+
+            <div className={`${card} space-y-2`} data-testid="model-serving">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <b className="text-xs text-[var(--sl200)]">Hizmet veren model · çıkarım izi</b>
+                <span className="text-[10.5px] text-[var(--sl500)]">atama /api/analyze içinde, tohum = çalışma UID&apos;si</span>
+              </div>
+              {(registry?.runs ?? []).length === 0 ? (
+                <div className="text-[11px] text-[var(--sl500)]">
+                  Henüz koşu kaydı yok. Kayıt yalnız <b>sunucu analizinde</b> ve çalışma UID&apos;siyle yazılır; tarayıcı-içi (statik) demo sunucu kayıt defterini kullanmaz.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-[11px]">
+                    <thead className="text-left text-[var(--sl500)]"><tr>{["Görev", "Model", "Kova", "Motor", "Çalışma", "Zaman"].map((h) => <th key={h} className="border-b border-[var(--t25)] px-2 py-1 font-semibold">{h}</th>)}</tr></thead>
+                    <tbody>
+                      {(registry?.runs ?? []).map((r) => (
+                        <tr key={r.id}>
+                          <td className="border-b border-[var(--t18)] px-2 py-1">{r.task || "—"}</td>
+                          <td className="border-b border-[var(--t18)] px-2 py-1 font-mono text-[var(--ac-cyan300)]">{r.model}</td>
+                          <td className="border-b border-[var(--t18)] px-2 py-1">{r.bucket}</td>
+                          <td className="border-b border-[var(--t18)] px-2 py-1 text-[var(--sl400)]">{r.engine || "—"}</td>
+                          <td className="border-b border-[var(--t18)] px-2 py-1 font-mono text-[10px] text-[var(--sl500)]">{r.studyUidShort || "—"}</td>
+                          <td className="border-b border-[var(--t18)] px-2 py-1 text-[10px] text-[var(--sl500)]">{new Date(r.at).toLocaleString("tr-TR")}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-2 border-t border-[var(--t18)] pt-2">
+                <b className="text-[11px] text-[var(--sl300)]">Otomatik geri alma</b>
+                <button disabled={rbBusy} onClick={() => void runAutoRollback(false)} className={`${btn} bg-[var(--t10)] text-[var(--sl200)] ring-1 ring-[var(--t32)] disabled:opacity-40`}>Kuru değerlendir</button>
+                <button disabled={rbBusy || (rb?.results ?? []).every((r) => r.decision !== "geri-al")} onClick={() => void runAutoRollback(true)} className={`${btn} bg-rose-500/15 text-[var(--ac-rose200)] ring-1 ring-rose-400/40 disabled:opacity-40`}>Geri almayı uygula</button>
+                <span className="text-[10px] text-[var(--sl500)]">Uygulama yalnız <b>geri-al</b> kararını işler (trafik 0, aşama aday); terfi insan kararıdır.</span>
+              </div>
+              {rb && (
+                <div className="space-y-1 rounded border border-[var(--t32)] bg-[var(--t08)] px-2 py-1.5 text-[10.5px] text-[var(--sl300)]">
+                  {(rb.results ?? []).length === 0 && <div>{rb.note ?? "Değerlendirilecek görev yok."}</div>}
+                  {(rb.results ?? []).map((r) => (
+                    <div key={r.task}>
+                      <span className="font-mono text-[var(--sl400)]">{r.task}</span> ·{" "}
+                      bazal {r.baseline.name}@{r.baseline.version} {r.baseline.n ? `%${(100 * r.baseline.approved / r.baseline.n).toFixed(1)} (n=${r.baseline.n})` : "n=0"} ·{" "}
+                      kanarya {r.canary.name}@{r.canary.version} {r.canary.n ? `%${(100 * r.canary.approved / r.canary.n).toFixed(1)} (n=${r.canary.n})` : "n=0"} →{" "}
+                      <b className={r.decision === "geri-al" ? "text-[var(--ac-rose300)]" : "text-[var(--sl200)]"}>{r.decision ?? "—"}</b>
+                      {r.decision === "geri-al" && (r.applied ? <span className="ml-1 text-[var(--ac-rose300)]">(uygulandı)</span> : r.dryRun ? <span className="ml-1 text-[var(--sl500)]">(kuru — kayıt değişmedi)</span> : null)}
+                      <div className="text-[10px] text-[var(--sl500)]">{r.reasons.slice(0, 2).join(" ") || r.note}</div>
+                    </div>
+                  ))}
+                  {rb.note && <div className="text-[10px] text-[var(--sl500)]">{rb.note}</div>}
+                </div>
+              )}
+              <div className="text-[10px] leading-relaxed text-[var(--sl500)]">
+                Onay = çalışmanın <b>son raporu</b> `onaylandi`; raporu olmayan koşu onaysız sayılır. Onay oranı klinik doğruluk değildir, vaka karışımı düzeltmesi yoktur ve karar n&lt;{rb?.policy?.minCanaryN ?? 50} örnekte verilmez. Kayıt defteri ve bu uç <b>platform geneli</b>dir (kurum bazlı değil).
               </div>
             </div>
           </div>

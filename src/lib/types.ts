@@ -176,6 +176,14 @@ export interface AnalysisResult {
   model: string;
   engine: EngineKind;
   modelCard: ModelCard;
+  /**
+   * a-modelops: sunucunun kayıt defterinden **bu isteğe** atadığı sürüm.
+   * Kayıt defteri boşsa/okunamazsa `null` döner (sahte atama yok); neden
+   * `servingNote` alanındadır. Tarayıcı içi (statik) demo da `serving: null`
+   * taşır çünkü sunucu kayıt defteri yoktur.
+   */
+  serving?: { name: string; version: string; task: string; bucket: number; fingerprint: string; trafficPercent: number; reason: string } | null;
+  servingNote?: string;
 }
 
 export interface DicomTag {

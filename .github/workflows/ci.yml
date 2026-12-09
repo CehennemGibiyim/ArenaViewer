@@ -96,6 +96,13 @@ jobs:
 
       # Etiket sözlüğü (h-label kalanı): kurum kapsamı, emekliye ayırma, iş listesi
       # eşlemesi ve kimliksiz etiket bildirimi gerçek PostgreSQL'de sınanır.
+      # a-modelops: atamanın gerçek /api/analyze isteğine bağlanması (koşu izi,
+      # tekilleştirme) + kanarya metrikleriyle **açık onaylı** otomatik geri alma.
+      - name: PostgreSQL model hizmet + geri alma entegrasyon testi
+        env:
+          MODEL_SERVING_INTEGRATION: "1"
+        run: npm run test:model-serving-integration
+
       # f-prefs: kurum görünüm politikası (tema/ölçek/kontrast) — gerçek PG + rotalar.
       - name: PostgreSQL kurum görünüm politikası entegrasyon testi
         env:
