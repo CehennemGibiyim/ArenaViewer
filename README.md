@@ -1397,6 +1397,33 @@ DATA_ENCRYPTION_KEYS=<eski>,<yeni>   # 2) .env'e yaz, servisi yeniden başlat
 - v1 (kimliksiz) kayıtlar halkadaki anahtarlarla okunur ve ilk rotasyonda v2'ye taşınır.
 - Rotasyon ilerlemesi `GET /api/admin/status` içindeki `staleKey` alanında görünür.
 
+### Harici KMS ile imzalı anahtar sarmalama
+
+Ana anahtar (KEK) uygulamaya hiç gelmeden de çalışılabilir: veri anahtarları
+KMS/Vault'ta sarmalanır, yapılandırmada yalnız `kms:v1:…` kayıtları durur
+(`DATA_ENCRYPTION_KEYS_WRAPPED` ya da `.data/enc.keys.wrapped`).
+
+```bash
+# 1) Yönetim → Güvenlik → «Yeni DEK üret + sarmala» → çıkan satırı .env'e yaz
+DATA_ENCRYPTION_KEYS_WRAPPED=kms:v1:http:kek-1:1a2b3c4d:...
+KMS_ENDPOINT=https://kms.kurum.local/v1   # sarmalama servisi (Vault Transit benzeri)
+KMS_TOKEN=...            # Bearer
+KMS_HMAC_KEY=...         # istek/yanıt imzası (≥16 karakter)
+KMS_KEY_ID=kek-1         # KMS'teki KEK kimliği
+# 2) Servisi yeniden başlat → açılışta halka çözülür (yalnız bellek)
+# 3) «KMS bağlantısını dene (unwrap)» → her kayıt çözülür ve kimliği doğrulanır
+```
+
+- İstek gövdesi `x-kms-signature` (HMAC-SHA256) ile imzalanır; yanıt imzası
+  **doğrulanmadan** anahtar kabul edilmez. Kimlik (`kid`) uyuşmazlığı, imza
+  hatası ya da bozuk satır → halka **kurulmaz** (yanlış anahtarla şifreleme yok).
+- `KMS_STRICT_START=1` ise bu durumda süreç açılmaz; değilse açılış sürer ama
+  günlükte uyarı yazar ve panelde `source` KMS görünmez.
+- `KMS_PROVIDER=local` yalnız geliştirme/test içindir (KEK süreçte türetilir).
+- Sınır: KEK'in HSM arkasında tutulması, KMS politikası/erişim denetimi, KMS
+  tarafındaki denetim kaydı ve anahtar imha süreci **kurumdadır**; bu depo
+  istemciyi, biçimi ve doğrulamayı sağlar.
+
 ## Depolama, yedek ve DR
 
 Görüntü dosyaları `StorageAdapter` üzerinden yazılır: yerel disk (`.data/`),

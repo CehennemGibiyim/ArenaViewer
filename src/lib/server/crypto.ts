@@ -21,6 +21,12 @@ export const DATA_DIR = path.join(/* turbopackIgnore: true */ process.cwd(), ".d
 let cached: Buffer | null = null;
 let source: "env" | "file" = "file";
 /**
+ * Halkanın nereden geldiği: ortam değişkeni, sunucu dosyası ya da **harici
+ * KMS** (sarmalanmış anahtarlar çözülerek kuruldu). Panel ve sağlık denetimi
+ * bunu gösterir; "kms" iken ana anahtar uygulamada değildir.
+ */
+let ringSource: "env" | "file" | "kms" | null = null;
+/**
  * Anahtar halkası (keyring): kimlik → anahtar. `currentKeyId` yazma için
  * kullanılan anahtardır; eski kimlikler yalnız okuma (çözme) içindir.
  * Süreç içi: yönetim paneli rotasyon başlattığında halka yeniden yüklenir.
@@ -96,10 +102,29 @@ export function getKeyring(): { current: string; keys: Map<string, KeyringEntry>
 export function resetKeyring(): void {
   keyring = null;
   cached = null;
+  ringSource = null;
+}
+
+/**
+ * Halkayı **doğrudan** kurar (g-kms: harici KMS'ten çözülen anahtarlar).
+ * Anahtarlar yalnız süreç belleğindedir; diske yazılmaz. En sağdaki yazar.
+ */
+export function installKeyring(keys: Buffer[], opts: { source?: "env" | "file" | "kms" } = {}): string[] {
+  if (!keys.length) throw new Error("Anahtar halkası boş olamaz");
+  const now = new Date().toISOString();
+  const map = new Map<string, KeyringEntry>();
+  keys.forEach((key, i) => {
+    if (key.length !== 32) throw new Error("Halka anahtarı 32 bayt olmalıdır");
+    const kid = keyId(key);
+    map.set(kid, { kid, key, since: now, current: i === keys.length - 1 });
+  });
+  keyring = { current: keyId(keys[keys.length - 1]), keys: map };
+  ringSource = opts.source ?? "env";
+  return [...map.keys()];
 }
 
 /** Halkadaki anahtarların kimlikleri (sır içermez) — yönetim paneli için. */
-export function keyringInfo(): { current: string; keys: { kid: string; since: string; current: boolean }[]; source: "env" | "file" } {
+export function keyringInfo(): { current: string; keys: { kid: string; since: string; current: boolean }[]; source: "env" | "file" | "kms" } {
   const r = getKeyring();
   return {
     current: r.current,
@@ -108,7 +133,8 @@ export function keyringInfo(): { current: string; keys: { kid: string; since: st
   };
 }
 
-export function keySource(): "env" | "file" {
+export function keySource(): "env" | "file" | "kms" {
+  if (ringSource) return ringSource;
   if (process.env.DATA_ENCRYPTION_KEYS || process.env.DATA_ENCRYPTION_KEY) {
     getKeyring();
     return source;
