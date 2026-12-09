@@ -14,6 +14,7 @@
 import { concat, el, enc, newUid, pad, str, uidEl, us } from "./dicomWrite";
 import type { SegMask, SegmentDef } from "./segmentation";
 import { simplifyClosedContour } from "./contourSimplify";
+import { contourHierarchy, contourSummary, orderContoursByDepth } from "./segNesting";
 
 export const SOP_SEG = "1.2.840.10008.5.1.4.1.1.66.4";
 export const SOP_RTSTRUCT = "1.2.840.10008.5.1.4.1.1.481.5";
@@ -397,9 +398,22 @@ export function maskContour(mask: Uint8Array, width: number, height: number): { 
 export function sliceContourPoints(
   mask: Uint8Array, width: number, height: number, geometry: SegGeometry, slice: number, maxPoints = 200, toleranceMm = 0.5,
 ): number[][] {
-  return traceContours(mask, width, height)
-    .filter((p) => p.length >= 3)
-    .map((p) => contourPoints(p, geometry, slice, maxPoints, toleranceMm));
+  // İç içelik sırası: dış sınır (0) → delik (1) → delik içinde ada (2) → …
+  // Ebeveyn her zaman çocuktan önce yazılır; okuyucular even-odd kuralıyla
+  // bölgeyi doğru kurar (delik içinde ada kaybolmaz).
+  const polys = traceContours(mask, width, height).filter((p) => p.length >= 3);
+  return orderContoursByDepth(contourHierarchy(polys))
+    .map((n) => contourPoints(n.points, geometry, slice, maxPoints, toleranceMm));
+}
+
+/**
+ * Editör/panel için kesit özeti: kontur sayısı, delik sayısı ve iç içelik
+ * düzeyi (1 = düz maske, 2 = delikli, 3 = delik içinde ada…).
+ */
+export function sliceNestingSummary(
+  mask: Uint8Array, width: number, height: number,
+): { total: number; holes: number; levels: number } {
+  return contourSummary(contourHierarchy(traceContours(mask, width, height).filter((p) => p.length >= 3)));
 }
 
 /**

@@ -470,7 +470,22 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   **Delikler (iç kontur):** halka/donut segmentlerde dış sınırın içindeki boşluk
   ayrıca izlenir ve RTSTRUCT'a **ikinci CLOSED_PLANAR kontur** olarak yazılır —
   yalnız dış sınır yazılsaydı PACS/TP hacmi dolu silindir hesaplardı. Kenara açılan
-  çentik delik sayılmaz. Her kontur, ait olduğu kesiti `ContourImageSequence`
+  çentik delik sayılmaz.
+  **İç içe delikler (delik içinde ada):** `src/lib/segNesting.ts` her konturun
+  derinliğini/ebeveynini even-odd ışın izlemeyle bulur (0 dış sınır, 1 delik,
+  2 delik içinde ada, 3 adanın deliği…); RTSTRUCT'a konturlar **ebeveyn-önce**
+  yazılır, böylece ada ve adanın deliği kaybolmaz. Editörde «⭕ Deliği doldur»
+  kapalı boşluğu adaya çevirir, «⧄ Adayı sil» yalnız delik içindeki bileşeni
+  siler (dış gövdeye dokunmaz); panel canlı kontur/delik/düzey sayısını gösterir
+  (`test:seg-nesting`).
+  **AI tohumlama (model çıktısı):** `src/lib/segAiSeed.ts` dışarıdaki model
+  servisinin ürettiği RLE maskeyi veya tespit kutusunu (HU penceresi + kutu
+  sınırı içinde bölge büyütme) tohuma çevirir. Boyut/RLE doğrulanır (sessiz
+  kırpma yok), hekimin elle çizdiği pikseller korunur, köken kaydı (model
+  kimliği/sürüm/güven) tutulur ve **hekim onayı olmadan SEG/RTSTRUCT dışa
+  aktarımı kapalıdır** (`aiSeedExportGate`; editörde «JSON yükle» → «✔ Tohumu
+  onayla», `test:seg-ai-seed`). Sınır: model ağırlıkları/eğitimi bu depoda
+  değildir; kutu tohumu eğitilmiş piksel modeli değil, eşikli bölge büyütmedir. Her kontur, ait olduğu kesiti `ContourImageSequence`
   (3006,0016) ile referanslar (SOP UID yoksa uydurma referans yazılmaz).
   DICOM **SEG** (1 bit/piksel, renk/etiket/algoritma) ve **RTSTRUCT**
   (CLOSED_PLANAR konturlar) dışa aktarımı; Dışa aktar menüsündeki işaret tabanlı
@@ -1666,6 +1681,8 @@ npm run test:ctp                    # CTP cSVD dekonvolüsyonu + otomatik AIF
 npm run test:sr1500                 # TID 1500 yapılandırılmış ölçüm SR (+köprü)
 npm run test:seg                    # segmentasyon maskesi + DICOM SEG/RTSTRUCT
 npm run test:seg-holes              # RTSTRUCT delik (iç kontur) + kesit referansı
+npm run test:seg-nesting            # iç içe delik/ada (4 düzey) + RTSTRUCT sırası
+npm run test:seg-ai-seed            # AI tohumu: RLE doğrulama, köken, onay kapısı
 npm run test:dp                     # Douglas–Peucker kontur sadeleştirme
 npm run test:recistfull             # RECIST hedef seçimi + non-hedef + genel yanıt
 npm run test:tracking               # lezyon eşleştirme + nodül takibi köprüsü

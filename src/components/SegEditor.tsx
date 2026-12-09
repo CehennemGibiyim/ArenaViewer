@@ -14,13 +14,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFocusTrap } from "@/lib/useFocusTrap";
 import type { SeriesData } from "@/lib/types";
 import {
-  copySlice, emptyMask, growRegion, makeSegmentDef, maskFromJson, maskPixelCount, maskStorageKey, maskToJson,
+  copySlice, cutEnclosed, emptyMask, fillEnclosed, growRegion, makeSegmentDef, maskFromJson, maskPixelCount, maskStorageKey, maskToJson,
   maxAxes, paint, prune, thresholdFill, volume, type SegMask,
 } from "@/lib/segmentation";
-import { buildRtStruct, buildSegDocument, sliceSopMap } from "@/lib/dicomSeg";
+import { buildRtStruct, buildSegDocument, sliceNestingSummary, sliceSopMap } from "@/lib/dicomSeg";
 import { allSlices, canRedo, canUndo, capturePatch, commitHistory, emptyHistory, redoMask, undoMask, type MaskHistory } from "@/lib/maskHistory";
 import { interpolateSlices } from "@/lib/segInterpolate";
 import { sendDerivedToPacs } from "@/lib/sendDerived";
+import { aiSeedExportGate, aiSeedNote, confirmAiSeed, isAiSeedConfirmed, seedFromModelMask, type SeedProvenance } from "@/lib/segAiSeed";
 import { buildWindowLUT } from "@/lib/window";
 
 interface Props {
@@ -34,7 +35,7 @@ interface Props {
   toast: (m: string, ms?: number) => void;
 }
 
-type Tool = "brush" | "erase" | "threshold" | "grow";
+type Tool = "brush" | "erase" | "threshold" | "grow" | "fill" | "island";
 
 const MASK_COLOR = "rgba(34,211,238,0.45)";
 
@@ -54,6 +55,9 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
   const [hi, setHi] = useState(Math.round(wl + ww / 2));
   const [label, setLabel] = useState("Hedef alan");
   const [busy, setBusy] = useState(false);
+  // AI tohumu kökeni: onaylanana kadar SEG/RTSTRUCT dışa aktarımı kapalıdır.
+  const [seed, setSeed] = useState<SeedProvenance | null>(null);
+  const seedInputRef = useRef<HTMLInputElement>(null);
   // Maske durumda tutulur (ref değil): React kuralları ve lint için tek kaynak.
   // Kesit dizileri yerinde güncellenir, üst nesne değiştirilerek render tetiklenir.
   const [mask, setMask] = useState<SegMask>(() => emptyMask(1, 1));
@@ -198,6 +202,12 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
   }, [series, slice, wl, ww, invert, mask, W, H]);
 
   const totalPx = useMemo(() => maskPixelCount(mask), [mask]);
+  // İç içelik özeti: kontur/delik sayısı ve düzey (delik içinde ada = 3+).
+  const nesting = useMemo(() => {
+    const m = mask.slices.get(slice);
+    if (!m || !W || !H) return { total: 0, holes: 0, levels: 0 };
+    return sliceNestingSummary(m, W, H);
+  }, [mask, slice, W, H]);
 
   if (!series) {
     return (
@@ -239,6 +249,20 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
     if (tool === "grow") {
       const n = mutate((m) => growRegion(m, slice, series.slices[slice], { x: Math.round(p.x), y: Math.round(p.y) }, lo, hi));
       toast(n ? `Bölge büyütme: ${n} piksel eklendi.` : "Tohum noktası eşik dışında ya da bağlantılı alan yok.", 5000);
+      return;
+    }
+    if (tool === "fill") {
+      // Delik içinde ada: kapalı boşluğa tıklanınca o boşluk doldurulur.
+      const n = mutate((m) => fillEnclosed(m, slice, Math.round(p.x), Math.round(p.y)));
+      toast(n
+        ? `Delik dolduruldu: ${n} piksel eklendi — delik içinde ada (iç içe düzey ${nesting.levels + 1}).`
+        : "Nokta dolu ya da boşluk görüntü kenarına açık (delik değil); doldurulmadı.", 6000);
+      return;
+    }
+    if (tool === "island") {
+      // Delik içindeki adayı (dışa değmeyen dolu bileşen) siler.
+      const n = mutate((m) => cutEnclosed(m, slice, Math.round(p.x), Math.round(p.y)));
+      toast(n ? `Ada silindi: ${n} piksel (delik korunur).` : "Noktada silinebilir ada yok (dış sınıra bağlı bileşen silinmez).", 6000);
       return;
     }
     painting.current = { down: true, last: p };
@@ -294,6 +318,59 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
     toast(`${res.filled.length} kesit enterpolasyonla dolduruldu (öneri — kontrol edin; geri alınabilir).${res.skipped.length ? ` ${res.skipped.length} boşluk sınırı aştığı için atlandı.` : ""}`, 8000);
   };
 
+  /**
+   * AI tohumu: modelin ürettiği maskeyi (JSON + RLE) mevcut maskeye katar.
+   * Model ağırlıkları bu araçta değildir; dosya dışarıdaki model servisinden
+   * gelir. Tohum **onaylanana kadar** dışa aktarım kapalıdır.
+   */
+  const importSeed = async (file: File) => {
+    try {
+      const payload = JSON.parse(await file.text()) as {
+        width?: number; height?: number; slices?: { slice: number; rle: string }[];
+        modelId?: string; modelVersion?: string; confidence?: number;
+      };
+      if (!Array.isArray(payload.slices) || !payload.slices.length) {
+        toast("AI tohumu dosyasında `slices` yok.", 7000);
+        return;
+      }
+      const next: SegMask = { ...mask, slices: new Map(mask.slices) };
+      const touched = payload.slices.map((x) => x.slice).filter((n) => Number.isInteger(n));
+      const before = capturePatch(next, touched);
+      const res = seedFromModelMask(next, {
+        width: payload.width ?? W,
+        height: payload.height ?? H,
+        slices: payload.slices,
+        modelId: payload.modelId,
+        modelVersion: payload.modelVersion,
+        confidence: payload.confidence,
+      });
+      if (res.error || !res.provenance) {
+        toast(`AI tohumu alınamadı: ${res.error ?? "bilinmeyen hata"}`, 8000);
+        return;
+      }
+      if (!res.added) {
+        toast("AI tohumu maskeye yeni piksel eklemedi (maske zaten kapsıyor olabilir).", 7000);
+        return;
+      }
+      setMask(next);
+      persist(next);
+      setHistory((h) => commitHistory(h, before));
+      setSeed(res.provenance);
+      toast(`${aiSeedNote(res.provenance)} — ${res.added} piksel / ${res.slices} kesit eklendi. Onaylamadan dışa aktarılamaz.`, 9000);
+    } catch {
+      toast("AI tohumu dosyası okunamadı (geçerli JSON değil).", 7000);
+    }
+  };
+
+  const confirmSeed = () => {
+    if (!seed) return;
+    const who = window.prompt("Tohumu onaylayan (ad/kullanıcı):", "") ?? "";
+    if (!who.trim()) { toast("Onay için onaylayan adı gerekir.", 5000); return; }
+    const confirmed = confirmAiSeed(seed, who.trim());
+    setSeed(confirmed);
+    toast(`AI tohumu onaylandı (${confirmed.confirmedBy}). Düzenlemeler yine hekim sorumluluğundadır.`, 7000);
+  };
+
   const copyToNext = () => {
     if (slice + 1 >= sliceCount) { toast("Son kesitten sonrasına kopyalanamaz.", 4000); return; }
     if (!mask.slices.get(slice)) { toast("Bu kesitte maske yok.", 4000); return; }
@@ -306,6 +383,8 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
       toast("Bu seride SOP Instance UID bilgisi yok; SEG/RTSTRUCT üretilemez.", 7000);
       return;
     }
+    const gate = aiSeedExportGate([seed]);
+    if (!gate.allowed) { toast(gate.reason, 9000); return; }
     const current: SegMask = { ...mask, slices: new Map(mask.slices) };
     prune(current);
     if (!current.slices.size) { toast("Maske boş — önce bir alan çizip işaretleyin.", 6000); return; }
@@ -350,7 +429,10 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3 md:flex-row">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-            {([["brush", "🖌 Fırça"], ["erase", "🧽 Silgi"], ["threshold", "📏 Eşik dolgusu"], ["grow", "🌊 Bölge büyüt"]] as [Tool, string][]).map(([t, tLabel]) => (
+            {([
+              ["brush", "🖌 Fırça"], ["erase", "🧽 Silgi"], ["threshold", "📏 Eşik dolgusu"], ["grow", "🌊 Bölge büyüt"],
+              ["fill", "⭕ Deliği doldur"], ["island", "⧄ Adayı sil"],
+            ] as [Tool, string][]).map(([t, tLabel]) => (
               <button key={t} onClick={() => setTool(t)}
                 className={`rounded border px-2 py-1 ${tool === t ? "border-cyan-400 bg-cyan-400/15 text-[var(--ac-cyan200)]" : "border-[var(--t35)] text-[var(--sl300)] hover:border-cyan-400/50"}`}>{tLabel}</button>
             ))}
@@ -377,6 +459,10 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
           <p className="mt-1 text-[10px] text-[var(--sl500)]">
             WL {Math.round(wl)} / WW {Math.round(ww)} · Bu kesitte <b className="text-[var(--ac-cyan300)]">{sliceMarked}</b> piksel · Tüm seride <b className="text-[var(--ac-cyan300)]">{totalPx}</b> piksel
             {vol?.sliceRange ? ` (kesit ${vol.sliceRange[0] + 1}–${vol.sliceRange[1] + 1})` : ""}.
+            <span className="block" data-testid="seg-nesting">
+              Kontur {nesting.total}{nesting.holes ? ` · delik ${nesting.holes}` : ""}{nesting.levels > 1 ? ` · iç içe düzey ${nesting.levels}` : ""}
+              {" "}— iç içe delikler (delik içinde ada) desteklenir; konturlar ebeveyn-önce yazılır.
+            </span>
           </p>
         </div>
 
@@ -406,6 +492,30 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
               <button className="ml-auto rounded border border-[var(--t35)] px-1.5 py-0.5 text-[var(--sl300)] hover:border-cyan-400/50"
                 onClick={() => { setLo(Math.round(wl - ww / 2)); setHi(Math.round(wl + ww / 2)); }}>WL/WW</button>
             </div>
+          </div>
+
+          <div className="rounded border border-[var(--t25)] p-2" data-testid="seg-ai-seed">
+            <div className="flex items-center gap-1 text-[var(--sl400)]">
+              AI tohumu (model çıktısı)
+              <button className="ml-auto rounded border border-[var(--t35)] px-1.5 py-0.5 text-[var(--sl300)] hover:border-cyan-400/50"
+                onClick={() => seedInputRef.current?.click()}>JSON yükle</button>
+              <input ref={seedInputRef} type="file" accept="application/json,.json" className="hidden"
+                onChange={(e) => { const f = e.target.files?.[0]; if (f) void importSeed(f); e.target.value = ""; }} />
+            </div>
+            {seed ? (
+              <div className="mt-1 space-y-1">
+                <div className="text-[10px] leading-relaxed text-[var(--ac-amber200)]">{aiSeedNote(seed)}</div>
+                {isAiSeedConfirmed(seed) ? (
+                  <div className="text-[10px] text-[var(--ac-emerald200)]">Onaylandı — dışa aktarım açık.</div>
+                ) : (
+                  <button className="w-full rounded border border-amber-400/50 px-1.5 py-0.5 text-[var(--ac-amber200)] hover:bg-amber-400/10" onClick={confirmSeed}>✔ Tohumu onayla</button>
+                )}
+              </div>
+            ) : (
+              <div className="mt-1 text-[10px] text-[var(--sl500)]">
+                Model servisinin ürettiği <code>{`{ width, height, slices:[{slice, rle}] }`}</code> JSON&apos;u tohum olarak ekler; köken kaydı tutulur, onaysız dışa aktarım kapalıdır.
+              </div>
+            )}
           </div>
 
           <div className="rounded border border-[var(--t25)] p-2">

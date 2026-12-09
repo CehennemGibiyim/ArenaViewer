@@ -111,6 +111,107 @@ export function growRegion(m: SegMask, slice: number, hu: ArrayLike<number>, see
   return added;
 }
 
+/**
+ * Kapalı boşluk bölgesini doldurur — **delik içinde ada** (çok düzeyli iç içelik)
+ * oluşturmanın editör karşılığı. `(x,y)` boşlukta olmalı ve o boşluk bölgesi
+ * görüntü kenarına değmemeli (değiyorsa delik değildir; hiçbir şey yapılmaz).
+ *
+ * Dönen değer eklenen piksel sayısı; 0 ise nokta dolu ya da bölge dışa açık.
+ */
+export function fillEnclosed(m: SegMask, slice: number, x: number, y: number): number {
+  if (x < 0 || y < 0 || x >= m.width || y >= m.height) return 0;
+  const s = m.slices.get(slice);
+  if (!s || s[y * m.width + x]) return 0;
+  const seen = new Uint8Array(m.width * m.height);
+  const region: number[] = [];
+  const stack: number[] = [y * m.width + x];
+  seen[stack[0]] = 1;
+  let touchesBorder = false;
+  while (stack.length) {
+    const p = stack.pop()!;
+    region.push(p);
+    const px = p % m.width, py = (p - px) / m.width;
+    if (px === 0 || py === 0 || px === m.width - 1 || py === m.height - 1) touchesBorder = true;
+    const push = (nx: number, ny: number) => {
+      if (nx < 0 || ny < 0 || nx >= m.width || ny >= m.height) return;
+      const ni = ny * m.width + nx;
+      if (seen[ni] || s[ni]) return;
+      seen[ni] = 1;
+      stack.push(ni);
+    };
+    push(px + 1, py); push(px - 1, py); push(px, py + 1); push(px, py - 1);
+  }
+  if (touchesBorder) return 0;
+  for (const p of region) s[p] = 1;
+  return region.length;
+}
+
+/**
+ * Delik **içindeki adayı** siler. Ada olmak için dolu bileşen görüntü kenarına
+ * değmemeli **ve** çevresindeki boşluk da dışarıya açılmamalı (yani gerçekten
+ * bir halkanın deliğinin içinde olmalı). Dış gövde ve dışa açık bölgeler
+ * silinmez — bunun için fırça/silgi kullanılır.
+ *
+ * Dönen değer silinen piksel sayısı (0 = ada değil / nokta boş).
+ */
+export function cutEnclosed(m: SegMask, slice: number, x: number, y: number): number {
+  const s = m.slices.get(slice);
+  if (!s || x < 0 || y < 0 || x >= m.width || y >= m.height || !s[y * m.width + x]) return 0;
+  const idx = (px: number, py: number) => py * m.width + px;
+  // Deliği olan bileşen: bileşenin komşu boşluğu dışarıya (kenara) ulaşıyorsa ada değildir.
+  const outside = floodToBorder(s, m.width, m.height);
+  const seen = new Uint8Array(m.width * m.height);
+  const region: number[] = [];
+  const stack: number[] = [idx(x, y)];
+  seen[stack[0]] = 1;
+  let touchesOutside = false;
+  while (stack.length) {
+    const p = stack.pop()!;
+    region.push(p);
+    const px = p % m.width, py = (p - px) / m.width;
+    const push = (nx: number, ny: number) => {
+      if (nx < 0 || ny < 0 || nx >= m.width || ny >= m.height) return;
+      const ni = ny * m.width + nx;
+      if (s[ni]) {
+        if (seen[ni]) return;
+        seen[ni] = 1;
+        stack.push(ni);
+      } else if (outside[ni]) {
+        touchesOutside = true;
+      }
+    };
+    push(px + 1, py); push(px - 1, py); push(px, py + 1); push(px, py - 1);
+  }
+  if (touchesOutside) return 0;
+  for (const p of region) s[p] = 0;
+  return region.length;
+}
+
+/**
+ * Maskedeki boşluklardan görüntü kenarına ulaşabilenleri işaretler (1 = dış).
+ * Yerel yardımcı: `dicomSeg.floodOutside` ile aynı işi yapar; döngüsel import
+ * olmaması için burada tutulur.
+ */
+function floodToBorder(s: Uint8Array, width: number, height: number): Uint8Array {
+  const outside = new Uint8Array(width * height);
+  const stack: number[] = [];
+  const push = (x: number, y: number) => {
+    if (x < 0 || y < 0 || x >= width || y >= height) return;
+    const i = y * width + x;
+    if (s[i] || outside[i]) return;
+    outside[i] = 1;
+    stack.push(i);
+  };
+  for (let x = 0; x < width; x++) { push(x, 0); push(x, height - 1); }
+  for (let y = 0; y < height; y++) { push(0, y); push(width - 1, y); }
+  while (stack.length) {
+    const p = stack.pop()!;
+    const px = p % width, py = (p - px) / width;
+    push(px + 1, py); push(px - 1, py); push(px, py + 1); push(px, py - 1);
+  }
+  return outside;
+}
+
 /** Kesitler arası kopyalama (açısal düzeltme yok; aynı koordinat). */
 export function copySlice(m: SegMask, from: number, to: number): boolean {
   const s = m.slices.get(from);
