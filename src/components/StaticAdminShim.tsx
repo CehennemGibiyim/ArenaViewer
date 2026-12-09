@@ -558,6 +558,25 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
       note: "DEMO VERİSİ — örneklem kuyruğu kurgusaldır (deterministik örnekleme bu sayfada uygulanmaz).",
     });
   }
+  // Kurum etiket sözlüğü (h-label kalanı): demo sözlük görüntülenebilir, yazma
+  // sunucu ister (sahte başarı yok).
+  if (p === "/api/admin/study-labels" && method === "GET") {
+    return json({
+      ok: true,
+      org: "",
+      custom: [
+        { id: "meme-konseyi", label: "Meme konseyi (örnek)", tone: "violet", retired: false, createdByName: "Demo Radyolog (örnek)", createdAt: iso(30 * DAY) },
+        { id: "nukleer-takip", label: "Nükleer takip (örnek)", tone: "sky", retired: true, createdByName: "Ayşe Demir (örnek)", createdAt: iso(90 * DAY) },
+      ],
+      vocabulary: [],
+      tones: ["violet", "amber", "rose", "sky", "cyan", "emerald", "slate"],
+      limit: 20,
+      note: "DEMO — silme yoktur, etiket emekliye ayrılır; geçmiş kayıtlar görünür kalır.",
+    });
+  }
+  if (p === "/api/admin/study-labels") {
+    return fail("Statik demoda etiket sözlüğü kaydedilemez (sunucu gerekir)", 503);
+  }
   // RADPEER kalite toplantısı (d-peer kalanı): gündem + tutanak. Demo kaydı
   // gerçek uçla aynı biçimde döner; oluşturma sunucu gerektirir (sahte başarı yok).
   if (p === "/api/reports/peer-conferences" && method === "GET") {

@@ -571,6 +571,8 @@ export interface StudyRow {
   source: string;
   hasFiles: boolean;
   reportStatus: "taslak" | "onaylandi" | null;
+  /** Etkin ekip etiketi kimlikleri (h-label); iş listesi rozetleri bundan çizilir. */
+  labels?: string[];
   updatedAt: string;
 }
 

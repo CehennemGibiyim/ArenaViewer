@@ -21,6 +21,26 @@ function safeStorage(): Storage | null {
   try { return typeof window === "undefined" ? null : window.localStorage; } catch { return null; }
 }
 
+/** Etiket rozeti (GET /api/study-labels): sayaç + renk (h-label kalanı). */
+interface LabelBadge {
+  id: string;
+  label: string;
+  tone: string;
+  count: number;
+  custom?: boolean;
+  retired?: boolean;
+}
+
+const LABEL_TONE: Record<string, string> = {
+  violet: "border-violet-400/50 bg-violet-500/15 text-[var(--ac-violet200)]",
+  amber: "border-amber-400/50 bg-amber-500/15 text-[var(--ac-yellow200)]",
+  rose: "border-rose-400/50 bg-rose-500/15 text-[var(--ac-rose200)]",
+  sky: "border-sky-400/50 bg-sky-500/15 text-[var(--ac-cyan200)]",
+  cyan: "border-cyan-400/50 bg-cyan-500/15 text-[var(--ac-cyan200)]",
+  emerald: "border-emerald-400/50 bg-emerald-500/15 text-[var(--ac-emerald200)]",
+  slate: "border-[var(--t39)] bg-[var(--t17)] text-[var(--sl300)]",
+};
+
 interface PacsStudy {
   studyUid: string;
   patientName: string;
@@ -124,6 +144,9 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
   const [mwlLoaded, setMwlLoaded] = useState(false);
   // metadata-first «ilk kare» önizlemesi: yalnız 1 kesit indirilir (PACS import değildir)
   const [preview, setPreview] = useState<{ patientName: string; patientId: string; modality: string } | null>(null);
+  /** Etiket filtresi + rozetler (h-label kalanı): sayılar kurum kapsamlıdır. */
+  const [labelFilter, setLabelFilter] = useState("");
+  const [labelBadges, setLabelBadges] = useState<LabelBadge[]>([]);
   const dialogRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   // Odak tuzağı: çalışma listesi ve üstteki PACS önizlemesi (i-a11y).
@@ -133,6 +156,10 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
   // Okunamazsa liste yalnız yerleşik kurallarla çalışır (ekran kilitlenmez).
   useEffect(() => {
     if (!open) return;
+    apiFetch("/api/study-labels")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { badges?: LabelBadge[] } | null) => setLabelBadges(Array.isArray(d?.badges) ? d!.badges : []))
+      .catch(() => {});
     apiFetch("/api/templates/icd")
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { rules?: InstitutionAppropriatenessRule[] } | null) =>
@@ -164,7 +191,7 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const r = await apiFetch(`/api/studies?${new URLSearchParams({ q, status })}`);
+      const r = await apiFetch(`/api/studies?${new URLSearchParams({ q, status, ...(labelFilter ? { label: labelFilter } : {}) })}`);
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const data = (await r.json()) as StudyRow[];
       setRows(data);
@@ -197,7 +224,7 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
     } finally {
       setLoading(false);
     }
-  }, [q, status, user.id]);
+  }, [q, status, labelFilter, user.id]);
   useEffect(() => {
     if (open && tab === "liste") void (async () => { await load(); })();
   }, [open, tab, load]);
@@ -440,6 +467,28 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
               {worklistMsg && <span className="text-[10px] text-[var(--sl400)]">{worklistMsg}</span>}
               <button onClick={() => void load()} className="ml-auto min-h-9 cursor-pointer px-1 text-[var(--ac-cyan400)]">⟳ yenile</button>
             </div>
+            {labelBadges.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--t22)] px-4 py-1.5 text-[10.5px]" role="group" aria-label="Etikete göre süz">
+                <span className="text-[var(--sl500)]">Etiket:</span>
+                <button
+                  type="button"
+                  onClick={() => setLabelFilter("")}
+                  aria-pressed={labelFilter === ""}
+                  className={`min-h-7 cursor-pointer rounded-full border px-2 ${labelFilter === "" ? "border-cyan-400/50 bg-cyan-500/15 text-[var(--ac-cyan300)]" : "border-[var(--t30)] text-[var(--sl400)] hover:text-[var(--sl200)]"}`}
+                >Tümü{rows.length ? ` (${rows.length})` : ""}</button>
+                {labelBadges.filter((b) => !b.retired).map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => setLabelFilter((cur) => (cur === b.id ? "" : b.id))}
+                    aria-pressed={labelFilter === b.id}
+                    title={`${b.label} — ${b.count} çalışma${b.custom ? " (kurum etiketi)" : ""}`}
+                    className={`min-h-7 cursor-pointer rounded-full border px-2 ${labelFilter === b.id ? LABEL_TONE[b.tone] ?? LABEL_TONE.slate : "border-[var(--t30)] text-[var(--sl400)] hover:text-[var(--sl200)]"}`}
+                  >{b.label} <span className="font-mono opacity-80">{b.count}</span></button>
+                ))}
+                {labelFilter && <span className="text-[var(--sl600)]">süzgeç açık — yalnız bu etiketi taşıyan çalışmalar</span>}
+              </div>
+            )}
             {offlineOn && !offlineCache && (
               <div className="border-b border-[var(--t25)] px-4 py-1.5 text-[10px] text-[var(--sl500)]">
                 Çevrimdışı kopya yalnız bu cihazda tutulur: ad baş harflere, hasta no son 2 haneye indirgenir; görüntü, rapor metni ve çalışma UID’si saklanmaz. 24 saat sonra veya çıkışta silinir; çevrimdışıyken çalışma açılamaz.
@@ -476,7 +525,22 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
                   {!offlineCache && rows.map((s) => (
                     <tr key={s.id} className="hover:bg-[var(--t14)]">
                       <td className="border-b border-[var(--t18)] px-3 py-2">{triageChip(s.triageLevel, s.triageScore)}{criticalBadge(s.triageScore)}</td>
-                      <td className="border-b border-[var(--t18)] px-3 py-2 font-semibold text-[var(--sl100)]">{s.patientName}</td>
+                      <td className="border-b border-[var(--t18)] px-3 py-2 font-semibold text-[var(--sl100)]">
+                        {s.patientName}
+                        {!!s.labels?.length && (
+                          <span className="mt-0.5 flex flex-wrap gap-1">
+                            {s.labels.slice(0, 3).map((id) => {
+                              const b = labelBadges.find((x) => x.id === id);
+                              return (
+                                <span key={id} className={`rounded-full border px-1.5 py-0.5 text-[9px] font-bold ${LABEL_TONE[b?.tone ?? "slate"] ?? LABEL_TONE.slate}`}>
+                                  {b?.label ?? id}
+                                </span>
+                              );
+                            })}
+                            {s.labels.length > 3 && <span className="text-[9px] text-[var(--sl500)]">+{s.labels.length - 3}</span>}
+                          </span>
+                        )}
+                      </td>
                       <td className="border-b border-[var(--t18)] px-3 py-2 font-mono text-[var(--sl400)]">{s.patientId}</td>
                       <td className="border-b border-[var(--t18)] px-3 py-2 font-bold text-[var(--ac-cyan300)]">{s.modality}</td>
                       <td className="border-b border-[var(--t18)] px-3 py-2 text-[var(--sl300)]">{s.seriesDescription}<span className="ml-1 text-[var(--sl600)]">({s.sliceCount})</span></td>
@@ -586,7 +650,15 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
             studyId={labelRow.id}
             studyName={`${labelRow.modality || "—"} · ${labelRow.studyDate || "—"} · ${labelRow.patientName || "—"}`}
             canEdit={user.role === "radyolog" || user.role === "yonetici"}
-            onClose={() => setLabelRow(null)}
+            onClose={() => {
+              setLabelRow(null);
+              // Etiket değişmiş olabilir: satır rozetleri ve sayaçlar tazelenir.
+              void load();
+              apiFetch("/api/study-labels")
+                .then((r) => (r.ok ? r.json() : null))
+                .then((d: { badges?: LabelBadge[] } | null) => setLabelBadges(Array.isArray(d?.badges) ? d!.badges : []))
+                .catch(() => {});
+            }}
           />
         )}
         {preview && (

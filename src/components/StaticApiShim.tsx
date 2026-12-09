@@ -391,6 +391,28 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
   }
   if (p === "/api/triage-queue" && method === "GET") return fail("AI triaj kuyruğu sunucu gerektirir; statik demoda kullanılamaz", 503);
   if ((p === "/api/studies" || p === "/api/notifications") && method === "GET") return json([]);
+  // Etiket sözlüğü + rozetler (h-label kalanı): statik demoda kurgusal sayaçlar.
+  if (p === "/api/study-labels" && method === "GET") {
+    const vocabulary = [
+      { id: "tumor-konseyi", label: "Tümör konseyi", tone: "violet", custom: false, retired: false },
+      { id: "ikinci-okuma", label: "İkinci okuma", tone: "amber", custom: false, retired: false },
+      { id: "acil", label: "Acil", tone: "rose", custom: false, retired: false },
+      { id: "takip", label: "Takip", tone: "sky", custom: false, retired: false },
+      { id: "egitim", label: "Eğitim", tone: "cyan", custom: false, retired: false },
+      { id: "arastirma", label: "Araştırma", tone: "emerald", custom: false, retired: false },
+      { id: "kalite", label: "Kalite", tone: "slate", custom: false, retired: false },
+      { id: "meme-konseyi", label: "Meme konseyi (örnek)", tone: "violet", custom: true, retired: false },
+    ];
+    const counts: Record<string, number> = { "tumor-konseyi": 6, "ikinci-okuma": 9, acil: 3, takip: 12, egitim: 4, arastirma: 2, kalite: 5, "meme-konseyi": 2 };
+    return json({
+      ok: true,
+      vocabulary,
+      offered: vocabulary,
+      badges: vocabulary.map((d) => ({ ...d, count: counts[d.id] ?? 0 })),
+      total: Object.values(counts).reduce((a, b) => a + b, 0),
+      note: "DEMO — etiket sayaçları kurgusaldır; gerçek kayıt için sunucu gerekir.",
+    });
+  }
   return null;
 }
 

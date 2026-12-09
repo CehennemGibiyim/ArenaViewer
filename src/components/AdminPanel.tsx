@@ -150,6 +150,16 @@ interface PeerConfCase {
   /** Vaka notu yalnız uygulamada kalır; tutanak metnine girmez. */
   note: string;
 }
+/** Kuruma özel etiket (h-label kalanı). */
+interface LabelVocabRow { id: string; label: string; tone: string; retired: boolean; createdByName: string; createdAt: string }
+interface LabelVocabPayload {
+  custom: LabelVocabRow[];
+  vocabulary: { id: string; label: string; tone: string; custom: boolean; retired: boolean }[];
+  tones: string[];
+  limit: number;
+  note: string;
+  error?: string;
+}
 /** RADPEER kalite toplantısı kaydı. */
 interface PeerConfRow {
   id: number; title: string; heldAt: string; chair: string; participants: string[];
@@ -548,6 +558,38 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
       .then(() => setPeerConfMsg(`Tutanak metni kopyalandı — ${r.data.privacyNote ?? "paylaşmadan önce gözden geçirin."}`))
       .catch(() => setPeerConfMsg("Kopyalanamadı — metni seçip elle kopyalayın."));
   };
+  // Kurum etiket sözlüğü (h-label kalanı): silme yok — emekliye ayır/geri aç.
+  const [labelVocab, setLabelVocab] = useState<LabelVocabPayload | null>(null);
+  const [labelForm, setLabelForm] = useState({ label: "", tone: "slate", id: "" });
+  const [labelMsg, setLabelMsg] = useState("");
+  const [labelRename, setLabelRename] = useState<{ id: string; label: string } | null>(null);
+  const loadLabelVocab = useCallback(async () => {
+    const r = await api<LabelVocabPayload>("/api/admin/study-labels");
+    if (r.ok) setLabelVocab(r.data);
+    else setLabelVocab({ custom: [], vocabulary: [], tones: [], limit: 0, note: "", error: r.data.error ?? "Etiket sözlüğü okunamadı" });
+  }, []);
+  const createLabel = async () => {
+    if (labelForm.label.trim().length < 2) { setLabelMsg("Etiket adı en az 2 karakter olmalı."); return; }
+    const r = await api<{ ok?: boolean; label?: { id: string; label: string }; error?: string }>(
+      "/api/admin/study-labels",
+      json("POST", { label: labelForm.label, tone: labelForm.tone, ...(labelForm.id.trim() ? { id: labelForm.id } : {}) })
+    );
+    setLabelMsg(r.ok ? `Etiket eklendi: ${r.data.label?.label ?? labelForm.label} (${r.data.label?.id ?? ""}).` : r.data.error ?? "Etiket eklenemedi");
+    if (r.ok) setLabelForm({ label: "", tone: "slate", id: "" });
+    await loadLabelVocab();
+  };
+  const toggleLabelRetired = async (id: string, retired: boolean) => {
+    const r = await api<{ ok?: boolean; error?: string }>("/api/admin/study-labels", json("PATCH", { id, retired }));
+    setLabelMsg(r.ok ? (retired ? "Etiket emekliye ayrıldı; geçmiş kayıtlar görünür kalır." : "Etiket yeniden kullanılabilir.") : r.data.error ?? "Durum değiştirilemedi");
+    await loadLabelVocab();
+  };
+  const saveLabelRename = async () => {
+    if (!labelRename) return;
+    const r = await api<{ ok?: boolean; error?: string }>("/api/admin/study-labels", json("PATCH", { id: labelRename.id, label: labelRename.label }));
+    setLabelMsg(r.ok ? "Etiket adı güncellendi." : r.data.error ?? "Ad güncellenemedi");
+    if (r.ok) setLabelRename(null);
+    await loadLabelVocab();
+  };
   /** Açık toplantı (gündem paneli); listede yoksa (silinmiş) null. */
   const openConf = peerConf?.conferences.find((c) => c.id === peerConfOpen) ?? null;
   // güvenlik / ayarlar
@@ -656,12 +698,12 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
       if (tab === "health") await loadHealth();
       if (tab === "backup") await loadDrill();
       if (tab === "sharing") { await loadShares(); await loadSettings(); }
-      if (tab === "stats") { await loadStats(targetHoursRef.current, trendModalityRef.current); await loadPeer(); await loadPeerAssign(); await loadPeerConf(); }
+      if (tab === "stats") { await loadStats(targetHoursRef.current, trendModalityRef.current); await loadPeer(); await loadPeerAssign(); await loadPeerConf(); await loadLabelVocab(); }
       if (["security", "integration", "compliance"].includes(tab)) await loadSettings();
       if (tab === "integration") await loadOutbox();
       if (tab === "security") { await loadKeyring(); await loadAnomalies(); }
     })();
-  }, [tab, loadProfile, loadAudit, loadSiem, loadStats, loadSettings, loadUsers, loadMfa, loadMembership, loadKeyring, loadSessions, loadRegistry, loadPeer, loadPeerAssign, loadPeerConf, loadAnomalies, loadHealth, loadDrill, loadShares, loadShadow, loadOutbox]);
+  }, [tab, loadProfile, loadAudit, loadSiem, loadStats, loadSettings, loadUsers, loadMfa, loadMembership, loadKeyring, loadSessions, loadRegistry, loadPeer, loadPeerAssign, loadPeerConf, loadLabelVocab, loadAnomalies, loadHealth, loadDrill, loadShares, loadShadow, loadOutbox]);
 
   const saveSettings = async (patch: Record<string, unknown>) => {
     const r = await api<{ error?: string }>("/api/settings", json("PUT", patch));
@@ -1950,6 +1992,66 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                   </div>
                 </>
               )}
+            </div>
+            <div className={`${card} space-y-2`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <b className="text-xs text-[var(--sl200)]">Ekip çalışma etiketleri</b>
+                {labelVocab && labelVocab.limit > 0 && (
+                  <span className="text-[10px] text-[var(--sl500)]">{labelVocab.custom.length}/{labelVocab.limit} kurum etiketi</span>
+                )}
+              </div>
+              <div className="text-[10.5px] text-[var(--sl500)]">
+                Yerleşik etiketler (tümör konseyi, ikinci okuma, acil, takip, eğitim, araştırma, kalite) kodla gelir; kurum kendi etiketlerini
+                buradan tanımlar. Serbest metin/not yoktur. <b>Silme yoktur:</b> etiket emekliye ayrılır — geçmiş kayıtlar görünür kalır.
+              </div>
+              <div className="flex flex-wrap items-center gap-1 text-[10.5px]">
+                <input value={labelForm.label} onChange={(e) => setLabelForm((f) => ({ ...f, label: e.target.value }))}
+                  placeholder="etiket adı (ör. Meme konseyi)" aria-label="Yeni etiket adı" maxLength={40} className={`${input} w-48`} />
+                <input value={labelForm.id} onChange={(e) => setLabelForm((f) => ({ ...f, id: e.target.value }))}
+                  placeholder="kimlik (isteğe bağlı)" aria-label="Yeni etiket kimliği" maxLength={40} className={`${input} w-40`} />
+                <select value={labelForm.tone} onChange={(e) => setLabelForm((f) => ({ ...f, tone: e.target.value }))}
+                  aria-label="Etiket rengi" className={`${input} w-28`}>
+                  {(labelVocab?.tones?.length ? labelVocab.tones : ["slate"]).map((t) => <option key={t} value={t}>{t}</option>)}
+                </select>
+                <button onClick={() => void createLabel()} className={`${btn} bg-cyan-400/15 text-[var(--ac-cyan200)] ring-1 ring-cyan-400/40`}>Etiket ekle</button>
+              </div>
+              {labelMsg && <div className="text-[10.5px] text-[var(--ac-amber200)]">{labelMsg}</div>}
+              {labelVocab?.error && <div className="text-[10.5px] text-[var(--ac-rose200)]">{labelVocab.error}</div>}
+              {labelVocab && labelVocab.custom.length === 0 && (
+                <div className="text-[10.5px] text-[var(--sl500)]">Kurum etiketi tanımlı değil; yedi yerleşik etiket kullanılıyor.</div>
+              )}
+              {!!labelVocab?.custom.length && (
+                <ul className="space-y-1">
+                  {labelVocab.custom.map((c) => (
+                    <li key={c.id} className="flex flex-wrap items-center gap-2 text-[10.5px] text-[var(--sl400)]">
+                      <span className="min-w-0 truncate">
+                        <b className="text-[var(--sl200)]">{c.label}</b>
+                        <span className="ml-1 font-mono text-[10px] text-[var(--sl500)]">{c.id}</span>
+                        <span className="ml-1 text-[var(--sl600)]">· {c.tone}</span>
+                        {c.retired ? <span className="ml-1 rounded bg-[var(--sl500)]/20 px-1 text-[9.5px] font-black text-[var(--sl300)]">EMEKLİ</span> : null}
+                        {c.createdByName ? <span className="ml-1 text-[var(--sl600)]">· {c.createdByName}</span> : null}
+                      </span>
+                      {labelRename?.id === c.id ? (
+                        <span className="flex items-center gap-1">
+                          <input value={labelRename.label} onChange={(e) => setLabelRename({ id: c.id, label: e.target.value })}
+                            aria-label={`${c.label} için yeni ad`} maxLength={40} className={`${input} w-40`} />
+                          <button onClick={() => void saveLabelRename()} className={`${btn} bg-emerald-400/15 text-[var(--ac-emerald200)]`}>Kaydet</button>
+                          <button onClick={() => setLabelRename(null)} className={`${btn} bg-[var(--t12)] text-[var(--sl300)]`}>Vazgeç</button>
+                        </span>
+                      ) : (
+                        <>
+                          <button onClick={() => setLabelRename({ id: c.id, label: c.label })} className={`${btn} bg-[var(--t12)] text-[var(--sl300)]`}>Adı düzelt</button>
+                          <button onClick={() => void toggleLabelRetired(c.id, !c.retired)}
+                            className={`${btn} ${c.retired ? "bg-emerald-400/15 text-[var(--ac-emerald200)]" : "bg-rose-400/15 text-[var(--ac-rose200)]"}`}>
+                            {c.retired ? "Geri aç" : "Emekliye ayır"}
+                          </button>
+                        </>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {labelVocab?.note && <div className="text-[10px] text-[var(--sl500)]">{labelVocab.note}</div>}
             </div>
             {!stats && <div className={`${card}`}>Yükleniyor…</div>}
             {stats && (

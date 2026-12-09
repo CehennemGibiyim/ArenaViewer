@@ -135,6 +135,15 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   içerebilir» başlığıyla eklenir ve panoya kopyalanır (`src/lib/peerConference.ts`,
   `/api/reports/peer-conferences`). Kalan sınır: takvim/davet entegrasyonu ve
   DOCX/PDF çıktısı yok.
+- **Ekip çalışma etiketleri (h-label):** çalışma listesi satırındaki 🏷 ile yedi
+  yerleşik etiket (tümör konseyi, ikinci okuma, acil, takip, eğitim, araştırma,
+  kalite) işaretlenir; kayıt **append-only** (ekleme/kaldırma olayı silinmez,
+  «kim ne zaman» görünür). İş listesinde **etikete göre süzgeç** ve satır
+  rozetleri vardır; sayaçlar etkin etiketler üzerinden **kurum kapsamlı** sayılır.
+  Yönetici **kuruma özel etiket** tanımlar (kimlik Türkçe metinden slug; kurum
+  başına 20). Tanım **silinmez, emekliye ayrılır** — geçmiş kayıtlar görünür
+  kalır. `acil`/`ikinci okuma` etiketi eklendiğinde zil bildirimi ve tanımlı dış
+  kanallara **kimliksiz** ileti gider (hasta adı/numarası yok).
 - **Hasta mektubu:** Rapor ekranı → 💬 Hasta mektubu: onaylı rapordan **TR/EN/DE**
   dillerinde, **sade/standart** okuma düzeyinde özet; sade düzeyde tıbbi terimler
   günlük karşılıklarına çevrilir, yazdırma/PDF ve panoya kopyalama var. Onaysız
@@ -830,9 +839,19 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   `/api/studies/<id>/labels`). Eşzamanlı yazım çalışma satırı kilidi +
   `(study_id, seq)` benzersizliğiyle serileşir; yinelenen istek olay yazmaz.
   Yazma yalnız radyolog/yöneticide, okuma tüm oturumlu rollerde; kurum dışı
-  çalışma 404 verir ve her değişiklik denetim kaydına yazılır. **Sınır:** etiket
-  klinik karar değildir; etikete göre filtre/rozet, bildirim/atama ve dış
-  platform (MONAI Label) köprüsü yoktur; çalışma başına 500 olay sınırı vardır.
+  çalışma 404 verir ve her değişiklik denetim kaydına yazılır. **Etikete göre
+  süzgeç + rozet:** `GET /api/study-labels` her etiketin **etkin** çalışma sayısını
+  (kurum kapsamlı) verir; çalışma listesinde çip süzgeci ve satır rozetleri
+  görünür, `/api/studies?label=` sunucu tarafında süzer. **Kuruma özel sözlük:**
+  `/api/admin/study-labels` ile yönetici etiket tanımlar (kimlik Türkçe metinden
+  slug, kurum başına 20, `study_label_vocabulary`); tanım **silinmez, emekliye
+  ayrılır** — yeni işaretlemede önerilmez ama geçmiş kayıtlar görünür kalır.
+  **Bildirim/atama:** `acil` (yüksek) ve `ikinci okuma` (orta) eklendiğinde zil
+  bildirimi (`kind='label'`) + tanımlı dış kanallara `study_label` olayı gider;
+  gövde **kimliksizdir** (etiket, modalite, UID; hasta adı/numarası yok) ve UID
+  yoksa bildirim yazılmaz. **Sınır:** etiket klinik karar değildir; dış etiketleme
+  platformu (MONAI Label) köprüsü ve bölge/lezyon düzeyi etiketleme yoktur;
+  çalışma başına 500 olay sınırı vardır.
 - **İş akışı:** çalışma listesi, PACS (DICOMweb QIDO/WADO — hazır sistem ayarları, şifreli kimlik, bağlantı testi), HBYS istem alımı,
   kritik bulgu bildirimleri, şifreli sunucu depolaması, hash zincirli denetim kaydı
 
