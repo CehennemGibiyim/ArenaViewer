@@ -175,6 +175,12 @@ async function main() {
     await check("ilk Tab «İçeriğe geç» bağlantısına gider", async () => {
       await page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); });
       await page.keyboard.press("Tab");
+      // Görünürlük `transition: transform 120ms` ile gelir; kayma bitene kadar bekle
+      // (aksi halde top hâlâ -200% ölçülür ve test yanlış kırılır).
+      await page.waitForFunction(() => {
+        const a = document.activeElement;
+        return !!a && a.classList.contains("skip-link") && a.getBoundingClientRect().top >= 0;
+      }, null, { timeout: 3000 });
       const s = await page.evaluate(() => {
         const a = document.activeElement;
         const r = a ? a.getBoundingClientRect() : { top: -999, height: 0, width: 0 };
