@@ -1290,10 +1290,34 @@ lock'ta olmaması/sürüm uyuşmazlığı = hata. `--sbom` verilirse SBOM'un **h
 **güvenlik açığı tarayıcısı değildir** (o dependency-review'ın işi); amaç
 bağımlılık değişikliğinde kaynak/özet/bildirim tutarlılığını yakalamaktır.
 
+**Lisans politikası.** `npm run supplychain:licenses -- --sbom sbom.json` SBOM'daki
+her bileşenin SPDX lisansını üç kovaya ayırır: **allow** (MIT, Apache-2.0,
+BSD, ISC, 0BSD, CC0, CC-BY-4.0…), **review** (MPL-2.0, LGPL-2.1/3.0, EPL, CDDL,
+OFL — zayıf copyleft/veri lisansı) ve **deny** (GPL/AGPL, SSPL, BUSL,
+`UNLICENSED`…). Lisansı **hiç olmayan**, `NOASSERTION`/`NONE` diyen ya da
+politikada **tanınmayan** bileşen **hatadır**; `review` kovası uyarıdır ve
+`--strict` ile hataya yükseltilir. SPDX ifadelerinde `OR` alternatif (biri
+yeterli), `AND` birlikte, `A WITH <istisna>` taban lisans üzerinden değerlendirilir.
+Politika `--policy politika.json` ile sıkılaştırılabilir (`{ "allow": […],
+"review": [], "deny": [...] }` — verilen liste varsayılanın **yerine** geçer);
+`--json` makine okunur özet verir. `sbom.yml` bu kapıyı SBOM üretildikten hemen
+sonra çalıştırır (etiketli sürümde), `supplychain-verify.yml` indirilen sürümün
+SBOM'unda da aynı denetimi yapar, `audit-deps --sbom` da aynı katmanı çalıştırır.
+
+```bash
+npm run supplychain:licenses -- --sbom sbom.json            # uyarılar geçer
+npm run supplychain:licenses -- --sbom sbom.json --strict   # review da hata
+```
+
 **Dürüst sınırlar:** imza **keyless değildir** — sigstore/Fulcio kimlik
 doğrulaması yoktur; güven, anahtarın kime ait olduğuna dayanır (HSM/KMS ve sır
 yönetimi kurumun işidir). `--ephemeral` yalnız sınama içindir ve doğrulayıcı bunu
 uyarı olarak söyler; yayın doğrulaması geçici anahtarlı imzayı **reddeder**.
+Lisans politikası **hukuki onay değildir**: SPDX kimliği SBOM'un beyanına dayanır,
+lisans metni ya da istisnaların (dinamik bağlama, değiştirilmiş dosya) uygunluğu
+doğrulanmaz — `review` kovasındaki bileşenler için kurum hukuk onayı gerekir.
+Paket lisansı SBOM'da bildirilmemişse (ör. özel bir paket) politika bunu
+**göremez**; bu yüzden README'deki güven listesi SBOM'un kendisiyle sınırlıdır.
 
 ## Bağımlılık bakımı (sürüm politikası)
 

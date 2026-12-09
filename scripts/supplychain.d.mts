@@ -35,3 +35,29 @@ export declare function verifySignatureManifest(p: { dir: string; manifest: unkn
 };
 export declare function auditLockfile(p: { lock: unknown; pkg: unknown }): { errors: string[]; warns: string[] };
 export declare function checkSbomCoverage(p: { sbom: unknown; pkg: unknown; lock?: unknown }): { errors: string[]; warns: string[] };
+export declare const LICENSE_POLICY_FORMAT: string;
+export interface LicensePolicy {
+  format: string;
+  allow: string[];
+  review: string[];
+  deny: string[];
+}
+export declare const DEFAULT_LICENSE_POLICY: {
+  readonly format: string;
+  readonly allow: readonly string[];
+  readonly review: readonly string[];
+  readonly deny: readonly string[];
+};
+export interface LicenseComponentResult {
+  name: string;
+  version: string;
+  licenses: string[];
+  verdict: "allow" | "review" | "unknown" | "missing" | "deny";
+}
+export declare function normalizeLicensePolicy(p?: unknown): LicensePolicy;
+export declare function licenseIdsOf(component: unknown): string[];
+export declare function evaluateLicenseExpression(expression: string, policy?: unknown): LicenseComponentResult["verdict"];
+export declare function checkLicensePolicy(
+  sbom: unknown,
+  opts?: { policy?: unknown; strict?: boolean },
+): { errors: string[]; warns: string[]; counts: Record<string, number>; components: LicenseComponentResult[] };
