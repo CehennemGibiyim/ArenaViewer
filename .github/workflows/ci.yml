@@ -96,6 +96,12 @@ jobs:
 
       # Etiket sözlüğü (h-label kalanı): kurum kapsamı, emekliye ayırma, iş listesi
       # eşlemesi ve kimliksiz etiket bildirimi gerçek PostgreSQL'de sınanır.
+      # f-prefs: kurum görünüm politikası (tema/ölçek/kontrast) — gerçek PG + rotalar.
+      - name: PostgreSQL kurum görünüm politikası entegrasyon testi
+        env:
+          DISPLAY_POLICY_INTEGRATION: "1"
+        run: npm run test:display-policy-integration
+
       - name: PostgreSQL etiket sözlüğü entegrasyon testi
         env:
           STUDY_LABEL_VOCAB_INTEGRATION: "1"

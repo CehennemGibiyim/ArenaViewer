@@ -311,6 +311,13 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
         shortcuts: loadShortcuts(), shortcutsDefault: DEFAULT_SHORTCUTS, shortcutsSource: "hesap",
         // Statik demoda kurum yok; politika alanları sözleşmeyi korur (boş).
         shortcutsPolicy: null, shortcutsPolicyAvailable: true,
+        // f-prefs: statik demoda kurum yok → politika yok, değerler cihazdan gelir.
+        display: {
+          values: { theme: (stored ?? DEFAULT_PREFS).theme, fontScale: (stored ?? DEFAULT_PREFS).fontScale, contrast: (stored ?? DEFAULT_PREFS).contrast },
+          sources: { theme: "hesap", fontScale: "hesap", contrast: "hesap" },
+          locked: [], policyApplied: [],
+        },
+        displayPolicy: null, displayPolicyAvailable: true, displayLocked: [],
         // Statik demoda «hesap» = bu tarayıcı; görünüm yine kalıcıdır.
         worklist: worklistPrefsFromStored(readPreference(`atik_${WORKLIST_KEY}`)),
         worklistDefault: DEFAULT_WORKLIST_PREFS,
@@ -340,6 +347,8 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
       return json({
         ok: true, prefs: next, shortcuts: loadShortcuts(),
         worklist: worklistPrefsFromStored(readPreference(`atik_${WORKLIST_KEY}`)), source: "cihaz",
+        // Kilit yok: yok sayılan alan da yok (alan adı sözleşmesi korunur).
+        displayLocked: [], displayLockedIgnored: [],
       });
     }
     if (method === "DELETE") {
@@ -356,6 +365,17 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
   // statik demoda sessizce «başarılı» denmez, nedeni yazılır.
   if (p === "/api/his/results/sweep") {
     return fail("Statik demoda sonuç çekimi zamanlaması çalışmaz: sunucu + FHIR ortamı gerekir.", 503);
+  }
+
+  // f-prefs: açılışta uygulanan görünüm (statik demoda kurum politikası yok).
+  if (p === "/api/profile/display" && method === "GET") {
+    const stored = loadStoredPrefs() ?? DEFAULT_PREFS;
+    return json({
+      ok: true, org: "",
+      values: { theme: stored.theme, fontScale: stored.fontScale, contrast: stored.contrast },
+      sources: { theme: "hesap", fontScale: "hesap", contrast: "hesap" },
+      locked: [], policyApplied: [], policyAvailable: true, policyUpdatedByName: "",
+    });
   }
 
   if (p === "/api/state") {

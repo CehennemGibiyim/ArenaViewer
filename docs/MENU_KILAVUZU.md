@@ -416,6 +416,28 @@ boş alan «kısayol yok»). Çakışan tuş **kaydedilmez** (409).
 - Değişiklikler denetim kaydına (`admin.shortcut_policy`, silmede `admin.shortcut_policy.reset`)
   yalnız eylem adları ve sayaçlarla yazılır; tuş içerikleri denetime kopyalanmaz.
 
+### Kurum görünüm politikası: tema, yazı tipi ve kontrast (yönetici, f-prefs)
+
+Aynı **Yönetim → Kurum politikası** sekmesinde, kısayolların altında **«Kurum görünüm politikası»** kartı vardır.
+Üç alan tanımlanır: **görünüm teması**, **yazı tipi ölçeği** (%100/%110/%125/%140) ve **bölgesel kontrast ölçeği**.
+
+- Politika **varsayılandır**: kullanıcı bir alanı **Tercihler** sayfasında açıkça kaydettiyse onun seçimi geçerlidir.
+  Hiç seçmemiş kullanıcıya (ve yeni hesaplara) kurum değeri uygulanır; Tercihler sayfasında alanın yanında
+  **«kaynak: kurum»** yazar.
+- **Kilit**: işaretlenen alan her zaman kurumdan gelir, kullanıcının kişisel kaydı o alanı **ezemez**.
+  Kilitli alan Tercihler sayfasında **devre dışı** bırakılır ve nedeni yazılır; kullanıcı yine de kaydetmeye
+  çalışırsa sunucu değeri kurum değerine döndürür ve **hangi alanların yok sayıldığını** söyler (sessiz yutma yok).
+  Görüntüleyicinin üst çubuğundaki tema seçici de kilitliyse kapanır.
+- Kilitli alanın kurum değeri olmak **zorundadır**; varsayılanı tanımlanmamış alan kilitlenemez
+  (arayüz onay kutusunu kapatır, sunucu da 400 ile reddeder).
+- **Politikayı sil** kişisel kayıtları silmez; kaydı olmayanları yerleşik varsayılana döndürür.
+- Politika açılışta `/api/profile/display` üzerinden uygulanır; ilk boyama cihaz kopyasıyla başlar, sunucu
+  yanıtı gelince politika devreye girer. Değişiklikler denetim kaydına (`admin.display_policy`, silmede
+  `admin.display_policy.reset`) yalnız alan adları ve kilit listesiyle yazılır.
+- **Dürüst sınır:** görünüm politikası arayüz metnini ilgilendirir; görüntü tuvali/ölçüm ölçeği değişmez.
+  İşletim sistemi/monitör düzeyindeki erişilebilirlik ayarları (işletim sistemi kontrast teması, monitör
+  renk profili) kapsam dışıdır.
+
 ### Yönetim → Entegrasyon: sonuç çekimi zamanlaması
 
 `/yonetim` → **Entegrasyon** sekmesinin en üstündeki kart, HBYS/RIS sonuç çekimini

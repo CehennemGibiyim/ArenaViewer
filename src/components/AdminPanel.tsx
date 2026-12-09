@@ -7,6 +7,7 @@ import { AUTH_LABELS, PACS_PRESETS, type PacsAuthType, type PacsConfig } from "@
 import { logoutWithSso } from "@/lib/logoutClient";
 import RetrievalQueuePanel from "@/components/RetrievalQueuePanel";
 import OrgShortcutPolicyPanel from "@/components/OrgShortcutPolicyPanel";
+import OrgDisplayPolicyPanel from "@/components/OrgDisplayPolicyPanel";
 import {
   backupAge, backupState, formatBytes, formatMetricValue, maskShareToken, shareRemaining, shadowRows,
   summarizeChecks, type CheckLevel, type EnvCheck, type ParsedMetric,
@@ -2533,7 +2534,12 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
 
         {tab === "providers" && <IntegrationProviders />}
 
-        {tab === "policy" && <OrgShortcutPolicyPanel />}
+        {tab === "policy" && (
+          <div className="space-y-4">
+            <OrgShortcutPolicyPanel />
+            <OrgDisplayPolicyPanel />
+          </div>
+        )}
 
         {tab === "integration" && settings && (
           <div className="mt-4 grid gap-4 md:grid-cols-2">
