@@ -56,6 +56,7 @@
     "test:kms": "tsx tests/kms-rotation.test.ts",
     "supplychain:verify": "node scripts/supplychain.mjs verify",
     "supplychain:audit": "node scripts/supplychain.mjs audit-deps",
+    "supplychain:licenses": "node scripts/supplychain.mjs licenses",
     "supplychain:sign": "node scripts/supplychain-sign.mjs sign",
     "supplychain:sign-verify": "node scripts/supplychain-sign.mjs verify",
     "supplychain:keygen": "node scripts/supplychain-sign.mjs keygen",

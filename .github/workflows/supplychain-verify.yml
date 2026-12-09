@@ -43,6 +43,14 @@ jobs:
           SBOM=$(ls dist/*sbom*.json | head -1)
           node scripts/supplychain.mjs verify --dir dist --sbom "$SBOM"
 
+      - name: Lisans politikası (indirilen SBOM)
+        # Yayınlanan SBOM'un lisansları da denetlenir: dağıtımda GPL/AGPL gibi
+        # bir lisans sonradan sızarsa sürüm doğrulaması kırmızıya döner.
+        run: |
+          SBOM=$(ls dist/*sbom*.json | head -1)
+          if [ -z "$SBOM" ]; then echo "::warning::SBOM bulunamadı — lisans denetimi atlandı."; exit 0; fi
+          node scripts/supplychain.mjs licenses --sbom "$SBOM"
+
       - name: İmzaları doğrula (varsa)
         run: |
           if [ -f dist/SIGNATURES.json ]; then

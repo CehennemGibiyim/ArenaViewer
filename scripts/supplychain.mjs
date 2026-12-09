@@ -10,7 +10,9 @@
  *   node scripts/supplychain.mjs verify --dir dist [--sbom sbom.json] [--strict]
  *   node scripts/supplychain.mjs manifest --dir dist          # SHA256SUMS üret
  *   node scripts/supplychain.mjs check-purl --sbom sbom.json  # CycloneDX biçim denetimi
- *   node scripts/supplychain.mjs audit-deps                   # package-lock + SBOM kapsamı
+ *   node scripts/supplychain.mjs audit-deps [--sbom sbom.json]   # package-lock + SBOM kapsamı + lisans
+ *   node scripts/supplychain.mjs licenses --sbom sbom.json [--policy p.json] [--strict]
+ *                                                            # lisans politikası kapısı
  *
  * İmzalama: `scripts/supplychain-sign.mjs` (Ed25519) — `SIGNATURES.json` varsa
  * `verify` imzaları da denetler. İmza **anahtar sahibine** güven demektir; bu
@@ -379,6 +381,247 @@ export function checkSbomCoverage(p) {
   return { errors, warns };
 }
 
+// ── Lisans politikası (g-supplychain) ────────────────────────────────────
+/**
+ * Dağıtım öncesi lisans politikası.
+ *
+ * SBOM bileşenlerinin `licenses` alanı SPDX kimliği olarak okunur ve üç
+ * kovaya ayrılır:
+ *  - **allow**: atıf/notice yeterli, tıbbi cihazla birlikte dağıtılabilir.
+ *  - **review**: zayıf copyleft / veri lisansı — dağıtım mümkün ama hukuk
+ *    onayı ister, bu yüzden yalnız **uyarı** üretir ( `--strict` ile hataya
+ *    yükseltilir).
+ *  - **deny**: güçlü copyleft / kaynak-kullanılabilir / belirsiz lisanslar.
+ *
+ * Lisansı **hiç olmayan**, `NOASSERTION`/`NONE` diyen ya da politikada
+ * tanınmayan bileşen **hatadır**: sessizce geçen bilinmeyen lisans, denetim
+ * izini kaybettirir. Bu katman hukuki onay değildir — SPDX kimliği SBOM'un
+ * beyanına dayanır, lisans metni doğrulanmaz.
+ */
+export const LICENSE_POLICY_FORMAT = "atikviewer-license-policy/v1";
+
+export const DEFAULT_LICENSE_POLICY = Object.freeze({
+  format: LICENSE_POLICY_FORMAT,
+  allow: Object.freeze([
+    "0BSD",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BlueOak-1.0.0",
+    "CC0-1.0",
+    "CC-BY-4.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "Python-2.0",
+    "Unlicense",
+    "WTFPL",
+    "Zlib",
+  ]),
+  review: Object.freeze([
+    "Artistic-2.0",
+    "CC-BY-3.0",
+    "CDDL-1.0",
+    "CDDL-1.1",
+    "EPL-2.0",
+    "LGPL-2.1-only",
+    "LGPL-2.1-or-later",
+    "LGPL-3.0-only",
+    "LGPL-3.0-or-later",
+    "MPL-2.0",
+    "OFL-1.1",
+  ]),
+  deny: Object.freeze([
+    "AGPL-1.0-only",
+    "AGPL-1.0-or-later",
+    "AGPL-3.0-only",
+    "AGPL-3.0-or-later",
+    "BUSL-1.1",
+    "Commons-Clause",
+    "Elastic-2.0",
+    "GPL-2.0-only",
+    "GPL-2.0-or-later",
+    "GPL-3.0-only",
+    "GPL-3.0-or-later",
+    "SSPL-1.0",
+    "UNLICENSED",
+  ]),
+});
+
+/** npm'in serbest metin lisans adları → SPDX kimliği. */
+const LICENSE_ALIASES = {
+  "apache 2.0": "Apache-2.0",
+  "apache license 2.0": "Apache-2.0",
+  "apache license, version 2.0": "Apache-2.0",
+  "the apache software license, version 2.0": "Apache-2.0",
+  "mit license": "MIT",
+  "the mit license": "MIT",
+  "the mit license (mit)": "MIT",
+  "(the mit license)": "MIT",
+  "isc license": "ISC",
+  "the isc license": "ISC",
+  "bsd": "BSD-3-Clause",
+  "bsd license": "BSD-3-Clause",
+  "bsd-3-clause license": "BSD-3-Clause",
+  "bsd-2-clause license": "BSD-2-Clause",
+  "cc0": "CC0-1.0",
+  "public domain": "Unlicense",
+  "gpl-2.0": "GPL-2.0-only",
+  "gpl-3.0": "GPL-3.0-only",
+  "lgpl-2.1": "LGPL-2.1-only",
+  "lgpl-3.0": "LGPL-3.0-only",
+  "agpl-3.0": "AGPL-3.0-only",
+};
+
+const LICENSE_MISSING_TOKENS = new Set(["", "noassertion", "none", "unknown"]);
+
+/** Politika listelerini büyük/küçük harf duyarsız aramaya hazırlar. */
+function policyLookups(policy) {
+  const mk = (list) => new Map((list ?? []).map((id) => [String(id).trim().toLowerCase(), String(id).trim()]));
+  return { allow: mk(policy.allow), review: mk(policy.review), deny: mk(policy.deny) };
+}
+
+/**
+ * Politikayı varsayılanlarla birleştirir: verilen anahtar varsa **o liste
+ * kullanılır** (birleşim değil) — böylece depo politikayı sıkılaştırabilir.
+ * @param {unknown} p
+ * @returns {{ format: string, allow: string[], review: string[], deny: string[] }}
+ */
+export function normalizeLicensePolicy(p) {
+  const base = DEFAULT_LICENSE_POLICY;
+  const src = p && typeof p === "object" ? p : {};
+  const arr = (v, def) => (Array.isArray(v) ? v.map((s) => String(s).trim()).filter(Boolean) : [...def]);
+  return {
+    format: typeof src.format === "string" ? src.format : base.format,
+    allow: arr(src.allow, base.allow),
+    review: arr(src.review, base.review),
+    deny: arr(src.deny, base.deny),
+  };
+}
+
+/**
+ * Bir CycloneDX bileşenindeki lisans ifadelerini döndürür (SPDX kimliği ya da
+ * ifade; `licenses[].expression`, `licenses[].license.{id,name}`, düz
+ * `license` alanı desteklenir).
+ * @param {any} component
+ * @returns {string[]}
+ */
+export function licenseIdsOf(component) {
+  const out = [];
+  const add = (v) => {
+    const s = String(v ?? "").trim();
+    if (s && !out.includes(s)) out.push(s);
+  };
+  const lic = component?.licenses;
+  if (Array.isArray(lic)) {
+    for (const e of lic) {
+      if (typeof e === "string") add(e);
+      else if (e && typeof e === "object") {
+        if (e.expression) add(e.expression);
+        else if (e.license?.id) add(e.license.id);
+        else if (e.license?.name) add(e.license.name);
+      }
+    }
+  } else if (typeof lic === "string") add(lic);
+  const flat = component?.license;
+  if (typeof flat === "string") add(flat);
+  else if (flat && typeof flat === "object") add(flat.id ?? flat.name);
+  return out;
+}
+
+/** Tek bir SPDX terimini sınıflandırır: allow | review | deny | unknown | missing. */
+function licenseTermVerdict(term, look) {
+  const raw = String(term ?? "").trim();
+  if (!raw) return "missing";
+  const lower = raw.toLowerCase();
+  if (LICENSE_MISSING_TOKENS.has(lower)) return lower === "" ? "missing" : "deny";
+  if (lower.startsWith("see license in") || lower.startsWith("proprietary")) return "deny";
+  // `A WITH <istisna>`: istisna lisansı değiştirmez, taban lisansı değerlendirilir.
+  const base = raw.split(/\s+WITH\s+/i)[0].trim();
+  const canon = LICENSE_ALIASES[base.toLowerCase()] ?? base;
+  const key = canon.toLowerCase();
+  if (look.deny.has(key)) return "deny";
+  if (look.allow.has(key)) return "allow";
+  if (look.review.has(key)) return "review";
+  return "unknown";
+}
+
+const LICENSE_SEVERITY = { allow: 0, review: 1, unknown: 2, missing: 3, deny: 4 };
+
+/**
+ * SPDX ifadesini değerlendirir. `OR` alternatiftir (biri yeterli), `AND`
+ * birlikte geçerlidir (hepsi izinli olmalı). Sonuç en iyiden en kötüye
+ * sıralanır: allow > review > unknown > missing > deny.
+ * @param {string} expression
+ * @param {ReturnType<typeof normalizeLicensePolicy>} [policy]
+ * @returns {"allow"|"review"|"unknown"|"missing"|"deny"}
+ */
+export function evaluateLicenseExpression(expression, policy) {
+  const pol = normalizeLicensePolicy(policy ?? DEFAULT_LICENSE_POLICY);
+  const look = policyLookups(pol);
+  const clean = String(expression ?? "").replace(/[()]/g, " ").replace(/\s+/g, " ").trim();
+  if (!clean) return "missing";
+  const alternatives = clean.split(/\s+OR\s+/i).map((alt) => alt.trim()).filter(Boolean);
+  if (!alternatives.length) return "missing";
+  const verdicts = alternatives.map((alt) => {
+    const terms = alt.split(/\s+AND\s+/i).map((t) => t.trim()).filter(Boolean);
+    if (!terms.length) return "missing";
+    const vs = terms.map((t) => licenseTermVerdict(t, look));
+    return vs.reduce((a, b) => (LICENSE_SEVERITY[b] > LICENSE_SEVERITY[a] ? b : a), "allow");
+  });
+  // Alternatifler: en hafif sonuç kazanır (o seçenek bize hak tanır).
+  return verdicts.reduce((a, b) => (LICENSE_SEVERITY[b] < LICENSE_SEVERITY[a] ? b : a), "deny");
+}
+
+/**
+ * SBOM'un **tamamı** için lisans politikasını uygular.
+ *
+ * - lisanssız / `NOASSERTION` / `NONE` → hata
+ * - `deny` listesindeki lisans → hata
+ * - politikada tanınmayan lisans → hata (elle karar verilip politikaya eklenmeli)
+ * - `review` listesindeki lisans → uyarı; `strict` ile hata
+ * @param {any} sbom
+ * @param {{ policy?: any, strict?: boolean }} [opts]
+ * @returns {{ errors: string[], warns: string[], counts: Record<string, number>, components: { name: string, version: string, licenses: string[], verdict: string }[] }}
+ */
+export function checkLicensePolicy(sbom, opts = {}) {
+  const policy = normalizeLicensePolicy(opts.policy ?? DEFAULT_LICENSE_POLICY);
+  const strict = Boolean(opts.strict);
+  const errors = [];
+  const warns = [];
+  const components = [];
+  const counts = { total: 0, allow: 0, review: 0, unknown: 0, missing: 0, deny: 0 };
+  const comps = Array.isArray(sbom?.components) ? sbom.components : [];
+  if (!comps.length) {
+    return { errors: ["SBOM bileşen listesi boş — lisans politikası denetlenemez"], warns, counts, components };
+  }
+  for (const c of comps) {
+    const name = String(c?.name ?? "?");
+    const version = String(c?.version ?? "?");
+    const label = `${name}@${version}`;
+    const ids = licenseIdsOf(c);
+    let verdict;
+    if (!ids.length) verdict = "missing";
+    else {
+      const vs = ids.map((id) => evaluateLicenseExpression(id, policy));
+      verdict = vs.reduce((a, b) => (LICENSE_SEVERITY[b] > LICENSE_SEVERITY[a] ? b : a), "allow");
+    }
+    counts.total++;
+    counts[verdict] = (counts[verdict] ?? 0) + 1;
+    const show = ids.length ? ids.join(" + ") : "(yok)";
+    if (verdict === "missing") errors.push(`lisans bilgisi yok: ${label}`);
+    else if (verdict === "deny") errors.push(`politika dışı lisans: ${label} → ${show}`);
+    else if (verdict === "unknown") errors.push(`tanınmayan lisans (politikaya ekleyin): ${label} → ${show}`);
+    else if (verdict === "review") {
+      const msg = `lisans gözden geçirilmeli (zayıf copyleft/veri lisansı): ${label} → ${show}`;
+      if (strict) errors.push(msg);
+      else warns.push(msg);
+    }
+    components.push({ name, version, licenses: ids, verdict });
+  }
+  return { errors, warns, counts, components };
+}
+
 function readJson(file) {
 
   try {
@@ -432,10 +675,48 @@ function main(argv) {
           cov.errors.forEach(fail);
           cov.warns.forEach(soft);
           if (!cov.errors.length) ok(`SBOM üretim bağımlılıklarını kapsıyor (${sbom.components?.length ?? 0} bileşen)`);
+          const lic = checkLicensePolicy(sbom, { policy: readJson(arg("policy", "")) ?? undefined });
+          lic.errors.forEach(fail);
+          lic.warns.forEach(soft);
+          if (!lic.errors.length) ok(`lisans politikası geçti (${lic.counts.allow}/${lic.counts.total} izinli)`);
         }
       } else {
         console.log("  • SBOM verilmedi (--sbom) — kapsam denetimi bu çağrıda atlandı");
       }
+    }
+    finish();
+    return;
+  }
+
+  if (cmd === "licenses") {
+    const sbomFile = arg("sbom", path.join(dir, "sbom.json"));
+    const policyFile = arg("policy", "");
+    const sbom = readJson(sbomFile);
+    if (!sbom) fail(`SBOM okunamadı: ${sbomFile}`);
+    let policy;
+    if (policyFile) {
+      policy = readJson(policyFile);
+      if (!policy) fail(`lisans politikası okunamadı: ${policyFile}`);
+    }
+    if (sbom) {
+      const r = checkLicensePolicy(sbom, { policy, strict });
+      if (flag("json")) {
+        // Makine okunur kip: stdout'ta YALNIZ JSON (bileşen satırları karışmaz).
+        console.log(
+          JSON.stringify(
+            { counts: r.counts, errors: r.errors, warns: r.warns, review: r.components.filter((c) => c.verdict !== "allow") },
+            null,
+            2,
+          ),
+        );
+        process.exit(errors || r.errors.length || (strict && (warnings || r.warns.length)) ? 1 : 0);
+      }
+      r.errors.forEach(fail);
+      r.warns.forEach(soft);
+      ok(
+        `${r.counts.total} bileşen: ${r.counts.allow} izinli, ${r.counts.review} gözden geçir, ` +
+          `${r.counts.unknown} tanınmayan, ${r.counts.missing} lisanssız, ${r.counts.deny} politika dışı`,
+      );
     }
     finish();
     return;
@@ -456,7 +737,7 @@ function main(argv) {
   }
 
   if (cmd !== "verify") {
-    console.error(`Bilinmeyen komut: ${cmd} (verify | manifest | check-purl | audit-deps)`);
+    console.error(`Bilinmeyen komut: ${cmd} (verify | manifest | check-purl | audit-deps | licenses)`);
     process.exit(2);
   }
 

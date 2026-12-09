@@ -38,6 +38,12 @@ jobs:
           npx --yes @cyclonedx/cyclonedx-npm@latest --output-file sbom.json --spec-version 1.6 --validate
           node scripts/supplychain.mjs check-purl --sbom sbom.json
 
+      - name: Lisans politikası kapısı (dağıtım öncesi)
+        # Lisanssız/NOASSERTION/tanınmayan lisans = hata; zayıf copyleft
+        # (MPL/LGPL) yalnız uyarı — hukuk onayı alındığında `--strict` ile
+        # hataya yükseltilir (README: tedarik zinciri).
+        run: node scripts/supplychain.mjs licenses --sbom sbom.json
+
       - name: Kaynak arşivi + sağlama toplamları
         run: |
           mkdir -p dist

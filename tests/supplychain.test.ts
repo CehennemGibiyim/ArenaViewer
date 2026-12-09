@@ -17,8 +17,10 @@ import {
   buildSignatureManifest,
   buildSums,
   checkProvenance,
+  checkLicensePolicy,
   checkSbom,
   checkSbomCoverage,
+  evaluateLicenseExpression,
   generateSigningKey,
   parseSums,
   sha256File,
@@ -329,7 +331,109 @@ async function main() {
     console.log("PASS kilit dosyası + SBOM kapsam denetimi");
   }
 
-  // ── 7) İş akışı sözleşmesi ─────────────────────────────────────────────
+  // ── 7) Lisans politikası ───────────────────────────────────────────────
+  {
+    const comp = (name: string, licenses?: unknown) => ({
+      type: "library",
+      name,
+      version: "1.0.0",
+      purl: `pkg:npm/${name}@1.0.0`,
+      ...(licenses ? { licenses } : {}),
+    });
+    const sbom = (components: unknown[]) => ({
+      bomFormat: "CycloneDX",
+      specVersion: "1.6",
+      metadata: { timestamp: "2026-01-15T10:00:00Z", component: { type: "application", name: "x" } },
+      components,
+    });
+
+    const clean = checkLicensePolicy(sbom([comp("a", [{ license: { id: "MIT" } }]), comp("b", [{ license: { id: "Apache-2.0" } }])]));
+    assert.deepEqual(clean.errors, [], "izinli lisanslar hatasız");
+    assert.deepEqual(clean.warns, [], "izinli lisanslar uyarısız");
+    assert.equal(clean.counts.allow, 2, "izinli sayacı doğru");
+    assert.equal(clean.counts.total, 2, "toplam bileşen sayısı");
+
+    // Lisanssız / NOASSERTION / boş ifade = hata (istenen davranış).
+    const missing = checkLicensePolicy(sbom([comp("a")]));
+    assert.ok(missing.errors.some((e: string) => /lisans bilgisi yok: a@1\.0\.0/.test(e)), "lisans alanı yok = hata");
+    const noassert = checkLicensePolicy(sbom([comp("a", [{ license: { id: "NOASSERTION" } }])]));
+    assert.ok(noassert.errors.some((e: string) => /politika dışı lisans/.test(e)), "NOASSERTION = hata");
+    const emptyExpr = checkLicensePolicy(sbom([comp("a", [{ expression: "   " }])]));
+    assert.ok(emptyExpr.errors.length > 0, "boş ifade = hata");
+    assert.ok(checkLicensePolicy({ components: [] }).errors.length > 0, "boş SBOM denetlenemez");
+
+    // Güçlü copyleft = hata, tanınmayan = hata (elle karar verilmeli).
+    const gpl = checkLicensePolicy(sbom([comp("a", [{ license: { id: "GPL-3.0-only" } }])]));
+    assert.ok(gpl.errors.some((e: string) => /politika dışı lisans: a@1\.0\.0 → GPL-3\.0-only/.test(e)), "GPL = hata");
+    const unknown = checkLicensePolicy(sbom([comp("a", [{ license: { name: "Foo-1.0" } }])]));
+    assert.ok(unknown.errors.some((e: string) => /tanınmayan lisans/.test(e)), "tanınmayan lisans = hata");
+
+    // Zayıf copyleft = uyarı; --strict ile hata.
+    const mplC = comp("a", [{ license: { id: "MPL-2.0" } }]);
+    const mpl = checkLicensePolicy(sbom([mplC]));
+    assert.deepEqual(mpl.errors, [], "MPL varsayılanda hata değil");
+    assert.ok(mpl.warns.some((w: string) => /gözden geçirilmeli/.test(w)), "MPL uyarı üretir");
+    assert.ok(checkLicensePolicy(sbom([mplC]), { strict: true }).errors.length > 0, "strict MPL'i hataya yükseltir");
+
+    // İfade değerlendirme: OR alternatif, AND birlikte, WITH taban lisans.
+    assert.equal(evaluateLicenseExpression("MIT OR GPL-3.0-only"), "allow", "OR: izinli alternatif yeter");
+    assert.equal(evaluateLicenseExpression("(MIT OR Apache-2.0)"), "allow", "parantezli OR");
+    assert.equal(evaluateLicenseExpression("MIT AND GPL-3.0-only"), "deny", "AND: biri yasaksa hata");
+    assert.equal(evaluateLicenseExpression("Apache-2.0 WITH LLVM-exception"), "allow", "WITH taban lisansı değiştirmez");
+    assert.equal(evaluateLicenseExpression("MPL-2.0 OR GPL-3.0-only"), "review", "OR: en hafif sonuç");
+    assert.equal(evaluateLicenseExpression(""), "missing", "boş ifade");
+    assert.equal(evaluateLicenseExpression("MIT", { allow: ["ISC"] }), "unknown", "politika daraltılınca bilinen lisans tanınmaz olur");
+
+    // Depo politikası sıkılaştırabilir (birleşim değil, değiştirme).
+    const tightened = checkLicensePolicy(sbom([mplC]), { policy: { deny: ["MPL-2.0"], review: [] } });
+    assert.ok(tightened.errors.some((e: string) => /politika dışı lisans: a@1\.0\.0/.test(e)), "politika MPL'i yasaklayabilir");
+
+    // CLI: çıkış kodları + --policy + --json
+    const licDir = fs.mkdtempSync(path.join(os.tmpdir(), "av-lic-"));
+    try {
+      const goodFile = path.join(licDir, "good.json");
+      fs.writeFileSync(goodFile, JSON.stringify(sbom([comp("a", [{ license: { id: "MIT" } }]), comp("b", [{ license: { id: "MPL-2.0" } }])])));
+      const cliGood = run(["licenses", "--sbom", goodFile]);
+      assert.equal(cliGood.code, 0, `izinli SBOM geçer: ${cliGood.out.slice(-160)}`);
+      assert.match(cliGood.out, /2 bileşen: 1 izinli, 1 gözden geçir/, "özet sayaçları yazılır");
+      assert.match(cliGood.out, /geçti/, "kapı geçti");
+      assert.equal(run(["licenses", "--sbom", goodFile, "--strict"]).code, 1, "--strict review'ı hataya yükseltir");
+      // --json: uyarı varken bile stdout **saf** JSON olmalı (özet satırı karışmaz).
+      const jsonClean = run(["licenses", "--sbom", goodFile, "--json"]);
+      assert.equal(jsonClean.code, 0, "--json uyarıda çıkış kodunu düşürmez");
+      const jsonParsed2 = JSON.parse(jsonClean.out) as { counts: Record<string, number>; warns: string[] };
+      assert.equal(jsonParsed2.counts.review, 1, "--json sayaçları doğru");
+      assert.equal(jsonParsed2.warns.length, 1, "--json uyarıları taşır");
+
+      const badFile = path.join(licDir, "bad.json");
+      fs.writeFileSync(badFile, JSON.stringify(sbom([comp("a", [{ license: { id: "MIT" } }]), comp("b", [{ license: { id: "AGPL-3.0-only" } }])])));
+      const cliBad = run(["licenses", "--sbom", badFile]);
+      assert.equal(cliBad.code, 1, "politika dışı lisans çıkış kodunu düşürür");
+      assert.match(cliBad.out, /politika dışı lisans: b@1\.0\.0 → AGPL-3\.0-only/, "hata mesajı bileşeni adlandırır");
+      const jsonOut = run(["licenses", "--sbom", badFile, "--json"]);
+      const parsed = JSON.parse(jsonOut.out.slice(jsonOut.out.indexOf("{"))) as { counts: Record<string, number>; errors: string[] };
+      assert.equal(parsed.counts.deny, 1, "--json sayaçları makine okunur");
+      assert.ok(parsed.errors.some((e) => /AGPL/.test(e)), "--json hataları taşır");
+
+      const policyFile = path.join(licDir, "policy.json");
+      fs.writeFileSync(policyFile, JSON.stringify({ format: "atikviewer-license-policy/v1", review: [], deny: ["MPL-2.0"] }));
+      const cliPolicy = run(["licenses", "--sbom", goodFile, "--policy", policyFile]);
+      assert.equal(cliPolicy.code, 1, "--policy dosyası uygulanır");
+      assert.match(cliPolicy.out, /politika dışı lisans: b@1\.0\.0 → MPL-2\.0/, "--policy MPL'i yasaklar");
+
+      // audit-deps --sbom lisans katmanını da çalıştırır.
+      const auditBad = run(["audit-deps", "--sbom", badFile]);
+      assert.match(auditBad.out, /politika dışı lisans/, "audit-deps lisans katmanını çalıştırır");
+      // Gerçek kilit dosyası + gerçek SBOM (varsa) — politika sessiz geçmemeli.
+      const realAudit = run(["audit-deps", "--strict"]);
+      assert.equal(realAudit.code, 0, `gerçek depo kilit denetimi geçer: ${realAudit.out.slice(-160)}`);
+    } finally {
+      fs.rmSync(licDir, { recursive: true, force: true });
+    }
+    console.log("PASS lisans politikası (allow/review/deny + ifadeler + CLI)");
+  }
+
+  // ── 8) İş akışı sözleşmesi ─────────────────────────────────────────────
   const sbomWf = fs.readFileSync(path.join(root, ".github/workflows/sbom.yml"), "utf8");
   assert.ok(sbomWf.includes("attest-build-provenance"), "SLSA köken kanıtı üretilir");
   assert.ok(sbomWf.includes("id-token: write") && sbomWf.includes("attestations: write"), "attestation izinleri tanımlı");
@@ -345,13 +449,16 @@ async function main() {
   assert.ok(pkg.scripts["test:supplychain"]?.includes("supplychain.test"), "test betiği kayıtlı");
   assert.ok(pkg.scripts["supplychain:audit"]?.includes("audit-deps"), "kilit/SBOM denetim betiği kayıtlı");
   assert.ok(pkg.scripts["supplychain:sign"]?.includes("supplychain-sign"), "imzalama betiği kayıtlı");
+  assert.ok(pkg.scripts["supplychain:licenses"]?.includes("licenses"), "lisans politikası betiği kayıtlı");
+  assert.ok(sbomWf.includes("supplychain.mjs licenses"), "SBOM iş akışı lisans kapısını çalıştırır");
   assert.ok(sbomWf.includes("supplychain-sign.mjs sign"), "yayın adımında imzalama var");
   assert.ok(sbomWf.includes("SUPPLYCHAIN_SIGNING_KEY"), "imza anahtarı sır olarak okunur");
   assert.ok(verifyWf.includes("supplychain-sign.mjs verify"), "indirilen sürümde imza doğrulanır");
+  assert.ok(verifyWf.includes("supplychain.mjs licenses"), "indirilen SBOM'un lisansları denetlenir");
   const buildWf = fs.readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8");
   assert.ok(buildWf.includes("supplychain:audit"), "CI kilit dosyası denetimini çalıştırır");
   assert.ok(fs.readFileSync(path.join(root, ".env.example"), "utf8").includes("SUPPLYCHAIN_SIGNING_KEY"), "anahtar ortam değişkeni belgeli");
-  console.log("PASS iş akışı sözleşmesi (SLSA + manifest + imza + kilit denetimi)");
+  console.log("PASS iş akışı sözleşmesi (SLSA + manifest + imza + kilit + lisans)");
 
   console.log("Tüm g-supplychain (SBOM + SLSA köken) testleri geçti.");
 }
