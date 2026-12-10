@@ -263,6 +263,14 @@ arkadaki görüntüleyici kullanılabilir kalır, `Esc` kapatır; açılışta i
   Panel görüntüleyici dışında da çalışır: `/yonetim`, `/tercihler`, `/yardim` ve bu sayfanın üst şeridindeki **?**
   düğmesi aynı paneli açar; orada "şu an seçili" ölçüm aracı yerine **sayfa bağlamından** gelir (yönetimde açık
   sekme, diğerlerinde sayfanın kaydı).
+- **Görsel bağı (çift yönlü):** kaydın kılavuz adımının gerçek ekran görüntüsü varsa kartta **🖼 Bu adımın
+  görseli** bağlantısı çıkar (aynı adım çapasına gider); görseli olmayan adımda bağlantı **basılmaz**. Ters yönde
+  kılavuzdaki bir adım, arayüzdeki karşılığını **«Bu adımı ekranda bul: <çapa>»** düğmeleriyle gösterir; bunlar
+  `/?yardim=<çapa>` adresine gider, görüntüleyici paneli açar ve o öğeyi vurgular (bulamazsa ya da bir modal
+  açıksa dürüstçe söyler). Ekran görüntüleri ayrıca **menü bölgesi** etiketi taşır (`Bölge N — …`, birebir
+  `MENU_KILAVUZU.md` başlığı); şema/diyagramlara bölge yazılmaz — onlar kavram anlatır, arayüz bölgesi değildir.
+  `test:guide-images` dört bağı denetler: dosya gerçek + `docs/img` ≡ `public/kilavuz`, bölge belgede geçiyor,
+  adım çapası kayıtlarda tanımlı, panel↔kılavuz bağlantıları basılıyor.
 - **Dürüst sınır:** 24 kaydın tamamı en az bir gerçek arayüz öğesine bağlı, ama **her tek düğme** için ayrı kayıt
   yok (kayıtlar araç/alan düzeyinde); panel kılavuz metnini yeniden yazmaz, ona bağlanır. Cevap panelde yoksa panel **`/yardim`** ve **`MENU_KILAVUZU.md`** bağlantısı verir
   ve eşleşme yoksa uydurma kayıt göstermez.

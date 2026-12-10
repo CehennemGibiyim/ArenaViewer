@@ -12,6 +12,7 @@ import WorklistModal from "./WorklistModal";
 import NotificationsBell from "./NotificationsBell";
 import VolumeView from "./VolumeView";
 import HelpCenter from "./HelpCenter";
+import HelpQuerySync from "./HelpQuerySync";
 import { planLazySkeletons, skeletonToSeriesData, type LazyPacsInstance } from "@/lib/lazySeries";
 import { fillSkeletonFrames } from "@/lib/lazyFill";
 import ExportMenu from "./ExportMenu";
@@ -212,6 +213,10 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
   const [toastMsg, setToastMsg] = useState("");
   // Bağlamsal yardım (help-center-live): araç çubuğundaki ? düğmesi bu paneli açar.
   const [helpOpen, setHelpOpen] = useState(false);
+  /** Kılavuzdan gelen "bunu ekranda göster" isteği (`?yardim=<çapa>`); bir kez uygulanır. */
+  const [helpAnchorQuery, setHelpAnchorQuery] = useState<string | null>(null);
+  /** Dış istek uygulandı: parametreyi bırak ki panel yeniden açılınca tekrarlanmasın. */
+  const clearHelpAnchorQuery = useCallback(() => setHelpAnchorQuery(null), []);
   /** Sağ panelde açık sekme — bağlamsal yardımın "şu an seçili" bilgisi için. */
   const [rightTab, setRightTab] = useState<"ai" | "rapor" | "olcum" | "dicom" | "gecmis">("ai");
 
@@ -2388,11 +2393,17 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
       )}
       {doseOpen && <DosePanel open={doseOpen} onClose={() => setDoseOpen(false)} studyUid={series?.studyUid} />}
       {aboutOpen && <IntendedUseModal onClose={() => setAboutOpen(false)} />}
+      {/* Kılavuzdan gelen "bu adımı ekranda bul" isteği (`?yardim=<çapa>`):
+          paneli açar ve çapayı panele iletir. Vurgu kararı panelin içinde ve
+          dürüstlük kurallarıyla (modal açık / öğe yok) verilir. */}
+      <HelpQuerySync onRequest={(a) => { setHelpAnchorQuery(a); setHelpOpen(true); }} />
       <HelpCenter
         open={helpOpen}
         onClose={() => setHelpOpen(false)}
         hint={TOOL_HINTS[tool] ?? ""}
         selection={primarySelection(tool, rightTab)}
+        showAnchor={helpAnchorQuery}
+        onAnchorApplied={clearHelpAnchorQuery}
       />
       {gspsDialog && <GspsImportDialog outcome={gspsDialog} onClose={() => setGspsDialog(null)} />}
       {series && nuclearOpen && (

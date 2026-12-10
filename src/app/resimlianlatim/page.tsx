@@ -129,6 +129,19 @@ export default function ResimliAnlatimPage() {
                     <dt className="font-semibold text-[var(--sl500)]">Ne olur</dt>
                     <dd className="text-[var(--ac-cyan200)]">{step.result}</dd>
                   </dl>
+                  {!!step.anchors?.length && (
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5" data-testid={`guide-find-${section.id}-${i}`}>
+                      <span className="text-[10.5px] font-semibold text-[var(--sl500)]">Bu adımı ekranda bul:</span>
+                      {step.anchors.map((a) => (
+                        <a
+                          key={a}
+                          href={`/?yardim=${a}`}
+                          className="rounded border border-emerald-400/40 bg-emerald-400/10 px-2 py-0.5 font-mono text-[10px] font-bold text-[var(--ac-emerald200)] hover:bg-emerald-400/20"
+                          title="Görüntüleyicide bağlamsal yardımı bu öğe için açar; bulamazsa dürüstçe söyler"
+                        >{a}</a>
+                      ))}
+                    </div>
+                  )}
                   {step.image && (
                     <figure className="mt-3">
                       {/* eslint-disable-next-line @next/next/no-img-element -- statik kılavuz görseli; next/image optimizasyonu Pages dışa aktarımında kapalı */}
@@ -141,6 +154,14 @@ export default function ResimliAnlatimPage() {
                       />
                       <figcaption className="mt-1 text-[10.5px] text-[var(--sl500)]">
                         {step.alt ?? step.title} · <code className="font-mono">docs/img/{step.image}</code>
+                        {step.zone && (
+                          <>
+                            {" · "}
+                            <span data-testid={`guide-zone-${section.id}-${i}`} title="docs/MENU_KILAVUZU.md içindeki bölge">
+                              {step.zone.replace(/\*\*/g, "")}
+                            </span>
+                          </>
+                        )}
                       </figcaption>
                     </figure>
                   )}

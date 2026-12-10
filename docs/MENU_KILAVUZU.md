@@ -656,6 +656,8 @@ Arama Türkçe küçük/büyük harf ve aksan bağımsızdır; alan süzgeci: Do
 
 **Modal açıkken:** bir pencere (modal) açıksa arkadaki düğmeler görünmez ve tıklanamaz olduğu için panel vurgu yapmaz; «Şu an bir pencere (modal) açık — kapatıp yeniden deneyin» der. Açık modalın kendi kökü de çapalıdır (ör. `nukleer-panel`), yani kayıt açık pencereyi de gösterebilir.
 
+**Kılavuz görseli ↔ adım:** kaydın bağlandığı kılavuz adımının gerçek ekran görüntüsü varsa kartta **🖼 Bu adımın görseli** bağlantısı çıkar (aynı adım çapası; görseli olmayan adımda bağlantı basılmaz). Ters yönde `/resimlianlatim` adımları arayüzdeki karşılığını `?yardim=<çapa>` bağlantısıyla gösterir: görüntüleyici yardım panelini o öğe için açar (öğe yoksa ya da modal açıksa dürüstçe söyler). Ekran görüntüleri ayrıca bu belgedeki **bölge başlığını** taşır; şema/diyagramlara bölge yazılmaz.
+
 **Sayfalarda da panel var (dock):** aynı panel `/yonetim`, `/tercihler`, `/yardim` ve `/resimlianlatim` sayfalarının üst şeridinde **?** düğmesiyle açılır (`src/components/HelpDock.tsx`; panelin kendisi tektir, kopya panel yoktur). Görüntüleyicide "şu an seçili" ölçüm aracından gelir; bu sayfalarda **sayfa bağlamından**: `/yonetim`'de açık sekme (ör. «Denetim kaydı»), diğerlerinde sayfanın kendi kaydı. Seçim yoksa panel "seçim yok" der. Yol eşlemesi tek kaynakta (`src/lib/helpDock.ts`) ve alt yolu (`/ArenaViewer/...`) korur.
 
 **Yönetim sekmeleri:** 16 sekmenin her biri kendi kaydını (`yonetim-<sekme>`) ve çapasını (`data-help-id="yonetim-<sekme>"`) taşır; sekme listesi **tek kaynaktan** (`ADMIN_TABS`) gelir, `AdminPanel` listeyi elle yazmaz — ekrandaki sekme ile kayıt ayrışamaz (`tests/help-dock.test.ts`). Her sekme açıkken `aria-current` ile bildirilir.

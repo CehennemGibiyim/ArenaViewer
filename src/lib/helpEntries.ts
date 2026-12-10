@@ -959,6 +959,12 @@ export const HELP_PANEL_TEXT = {
   openGuide: "Resimli anlatımda aç",
   openMenu: "Menü kılavuzu",
   noTarget: "Bu kaydın kılavuz bölümü henüz yazılmadı.",
+  /**
+   * Kılavuz görseli bağlantısı: kaydın gösterdiği öğenin **kılavuzdaki kanıtı**
+   * (aynı adım çapası). Yalnız adımı olan ve görseli bulunan kayıtta basılır.
+   */
+  stepImage: "Bu adımın görseli",
+  stepImageNoImage: "Bu adımın henüz görseli yok",
 } as const;
 
 /**
