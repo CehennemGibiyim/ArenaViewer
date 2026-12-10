@@ -240,6 +240,25 @@ hiçbir temadan etkilenmez** (piksel verisi siyahtır; yalnız krom değişir).
 - **Yeni dil eklemek tek komut:** `npm run i18n:new -- <kod> "<Native>" "<English>"` → `src/i18n/<kod>.json` iskeletini ve `src/lib/i18n.ts` LANGUAGES + registry kayıtlarını otomatik ekler; sonra anahtarlar çevrilir → `npm run test:i18n` PASS. Ayrıntı: [CEVIRI_KATKI.md](CEVIRI_KATKI.md). Katkılar PR ile.
 - **Dürüst sınır:** 7.027 dilin çevirisi **hiçbiri makine çevirisiyle doldurulmaz** — her biri anlamlı, gözden geçirilmiş çeviri + CI paritesiyle girer; bu da zaman/katkı ister. "Tüm diller listede, 83'ü tam çeviri" bugünkü durumdur; "tüm diller tam çeviri" kelamı henüz geçerli değildir ve katkı çağrısı açıktır.
 
+### 7.4 Bağlamsal yardım — "bu düğme ne yapar?" sorusunu ekrandan yanıtlamak
+
+Üst çubuktaki **?** düğmesi sağda **bağlamsal yardım** panelini açar. Panel bir pencere (modal) değildir:
+arkadaki görüntüleyici kullanılabilir kalır, `Esc` kapatır; açılışta imleç arama alanına gider.
+
+- **Ne zaman kullanılır:** Bir düğmenin/ölçüm aracının ne yaptığını hatırlamıyorsanız; kılavuzda hangi bölüme
+  bakacağınızı bilmiyorsanız.
+- **Nasıl çalışır:** Açık olan ölçüm aracının ipucu metni paneldeki kayıtla eşleşirse o kayıt **en üste** gelir.
+  Arama Türkçe büyük/küçük harf ve aksan bağımsızdır (`İ/ı/i` eşdeğer). Alan süzgeci: Dosya · Görünüm ·
+  Ölçüm · AI · Rapor · Dışa aktarım · Ayarlar · Sistem.
+- **Nereye gider:** Her kayıt resimli anlatımın **var olan** bölümüne (`#bolum-<bölüm>`) ya da adımına
+  (`#bolum-<bölüm>-adim-<sıra>`) bağlanır. Var olmayan bir çapaya bağlantı üretilmez — `test:help-center`
+  bölüm/adım hedeflerinin kılavuzda gerçekten bulunduğunu denetler.
+- **Dürüst sınır:** Kayıtlar araç/alan düzeyindedir (24 kayıt), düğme düzeyinde değildir; panel kılavuz metnini
+  yeniden yazmaz, ona bağlanır. Cevap panelde yoksa panel **`/yardim`** ve **`MENU_KILAVUZU.md`** bağlantısı verir
+  ve eşleşme yoksa uydurma kayıt göstermez.
+- **Kaynak:** `src/lib/helpEntries.ts` (veri) + `src/lib/helpCenter.ts` (bölüm/adım çözümlemesi) +
+  `src/components/HelpCenter.tsx` (panel); güncel tutma kuralı `MENU_KILAVUZU.md` §17.
+
 ---
 
 ## 8 · Sık sorulanlar

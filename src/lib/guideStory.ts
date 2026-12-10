@@ -12,6 +12,10 @@
  *  - Görseli olmayan adım `image` alanını boş bırakır (uydurma görsel eklenmez).
  */
 
+// Yalnız **veri** dosyası içe aktarılır (helpCenter.ts değil): iki yönlü
+// içe aktarma CJS'te yükleme sırasında ölü const'a erişime yol açıyordu.
+import { HELP_ENTRIES } from "./helpEntries";
+
 /** Görseller `public/kilavuz/` altında; `docs/img/` ile bayt bayt aynıdır (test denetler). */
 export const GUIDE_IMAGE_WIDTHS: Record<string, number> = {
   "diyagram-mimari.jpg": 1200,
@@ -282,6 +286,13 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         alt: "Sorun giderme akış şeması",
       },
       {
+        title: "Bağlamsal yardım (?) paneli",
+        where: "Üst çubuk · ? — her ekranda",
+        what: "Düğmenin yanındaki ? bağlamsal yardım panelini açar: o anki aracın ne yaptığını, hangi kılavuz bölgesine/adımına karşılık geldiğini ve hangi dosyada kodlandığını gösterir. Arama ve alan süzgeci (Dosya, Görünüm, Ölçüm, AI, Rapor, Dışa aktarım, Ayarlar, Sistem) vardır.",
+        result: "Panel resimli anlatımın **var olan** bölümüne/adımına bağlanır; her düğmeye ipucu uydurulmaz. Cevap panelde yoksa /yardim ve MENU_KILAVUZU bağlantıları verilir.",
+        web: "evet",
+      },
+      {
         title: "DICOM açılmıyor",
         where: "Dosya aç / sürükle-bırak",
         what: "Dosyanın gerçekten DICOM olduğunu doğrulayın; şifreli bölüm ve desteklenmeyen JPEG-XL açıkça bildirilir.",
@@ -303,31 +314,38 @@ export const GUIDE_DEMO_NOTE =
   "Statik demo: /api/* yoktur. Bu sayfadaki görseller ve adımlar gerçek arayüzle birebir aynıdır; " +
   "sunucu gerektiren adımlar “yerel kurulum” olarak işaretlenmiştir.";
 
-/** Adımların ortam dağılımı — sayfa başında özet olarak gösterilir. */
 /**
- * Bağlamsal yardım (yeni fikir: `help-center-live`).
+ * Bağlamsal yardım **konuları** — `src/lib/helpEntries.ts` içindeki
+ * `HELP_ENTRIES` kayıtlarından **türetilir** (tek veri kaynağı).
  *
- * Her ekran/düğme için kararlı bir `helpId` ve o noktaya götüren derin bağlantı.
- * Arayüzden `helpHref("ai-analiz")` çağrılır; kılavuz sayfası `#help-…` çapasına
- * atlar (statik HTML'de de çalışır, API gerekmez).
+ * Neden: iki liste (konular ve kayıtlar) ayrı tutulursa biri güncellenmeden
+ * diğeri kalır ve yardım düğmesi olmayan bir bölüme götürür. Burada yalnız
+ * "öne çıkan konu" görünümü üretilir; kılavuz bölümü **içerikten** çözülür.
  *
- * Kural: burada listelenen her anahtarın **gerçekten bir bölümde karşılığı**
- * olmalı — `tests/guide-story.test.ts` bunu denetler. Böylece "Yardım" düğmesi
- * olmayan bir sayfaya götürmez.
+ * Not (döngü): `helpEntries.ts` bu dosyayı **içe aktarmaz**; bu yüzden konu
+ * listesi modül yüklenirken güvenle hesaplanır. `tests/help-center.test.ts`
+ * her konunun var olan bölüme bağlandığını, `tests/guide-story.test.ts` ise
+ * konu kimliklerinin ve çapaların tutarlılığını denetler.
  */
-export const HELP_TOPICS = [
-  { id: "ilk-acilis", section: "ilk-acilis", label: "İlk açılış: ekranı tanı" },
-  { id: "calisma-acma", section: "calisma-acma", label: "DICOM / çalışma açma" },
-  { id: "ai-analiz", section: "ai", label: "Vision AI analizi" },
-  { id: "rapor-onay", section: "rapor", label: "Rapor: taslak → onay" },
-  { id: "tema-dil", section: "tema-dil", label: "Tema, dil ve kontrast" },
-  { id: "sorun-giderme", section: "sorun", label: "Bir şey çalışmıyorsa" },
-] as const;
+const FEATURED_HELP_IDS = ["dosya-ac", "olcum-araclari", "ai-analiz", "rapor-onay", "tema", "ai-kapali"] as const;
+
+export const HELP_TOPICS = FEATURED_HELP_IDS.map((id) => {
+  const e = HELP_ENTRIES.find((x) => x.id === id);
+  if (!e) throw new Error(`Yardım konusu bulunamadı: ${id}`);
+  return { id, section: e.target.section, label: e.title } as const;
+});
 
 export type HelpTopicId = (typeof HELP_TOPICS)[number]["id"];
 
 /** Kılavuz sayfasındaki çapa kimliği (bölüm bazlı). */
 export const helpAnchor = (sectionId: string) => `bolum-${sectionId}`;
+
+/**
+ * Adım çapası — bağlamsal yardım (`helpCenter.ts`) ve kılavuz sayfası aynı
+ * biçimi kullanır: `#bolum-<bölüm>-adim-<sıra>`. Sıra **1 tabanlıdır** ve
+ * içerik sırasından türetilir; bağlantı elle yazılmaz.
+ */
+export const stepAnchor = (sectionId: string, index: number) => `${helpAnchor(sectionId)}-adim-${index + 1}`;
 
 /**
  * Bağlamsal yardım bağlantısı. `base` GitHub Pages alt yoludur

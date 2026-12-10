@@ -182,8 +182,8 @@ kayıt ve bulgu sayısı, ilk/son kayıt). Gölge kayıtları hiçbir koşulda r
 **Dört yerden** açılır: (1) ana ekranın üst araç çubuğunda `🖼 Resimli anlatım` (Yönetim ile
 Tercihler arasında), (2) `/yardim` sayfasının en üstündeki kart, (3) `/tercihler` sayfasının
 altındaki «Yardım ve resimli anlatım» kutusu, (4) `/giris` ekranındaki bağlantı (oturum açmadan).
-Ayrıca araç çubuğundaki **?** düğmesi doğrudan ilgili bölüme atlar ve Yönetim panelinin sağ üstünde
-`🖼 Kılavuz` vardır. Doğrudan adres: `/resimlianlatim`.
+Ayrıca araç çubuğundaki **?** düğmesi bağlamsal yardım panelini açar; kılavuzun ilgili bölümüne
+panelden gidilir (§23). Yönetim panelinin sağ üstünde `🖼 Kılavuz` vardır. Doğrudan adres: `/resimlianlatim`.
 Statik demoda da **açılır** (`…github.io/ArenaViewer/resimlianlatim/`): sayfa tamamen statiktir,
 hiçbir API çağırmaz; görseller `public/kilavuz/` altındadır ve service worker çevrimdışı önbelleğe alır.
 Kısayollar listesi: [MENU_KILAVUZU.md](MENU_KILAVUZU.md) §14.
@@ -202,8 +202,5 @@ kalmıyor (`scroll-mt`). Bu davranış `tests/scroll-pages.test.ts` ile kilitlen
 
 ## 23. Bağlamsal yardım (?) düğmesi ne yapar?
 
-Ana araç çubuğundaki **?** düğmesi, resimli anlatımın ilgili bölümüne derin bağlantı verir
-(`/resimlianlatim#bolum-…`). Konular tek kaynaktan gelir: `src/lib/guideStory.ts` → `HELP_TOPICS`;
-her kaydın **gerçekten var olan** bir bölüme bağlandığı ve çapaların sayfada basıldığı
-`tests/guide-story.test.ts` ile denetlenir. Statik demoda da çalışır (API gerekmez). Yeni bir noktaya
-kısayol eklerken `HELP_TOPICS` + `MENU_KILAVUZU.md` satırı birlikte güncellenir.
+Ana araç çubuğundaki **?** düğmesi sağda **bağlamsal yardım panelini** açar (pencere değil — arkadaki görüntüleyici kullanılabilir kalır, `Esc` kapatır). Panelde her kayıt dört soruyu yanıtlar: *ne yapar*, *ne zaman kullanılır*, *hangi ekran öğesi* (menü bölgesi + düğme), *hangi belge/kod*. Açık olan ölçüm aracının ipucu eşleşen kaydı **öne alır**; arama Türkçe büyük/küçük harf ve aksan bağımsızdır, alan süzgeci vardır (Dosya · Görünüm · Ölçüm · AI · Rapor · Dışa aktarım · Ayarlar · Sistem). Kayıtlar `src/lib/helpEntries.ts` içindedir (24 kayıt) ve `src/lib/helpCenter.ts` her kaydı resimli anlatımın **var olan** bölümüne (`/resimlianlatim#bolum-<bölüm>`) ya da adımına (`#bolum-<bölüm>-adim-<sıra>`) bağlar; var olmayan bir çapa uydurulmaz. Öne çıkan konular `src/lib/guideStory.ts` → `HELP_TOPICS` aynı kayıtlardan **türetilir** (ikinci liste yok). Eşleşme yoksa panel uydurma kayıt göstermez, `/yardim` ve `MENU_KILAVUZU.md`e yönlendirir. Statik demoda da çalışır (API/DB yok). Testler: `tests/help-center.test.ts` (hedef bölüm/adım/menü bölgesi gerçekliği, kaynak dosyaların varlığı, arama determinizmi, panel erişilebilirlik sözleşmesi) + `tests/guide-story.test.ts` + `tests/guide-coverage.test.ts`. **Dürüst sınır:** kayıtlar araç/alan düzeyindedir, her tek düğme için ayrı kayıt yoktur.
+

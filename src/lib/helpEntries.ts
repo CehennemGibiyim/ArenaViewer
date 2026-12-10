@@ -1,0 +1,427 @@
+/**
+ * Bağlamsal yardım **kayıtları** (`help-center-live`) — çekirdek veri.
+ *
+ * Bu dosya **hiçbir uygulama modülünü içe aktarmaz** (yalnız tipler): böylece
+ * `guideStory.ts` buradan güvenle okuyabilir, döngüsel içe aktarma (CJS'te
+ * "Cannot access before initialization") doğmaz. Çözümleme (kılavuz bölümü,
+ * adım sırası, URL) `helpCenter.ts` içindedir.
+ *
+ * Kapsam kuralı: her kayıt gerçek bir arayüz öğesini anlatır, kılavuzdaki
+ * **var olan** bir bölüme/adıma bağlanır ve `source` alanı depoda gerçekten
+ * bulunan bir dosyayı gösterir (`tests/help-center.test.ts` denetler).
+ */
+
+/** Yardım gerektiren alan türü — panelde gruplama ve renk için. */
+export type HelpArea = "file" | "view" | "measure" | "ai" | "report" | "export" | "settings" | "system";
+
+export const HELP_AREA_LABELS: Record<HelpArea, string> = {
+  file: "Dosya & çalışma",
+  view: "Görüntüleme",
+  measure: "Ölçüm",
+  ai: "Yapay zekâ",
+  report: "Rapor",
+  export: "Dışa aktarım & PACS",
+  settings: "Ayarlar & hesap",
+  system: "Sistem & sorun giderme",
+};
+
+/** Resimli anlatım hedefi: bölüm + (isteğe bağlı) o bölümdeki adım başlığı. */
+export interface HelpTarget {
+  /** `GUIDE_SECTIONS[].id` */
+  section: string;
+  /** O bölümdeki `step.title` — varsa çapa adımda gösterilir. */
+  step?: string;
+  /** Menü kılavuzundaki dalış bölgesi (ör. "Bölge 8 — Ölçüm araç çubuğu"). */
+  menu?: string;
+}
+
+export interface HelpEntry {
+  /** Kararlı kimlik: koda `helpId="…"` olarak yazılır (URL/çapa için de kullanılır). */
+  id: string;
+  title: string;
+  area: HelpArea;
+  /** İki–dört cümle: ne yapar, ne yapmaz. */
+  summary: string;
+  /** Kullanıcı ne zaman bu yardımı arar. */
+  when: string;
+  target: HelpTarget;
+  /** İlgili kod/kaynak dosya (denetim izi; test dosyanın varlığını arar). */
+  source?: string;
+  /**
+   * Arayüzde ipucu (`title`) metninde geçen, bu kaydı **kendiliğinden** eşleyen
+   * anahtar sözcükler. Panel bunlarla "şu an açık olan" öğeyi işaretler.
+   */
+  match?: string[];
+}
+
+/**
+ * Kayıtlar. Sıra panelde görülme sırasıdır; alan başlıklarıyla gruplanır.
+ */
+export const HELP_ENTRIES: HelpEntry[] = [
+  // ── Dosya & çalışma ──
+  {
+    id: "dosya-ac",
+    title: "Dosya aç / Klasör aç",
+    area: "file",
+    summary:
+      "DICOM dosyalarını (ve JPG/PNG, PDF, SR, video) tek tek ya da tüm klasör hiyerarşisiyle açar. Uzantı kısıtı yoktur; başlıksız ham DICOM de denenir. Dosyalar tarayıcıda okunur, sunucuya gönderilmez.",
+    when: "Bir çalışmayı açarken; \"dosyam açılmıyor\" dediğinizde.",
+    target: { section: "calisma-acma", step: "Dosya / klasör / ZIP yükle", menu: "Bölge 1 — Dosya & çalışma listesi" },
+    source: "src/components/FileSelectControl.tsx",
+    match: ["DICOM veya görüntü dosyalarını seç", "Klasörü ve tüm alt klasörlerini tara"],
+  },
+  {
+    id: "calisma-listesi",
+    title: "Çalışma listesi / PACS",
+    area: "file",
+    summary:
+      "Sunucudaki çalışmaları listeler, PACS'ten (DICOMweb QIDO/WADO) çalışma açar; yalnız açık işler, etiket ve arama süzgeçleri vardır. Statik demoda PACS ve sunucu yoktur.",
+    when: "Kurum kurulumunda çalışma seçerken.",
+    target: { section: "calisma-acma", menu: "Bölge 1 — Dosya & çalışma listesi" },
+    source: "src/components/WorklistModal.tsx",
+    match: ["Çalışma listesi / PACS"],
+  },
+  {
+    id: "sunucuya-kaydet",
+    title: "☁ Sunucuya kaydet",
+    area: "file",
+    summary:
+      "Açık serinin orijinal DICOM dosyalarını AES-256-GCM ile şifreleyip sunucuya yazar; PACS yapılandırılmışsa STOW-RS ile de gönderir. Veritabanı yoksa düğme kapalıdır ve nedeni yazar.",
+    when: "Görüntüyü cihazdan bağımsız saklamak/başka hekimle paylaşmak istediğinizde.",
+    target: { section: "calisma-acma", step: "Sunucuya kaydet (isteğe bağlı)", menu: "Bölge 1 — Dosya & çalışma listesi" },
+    source: "src/components/Workstation.tsx",
+    match: ["Görüntüleri şifreli olarak sunucuya kaydet"],
+  },
+
+  // ── Görüntüleme ──
+  {
+    id: "wl-pencere",
+    title: "W/L — pencere / seviye",
+    area: "view",
+    summary:
+      "Görüntü üzerinde sürükleyerek pencere genişliği (WW) ve seviyesini (WL) değiştirir; BT'de değerler HU'dur. Pencere ön ayarları (Beyin, Akciğer, Kemik…) aynı çubuğun sağındadır. PET serisinde SUV biriminde ön ayarlar eklenir.",
+    when: "Doku kontrastı okunmuyorsa (akciğer, kemik, yumuşak doku).",
+    target: { section: "calisma-acma", step: "Seriyi seç ve pencerele", menu: "Bölge 8 — Ölçüm araç çubuğu" },
+    source: "src/lib/window.ts",
+    match: ["Sürükle: pencere/seviye"],
+  },
+  {
+    id: "mpr",
+    title: "MPR — çok düzlemli yeniden kesit",
+    area: "view",
+    summary:
+      "Aksiyel/koronal/sagital düzlemleri aynı anda üretir; kalın kesit (Ort./MIP/MinIP), oblik ve kavisli MPR sekmeleri vardır. Gri tonlamalı, en az 3 kesitli BT/MR serisi gerekir.",
+    when: "Bir lezyonu üç planda birlikte izlerken.",
+    target: { section: "calisma-acma", menu: "Bölge 5 — MPR · 3B · PNG · Anonim DICOM · Nodül" },
+    source: "src/lib/mpr.ts",
+    match: ["Çok düzlemli yeniden kesit"],
+  },
+  {
+    id: "ucb-hacim",
+    title: "3B Hacim (VR/MIP, STL)",
+    area: "view",
+    summary:
+      "WebGL2 ile hacim gerçeklemesi: renk/opaklık aktarımı, gölgelendirme, kesme düzlemi, kemik çıkarma; eşik veya segmentasyon maskesinden binary STL indirir. Yalnız görselleştirmedir; doz/RT hesabı için değildir.",
+    when: "Kemik yüzeyi, kemik dışı yapı ya da 3B baskı ön izlemesi gerektiğinde.",
+    target: { section: "calisma-acma", menu: "Bölge 5 — MPR · 3B · PNG · Anonim DICOM · Nodül" },
+    source: "src/components/VolumeRender.tsx",
+    match: ["3B hacim görünümünü doğrudan aç"],
+  },
+  {
+    id: "duzen-oto-duzen",
+    title: "Izgara düzeni / Oto-düzen",
+    area: "view",
+    summary:
+      "1×1'den 3×3'e yerleşimler ve modaliteye göre otomatik asma protokolleri. ⚙ Protokoller ile kuruma özel kurallar yazılır, JSON olarak içe/dışa aktarılır.",
+    when: "Birden fazla seriyi yan yana okurken.",
+    target: { section: "ilk-acilis", step: "Ana arayüz", menu: "Bölge 3 — Izgara düzeni + Oto-düzen" },
+    source: "src/components/LayoutPicker.tsx",
+    match: ["Hanging protocol: modaliteye göre otomatik düzen"],
+  },
+  {
+    id: "ikinci-ekran",
+    title: "İkinci ekran",
+    area: "view",
+    summary:
+      "Görüntülenen kesiti WL/WW, kesit ve zoom durumuyla ikinci pencereye/monitöre canlı yayınlar (BroadcastChannel). Alıcı salt izlemedir; veri sunucuya gitmez.",
+    when: "Çift monitörde sunum/karşılaştırma yaparken.",
+    target: { section: "calisma-acma", menu: "Bölge 6 — Segmentasyon · Dışa aktar · Tam ekran · İkinci ekran" },
+    source: "src/components/MirrorView.tsx",
+    match: ["Aktif seriyi ikinci pencerede/ekranda canlı yayınla"],
+  },
+
+  // ── Ölçüm ──
+  {
+    id: "olcum-araclari",
+    title: "Ölçüm araçları (uzunluk, açı, Cobb, ROI)",
+    area: "measure",
+    summary:
+      "Uzunluk mm, açı derece, Cobb açısı, dikdörtgen/elips/çokgen ROI istatistiği (ort./SS/min/maks) üretir. Ölçümler çalışmayla birlikte sunucuya kaydedilir ve rapora girer. Kalibrasyon yoksa piksel olarak işaretlenir.",
+    when: "Nodül çapı, açı, alan veya HU ölçerken.",
+    target: { section: "calisma-acma", step: "Ölçüm al ve anahtar kesit ekle", menu: "Bölge 8 — Ölçüm araç çubuğu" },
+    source: "src/components/Workstation.tsx",
+    match: ["Sürükle: mm", "ROI istatistiği", "3 nokta"],
+  },
+  {
+    id: "seg-editor",
+    title: "🧩 Segmentasyon editörü",
+    area: "measure",
+    summary:
+      "Fırça/silgi, eşik dolgusu, tohumdan bölge büyütme ve kesit kopyalama ile maske boyanır; hacim (mL) ve otomatik uzun/kısa eksen çıkar, DICOM SEG/RTSTRUCT üretilir. Maske bu tarayıcıda saklanır; AI tohumu hekim onayına tabidir.",
+    when: "Hacim ölçmek veya 3B yüzey/SEG üretmek istediğinizde.",
+    target: { section: "calisma-acma", menu: "Bölge 6 — Segmentasyon · Dışa aktar · Tam ekran · İkinci ekran" },
+    source: "src/lib/segmentation.ts",
+    match: ["Segmentasyon editörü: fırça/silgi"],
+  },
+  {
+    id: "olcum-gecmisi",
+    title: "Ölçüm geçmişi (sunucu) ve trend",
+    area: "measure",
+    summary:
+      "Aynı hastanın ölçümlerini tarihle saklar (uzunluk/HU/SUV); lezyon bazlı SVG trend grafiği, Δ mm/% ve CSV üretir. Seçilen ölçütte ≥2 kayıt yoksa çizgi çizilmez.",
+    when: "Takip çalışmalarında büyüme/küçülme gösterirken.",
+    target: { section: "rapor", menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş" },
+    source: "src/components/MeasureHistoryPanel.tsx",
+  },
+
+  // ── Yapay zekâ ──
+  {
+    id: "ai-analiz",
+    title: "Vision AI — analiz protokolü ve başlatma",
+    area: "ai",
+    summary:
+      "Protokol seçilir (Otomatik · Tüm kareler · BT Beyin kanama adayı · BT Toraks nodül adayı · kapalı) ve analiz **elle** başlatılır. Sonuç TASLAK aday listesidir; onaylamadığınız aday rapora girmez.",
+    when: "Analizi ilk kez çalıştırırken ya da sonuç beklenmedik geldiğinde.",
+    target: { section: "ai", step: "Analizi başlat", menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş" },
+    source: "src/components/RightPanel.tsx",
+    match: ["Analizi başlat"],
+  },
+  {
+    id: "ai-golge",
+    title: "Gölge mod",
+    area: "ai",
+    summary:
+      "NEXT_PUBLIC_AI_SHADOW_MODE=true iken AI adayları rapora/ekrana girmez; yalnız sunucudaki gölge kayda yazılır. Doğrulanmamış modeli üretimde sessizce ölçmek içindir.",
+    when: "Modeli klinik akışa sokmadan performans izlerken.",
+    target: { section: "ai", menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş" },
+    source: "src/app/api/shadow/route.ts",
+  },
+  {
+    id: "ai-uyusmazlik",
+    title: "AI ↔ hekim uyuşmazlık panosu",
+    area: "ai",
+    summary:
+      "Yönetim → Yapay Zeka sekmesinde kategori bazlı onay/ret/düzenleme sayıları ve uyuşmazlık oranı görünür. Hekimin yazdığı gerekçeler listelenir; model yeniden eğitimi bu ekranda başlamaz.",
+    when: "Modelin hangi kategoride yanıldığını görmek istediğinizde.",
+    target: { section: "ai", menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş" },
+    source: "src/lib/aiDisagreement.ts",
+  },
+
+  // ── Rapor ──
+  {
+    id: "rapor-onay",
+    title: "Rapor: taslak → onay",
+    area: "report",
+    summary:
+      "Rapor TASLAK olarak açılır; her AI bulgusu için Onayla/Reddet/Düzenle (gerekçe zorunlu) işaretlenir. Onayda içerik SHA-256 ile mühürlenir ve denetim zincirine yazılır; onaylı rapor değiştirilemez.",
+    when: "Raporu kapatmadan önce; imza/onay kurallarını hatırlamak istediğinizde.",
+    target: { section: "rapor", step: "Onayla (kilitlenir)", menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş" },
+    source: "src/components/ReportPrintModal.tsx",
+    match: ["Rapor imzasında görünecek hekim adı"],
+  },
+  {
+    id: "rapor-disa-aktar",
+    title: "Dışa aktarım: PDF, DICOM SR, FHIR, paylaşım",
+    area: "export",
+    summary:
+      "PDF yazdırma, DICOM Basic/Comprehensive SR (TID 1500), FHIR DiagnosticReport, hasta mektubu ve süreli paylaşım bağlantısı üretir. Paylaşımda yalnız anonim JPEG kesitler ve filigranlı özet gider.",
+    when: "Raporu HBYS'ye, PACS'e veya hastaya iletirken.",
+    target: { section: "rapor", step: "Dışa aktar / paylaş", menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş" },
+    source: "src/components/ExportMenu.tsx",
+  },
+  {
+    id: "pacs-gonder",
+    title: "PACS'e gönderim (STOW-RS) ve kuyruk",
+    area: "export",
+    summary:
+      "SR/KO/PR/SEG/RTSTRUCT ve anonim seriyi DICOMweb STOW-RS ile PACS'e yazar; başarısız gönderim şifreli kuyruğa alınır ve elle/otomatik yeniden denenir. PACS yapılandırılmamışsa düğme çalışmaz.",
+    when: "Sonucu arşive geri yazarken.",
+    target: { section: "rapor", step: "Dışa aktar / paylaş", menu: "Bölge 6 — Segmentasyon · Dışa aktar · Tam ekran · İkinci ekran" },
+    source: "src/app/api/pacs/stow/route.ts",
+  },
+
+  // ── Ayarlar & hesap ──
+  {
+    id: "tema",
+    title: "Tema ve yüksek kontrast",
+    area: "settings",
+    summary:
+      "Koyu (varsayılan), Klinik Mavi, Açık Tema ve Yüksek Kontrast arasında geçer; seçim cihazda saklanır, DICOM pikselini etkilemez. Yüksek kontrast ikincil metinleri AA eşiğine çıkarır.",
+    when: "Okuma konforu düşük olduğunda ya da parlak ortamda çalışırken.",
+    target: { section: "tema-dil", step: "Tema seç", menu: "Bölge 1 — Dosya & çalışma listesi" },
+    source: "src/lib/prefsStore.ts",
+    match: ["Yüksek kontrast teması (ikincil metinleri AA eşiğine çıkarır)"],
+  },
+  {
+    id: "dil",
+    title: "Dil seç",
+    area: "settings",
+    summary:
+      "83 tam çeviri paketi arasında arama yapar; çevirisi olmayan ISO 639-3 dili seçilirse arayüz İngilizce yedeğiyle açılır ve \"EN UI\" rozeti görünür. Belgeler ve rapor gövdesi Türkçe kalır.",
+    when: "Arayüz dilini değiştirmek istediğinizde.",
+    target: { section: "tema-dil", step: "Dil seç", menu: "Bölge 1 — Dosya & çalışma listesi" },
+    source: "src/lib/i18n.ts",
+  },
+  {
+    id: "tercihler",
+    title: "🧰 Tercihler (düzen, kısayol, ölçek)",
+    area: "settings",
+    summary:
+      "Açılış düzeni, pencere ön ayarı, tema, yazı tipi/kontrast ölçeği ve klavye kısayolları hesaba ve cihaza iki katmanda yazılır; hangi kaynaktan okunduğu yazar. Kurum politikası kilitliyorsa nedenini söyler.",
+    when: "Kendi çalışma düzeninizi kalıcı hale getirirken.",
+    target: { section: "tema-dil", menu: "Bölge 3 — Izgara düzeni + Oto-düzen" },
+    source: "src/components/PreferencesPanel.tsx",
+    match: ["Kullanıcı tercihleri"],
+  },
+  {
+    id: "yonetim",
+    title: "⚙ Yönetim",
+    area: "settings",
+    summary:
+      "Kullanıcı/oturum yönetimi, denetim kaydı, AI performansı, yedek & DR, sağlayıcılar, uyum dosyası ve kurum politikaları yalnız yetkili rollere açılır. Panelin sağ üstünde 🖼 Kılavuz bağlantısı vardır.",
+    when: "Kurum ayarı ya da denetim kaydı gerektiğinde.",
+    target: { section: "ilk-acilis", menu: "14. Sayfalar" },
+    source: "src/components/AdminPanel.tsx",
+  },
+
+  // ── Sistem & sorun giderme ──
+  {
+    id: "ai-kapali",
+    title: "AI düğmeleri yanıt vermiyor (worker kapalı)",
+    area: "system",
+    summary:
+      "Görüntüleyici modelleri kendi içinde çalıştırmaz: python ai-worker/server.py (127.0.0.1:8787) kapalıysa BT analizi kural tabanlı yedeğe düşer, CXR/ICH/diz modelleri çalışmaz. Durumu /paketler sayfasındaki kart gösterir.",
+    when: "Analiz başlatılamıyor ya da \"worker: kapalı\" uyarısı görüyorsunuz.",
+    target: { section: "sorun", step: "AI düğmeleri yanıt vermiyor", menu: "16. Sorun giderme" },
+    source: "ai-worker/server.py",
+  },
+  {
+    id: "dicom-acilmiyor",
+    title: "DICOM açılmıyor / desteklenmeyen sıkıştırma",
+    area: "system",
+    summary:
+      "Dosyanın gerçekten DICOM olduğu (128 bayt önsöz + \"DICM\"), desteklenen transfer sözdizimi kontrol edilir; desteklenmeyen kodek (ör. JPEG-XL görüntü olarak çözülmez) ekranda adıyla bildirilir. Sessiz boş ekran bırakılmaz.",
+    when: "Bir dosya/çalışma açılmadığında.",
+    target: { section: "sorun", step: "DICOM açılmıyor", menu: "16. Sorun giderme" },
+    source: "src/lib/codecs.ts",
+  },
+  {
+    id: "yardim-sss",
+    title: "Yardım / S.S.S. ve tam kılavuz",
+    area: "system",
+    summary:
+      "En sık soruların cevapları (/yardim) ile SSS.md birebir eşleniktir; her düğmenin birebir listesi MENU_KILAVUZU.md'dedir. Bu panel yalnız bağlamsal kısa yanıt verir, belgenin yerini almaz.",
+    when: "Cevap bu panelde yoksa.",
+    target: { section: "sorun", menu: "16. Sorun giderme" },
+    source: "docs/SSS.md",
+  },
+];
+
+/** Bilinmeyen kimlik istendiğinde null döner (uydurma kayıt üretilmez). */
+export function helpEntry(id: string): HelpEntry | null {
+  return HELP_ENTRIES.find((e) => e.id === id) ?? null;
+}
+
+/** Panelin varsayılan süzgeci: tüm alanlar. */
+export const HELP_AREAS: HelpArea[] = ["file", "view", "measure", "ai", "report", "export", "settings", "system"];
+
+export interface HelpSearchOptions {
+  /** Serbest metin: kimlik, başlık, özet, ne zaman, hedef bölüm/bölge. */
+  query?: string;
+  /** Alan süzgeci; boş/verilmezse tümü. */
+  area?: HelpArea | "all";
+  /** Arayüzdeki bir ipucu metni — `match` sözcükleriyle kesişirse öne alınır. */
+  hint?: string;
+}
+
+export interface HelpSearchHit {
+  entry: HelpEntry;
+  /** true = verilen `hint` metni bu kaydın `match` sözcükleriyle eşleşiyor. */
+  hintMatch: boolean;
+}
+
+const norm = (v: string) =>
+  v
+    .toLocaleLowerCase("tr-TR")
+    .replace(/[İI]/g, "i")
+    .replace(/[ı]/g, "i")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/**
+ * Panel süzgeci. Saf ve deterministiktir: aynı sorgu + aynı hint her zaman aynı
+ * sırayı verir (test bunu kilitler). Eşleşme yoksa boş dizi döner — panel
+ * "sonuç yok" der, uydurma kayıt göstermez.
+ */
+export function searchHelp(o: HelpSearchOptions = {}): HelpSearchHit[] {
+  const q = norm(o.query ?? "");
+  const area = o.area && o.area !== "all" ? o.area : null;
+  const hint = norm(o.hint ?? "");
+  const out: HelpSearchHit[] = [];
+  for (const entry of HELP_ENTRIES) {
+    if (area && entry.area !== area) continue;
+    const hintMatch = !!hint && (entry.match ?? []).some((m) => hint.includes(norm(m)) || norm(m).includes(hint));
+    if (q) {
+      const hay = norm(
+        [
+          entry.id, entry.title, entry.summary, entry.when,
+          HELP_AREA_LABELS[entry.area], entry.target.section, entry.target.step ?? "", entry.target.menu ?? "",
+        ].join(" "),
+      );
+      // Her sözcük ayrı aranır: "ai analiz" → iki sözcük de metinde geçmeli.
+      const words = q.split(" ").filter(Boolean);
+      if (!words.every((w) => hay.includes(w)) && !hintMatch) continue;
+    }
+    out.push({ entry, hintMatch });
+  }
+  // Eşleşen ipucu önce, sonra alan sırasına göre (kayıt sırası korunur).
+  return out.sort((a, b) => Number(b.hintMatch) - Number(a.hintMatch));
+}
+
+/** Panel/a11y metinleri tek yerde (çeviri katmanına taşınacak yüzey). */
+export const HELP_PANEL_TEXT = {
+  title: "Bağlamsal yardım",
+  lead: "Ekrandaki öğe ne yapar, ne yapmaz ve kılavuzun hangi bölümüne bakmalı? Yanıtlar kılavuzla aynı kaynaktan gelir; kılavuz güncellenmezse test kırmızı olur.",
+  search: "Ara: düğme adı, ölçüm, rapor, PACS…",
+  empty: "Bu süzgeçle eşleşen yardım kaydı yok. Süzgeci temizleyin ya da Yardım / S.S.S. sayfasına bakın.",
+  openGuide: "Resimli anlatımda aç",
+  openMenu: "Menü kılavuzu",
+  noTarget: "Bu kaydın kılavuz bölümü henüz yazılmadı.",
+} as const;
+
+/**
+ * Ölçüm araç çubuğunun kısa ipuçları — **tek kaynak**.
+ *
+ * Daha önce bu metinler yalnız `Workstation.tsx` içindeki dizi içindeydi; panel
+ * "açık araç hangi yardım kaydına denk gelir" sorusunu bu sözlükle yanıtlar.
+ * `docs/MENU_KILAVUZU.md` §Bölge 8 ve `tests/guide-coverage.test.ts` bu
+ * metinlerin birebir geçmesini zorunlu tutar (değiştirirseniz kılavuzu da
+ * güncelleyin).
+ */
+export const TOOL_HINTS: Record<string, string> = {
+  wl: "Sürükle: pencere/seviye",
+  pan: "Sürükle: kaydır",
+  zoom: "Sürükle: yakınlaştır",
+  length: "Sürükle: mm",
+  angle: "3 nokta",
+  cobb: "4 nokta: iki doğru arası açı",
+  rect: "ROI istatistiği",
+  ellipse: "ROI istatistiği",
+  polygon: "Noktalar, çift tık: bitir",
+  arrow: "İşaret oku + not",
+  calib: "Bilinen uzunluğu çiz, mm gir",
+  ellipsoid: "Elips çiz, 3. çapı gir → hacim (mL) = π/6·d1·d2·d3",
+  deviation: "2 nokta referans doğrusu + 1 nokta: dik uzaklık (mm)",
+  xref: "3B imleç: tıklanan noktada aynı çerçevedeki diğer panellerin kesidi güncellenir",
+  edit: "Çizilmiş ölçümü düzenle: tutamağı sürükle → nokta taşınır, gövdeyi sürükle → tümü taşınır",
+};

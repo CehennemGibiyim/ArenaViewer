@@ -98,10 +98,13 @@ for (const t of HELP_TOPICS) {
   ok(t.label.length >= 8, `"${t.id}" için okunur etiket var`);
 }
 ok(helpHref("ai-analiz") === "/resimlianlatim#bolum-ai", `helpHref çapa üretir (${helpHref("ai-analiz")})`);
-ok(helpHref("tema-dil", "/ArenaViewer") === "/ArenaViewer/resimlianlatim#bolum-tema-dil", "helpHref GitHub Pages alt yolunu korur");
+ok(helpHref("tema", "/ArenaViewer") === "/ArenaViewer/resimlianlatim#bolum-tema-dil", "helpHref GitHub Pages alt yolunu korur");
 const wsSrc = read("src/components/Workstation.tsx").toString("utf8");
-ok(wsSrc.includes('helpHref("calisma-acma")'), "ana araç çubuğundaki ? düğmesi bağlamsal yardıma gider");
-ok(wsSrc.includes('from "@/lib/guideStory"'), "Workstation bağlantıyı tek kaynaktan üretir (elle URL yok)");
+// ? düğmesi artık bağlamsal yardım **panelini** açar (help-center-live); panel
+// kayıtları kılavuzun var olan bölümlerine/adımlarına bağlar.
+ok(wsSrc.includes("<HelpCenter") && wsSrc.includes("setHelpOpen"), "ana araç çubuğundaki ? düğmesi bağlamsal yardım panelini açar");
+ok(wsSrc.includes('data-testid="help-toggle"'), "yardım düğmesi test için işaretli (yeri kaymasın)");
+ok(wsSrc.includes('from "@/lib/helpCenter"'), "Workstation yardım bağlantısını tek kaynaktan üretir (elle URL yok)");
 // Sayfa, çapaları gerçekten basıyor mu?
 ok(page.includes("id={helpAnchor(section.id)}"), "her bölüm helpAnchor ile kimliklendirilir");
 ok(page.includes("href={`#${helpAnchor(s.id)}`}"), "içindekiler aynı çapalara bağlanır");

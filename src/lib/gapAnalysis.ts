@@ -469,6 +469,13 @@ export const BASE_ITEMS: GapItem[] = [
     action: "Kalan: piksele gömülü (burned-in) yazının otomatik tespiti/temizliği — bu adım elle inceleme prosedüründe (docs/VERI_SAHIBI_BASVURUSU.md §5); kuruma özel tam etiket tablosunun kurumda onaylanması.",
   },
   {
+    id: "w-help-live", category: "workflow", title: "Bağlamsal yardım: ekrandaki düğmeden kılavuzun ilgili bölümüne gitme",
+    status: "kismi", priority: "P2", effort: "M",
+    market: ["Tüm kurumsal ürünler"],
+    ours: "**Var:** üst çubuktaki `?` düğmesi sağda **bağlamsal yardım** panelini açar (`src/components/HelpCenter.tsx`, `role=complementary`, `Esc` ile kapanır; görüntüleyici kullanılabilir kalır). Kayıtlar tek veri kaynağında (`src/lib/helpEntries.ts`, 24 kayıt: ne yapar / ne zaman / hangi bölge-düğme / hangi belge-kod) ve çözümleme katmanı `src/lib/helpCenter.ts` her kaydı resimli anlatımın **var olan** bölümüne (`#bolum-<bölüm>`) ya da adımına (`#bolum-<bölüm>-adim-<sıra>`) bağlar; adım sırası başlıktan türetilir, elle yazılmaz. `src/lib/guideStory.ts` öne çıkan konuları aynı kayıtlardan üretir (çift liste yok). Açık ölçüm aracının ipucu (`TOOL_HINTS`, 15 araç kılavuzdaki ipucu metinleriyle birebir) eşleşen kaydı öne alır; Türkçe aksan/büyük-küçük harf bağımsız arama + 8 alan süzgeci vardır, eşleşme yoksa panel uydurma kayıt göstermez ve `/yardim`e yönlendirir. Statik demoda çalışır (API/DB yok), `NEXT_PUBLIC_BASE_PATH` alt yolu korunur. Kanıt: `test:help-center` (kayıt tutarlılığı, bölüm/adım/menü bölgesi varlığı, kaynak dosyaların diskte bulunması, arama determinizmi, panel/düğme erişilebilirlik sözleşmesi) + `test:guide-coverage` (yeni ipucu metni MENU_KILAVUZU'da birebir) + `test:guide-story`. SINIR: her düğmeye kararlı `helpId` etiketi eklenmedi — kayıtlar araç/alan düzeyinde (24 kayıt), düğme düzeyinde değil; panel kılavuz metnini yeniden yazmaz, ona bağlanır.",
+    action: "Kalan: Workstation içindeki tek tek düğmelere `data-help-id` etiketi eklenip kayıt sayısının düğme düzeyine indirilmesi ve panelden «bu öğeyi vurgula» gösteriminin eklenmesi; kılavuz ekran görüntülerinin adım çapalarıyla çapraz bağlanması.",
+  },
+  {
     id: "w-export", category: "workflow", title: "Dışa aktarma: JPEG/PNG, video, DICOM, CD/paylaşım bağlantısı",
     status: "kismi", priority: "P2", effort: "S",
     market: ["RadiAnt", "Weasis", "Horos"],
@@ -1089,15 +1096,6 @@ export interface CandidateModule {
 }
 
 export const CANDIDATE_MODULES: CandidateModule[] = [
-  {
-    id: "help-center-live",
-    title: "Canlı kılavuz — arayüzden “bu düğme ne yapar?” sorusuna yerinde yanıt",
-    field: "Uygulama içi yardım · her ekran",
-    license: "Özgün içerik — lisans engeli yok (depo içi metin + ekran görüntüsü)",
-    evidence: "Bugün /resimlianlatim + /yardim + MENU_KILAVUZU var; hiçbiri ekranın kendisinden bağlamsal olarak açılmıyor",
-    blocker: "Her düğmeye kararlı `helpId` etiketi eklenmesi (Workstation 2.000+ satır), içerik şeması ve guide-coverage testinin genişletilmesi",
-    value: "Yeni kullanıcı için öğrenme süresini kısaltır; yanlış düğme riskini azaltır (klinik yazılımda doğrudan güvenlik)",
-  },
   {
     id: "admin-backup-restore-ui",
     title: "Yedekten geri yükleme sihirbazı (manifest seç → plan → onay → rapor)",

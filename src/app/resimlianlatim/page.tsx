@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { GUIDE_DEMO_NOTE, GUIDE_IMAGE_WIDTHS, GUIDE_INTRO, GUIDE_SECTIONS, guideImageSrc, guideStats, helpAnchor } from "@/lib/guideStory";
+import { GUIDE_DEMO_NOTE, GUIDE_IMAGE_WIDTHS, GUIDE_INTRO, GUIDE_SECTIONS, guideImageSrc, guideStats, helpAnchor, stepAnchor } from "@/lib/guideStory";
 
 export const metadata: Metadata = {
   title: "ATIKVIEWER — Resimli Anlatım",
@@ -98,7 +98,7 @@ export default function ResimliAnlatimPage() {
 
             <div className="mt-3 space-y-4">
               {section.steps.map((step, i) => (
-                <article key={`${section.id}-${i}`} className="rounded-xl border border-[var(--t30)] bg-[var(--t06)] p-4">
+                <article key={`${section.id}-${i}`} id={stepAnchor(section.id, i)} className="scroll-mt-16 rounded-xl border border-[var(--t30)] bg-[var(--t06)] p-4">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-cyan-500/20 font-mono text-[11px] font-black text-[var(--ac-cyan200)]">
                       {i + 1}
