@@ -23,6 +23,7 @@
 import { concat, el, enc, newUid, pad, str, uidEl } from "./dicomWrite";
 
 import { mapCodeObject, type CodeTable } from "./codeMapping";
+import { buildCdeBundle, mapCde, type CdeBundle } from "./rsnaCde";
 
 export const SOP_COMPREHENSIVE_SR = "1.2.840.10008.5.1.4.1.1.88.33";
 
@@ -104,6 +105,13 @@ export interface Sr1500Input {
    * Verilirse yalnız `99ATIKVIEWER` özel kodları eşlenir; standart kodlar korunur.
    */
   codeTable?: CodeTable | null;
+  /**
+   * RSNA CDE paketi (`src/lib/rsnaCde.ts`). Kurum tablosu bir kodu çözemediyse
+   * son şans olarak CDE eşlemesi denenir; ikisi de yoksa kod `99ATIKVIEWER`
+   * olarak **aynen** yazılır. Verilmezse çekirdek paket kullanılmaz (davranış
+   * eskisiyle aynı kalır) — çağıran açıkça istemeli.
+   */
+  cdeBundle?: CdeBundle | null;
 }
 
 // ── DICOM yazım yardımcıları (dicomSr ile aynı desen) ──
@@ -169,12 +177,18 @@ export function validateMeasurements(ms: Measurement[]): { ok: Measurement[]; re
  * TID 300 ölçüm grubunun içerik öğesi: (0040,A010) CONTAINS + 125007 konteyneri.
  * Export edilir; testler ve SR incelemesi aynı üreticiyi kullanır.
  */
-export function measurementGroupItem(m: Measurement, codeTable?: CodeTable | null): Uint8Array[] {
+export function measurementGroupItem(m: Measurement, codeTable?: CodeTable | null, cdeBundle?: CdeBundle | null): Uint8Array[] {
   const unit = unitCode(m.unit);
-  // Kurum tablosu verildiyse yalnız özel (99ATIKVIEWER) kodlar lisanslı koda çevrilir.
-  const finding = mapCodeObject(m.finding, codeTable).code;
-  const site = m.site ? mapCodeObject(m.site, codeTable).code : undefined;
-  const quantity = mapCodeObject(m.quantity, codeTable).code;
+  // Kod sırası: kurum tablosu → RSNA CDE → özel 99ATIKVIEWER (uydurma yok).
+  const resolve = (c: Code): Code => {
+    const byTable = mapCodeObject(c, codeTable).code;
+    if (byTable.scheme !== ATIK) return byTable;
+    if (!cdeBundle) return byTable;
+    return mapCde(c.meaning, byTable, cdeBundle).code;
+  };
+  const finding = resolve(m.finding);
+  const site = m.site ? resolve(m.site) : undefined;
+  const quantity = resolve(m.quantity);
   const children: E[] = [
     // İzleme kimliği (TEXT) ve UID
     S(0x0040, 0xa010, "CS", "HAS OBS CONTEXT"), S(0x0040, 0xa040, "CS", "TEXT"),
@@ -231,7 +245,7 @@ function wrap(sopClass: string, sopUid: string, body: Uint8Array): Uint8Array {
 export function buildMeasurementReportSr(input: Sr1500Input): Uint8Array {
   const sop = newUid();
   const now = new Date();
-  const groups = input.measurements.map((m) => measurementGroupItem(m, input.codeTable));
+  const groups = input.measurements.map((m) => measurementGroupItem(m, input.codeTable, input.cdeBundle));
   const els: E[] = [
     S(0x0008, 0x0005, "CS", "ISO_IR 192"),
     S(0x0008, 0x0016, "UI", SOP_COMPREHENSIVE_SR), S(0x0008, 0x0018, "UI", sop),
