@@ -32,6 +32,18 @@ export function loadStoredMask(seriesId: string): SegMask | null {
 }
 
 /**
+ * Maskede boyanmış (≠0) voksel sayısı. `measureMesh`/`compareWithVoxels` için
+ * **hacim tabanı**dır: voksel sayısı × voksel hacmi = maskenin beklenen hacmi.
+ * Yüzey voksel sınırlarını kırptığı için mesh hacmi bu tabandan küçük çıkar;
+ * aradaki fark raporlanır, gizlenmez.
+ */
+export function maskVoxelCount(mask: SegMask): number {
+  let n = 0;
+  for (const sl of mask.slices.values()) for (let i = 0; i < sl.length; i++) if (sl[i]) n++;
+  return n;
+}
+
+/**
  * Binary maskeden yüzey üretir. Maske boyutu seriyle uyuşmazsa sessizce
  * yanlış konumda yüzey üretmek yerine açık hata verir; boş maske boş mesh döner.
  */
