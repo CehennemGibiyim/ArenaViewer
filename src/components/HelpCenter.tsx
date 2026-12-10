@@ -172,7 +172,7 @@ export default function HelpCenter({
             className="mt-1.5 rounded border border-emerald-400/40 bg-emerald-400/10 px-2 py-1 text-[10.5px] leading-snug text-[var(--sl300)]"
           >
             <span className="font-semibold text-[var(--ac-emerald200)]">Şu an seçili: </span>
-            {selection.kind === "olcum-araci" ? "ölçüm aracı" : "panel sekmesi"} —{" "}
+            {selection.kind === "olcum-araci" ? "ölçüm aracı" : "sağ panel sekmesi"} —{" "}
             <span className="text-[var(--sl100)]">{selection.label}</span>
             {!selectedEntry && <span className="text-[var(--ac-amber300)]"> · bu öğe için ayrı kayıt yok</span>}
           </div>

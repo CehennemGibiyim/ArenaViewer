@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { TOOL_HINTS, toolSelection } from "@/lib/helpCenter";
+import { TOOL_HINTS, primarySelection } from "@/lib/helpCenter";
 import { logoutWithSso } from "@/lib/logoutClient";
 import Viewport, { type HeatData, type OverlayData, type ScanState } from "./Viewport";
 import RefPanel from "./RefPanel";
@@ -212,6 +212,8 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
   const [toastMsg, setToastMsg] = useState("");
   // Bağlamsal yardım (help-center-live): araç çubuğundaki ? düğmesi bu paneli açar.
   const [helpOpen, setHelpOpen] = useState(false);
+  /** Sağ panelde açık sekme — bağlamsal yardımın "şu an seçili" bilgisi için. */
+  const [rightTab, setRightTab] = useState<"ai" | "rapor" | "olcum" | "dicom" | "gecmis">("ai");
 
   // ───── Görünüm & Hanging Protocols ─────
   const [slice, setSlice] = useState(0);
@@ -2095,8 +2097,8 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
         <Btn disabled={savingFiles} onClick={() => void saveToServer()} title="Görüntüleri şifreli olarak sunucuya kaydet" data-help-id="sunucuya-kaydet">{savingFiles ? "Kaydediliyor…" : "☁ Sunucuya kaydet"}</Btn>
         <div className="mx-1 h-6 w-px shrink-0 bg-[var(--t30)]" />
 
-        <Btn on={showSeriesPanel} onClick={() => setShowSeriesPanel((v) => !v)} title="Seri listesini göster/gizle">Seriler</Btn>
-        <Btn on={showRightPanel} onClick={() => setShowRightPanel((v) => !v)} title="AI, rapor, ölçüm ve DICOM panelini göster/gizle">AI / Rapor paneli</Btn>
+        <Btn on={showSeriesPanel} onClick={() => setShowSeriesPanel((v) => !v)} title="Seri listesini göster/gizle" data-help-id="seriler-paneli">Seriler</Btn>
+        <Btn on={showRightPanel} onClick={() => setShowRightPanel((v) => !v)} title="AI, rapor, ölçüm ve DICOM panelini göster/gizle" data-help-id="inceleme-paneli">AI / Rapor paneli</Btn>
 
         {/* i-mobile: kaydırmalı düzen seçici (dokunmatikte görünür, ok tuşlarıyla da gezinir) */}
         <LayoutPicker
@@ -2132,7 +2134,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
         <Btn onClick={() => { if (lazyGate("Nodül takibi yapılamaz")) return; if (!series || !isImageSeries) { toast("Önce bir görüntü serisi açın."); return; } setNoduleOpen(true); }} title="Nodül takibi: zaman serisi, Lung-RADS özeti, hacim ikilenme süresi">Nodül takibi</Btn>
         <Btn onClick={() => { if (lazyGate("Segmentasyon yapılamaz")) return; if (!series || !isImageSeries) { toast("Segmentasyon için bir görüntü serisi açın."); return; } setSegOpen(true); }} title="Segmentasyon editörü: fırça/silgi, eşik dolgusu, bölge büyütme, hacim (mL), DICOM SEG/RTSTRUCT" data-help-id="segmentasyon">🧩 Segmentasyon</Btn>
         <ExportMenu series={isImageSeries ? series : null} wl={wl} ww={ww} invert={invert} slice={slice} rotation={rotation} flipH={flipH} flipV={flipV} keyImages={keyImages} annotations={annotations} pxMm={pxMm} bodyPart={series?.bodyPart ?? ""} toast={toast} />
-        <Btn onClick={() => void toggleFullscreen()} title="Tam ekran">⛶</Btn>
+        <Btn onClick={() => void toggleFullscreen()} title="Tam ekran" data-help-id="tam-ekran">⛶</Btn>
         <Btn
           onClick={toggleMirror}
           data-help-id="ikinci-ekran"
@@ -2245,7 +2247,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
         <div className="mx-1 h-5 w-px shrink-0 bg-[var(--t30)]" />
         <FusionControl all={all} primary={isImageSeries ? series : null} cfg={fusionCfg} onChange={(c) => { if (c && lazyGate("Füzyon yapılamaz")) return; setFusionCfg(c); }} slice={slice} />
         <Btn on={refLinesOn} tone="violet" onClick={() => { setRefLinesOn((v) => { setRefLines(!v); return !v; }); }} title="Çapraz referans çizgileri: diğer panellerin kesit düzlemlerini bu görüntüde çizgi olarak göster">Ref. çizgi</Btn>
-        <Btn tone="amber" onClick={captureKey} title="Anahtar kesit ekle (K)">★ Anahtar kesit{keyImages.length ? ` (${keyImages.length})` : ""}</Btn>
+        <Btn tone="amber" onClick={captureKey} title="Anahtar kesit ekle (K)" data-help-id="anahtar-kesit">★ Anahtar kesit{keyImages.length ? ` (${keyImages.length})` : ""}</Btn>
         {pxOverride[series?.id ?? ""] && <span className="shrink-0 rounded border border-emerald-400/30 px-1.5 py-0.5 text-[10px] text-[var(--ac-emerald300)]">kalibre</span>}
       </div>
 
@@ -2337,7 +2339,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
             shadowMode={shadowModeEnabled() && shadowHidden > 0} shadowCount={shadowHidden}
             annotations={annotations} pxMm={pxMm} onDeleteAnnotation={(id) => setAnnotations((a) => a.filter((x) => x.id !== id))} onClearAnnotations={() => setAnnotations([])} onGotoSlice={setSlice}
             keyImages={keyImages} onRemoveKeyImage={(id) => setKeyImages((k) => k.filter((x) => x.id !== id))}
-            patientReports={patientReports} priorStudies={priorStudies} onOpenSaved={(id) => void openSaved(id)} onOpenPrior={(s) => void openPrior(s)} onRefreshReports={() => void refreshContext()}
+            patientReports={patientReports} priorStudies={priorStudies} onOpenSaved={(id) => void openSaved(id)} onOpenPrior={(s) => void openPrior(s)} onRefreshReports={() => void refreshContext()} onTabChange={setRightTab}
             onOpenReportModal={openReport} currentReportStatus={reportStatus}
             onStartAll={() => void startAnalysisAll()}
             loadedCount={loaded.filter((s) => !(s.specialType && s.specialType !== "image")).length}
@@ -2390,7 +2392,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
         open={helpOpen}
         onClose={() => setHelpOpen(false)}
         hint={TOOL_HINTS[tool] ?? ""}
-        selection={toolSelection(tool)}
+        selection={primarySelection(tool, rightTab)}
       />
       {gspsDialog && <GspsImportDialog outcome={gspsDialog} onClose={() => setGspsDialog(null)} />}
       {series && nuclearOpen && (
