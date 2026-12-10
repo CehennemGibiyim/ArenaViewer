@@ -295,9 +295,23 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   sahiplenme, devralma, sayaçlar) + `test:batch-queue-integration` (gerçek PG +
   depolama: eşzamanlı iki worker çakışmaz, kilit sahibi kontrolü, bırakma,
   gerçek `stored_files` yazımı, mükerrer yazım yok, devralma, çalışma-yok
-  hatası, API önizlemesi). **Sınır:** pod dağıtımı (K8s Job/CronJob) ve PACS
-  STOW **gönderim** kuyruğuyla ortak yürütücü kurum altyapısındadır; kuyruk
-  K8s'e kendi kendine dağılmaz.
+  hatası, API önizlemesi). **Sınır:** PACS STOW **gönderim** kuyruğuyla ortak
+  yürütücü ve otomatik ölçekleme (KEDA/HPA) kurum altyapısındadır.
+- **Toplu içe aktarma: worker pod dağıtımı + manifest üretimi (f-batch):** kuyruk
+  artık K8s'e **dağıtılabilir**: `ops/k8s/batch-worker-cronjob.yaml` (15 dk çizelge,
+  `concurrencyPolicy: Forbid`, `runAsNonRoot` + `readOnlyRootFilesystem`, sırlar
+  Secret'tan, `BATCH_WORKER_ID` pod adından) ve `ops/k8s/batch-worker-job.yaml`
+  (tek seferlik büyük göç, `parallelism: 1`). Worker için ayrı imaj hedefi:
+  `docker build --target worker` (uygulama `runner` imajı `scripts/**` taşımaz).
+  Manifesti elle yazmak yerine **kod üretir**: `src/lib/batchManifest.ts` güvenli
+  yol normalleştirme (`..`/mutlak yol reddi), gizli/geçici dosya ve **DICOMDIR**
+  indeksi süzgeci, ad + sha256 dedupe, deterministik sıralama, adet/bayt bütçesi;
+  `npm run batch:manifest -- --dir=/data/inbox --out=/work/manifest.json` (sha256
+  akışlı) CronJob initContainer'ında koşar. Testler: `test:batch-manifest`
+  (51 assert; gerçek klasör + gerçek CLI süreci) ve `test:batch-deploy` (115 statik
+  sözleşme: bayraklar/ortam adları **gerçek betiklerle** eşleşir, düz metin sır
+  yok, imaj etiketi sabit). **Sınır:** `kubectl apply` kabulü ve kümede ilk
+  çalıştırma kurumda; test yalnız tanım-kod tutarlılığını kanıtlar.
 - **Paylaşım kurum politikası (f-share):** erişim kodu artık isteğe bağlı olmanın
   yanında **kurumca zorunlu** kılınabilir ve geçerlilik süresine tavan konabilir
   (`src/lib/sharePolicy.ts`, Yönetim → Paylaşım). Politika **sunucuda** uygulanır:
@@ -1295,6 +1309,14 @@ BATCH_MANIFEST=manifest.json npm run batch:worker -- --once
 - **Kuyruk payload'ı:** manifest'teki dosya baytları şifreli olarak kuyruk
   satırına yazılır (`enqueueBatchItems(..., payloads)`); liste uçları payload'ı
   asla döndürmez. 300 MB üstü dosya kuyruğa yazılmaz (`skippedOversize`).
+- **Manifest üretimi:** `npm run batch:manifest -- --dir=<inbox> --out=manifest.json`
+  (`src/lib/batchManifest.ts` + `scripts/batch-manifest.ts`): gizli/geçici dosyalar,
+  `DICOMDIR` ve DICOM olmayan uzantılar atlanır; ad+sha256 dedupe, deterministik
+  sıra, `--max-items`/`--max-bytes`; atlananlar nedene göre raporlanır.
+- **Kubernetes:** `ops/k8s/` — CronJob (periyodik tur, sabit `BATCH_ID` ile
+  yeniden kuyruklama yok), tek seferlik Job (büyük göç) ve kurulum README'si
+  (Secret, PVC, RLS rolü, arşivleme). İmaj: `docker build --target worker`.
+  Testler: `npm run test:batch-manifest`, `npm run test:batch-deploy`.
 - Testler: `npm run test:batch-import` (46 assert; gerçek Explicit VR LE DICOM
   baytları `dicomWrite` ile üretilip `dicom-parser` ile parse edilir),
   `npm run test:batch-lease` (36 assert) ve `npm run test:batch-queue-integration`
@@ -1696,6 +1718,7 @@ Testlerde kullanılan sertifika zinciri her koşuda `tests/esignChain.ts` ile `o
 | `npm run result:pull` | Sonuç çekim köprüsü (DiagnosticReport → `/api/his/results`; `FHIR_URL`+token gerekir) |
 | `npm run privacy:sweep` | Saklama sweep köprüsü (retention politikası açıksa silme; `HIS_API_KEY` gerekir) |
 | `npm run batch:worker` | Toplu içe aktarma kuyruğu worker'ı (manifest → kuyruk → DICOM doğrulama turu) |
+| `npm run batch:manifest` | Klasörden worker manifesti üretir (süzgeç + sha256 + bütçe; K8s initContainer) |
 | `npm run cstore:bridge` | C-STORE (DIMSE) köprü süreci (manifest → kuyruk, DIMSE raporu → uygulanma) |
 | `npm run dimse:bridge` | DIMSE C-FIND/C-MOVE köprü süreci (sorgu → `findscu`, plan → kuyruk, sayaç raporu → uygulanma) |
 | `npm run integrations:check` | Dış servis adaptörlerini (NES/OIDC/SMTP-SMS/C-STORE) uçtan uca sınar — sahte servislerle, ağa çıkmadan |
@@ -1820,6 +1843,8 @@ npm run test:hl7-adt                # ADT A08/A31 güncelleme, A40/A41 birleşti
 npm run test:mpps                   # MPPS N-CREATE/N-SET sözleşmesi (Implicit VR gidiş-dönüş)
 npm run test:fhir-in                # FHIR girişi (ServiceRequest/ImagingStudy, çekim köprüsü)
 npm run test:batch-import           # Toplu içe aktarma kuyruğu (hata sınıflandırma, backoff, gerçek DICOM)
+npm run test:batch-manifest         # Manifest üretimi (süzgeç, güvenli yol, dedupe, bütçe, CLI)
+npm run test:batch-deploy           # Worker pod dağıtımı (Dockerfile + ops/k8s sözleşmesi)
 npm run test:cstore                 # C-STORE (DIMSE) sözleşmesi (durum kodu, yeniden deneme, gerçek DICOM)
 npm run test:webhard                # hız sınırı + CSRF + CSP
 npm run test:supplychain            # SBOM + SHA256SUMS + SLSA köken doğrulaması
