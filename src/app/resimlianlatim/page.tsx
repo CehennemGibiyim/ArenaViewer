@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import HelpDock from "@/components/HelpDock";
-import { GUIDE_DEMO_NOTE, GUIDE_IMAGE_WIDTHS, GUIDE_INTRO, GUIDE_SECTIONS, guideImageSrc, guideStats, helpAnchor, stepAnchor } from "@/lib/guideStory";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { GUIDE_DEMO_NOTE, GUIDE_IMAGE_WIDTHS, GUIDE_INTRO, GUIDE_SECTIONS_PLANNED, guideImageSrc, guideImageState, guideStats, helpAnchor, stepAnchor } from "@/lib/guideStory";
 
 export const metadata: Metadata = {
   title: "ATIKVIEWER — Resimli Anlatım",
@@ -19,6 +21,12 @@ export const metadata: Metadata = {
 export default function ResimliAnlatimPage() {
   const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
   const stats = guideStats();
+  /**
+   * Görsel **diskte var mı?** Sayfa sunucu bileşenidir; statik dışa aktarımda bu
+   * denetim derleme anında yapılır ve sonuç HTML'e gömülür. Planlı ama henüz
+   * çekilmemiş görsel için kırık `<img>` yerine dürüst bir not basılır.
+   */
+  const hasImage = (file: string) => existsSync(path.join(process.cwd(), "public", "kilavuz", file));
 
   return (
     <div id="top" className="doc-page min-h-dvh w-full bg-[var(--t02)] text-[var(--sl200)]">
@@ -84,7 +92,7 @@ export default function ResimliAnlatimPage() {
         <nav aria-label="Resimli anlatım içindekiler" className="mt-6 rounded-xl border border-[var(--t30)] bg-[var(--t06)] p-4">
           <h2 className="text-xs font-black uppercase tracking-widest text-[var(--sl400)]">İçindekiler</h2>
           <ol className="mt-2 grid gap-1 sm:grid-cols-2">
-            {GUIDE_SECTIONS.map((s) => (
+            {GUIDE_SECTIONS_PLANNED.map((s) => (
               <li key={s.id}>
                 <a href={`#${helpAnchor(s.id)}`} className="text-[12.5px] font-semibold text-[var(--ac-cyan400)] hover:underline">
                   {s.title}
@@ -95,7 +103,7 @@ export default function ResimliAnlatimPage() {
           </ol>
         </nav>
 
-        {GUIDE_SECTIONS.map((section) => (
+        {GUIDE_SECTIONS_PLANNED.map((section) => (
           <section key={section.id} id={helpAnchor(section.id)} className="mt-8 scroll-mt-16">
             {/* Çapa: bağlamsal yardım bağlantıları (#bolum-…) buraya atlar */}
             <h2 className="text-lg font-black text-[var(--sl100)]">{section.title}</h2>
@@ -142,7 +150,19 @@ export default function ResimliAnlatimPage() {
                       ))}
                     </div>
                   )}
-                  {step.image && (
+                  {/* Planlı görsel ama dosya yok: kırık görsel yerine dürüst not. */}
+                  {step.image && guideImageState(step, hasImage).state === "planli" && (
+                    <p
+                      data-testid={`guide-image-pending-${section.id}-${i}`}
+                      className="mt-3 rounded-lg border border-dashed border-[var(--t39)] bg-[var(--t08)] px-2.5 py-2 text-[11px] leading-relaxed text-[var(--sl400)]"
+                    >
+                      🖼 <b className="text-[var(--sl300)]">Görsel henüz çekilmedi.</b> Yakalama planı hazır
+                      (<code className="font-mono text-[10.5px]">docs/img/{step.image}</code>); gerçek ekran görüntüsü
+                      çekildiğinde bu adımda kendiliğinden görünür. Görsel uydurulmaz — yanlış düğmeyi göstermek
+                      hiç göstermemekten kötüdür.
+                    </p>
+                  )}
+                  {step.image && guideImageState(step, hasImage).state === "var" && (
                     <figure className="mt-3">
                       {/* eslint-disable-next-line @next/next/no-img-element -- statik kılavuz görseli; next/image optimizasyonu Pages dışa aktarımında kapalı */}
                       <img

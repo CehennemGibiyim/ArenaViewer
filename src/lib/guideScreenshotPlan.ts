@@ -35,6 +35,8 @@ export interface ScreenshotPlan {
   setup: string;
   /** Neden bu görsel gerekli (dürüstçe: hangi soruyu yanıtlıyor). */
   why: string;
+  /** Görsel alt metni (erişilebilirlik) — çekim sonrası adıma taşınır. */
+  alt: string;
 }
 
 /**
@@ -51,6 +53,8 @@ export const SCREENSHOT_PLAN: readonly ScreenshotPlan[] = [
     section: "calisma-acma",
     stepTitle: "Dosya / klasör / ZIP yükle",
     image: "ekran-dosya-yukle.jpg",
+    alt:
+      "Boş görüntüleyicide Dosya aç / Klasör aç düğmeleri ve boş görüntüleme alanı",
     zone: "Bölge 1 — Dosya & çalışma listesi",
     anchors: ["dosya-ac", "klasor-ac"],
     setup:
@@ -61,6 +65,8 @@ export const SCREENSHOT_PLAN: readonly ScreenshotPlan[] = [
     section: "calisma-acma",
     stepTitle: "Seriyi seç ve pencerele",
     image: "ekran-seri-pencere.jpg",
+    alt:
+      "SERİLER paneli, seçili seri ve pencere ön ayarı açılır menüsü",
     zone: "Bölge 10 — SERİLER paneli",
     anchors: ["seriler-paneli", "pencere-onayari"],
     setup:
@@ -71,6 +77,8 @@ export const SCREENSHOT_PLAN: readonly ScreenshotPlan[] = [
     section: "calisma-acma",
     stepTitle: "Ölçüm al ve anahtar kesit ekle",
     image: "ekran-olcum-anahtar-kesit.jpg",
+    alt:
+      "Ölçüm araç çubuğunda Uzunluk aracı ve anahtar kesit düğmesi",
     zone: "Bölge 8 — Ölçüm araç çubuğu",
     anchors: ["olcum-length", "anahtar-kesit"],
     setup:
@@ -81,6 +89,8 @@ export const SCREENSHOT_PLAN: readonly ScreenshotPlan[] = [
     section: "calisma-acma",
     stepTitle: "Sunucuya kaydet (isteğe bağlı)",
     image: "ekran-sunucuya-kaydet.jpg",
+    alt:
+      "Dosya bölgesinde Sunucuya kaydet düğmesi ve durum metni",
     zone: "Bölge 1 — Dosya & çalışma listesi",
     anchors: ["sunucuya-kaydet"],
     setup:
@@ -91,6 +101,8 @@ export const SCREENSHOT_PLAN: readonly ScreenshotPlan[] = [
     section: "ai",
     stepTitle: "Analizi başlat",
     image: "ekran-analiz-baslat.jpg",
+    alt:
+      "Sağ panel Vision AI sekmesinde Analizi başlat düğmesi",
     zone: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş",
     anchors: ["panel-ai"],
     setup:
@@ -101,6 +113,8 @@ export const SCREENSHOT_PLAN: readonly ScreenshotPlan[] = [
     section: "ai",
     stepTitle: "Adayları incele",
     image: "ekran-aday-bulgular.jpg",
+    alt:
+      "Aday bulgu listesi: güven skoru ve TASLAK etiketi",
     zone: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş",
     anchors: ["panel-ai", "ai-analiz-baslat"],
     setup:
@@ -111,6 +125,8 @@ export const SCREENSHOT_PLAN: readonly ScreenshotPlan[] = [
     section: "rapor",
     stepTitle: "Raporu aç",
     image: "ekran-rapor-ac.jpg",
+    alt:
+      "Sağ panel Rapor sekmesinde Rapor düğmesi ve rapor özeti",
     zone: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş",
     anchors: ["panel-rapor"],
     setup:
@@ -121,6 +137,8 @@ export const SCREENSHOT_PLAN: readonly ScreenshotPlan[] = [
     section: "rapor",
     stepTitle: "Onayla (kilitlenir)",
     image: "ekran-rapor-onay.jpg",
+    alt:
+      "Rapor penceresinde Onayla düğmesi ve imza satırı",
     zone: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş",
     anchors: ["rapor-onayla"],
     setup:
@@ -131,6 +149,8 @@ export const SCREENSHOT_PLAN: readonly ScreenshotPlan[] = [
     section: "rapor",
     stepTitle: "Dışa aktar / paylaş",
     image: "ekran-disa-aktar-paylas.jpg",
+    alt:
+      "Dışa aktar menüsü: PDF, DICOM SR, hasta mektubu, paylaş",
     zone: "Bölge 6 — Segmentasyon · Dışa aktar · Tam ekran · İkinci ekran",
     anchors: ["disa-aktar-menu", "rapor-disa-aktar"],
     setup: "Dışa aktar menüsü açık; PDF/DICOM SR/Hasta mektubu/Paylaş seçenekleri görünür.",
@@ -140,6 +160,8 @@ export const SCREENSHOT_PLAN: readonly ScreenshotPlan[] = [
     section: "tema-dil",
     stepTitle: "Dil seç",
     image: "ekran-dil-sec.jpg",
+    alt:
+      "Dil seç menüsü: arama alanı, paketler ve EN UI rozeti",
     zone: "Bölge 3 — Izgara düzeni + Oto-düzen · **🖼 Resimli anlatım** · **⚙ Yönetim** · **🧰 Tercihler**",
     anchors: ["dil-sec"],
     setup: "Dil seç menüsü açık, arama alanı ve birkaç paket görünür (\"EN UI\" rozeti dahil).",
@@ -149,6 +171,8 @@ export const SCREENSHOT_PLAN: readonly ScreenshotPlan[] = [
     section: "sorun",
     stepTitle: "Bağlamsal yardım (?) paneli",
     image: "ekran-baglaamsal-yardim.jpg",
+    alt:
+      "Bağlamsal yardım paneli açık ve ekranda göster vurgusu görünür",
     zone: "Bölge 3 — Izgara düzeni + Oto-düzen · **🖼 Resimli anlatım** · **⚙ Yönetim** · **🧰 Tercihler**",
     anchors: ["yardim"],
     setup:

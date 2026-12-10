@@ -75,7 +75,9 @@ ok(/scroll-mt-/.test(guide), "bölümler yapışkan başlığın altında kalmı
 ok(/sticky top-0/.test(guide), "üst çubuk yapışkan (uzun sayfada gezinme erişilebilir)");
 
 // ── 5. İçerik gerçekten tam basılıyor (SSR) ──
-ok(/GUIDE_SECTIONS\.map/.test(guide), "tüm bölümler tek geçişte basılıyor (kırpma yok)");
+// Sayfa artık planlı görselleri de içeren tek listeyi kullanır
+// (`GUIDE_SECTIONS_PLANNED`); "kırpma/sayfalama yok" kuralı aynı kalır.
+ok(/GUIDE_SECTIONS(_PLANNED)?\.map/.test(guide), "tüm bölümler tek geçişte basılıyor (kırpma yok)");
 const story = read("src/lib/guideStory.ts");
 const sectionCount = (story.match(/id: "(mimari|ortam|ilk-acilis|calisma-acma|ai|rapor|tema-dil|sorun)"/g) ?? []).length;
 ok(sectionCount >= 8, `kılavuzda ${sectionCount} bölüm var (hepsi sayfada)`);
