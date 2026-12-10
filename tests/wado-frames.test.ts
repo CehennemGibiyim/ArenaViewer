@@ -116,7 +116,8 @@ async function main() {
   const fsMod = await import("node:fs");
   const routeSrc = fsMod.readFileSync(path.join(__dirname, "..", "src/app/api/pacs/[action]/route.ts"), "utf8");
   assert.ok(routeSrc.includes('action === "frames"'), "uç kare yolunu ayırıyor");
-  assert.ok(routeSrc.includes("wadoFrames") && routeSrc.includes("pacs.retrieve_frames"), "kare getirme denetime yazılıyor");
+  assert.ok(routeSrc.includes("retrieveFramesWithFallback") && routeSrc.includes("pacs.retrieve_frames"), "kare getirme (geri dönüşlü) denetime yazılıyor");
+  assert.ok(routeSrc.includes("pacs.retrieve_frames_fallback"), "instance geri dönüşü ayrı denetim olayında");
   assert.ok(routeSrc.includes('sp.get("raw")'), "tek kare doğrudan ikili yanıt");
   console.log("PASS uç sözleşmesi (frames + raw + denetim)");
 

@@ -598,7 +598,14 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
 - **Kare düzeyinde getirme (WADO-RS frames):** `.../instances/{sop}/frames/1,2,3`
   ile yalnız görünen kareler indirilir; istemcide LRU önbellek (240 kare) ve ±2
   ön getirme penceresi vardır. Büyük çalışmalarda tüm instance indirmek yerine
-  kademeli getirme sağlar.
+  kademeli getirme sağlar. **Kare uç noktası olmayan PACS'ler (404/405/406/501):**
+  `src/lib/server/frameRetrieve.ts` yalnız **1. kare** için instance indirip
+  sıkıştırılmamış LE tek kareli örnekten PixelData'yı çıkarır; çok kareli,
+  sıkıştırılmış veya boyutu uyuşmayan örnekte **açık hata** verir (yanlış kare
+  etiketlenmez). 401/403/5xx geri dönüşe **girmez** (yanlış tanı olmasın).
+  Sunucu istenenden az/fazla parça dönerse istemci (`assignFrameParts`) tüm
+  grubu başarısız sayar — sıra kayması sessizce kesit karıştırmaz. Geri dönüş
+  denetimde ayrı olaydır (`pacs.retrieve_frames_fallback`, `via` alanı yanıtta).
 - **İkinci ekran ve dokunmatik jestler:** Her panelin kendi ⛶ tam ekran düğmesi
   vardır. Araç çubuğu → 🖥 İkinci ekran, aktif seriyi `/ayna` penceresine canlı
   yayınlar (BroadcastChannel; yalnız görüntülenen kesit + WL/WW/zoom gönderilir,
@@ -1838,6 +1845,7 @@ npm run test:followup               # takip görev kovaları + iade eşleme
 npm run test:stowanon               # anonim seri → PACS (plan + sunucu doğrulaması)
 npm run test:estow                  # seçimli gönderme: kesit aralığı + seçim bütünlüğü
 npm run test:wadoframe              # kare düzeyinde getirme + istemci önbelleği
+npm run test:wado-frame-fallback    # /frames/ olmayan PACS geri dönüşü + kare sayısı güvenliği
 npm run test:mwl                    # Modality Worklist (DICOMweb + DIMSE köprüsü)
 npm run test:hl7-adt                # ADT A08/A31 güncelleme, A40/A41 birleştirme, çoklu AET
 npm run test:mpps                   # MPPS N-CREATE/N-SET sözleşmesi (Implicit VR gidiş-dönüş)

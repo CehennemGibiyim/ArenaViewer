@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { audit } from "@/lib/server/audit";
 import { authorize } from "@/lib/server/auth";
-import { fetchBulkdata, isAllowedBulkdataUri, isUid, qidoInstances, qidoStudies, testConnection, wadoFrames, wadoInstance, wadoMetadata } from "@/lib/server/pacs";
+import { fetchBulkdata, isAllowedBulkdataUri, isUid, qidoInstances, qidoStudies, testConnection, wadoInstance, wadoMetadata } from "@/lib/server/pacs";
+import { retrieveFramesWithFallback } from "@/lib/server/frameRetrieve";
 import { loadPacsConfig } from "@/lib/server/pacsConfig";
 import { maskDicomJson, maskQidoStudies, maskSummary } from "@/lib/dicomwebMask";
 import { SOP_RADIATION_DOSE_SR, pickDoseSrInstances } from "@/lib/dose";
@@ -97,16 +98,30 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ acti
       const frames = framesParam.split(",").map((x) => Number(x.trim())).filter((n) => Number.isInteger(n) && n > 0 && n <= 100000);
       if (!frames.length) return NextResponse.json({ error: "Geçersiz kare numarası (1 tabanlı)" }, { status: 400 });
       const accept = sp.get("accept") ?? undefined;
-      const parts = await wadoFrames(cfg, { studyUid, seriesUid, sopUid }, frames, accept);
-      await audit(a.user, "pacs.retrieve_frames", "pacs", studyUid, { sop: sopUid, frames: frames.length, returned: parts.length });
+      // `/frames/` desteklemeyen PACS'lerde yalnız 1. kare için instance geri dönüşü;
+      // çok kareli/sıkıştırılmış örnekte açık hata (yanlış kare etiketlenmez).
+      const retrieved = await retrieveFramesWithFallback(cfg, { studyUid, seriesUid, sopUid }, frames, accept);
+      const parts = retrieved.parts;
+      await audit(a.user, retrieved.via === "instance-fallback" ? "pacs.retrieve_frames_fallback" : "pacs.retrieve_frames", "pacs", studyUid, {
+        sop: sopUid,
+        frames: frames.length,
+        returned: parts.length,
+        via: retrieved.via,
+        ...(retrieved.note ? { note: retrieved.note } : {}),
+      });
       // Tek kare: doğrudan ikili yanıt (istemci <img>/Blob ile kullanır).
-      if (parts.length === 1 && sp.get("raw") === "1") {
+      if (sp.get("raw") === "1") {
+        if (parts.length !== 1) {
+          return NextResponse.json({ error: `Tek kare istendi ama ${parts.length} parça döndü` }, { status: 502 });
+        }
         const type = (sp.get("accept") ?? "").includes("jpeg") ? "image/jpeg" : "application/octet-stream";
         return new NextResponse(new Uint8Array(parts[0]), { headers: { "Content-Type": type, "Cache-Control": "no-store" } });
       }
       return NextResponse.json({
         count: parts.length,
         requested: frames,
+        via: retrieved.via,
+        ...(retrieved.note ? { note: retrieved.note } : {}),
         frames: parts.map((p) => ({ bytes: p.length, data: Buffer.from(p).toString("base64") })),
       });
     }
