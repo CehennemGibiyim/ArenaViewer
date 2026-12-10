@@ -22,8 +22,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import {
-  GUIDE_IMAGE_WIDTHS, GUIDE_SECTIONS, guideImageIndex, isScreenshot, stepAnchors, stepImageFor,
+  GUIDE_IMAGE_WIDTHS, GUIDE_SECTIONS, GUIDE_SECTIONS_PLANNED, guideImageIndex, guideImageState,
+  isScreenshot, stepAnchors, stepImageFor,
 } from "../src/lib/guideStory";
+import { SCREENSHOT_PLAN } from "../src/lib/guideScreenshotPlan";
 import { HELP_ENTRIES } from "../src/lib/helpEntries";
 
 let failed = 0;
@@ -34,8 +36,31 @@ const ok = (cond: boolean, msg: string) => {
 const root = path.resolve(__dirname, "..");
 const read = (p: string) => readFileSync(path.join(root, p), "utf8");
 
+// Ham içerik (çekilmiş görseller) + planlı içerik (yer tutucu dosya adları).
 const steps = GUIDE_SECTIONS.flatMap((s) => s.steps.map((st, i) => ({ ...st, section: s.id, index: i })));
+const plannedSteps = GUIDE_SECTIONS_PLANNED.flatMap((s) => s.steps.map((st, i) => ({ ...st, section: s.id, index: i })));
 const withImage = steps.filter((s) => s.image);
+/**
+ * **Planlı** görseller: dosya henüz çekilmemiş olabilir. Kural:
+ *  - dosya varsa iki klasörde de olmalı (bayt bayt aynı) ve adım görseli gösterilir,
+ *  - dosya yoksa adımda `image` **yer tutucu**dur ve sayfa "henüz çekilmedi" yazar,
+ *  - eksik dosya mutlaka yakalama planında tanımlı olmalı (sessiz boşluk yok).
+ */
+const plannedImageSteps = plannedSteps.filter((s) => s.image && !withImage.some((w) => w.section === s.section && w.title === s.title));
+const plannedMissing = plannedImageSteps.filter((s) => !existsSync(path.join(root, "public/kilavuz", s.image!)));
+const plannedPresent = plannedImageSteps.filter((s) => existsSync(path.join(root, "public/kilavuz", s.image!)));
+ok(
+  plannedMissing.every((s) => SCREENSHOT_PLAN.some((p) => p.image === s.image && p.section === s.section && p.stepTitle === s.title)),
+  `çekilmemiş her görsel yakalama planında tanımlı${plannedMissing.length > SCREENSHOT_PLAN.length ? " (fazla eksik var)" : ""}`,
+);
+ok(
+  plannedPresent.every((s) => existsSync(path.join(root, "docs/img", s.image!))),
+  "çekilmiş planlı görsel docs/img altında da var",
+);
+ok(
+  plannedMissing.every((s) => !existsSync(path.join(root, "docs/img", s.image!))),
+  "yarım kopya yok (bir klasörde olup diğerinde olmayan görsel bırakılmaz)",
+);
 
 // ── 1. Görseller gerçek ve envanterde ──────────────────────────────────────
 ok(withImage.length >= 8, `görselli adım sayısı (${withImage.length})`);
@@ -60,6 +85,9 @@ const menu = read("docs/MENU_KILAVUZU.md");
 // yazmak kullanıcıyı yanlış yere gönderir. Kural yalnız ekran görüntülerinde.
 const shots = withImage.filter((s) => isScreenshot(s.image!));
 ok(shots.length >= 2, `ekran görüntüsü sayısı (${shots.length})`);
+for (const s of plannedImageSteps.filter((x) => x.zone)) {
+  ok(menu.includes(s.zone!), `planlı görselin bölgesi menü kılavuzunda geçiyor (${s.image})`);
+}
 for (const s of shots) {
   ok(!!s.zone, `ekran görüntüsü "${s.image}" için menü bölgesi yazılı`);
   if (s.zone) ok(menu.includes(s.zone), `"${s.image}" bölgesi menü kılavuzunda geçiyor (${s.zone})`);
@@ -89,6 +117,11 @@ ok(stepImageFor("ilk-acilis", "Menü haritası") === "ekran-menu-haritasi.jpg", 
 ok(stepImageFor("mimari", "AI worker (Python)") === null, "görseli olmayan adım için null (uydurma yok)");
 ok(stepImageFor("olmayan-bolum", "Ana arayüz") === null, "olmayan bölüm null döner");
 ok(stepImageFor("ilk-acilis", undefined) === null, "adım verilmezse görsel iddia edilmez");
+// Görsel durumu: üç durum ayrı ayrı ayırt edilir (kırık img üretilmez).
+ok(guideImageState({}, () => true).state === "yok", "görsel alanı yoksa durum 'yok'");
+ok(guideImageState({ image: "ekran-x.jpg" }, () => false).state === "planli", "dosya yoksa durum 'planli' (yer tutucu)");
+const st = guideImageState({ image: "ekran-x.jpg" }, () => true);
+ok(st.state === "var" && st.file === "ekran-x.jpg", "dosya varsa durum 'var' ve dosya adı döner");
 
 const panel = read("src/components/HelpCenter.tsx");
 ok(panel.includes("stepImageFor("), "panel kaydın adım görselini çözer");
@@ -99,7 +132,11 @@ ok(panel.includes("modalOpen(document)") && panel.includes("blocked: true"), "d�
 
 // ── 5. Kılavuz → arayüz bağı ───────────────────────────────────────────────
 const page = read("src/app/resimlianlatim/page.tsx");
-ok(page.includes("guide-find-"), "kılavuz adımı 'ekranda bul' bloğunu basar");
+ok(page.includes("GUIDE_SECTIONS_PLANNED"), "sayfa planlı görselleri kullanır (tek kaynak planda)");
+ok(page.includes("guideImageState("), "sayfa görsel durumunu ayırt eder (var / planlı)");
+ok(page.includes("guide-image-pending-"), "çekilmemiş görsel için dürüst not basılır (kırık img yok)");
+ok(!/step\.image && \(\s*<figure/.test(page), "kırık görsel üretilmez: figure yalnız dosya varken");
+ok(page.includes("guide-find-"), "kılavuz adımı \'ekranda bul\' bloğunu basar");
 ok(page.includes("guide-zone-"), "kılavuz görselinin bölgesini yazar");
 ok(/href=\{`\/\?yardim=\$\{a\}`\}/.test(page), "bağlantı görüntüleyiciye çapa parametresiyle gider");
 ok(page.includes("step.anchors?.length"), "çapası olmayan adımda blok çizilmez");

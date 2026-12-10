@@ -15,6 +15,9 @@
 // Yalnız **veri** dosyası içe aktarılır (helpCenter.ts değil): iki yönlü
 // içe aktarma CJS'te yükleme sırasında ölü const'a erişime yol açıyordu.
 import { HELP_ENTRIES } from "./helpEntries";
+// Yakalama planı da **veri**dir; görselsiz adımların dosya adı/alt metni oradan
+// gelir ki plan ile içerik ayrışmasın (dosya çekilince görsel kendiliğinden görünür).
+import { SCREENSHOT_PLAN } from "./guideScreenshotPlan";
 
 /** Görseller `public/kilavuz/` altında; `docs/img/` ile bayt bayt aynıdır (test denetler). */
 export const GUIDE_IMAGE_WIDTHS: Record<string, number> = {
@@ -42,7 +45,15 @@ export interface GuideStep {
   result: string;
   /** Statik web demosunda mümkün mü? */
   web: "evet" | "hayir" | "kismi";
-  /** `public/kilavuz/` altındaki dosya adı (yoksa undefined). */
+  /**
+   * `public/kilavuz/` altındaki dosya adı (yoksa yok).
+   *
+   * Görselsiz adımlar için bu alan **yer tutucu** olabilir: `guideScreenshotPlan`
+   * ile tanımlı yakalama planından gelen dosya adı burada durur, ama dosya
+   * diskte yoksa sayfa **görsel göstermez** ve "görsel henüz çekilmedi"
+   * yazar (`guideImageState`). Böylece plan ile içerik ayrışmaz; dosya
+   * çekildiği an görsel kendiliğinden görünür.
+   */
   image?: string;
   /** Görsel alt metni (erişilebilirlik). */
   alt?: string;
@@ -452,3 +463,46 @@ export const GUIDE_SCREENSHOT_PREFIX = "ekran-";
 export function isScreenshot(file: string): boolean {
   return file.startsWith(GUIDE_SCREENSHOT_PREFIX);
 }
+
+/**
+ * Adımın görselinin **durumu**: çekilmiş mi, planlı ama eksik mi, hiç yok mu?
+ *
+ * Neden: yalnız `image` alanına bakmak iki farklı durumu karıştırır — (a) görsel
+ * var ve gösterilir, (b) görsel **planlandı** ama henüz çekilmedi. İkincisinde
+ * kırık bir `<img>` göstermek yerine dürüstçe "görsel henüz çekilmedi, yakalama
+ * planı hazır" denir. Kılavuz sayfası ve testler bu tek işlevi kullanır.
+ */
+export type GuideImageState =
+  | { state: "var"; file: string }
+  | { state: "planli"; file: string }
+  | { state: "yok" };
+
+export function guideImageState(
+  step: { image?: string },
+  fileExists: (file: string) => boolean,
+): GuideImageState {
+  if (!step.image) return { state: "yok" };
+  return fileExists(step.image) ? { state: "var", file: step.image } : { state: "planli", file: step.image };
+}
+
+/** Yakalama planındaki adımlara görsel adı **eklemez**; plan tek kaynak kalır. */
+export function stepImageField(sectionId: string, stepTitle: string): string | undefined {
+  const sec = GUIDE_SECTIONS.find((s) => s.id === sectionId);
+  return sec?.steps.find((st) => st.title === stepTitle)?.image;
+}
+
+/**
+ * Planlanan görselleri adımlara **bağlar**. Adımda `image` zaten varsa
+ * dokunulmaz (çekilmiş görsel önceliklidir). Böylece `image` alanı "çekildi"
+ * değil "beklenen dosya" anlamına da gelebilir; ayırt etme işi
+ * `guideImageState` + dosya varlığı denetimindedir.
+ */
+export const GUIDE_SECTIONS_PLANNED: GuideSection[] = GUIDE_SECTIONS.map((sec) => ({
+  ...sec,
+  steps: sec.steps.map((st) => {
+    if (st.image) return st;
+    const plan = SCREENSHOT_PLAN.find((p) => p.section === sec.id && p.stepTitle === st.title);
+    if (!plan) return st;
+    return { ...st, image: plan.image, alt: plan.alt };
+  }),
+}));
