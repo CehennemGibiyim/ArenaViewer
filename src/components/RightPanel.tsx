@@ -83,6 +83,8 @@ interface Props {
   onOpenSaved: (id: number) => void;
   onOpenPrior: (s: StudyRow) => void;
   onRefreshReports: () => void;
+  /** Açık sekme değişince üst bileşene bildirilir (bağlamsal yardım seçimi). */
+  onTabChange?: (tab: "ai" | "rapor" | "olcum" | "dicom" | "gecmis") => void;
   onOpenReportModal: () => void;
   currentReportStatus: "taslak" | "onaylandi";
   onStartAll?: () => void;
@@ -132,7 +134,12 @@ export default function RightPanel(p: Props) {
     <div className="flex h-full w-full flex-col border-l border-[var(--t25)] bg-[var(--t05)]">
       <div className="flex shrink-0 border-b border-[var(--t25)]">
         {([["ai", "Vision AI"], ["rapor", "Rapor"], ["olcum", `Ölçüm${p.annotations.length ? ` (${p.annotations.length})` : ""}`], ["dicom", "DICOM"], ["gecmis", "Geçmiş"]] as const).map(([id, label]) => (
-          <button key={id} onClick={() => setTab(id)} data-help-id={id === "gecmis" ? "olcum-gecmisi" : undefined} className={`flex-1 cursor-pointer px-1 py-2.5 text-[11px] font-semibold tracking-wide ${tab === id ? "border-b-2 border-cyan-400 text-[var(--ac-cyan300)]" : "text-[var(--sl400)] hover:text-[var(--sl200)]"}`}>{label}</button>
+          <button
+            key={id}
+            onClick={() => { setTab(id); p.onTabChange?.(id); }}
+            data-help-id={`panel-${id}`}
+            aria-current={tab === id ? "true" : undefined}
+            className={`flex-1 cursor-pointer px-1 py-2.5 text-[11px] font-semibold tracking-wide ${tab === id ? "border-b-2 border-cyan-400 text-[var(--ac-cyan300)]" : "text-[var(--sl400)] hover:text-[var(--sl200)]"}`}>{label}</button>
         ))}
       </div>
 
@@ -427,6 +434,7 @@ export default function RightPanel(p: Props) {
                 >☁ Ölçümleri geçmişe yaz</button>
                 <button
                   type="button"
+                  data-help-id="olcum-gecmisi"
                   onClick={() => { setMeasureHistoryKey((k) => k + 1); setMeasureHistoryOpen(true); }}
                   disabled={!series}
                   className="cursor-pointer rounded border border-[var(--t39)] px-2 py-1 text-[10.5px] text-[var(--sl300)] hover:bg-[var(--t26)] disabled:cursor-not-allowed disabled:opacity-40"

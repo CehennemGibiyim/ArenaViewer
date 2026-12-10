@@ -148,6 +148,105 @@ export const TOOL_HELP_ENTRIES: HelpEntry[] = TOOL_ROWS.map((row) => ({
   anchors: [`olcum-${row.id}`],
 }));
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Sağ panel sekmeleri — her sekme **kendi** yardım kaydına bağlı.
+//
+// Neden: sekmeler bugüne dek yalnız "Vision AI" / "Rapor" şemsiye kayıtlarına
+// dağılmıştı; panel hangi sekmenin açık olduğunu bilmiyordu. Sekme başına kayıt,
+// "Ekranda göster"in **açık sekmeyi** vurgulamasını ve panelin "şu an seçili"
+// bloğunda sekmeyi adıyla yazmasını sağlar.
+// Kimlik biçimi: `panel-<sekme>`; çapa aynı dizedir (`data-help-id`).
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Sağ panel sekme kimlikleri — `RightPanel` içindeki `tab` durumunun aynısı. */
+export type PanelTab = "ai" | "rapor" | "olcum" | "dicom" | "gecmis";
+
+interface PanelTabRow {
+  id: PanelTab;
+  label: string;
+  what: string;
+  when: string;
+  /** Kılavuz hedefi (var olan bölüm/adım). */
+  section: string;
+  step?: string;
+  menu: string;
+  source: string;
+  match: string[];
+}
+
+const PANEL_TAB_ROWS: PanelTabRow[] = [
+  {
+    id: "ai",
+    label: "Vision AI",
+    what: "Analiz protokolünü seçer, analizi başlatır ve aday bulguları güven skoruyla listeler. Sonuç TASLAK'tır; hiçbir bulgu klinik karar değildir.",
+    when: "Çalışma açıldıktan sonra AI adaylarını görmek istediğinizde.",
+    section: "ai",
+    step: "Protokolü seç",
+    menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş",
+    source: "src/components/RightPanel.tsx",
+    match: ["Vision AI", "Analiz protokolü"],
+  },
+  {
+    id: "rapor",
+    label: "Rapor",
+    what: "Bulguları onaylar/reddeder, gerekçe yazar, taslağı kaydeder ve onaya gönderir. Onaylanan rapor kilitlenir; düzeltme addendum ile yapılır.",
+    when: "Bulgular gözden geçirildikten sonra raporu yazarken/onaylarken.",
+    section: "rapor",
+    step: "Raporu aç",
+    menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş",
+    source: "src/components/ReportPrintModal.tsx",
+    match: ["Rapor"],
+  },
+  {
+    id: "olcum",
+    label: "Ölçüm",
+    what: "Ekrandaki ölçümleri (uzunluk/açı/ROI) listeler, seçilen ölçüme atlar ve sunucu ölçüm geçmişine yazdırır. Kalibrasyon yoksa piksel olarak işaretlenir.",
+    when: "Ölçümleri tek listede görmek veya geçmişe kaydetmek istediğinizde.",
+    section: "calisma-acma",
+    step: "Ölçüm al ve anahtar kesit ekle",
+    menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş",
+    source: "src/components/RightPanel.tsx",
+    match: ["Ölçüm"],
+  },
+  {
+    id: "dicom",
+    label: "DICOM",
+    what: "Seri künyesi, fotometri/renk haritası denetimi, katmanlar ve DICOM eklerini (SR/PDF/ECG) gösterir. Piksel verisini değiştirmez.",
+    when: "Teknik künyeyi veya DICOM eklerini denetlerken.",
+    section: "calisma-acma",
+    step: "Seriyi seç ve pencerele",
+    menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş",
+    source: "src/components/RightPanel.tsx",
+    match: ["DICOM"],
+  },
+  {
+    id: "gecmis",
+    label: "Geçmiş",
+    what: "Bu hastanın önceki raporlarını ve önceki tetkiklerini listeler; birine tıklayınca açar. Erişim rol matrisiyle sınırlıdır.",
+    when: "Karşılaştırmalı okuma veya önceki raporu görmek istediğinizde.",
+    section: "rapor",
+    menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş",
+    source: "src/components/RightPanel.tsx",
+    match: ["Geçmiş"],
+  },
+];
+
+/** Sağ panel sekmesi başına yardım kaydı (`panel-<sekme>`). */
+export const PANEL_TAB_HELP_ENTRIES: HelpEntry[] = PANEL_TAB_ROWS.map((row) => ({
+  id: `panel-${row.id}`,
+  title: `Sağ panel · ${row.label} sekmesi`,
+  area: row.id === "ai" ? "ai" : row.id === "rapor" || row.id === "gecmis" ? "report" : "view",
+  summary: row.what,
+  when: row.when,
+  target: { section: row.section, ...(row.step ? { step: row.step } : {}), menu: row.menu },
+  source: row.source,
+  match: row.match,
+  anchors: [`panel-${row.id}`],
+}));
+
+/** Sıralı sekme listesi (arayüzdeki sırayla) — çapa üretiminde tek kaynak. */
+export const PANEL_TABS: readonly PanelTab[] = PANEL_TAB_ROWS.map((r) => r.id);
+
 /**
  * Arayüzde **seçili** olan öğe → yardım kaydı eşlemesi.
  *
@@ -157,7 +256,7 @@ export const TOOL_HELP_ENTRIES: HelpEntry[] = TOOL_ROWS.map((row) => ({
  */
 export interface HelpSelection {
   /** Seçili öğenin türü (panelde okunur etiketle gösterilir). */
-  kind: "olcum-araci" | "sag-panel-sekmesi" | "yok";
+  kind: "olcum-araci" | "panel-sekmesi" | "yok";
   /** Öğenin kısa adı (ör. "Uzunluk", "Ölçüm sekmesi"). */
   label: string;
   /** Eşleşen yardım kaydı kimliği; kayıt yoksa `null` (uydurma bağ yok). */
@@ -165,6 +264,30 @@ export interface HelpSelection {
 }
 
 /** Seçili ölçüm aracı → kayıt kimliği (`TOOL_HINTS` dışındaki araç → şemsiye kayıt). */
+/** Seçili sağ panel sekmesi → kayıt kimliği (`panel-<sekme>`). */
+export function panelTabSelection(tab: string | null | undefined): HelpSelection {
+  const id = (tab ?? "").trim();
+  if (!id) return { kind: "yok", label: "", entryId: null };
+  const row = PANEL_TAB_ROWS.find((r) => r.id === id);
+  if (!row) return { kind: "panel-sekmesi", label: id, entryId: null };
+  return { kind: "panel-sekmesi", label: row.label, entryId: `panel-${row.id}` };
+}
+
+/**
+ * Aynı anda birden çok seçim varsa (araç çubuğu + sağ panel) **hangisi önce**
+ * gösterilir? Ölçüm aracı kullanıcının o an çizim yaptığı şeydir; sekme yalnız
+ * bakış yönüdür. Bu yüzden araç önce gelir; araç seçili değilse sekme gösterilir.
+ * Sıra tek yerde yazılıdır (panel ve test aynı işlevi kullanır).
+ */
+export function primarySelection(
+  tool: string | null | undefined,
+  tab: string | null | undefined,
+): HelpSelection {
+  const t = toolSelection(tool);
+  if (t.entryId) return t;
+  return panelTabSelection(tab);
+}
+
 export function toolSelection(toolId: string | null | undefined): HelpSelection {
   const id = (toolId ?? "").trim();
   if (!id) return { kind: "yok", label: "", entryId: null };
@@ -292,6 +415,8 @@ export const HELP_ENTRIES: HelpEntry[] = [
   },
   // Araç başına kayıtlar (`olcum-<araç>`): "Ekranda göster" yalnız seçili düğmeyi vurgular.
   ...TOOL_HELP_ENTRIES,
+  // Sağ panel sekmeleri (`panel-<sekme>`): seçili sekme vurgulanır.
+  ...PANEL_TAB_HELP_ENTRIES,
   {
     id: "seg-editor",
     title: "🧩 Segmentasyon editörü",
@@ -314,6 +439,31 @@ export const HELP_ENTRIES: HelpEntry[] = [
     target: { section: "rapor", menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş" },
     source: "src/components/MeasureHistoryPanel.tsx",
     anchors: ["olcum-gecmisi"],
+  },
+
+  {
+    id: "yan-paneller",
+    title: "Yan panelleri göster / gizle",
+    area: "view",
+    summary:
+      "Sol seri listesini ve sağ inceleme panelini (AI/Rapor/Ölçüm/DICOM/Geçmiş) açıp kapatır. Panel kapanınca yer görüntüleme alanına geçer; ölçüm ve rapor verisi silinmez.",
+    when: "Geniş görüntü alanı gerektiğinde ya da paneli yanlışlıkla kapattığınızda.",
+    target: { section: "ilk-acilis", step: "Ana arayüz", menu: "Bölge 6 — Segmentasyon · Dışa aktar · Tam ekran · İkinci ekran" },
+    source: "src/components/Workstation.tsx",
+    match: ["Seri listesini göster/gizle", "AI, rapor, ölçüm ve DICOM panelini göster/gizle"],
+    anchors: ["seriler-paneli", "inceleme-paneli"],
+  },
+  {
+    id: "anahtar-kesit",
+    title: "Anahtar kesit (★) ve tam ekran",
+    area: "view",
+    summary:
+      "★ geçerli kesiti anahtar kesit olarak işaretler; anahtar kesitler rapora (en fazla 4) ve DICOM KO dışa aktarımına girer. ⛶ yalnız geçerli paneli tam ekrana alır; Esc çıkar. DICOM pikseli değişmez.",
+    when: "Rapora görsel eklerken veya sunumda tek paneli büyütürken.",
+    target: { section: "calisma-acma", step: "Ölçüm al ve anahtar kesit ekle", menu: "Bölge 6 — Segmentasyon · Dışa aktar · Tam ekran · İkinci ekran" },
+    source: "src/components/Workstation.tsx",
+    match: ["Anahtar kesit ekle (K)", "Tam ekran"],
+    anchors: ["anahtar-kesit", "tam-ekran"],
   },
 
   // ── Yapay zekâ ──

@@ -17,7 +17,10 @@ import {
   clearHelpHighlight, helpAnchorSelector, highlightHelp,
   type HelpHighlightEl, type HelpHighlightRoot,
 } from "../src/lib/helpHighlight";
-import { HELP_ENTRIES, TOOL_HELP_ENTRIES, TOOL_HINTS, toolSelection } from "../src/lib/helpEntries";
+import {
+  HELP_ENTRIES, PANEL_TABS, PANEL_TAB_HELP_ENTRIES, TOOL_HELP_ENTRIES, TOOL_HINTS,
+  panelTabSelection, primarySelection, toolSelection,
+} from "../src/lib/helpEntries";
 
 let failed = 0;
 const ok = (cond: boolean, msg: string) => {
@@ -122,6 +125,7 @@ const declared = new Map<string, string[]>();
 // şablonla işaretler; `TOOL_HINTS` anahtarlarıyla birebir eşleşir).
 const literal = new RegExp(`${HELP_UI_ATTR}=(?:"([a-z0-9-]+)"|\\{([^}]*)\\})`, "g");
 const templateTool = /data-help-id=\{`olcum-\$\{([a-zA-Z.]+)\.id\}`\}/g;
+const templatePanel = /data-help-id=\{`panel-\$\{id\}`\}/g;
 const viaProp = /\bhelpId="([a-z0-9-]+)"/g;
 for (const f of sources) {
   // `data-help-id="x"` ve `data-help-id={koşul ? "x" : undefined}` biçimleri;
@@ -133,6 +137,13 @@ for (const f of sources) {
   }
   for (const m of f.text.matchAll(viaProp)) {
     declared.set(m[1], [...(declared.get(m[1]) ?? []), f.file]);
+  }
+  // Sağ panel sekmeleri de şablonla işaretlenir; liste tek kaynaktan (`PANEL_TABS`).
+  for (const _ of f.text.matchAll(templatePanel)) {
+    for (const tab of PANEL_TABS) {
+      const anchor = `panel-${tab}`;
+      declared.set(anchor, [...(declared.get(anchor) ?? []), f.file]);
+    }
   }
   for (const _ of f.text.matchAll(templateTool)) {
     const ids = [...f.text.matchAll(/TOOLS: \{ id: ToolName[^\]]*\]\)/g)];
@@ -202,13 +213,28 @@ ok(toolSelection(null).kind === "yok" && toolSelection(null).entryId === null, "
 ok(toolSelection("").entryId === null, "boş seçim null döner");
 ok(HELP_ENTRIES.some((e) => e.id === toolSelection("wl").entryId), "seçim kimliği kayıt defterinde gerçekten var");
 
+// ── 5b. sağ panel sekmeleri ────────────────────────────────────────────────
+ok(PANEL_TAB_HELP_ENTRIES.length === 5, `beş sağ panel sekmesinin kaydı var (${PANEL_TAB_HELP_ENTRIES.length})`);
+ok(PANEL_TAB_HELP_ENTRIES.every((e) => e.id === `panel-${e.anchors?.[0]?.replace("panel-", "")}`), "sekme kaydı kimliği çapasıyla aynı sekmeyi gösterir");
+ok(panelTabSelection("rapor").entryId === "panel-rapor" && panelTabSelection("rapor").label === "Rapor", "seçili sekme kendi kaydına bağlanır");
+ok(panelTabSelection("olmayan-sekme").entryId === null, "bilinmeyen sekme için kayıt uydurulmaz");
+ok(panelTabSelection(null).kind === "yok", "sekme yokken seçim yok");
+// Öncelik: çizim aracı sekmeyi bastırır (kullanıcı o an onunla çalışıyor).
+ok(primarySelection("cobb", "rapor").entryId === "olcum-cobb", "araç seçiliyken araç kaydı öncelikli");
+ok(primarySelection(null, "dicom").entryId === "panel-dicom", "araç yoksa sekme kaydı gösterilir");
+ok(primarySelection(null, null).kind === "yok", "ikisi de yoksa seçim yok (uydurma yok)");
+ok(PANEL_TABS.length === 5 && PANEL_TABS.includes("gecmis"), "sekme listesi tek kaynakta ve eksiksiz");
+// Sekme kayıtlarının kılavuz hedefi gerçekten var (help-center testi menü bölgesini de denetler).
+ok(PANEL_TAB_HELP_ENTRIES.every((e) => e.source && e.summary.length >= 60), "sekme kayıtları kaynak + açıklama taşır");
+
 // ── 6. panel "şu an seçili" sözleşmesi ─────────────────────────────────────
 ok(panel.includes('data-testid="help-selection"'), "panel seçili öğe bloğunu basar");
 ok(panel.includes("Şu an seçili"), "blok okunur metinle işaretli");
 ok(panel.includes("bu öğe için ayrı kayıt yok"), "kaydı olmayan seçim için dürüst metin var");
 ok(panel.includes("selectedEntry.id") && panel.includes("sort("), "seçili kayıt listede öne alınır");
 const ws = readFileSync(path.join(root, "src/components/Workstation.tsx"), "utf8");
-ok(ws.includes("selection={toolSelection(tool)}"), "Workstation seçimi panelе aktarır");
+ok(ws.includes("selection={primarySelection(tool, rightTab)}"), "Workstation seçimi (araç + sağ panel sekmesi) panele aktarır");
+ok(ws.includes("onTabChange={setRightTab}"), "sağ panel sekmesi değişimi Workstation'a bildirilir");
 ok(/aria-current=\{tool === t\.id \? "true" : undefined\}/.test(ws), "seçili araç erişilebilir biçimde bildirilir (aria-current)");
 
 if (failed) { console.error(`${failed} \"ekranda göster\" testi başarısız`); process.exit(1); }

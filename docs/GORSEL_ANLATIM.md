@@ -253,8 +253,9 @@ arkadaki görüntüleyici kullanılabilir kalır, `Esc` kapatır; açılışta i
 - **Nereye gider:** Her kayıt resimli anlatımın **var olan** bölümüne (`#bolum-<bölüm>`) ya da adımına
   (`#bolum-<bölüm>-adim-<sıra>`) bağlanır. Var olmayan bir çapaya bağlantı üretilmez — `test:help-center`
   bölüm/adım hedeflerinin kılavuzda gerçekten bulunduğunu denetler.
-- **Şu an seçili:** seçili ölçüm aracı panelin başında ayrı bloğa yazılır ve kaydı listenin başına alınır
-  (araç seçili değilse blok çizilmez). Ölçüm çubuğundaki 15 aracın her biri **kendi kaydına** sahiptir.
+- **Şu an seçili:** seçili öğe panelin başında ayrı bloğa yazılır ve kaydı listenin başına alınır (seçim yoksa
+  blok çizilmez). Ölçüm çubuğundaki 15 aracın **ve** sağ panelin 5 sekmesinin her biri kendi kaydına sahiptir;
+  ikisi birden seçiliyse araç önceliklidir.
 - **Ekranda göster:** karttaki **◎ Ekranda göster** düğmesi kaydın çapalarını (`data-help-id`) sayfada arar,
   vurgular ve görünür alana kaydırır. Seçili araç için bu tek düğmedir. Öğe o an ekranda yoksa panel bunu söyler;
   uydurma vurgu yoktur.

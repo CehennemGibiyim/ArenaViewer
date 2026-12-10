@@ -642,7 +642,11 @@ Ayrıntı: [KURULUM_VE_KULLANIM.md §6](KURULUM_VE_KULLANIM.md) · [WINDOWS_KURU
 Panel, o an seçili ölçüm aracının ipucuyla eşleşen kaydı **öne alır**; her kayıt dört soruyu yanıtlar: *ne yapar*, *ne zaman kullanılır*, *hangi ekran öğesi* (bölge + düğme), *hangi belge/kod*.
 Bağlantılar resimli anlatımın **var olan** bölümüne (`#bolum-<bölüm>`) veya adımına (`#bolum-<bölüm>-adim-<sıra>`) gider; olmayan bir çapa uydurulmaz (`tests/help-center.test.ts` bunu denetler).
 Arama Türkçe küçük/büyük harf ve aksan bağımsızdır; alan süzgeci: Dosya · Görünüm · Ölçüm · AI · Rapor · Dışa aktarım · Ayarlar · Sistem. Cevap panelde yoksa panel `/yardim` ve bu kılavuza yönlendirir.
-**Şu an seçili:** panel açıldığında seçili ölçüm aracı ayrı bir blokta yazar ("Şu an seçili: ölçüm aracı — Cobb") ve o aracın kaydı listenin **başına** alınır. Ölçüm aracı seçili değilse blok hiç çizilmez. Seçili araç için ayrı kayıt yoksa (ör. şemsiye bir kayda düşen araç) panel bunu açıkça söyler. Seçili araç arayüzde yalnız renkle değil `aria-current` ile de bildirilir.
+**Sağ panel sekmeleri:** Vision AI · Rapor · Ölçüm · DICOM · Geçmiş sekmelerinin **her biri** kendi kaydını (`panel-<sekme>`) ve çapasını (`data-help-id="panel-<sekme>"`) taşır; sekme düğmeleri açık sekmeyi `aria-current` ile de bildirir. Panelde açık sekmenin adı geçer ve "Ekranda göster" o sekmeyi vurgular.
+
+**Şu an seçili:** panel açıldığında seçili öğe ayrı bir blokta yazar ("Şu an seçili: ölçüm aracı — Cobb") ve o aracın kaydı listenin **başına** alınır. Ölçüm aracı seçili değilse blok hiç çizilmez. Seçili araç için ayrı kayıt yoksa (ör. şemsiye bir kayda düşen araç) panel bunu açıkça söyler. Seçili araç arayüzde yalnız renkle değil `aria-current` ile de bildirilir.
+
+**Öncelik:** aynı anda hem ölçüm aracı hem açık sekme seçiliyse panel **aracı** gösterir (kullanıcı o an onunla çalışıyor); araç seçili değilse sekme gösterilir (sıra tek yerde: `primarySelection`).
 
 **Araç başına kayıt:** ölçüm çubuğundaki **15 aracın her biri** kendi kaydını (`olcum-<araç>`) ve kendi çapasını (`data-help-id="olcum-<araç>"`) taşır; böylece "Ekranda göster" yalnız o düğmeyi vurgular. Şemsiye kayıt (`olcum-araclari`) grubu temsil eder ve çubuktaki **tüm** araçları işaretler. Araç kayıtlarının metni bu tablodaki (Bölge 8) satırlardan türetilir; ikisi ayrışırsa `tests/help-highlight.test.ts` kırmızı olur.
 
