@@ -61,6 +61,119 @@ export interface HelpEntry {
 }
 
 /**
+ * Ölçüm araç çubuğunun kısa ipuçları — **tek kaynak**.
+ *
+ * Daha önce bu metinler yalnız `Workstation.tsx` içindeki dizi içindeydi; panel
+ * "açık araç hangi yardım kaydına denk gelir" sorusunu bu sözlükle yanıtlar.
+ * `docs/MENU_KILAVUZU.md` §Bölge 8 ve `tests/guide-coverage.test.ts` bu
+ * metinlerin birebir geçmesini zorunlu tutar (değiştirirseniz kılavuzu da
+ * güncelleyin).
+ */
+export const TOOL_HINTS: Record<string, string> = {
+  wl: "Sürükle: pencere/seviye",
+  pan: "Sürükle: kaydır",
+  zoom: "Sürükle: yakınlaştır",
+  length: "Sürükle: mm",
+  angle: "3 nokta",
+  cobb: "4 nokta: iki doğru arası açı",
+  rect: "ROI istatistiği",
+  ellipse: "ROI istatistiği",
+  polygon: "Noktalar, çift tık: bitir",
+  arrow: "İşaret oku + not",
+  calib: "Bilinen uzunluğu çiz, mm gir",
+  ellipsoid: "Elips çiz, 3. çapı gir → hacim (mL) = π/6·d1·d2·d3",
+  deviation: "2 nokta referans doğrusu + 1 nokta: dik uzaklık (mm)",
+  xref: "3B imleç: tıklanan noktada aynı çerçevedeki diğer panellerin kesidi güncellenir",
+  edit: "Çizilmiş ölçümü düzenle: tutamağı sürükle → nokta taşınır, gövdeyi sürükle → tümü taşınır",
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Ölçüm araç çubuğu — **araç başına** kayıt ve "seçili öğe" eşlemesi.
+//
+// Neden: tek `olcum-araclari` kaydı 15 aracı birlikte anlatıyordu; panelin
+// "Ekranda göster" düğmesi hepsini birden işaretliyor ve hangi aracın seçili
+// olduğunu söylemiyordu. Artık her aracın kendi kaydı (`olcum-<araç>`) ve kendi
+// çapası var; üst kayıt grubu temsil etmeye devam ediyor.
+//
+// Kanonik insan-okur metin `docs/MENU_KILAVUZU.md` §Bölge 8 tablosudur
+// (Araç | İpucu | Not); buradaki satırlar o tablodan **birebir** türetilmiştir ve
+// `tests/help-highlight.test.ts` tablodaki her satırın bu listede bulunduğunu,
+// `tests/guide-coverage.test.ts` ipucu metinlerinin kılavuzda geçtiğini denetler.
+// Yeni bir araç eklenirse: `TOOL_HINTS` + aşağıdaki satır + MENU_KILAVUZU tablosu
+// birlikte güncellenir (sesli hata: ikisi ayrışırsa test kırmızı olur).
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Ölçüm araç çubuğu satırı: araç kimliği → kısa "ne yapar" + ne zaman. */
+interface ToolRow {
+  /** `TOOL_HINTS` anahtarı ve `data-help-id` soneki (`olcum-<id>`). */
+  id: string;
+  label: string;
+  what: string;
+  when: string;
+}
+
+const TOOL_ROWS: ToolRow[] = [
+  { id: "wl", label: "W/L", what: "Pencere genişliği/seviyesini sürükleyerek ayarlar; BT'de HU tabanlıdır. DICOM pikselini değiştirmez, yalnız görüntülemeyi.", when: "Doku kontrastı okunmuyorsa (akciğer, kemik, yumuşak doku)." },
+  { id: "pan", label: "Kaydır", what: "Görüntüyü panolar; zoom'u ve kesiti değiştirmez.", when: "İlgi alanı ekran dışına çıktığında." },
+  { id: "zoom", label: "Zoom", what: "Yakınlaştırır/uzaklaştırır; ölçümler mm cinsinden kalır (ölçek kalibrasyonu bozulmaz).", when: "Küçük bir lezyonu ayrıntılı incelerken." },
+  { id: "length", label: "Uzunluk", what: "İki nokta arası mesafeyi mm olarak ölçer.", when: "Lezyon çapı, mesafe ölçerken." },
+  { id: "angle", label: "Açı", what: "Üç noktayla açı ölçer (derece).", when: "Eklem açısı, deformite açısı ölçerken." },
+  { id: "cobb", label: "Cobb", what: "İki doğru arasındaki açıyı (Cobb) dört noktayla ölçer.", when: "Skolyoz değerlendirmesinde." },
+  { id: "rect", label: "Dikdörtgen (ROI)", what: "Dikdörtgen ROI içinde ortalama/SS/min/maks HU verir.", when: "Bir bölgenin yoğunluğunu sayıyla görmek istediğinizde." },
+  { id: "ellipse", label: "Elips (ROI)", what: "Eliptik ROI istatistiği; dikdörtgenle aynı çıktıyı verir, sınırı yumuşatır.", when: "Yuvarlak anatomik yapılarda (nodül, kist)." },
+  { id: "polygon", label: "Çokgen", what: "Nokta nokta çokgen çizer; çift tık veya Enter bitirir, Esc iptal eder.", when: "Düzensiz sınırlı alanın (organ, sıvı) istatistiğinde." },
+  { id: "arrow", label: "Ok", what: "İşaret oku + not balonu ekler; ölçüm değeri üretmez.", when: "Rapora taşınacak bir bulguyu işaretlerken." },
+  { id: "calib", label: "Kalibre", what: "Bilinen uzunluğu çizip mm girerek piksel→mm ölçeğini kurar; sonrasında `kalibre` rozeti çıkar.", when: "Ölçek etiketi (PixelSpacing) olmayan görüntülerde." },
+  { id: "ellipsoid", label: "Elipsoid", what: "Üç çap girerek hacim tahmini (mL) = π/6·d1·d2·d3 üretir.", when: "Nodül/organ hacmini hızlı tahmin ederken." },
+  { id: "deviation", label: "Sapma", what: "İki noktayla referans doğrusu, üçüncü noktayla dik uzaklık (mm) ölçer.", when: "Sarkma/eğrilik (sag) değerlendirmesinde." },
+  { id: "xref", label: "İmleç", what: "3B imleç: tıklanan noktada aynı çerçevedeki diğer panellerin kesiti güncellenir.", when: "Aynı lezyonu aksiyel/koronal/sagittal birlikte izlerken." },
+  { id: "edit", label: "Düzenle", what: "Çizilmiş ölçümü taşır: tutamağı sürükleyince nokta, gövdeyi sürükleyince tümü taşınır; ROI değerleri yeniden hesaplanır.", when: "Yanlış konulan bir ölçümü silip yeniden çizmeden düzeltirken." },
+];
+
+/**
+ * Ölçüm aracı başına yardım kayıtları — `olcum-araclari` şemsiye kaydının altında
+ * tek tek düğmeler. `section`/`step` şemsiye kayıtla aynıdır (aynı kılavuz adımı);
+ * ayrım `anchors` ve kimliktedir, böylece "Ekranda göster" **yalnız seçili
+ * aracı** vurgular.
+ */
+export const TOOL_HELP_ENTRIES: HelpEntry[] = TOOL_ROWS.map((row) => ({
+  id: `olcum-${row.id}`,
+  title: `Ölçüm aracı: ${row.label}`,
+  area: "measure",
+  summary: `${row.what} İpucu: \`${TOOL_HINTS[row.id]}\`.`,
+  when: row.when,
+  target: { section: "calisma-acma", step: "Ölçüm al ve anahtar kesit ekle", menu: "Bölge 8 — Ölçüm araç çubuğu" },
+  source: "src/components/Workstation.tsx",
+  match: [TOOL_HINTS[row.id]],
+  anchors: [`olcum-${row.id}`],
+}));
+
+/**
+ * Arayüzde **seçili** olan öğe → yardım kaydı eşlemesi.
+ *
+ * Panel açıldığında kayıt listesinin başında "şu an seçili olan" kayıt durur
+ * (ipucu eşleşmesinden farkı: burada metre, ipucu metni değil **durum**).
+ * Değer `null` ise hiçbir öğe seçili değildir ve panel bunu söyler.
+ */
+export interface HelpSelection {
+  /** Seçili öğenin türü (panelde okunur etiketle gösterilir). */
+  kind: "olcum-araci" | "sag-panel-sekmesi" | "yok";
+  /** Öğenin kısa adı (ör. "Uzunluk", "Ölçüm sekmesi"). */
+  label: string;
+  /** Eşleşen yardım kaydı kimliği; kayıt yoksa `null` (uydurma bağ yok). */
+  entryId: string | null;
+}
+
+/** Seçili ölçüm aracı → kayıt kimliği (`TOOL_HINTS` dışındaki araç → şemsiye kayıt). */
+export function toolSelection(toolId: string | null | undefined): HelpSelection {
+  const id = (toolId ?? "").trim();
+  if (!id) return { kind: "yok", label: "", entryId: null };
+  const row = TOOL_ROWS.find((r) => r.id === id);
+  if (!row) return { kind: "olcum-araci", label: id, entryId: "olcum-araclari" };
+  return { kind: "olcum-araci", label: row.label, entryId: `olcum-${row.id}` };
+}
+
+/**
  * Kayıtlar. Sıra panelde görülme sırasıdır; alan başlıklarıyla gruplanır.
  */
 export const HELP_ENTRIES: HelpEntry[] = [
@@ -174,8 +287,11 @@ export const HELP_ENTRIES: HelpEntry[] = [
     target: { section: "calisma-acma", step: "Ölçüm al ve anahtar kesit ekle", menu: "Bölge 8 — Ölçüm araç çubuğu" },
     source: "src/components/Workstation.tsx",
     match: ["Sürükle: mm", "ROI istatistiği", "3 nokta"],
-    anchors: ["olcum-araci"],
+    // Grubu temsil eder: "Ekranda göster" ölçüm çubuğundaki tüm araçları işaretler.
+    anchors: TOOL_ROWS.map((r) => `olcum-${r.id}`),
   },
+  // Araç başına kayıtlar (`olcum-<araç>`): "Ekranda göster" yalnız seçili düğmeyi vurgular.
+  ...TOOL_HELP_ENTRIES,
   {
     id: "seg-editor",
     title: "🧩 Segmentasyon editörü",
@@ -424,30 +540,3 @@ export const HELP_PANEL_TEXT = {
   openMenu: "Menü kılavuzu",
   noTarget: "Bu kaydın kılavuz bölümü henüz yazılmadı.",
 } as const;
-
-/**
- * Ölçüm araç çubuğunun kısa ipuçları — **tek kaynak**.
- *
- * Daha önce bu metinler yalnız `Workstation.tsx` içindeki dizi içindeydi; panel
- * "açık araç hangi yardım kaydına denk gelir" sorusunu bu sözlükle yanıtlar.
- * `docs/MENU_KILAVUZU.md` §Bölge 8 ve `tests/guide-coverage.test.ts` bu
- * metinlerin birebir geçmesini zorunlu tutar (değiştirirseniz kılavuzu da
- * güncelleyin).
- */
-export const TOOL_HINTS: Record<string, string> = {
-  wl: "Sürükle: pencere/seviye",
-  pan: "Sürükle: kaydır",
-  zoom: "Sürükle: yakınlaştır",
-  length: "Sürükle: mm",
-  angle: "3 nokta",
-  cobb: "4 nokta: iki doğru arası açı",
-  rect: "ROI istatistiği",
-  ellipse: "ROI istatistiği",
-  polygon: "Noktalar, çift tık: bitir",
-  arrow: "İşaret oku + not",
-  calib: "Bilinen uzunluğu çiz, mm gir",
-  ellipsoid: "Elips çiz, 3. çapı gir → hacim (mL) = π/6·d1·d2·d3",
-  deviation: "2 nokta referans doğrusu + 1 nokta: dik uzaklık (mm)",
-  xref: "3B imleç: tıklanan noktada aynı çerçevedeki diğer panellerin kesidi güncellenir",
-  edit: "Çizilmiş ölçümü düzenle: tutamağı sürükle → nokta taşınır, gövdeyi sürükle → tümü taşınır",
-};

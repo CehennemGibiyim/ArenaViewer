@@ -22,6 +22,7 @@ import {
   HELP_HIGHLIGHT_MS, HELP_UI_TEXT, clearHelpHighlight, highlightHelp,
   type HelpHighlightResult,
 } from "@/lib/helpHighlight";
+import type { HelpSelection } from "@/lib/helpCenter";
 
 const AREA_TONE: Record<HelpArea, string> = {
   file: "border-cyan-400/40 text-[var(--ac-cyan200)]",
@@ -35,12 +36,18 @@ const AREA_TONE: Record<HelpArea, string> = {
 };
 
 export default function HelpCenter({
-  open, onClose, hint = "", initialQuery = "",
+  open, onClose, hint = "", selection = null, initialQuery = "",
 }: {
   open: boolean;
   onClose: () => void;
   /** Açık olan öğenin ipucu metni — eşleşen kayıt öne alınır. */
   hint?: string;
+  /**
+   * Arayüzde **seçili** olan öğe (ör. ölçüm aracı). Verilirse kaydı listenin
+   * başında ayrı bir "şu an seçili" bloğunda gösterilir; ipucu eşleşmesinden
+   * farklı olarak burada metin değil **durum** belirleyicidir.
+   */
+  selection?: HelpSelection | null;
   initialQuery?: string;
 }) {
   const [query, setQuery] = useState(initialQuery);
@@ -85,7 +92,22 @@ export default function HelpCenter({
     setLastHit({ id: helpId, result });
   };
 
-  const hits = useMemo(() => searchHelp({ query, area, hint }), [query, area, hint]);
+  // Seçili öğenin kaydı: listede **öne** alınır, ayrıca üstte "şu an seçili"
+  // bloğunda gösterilir. Kayıt yoksa (uydurma bağ yok) blok "kayıt yok" der.
+  const selectedId = selection?.entryId ?? "";
+  const selectedEntry = useMemo(
+    () => (selectedId ? HELP_ENTRIES.find((e) => e.id === selectedId) ?? null : null),
+    [selectedId],
+  );
+  const hits = useMemo(() => {
+    const base = searchHelp({ query, area, hint });
+    if (!selectedEntry) return base;
+    return [...base].sort((a, b) => {
+      if (a.entry.id === selectedEntry.id) return -1;
+      if (b.entry.id === selectedEntry.id) return 1;
+      return Number(b.hintMatch) - Number(a.hintMatch);
+    });
+  }, [query, area, hint, selectedEntry]);
   // Kaydın bağlandığı kılavuz bölümü gerçekten yoksa panel bunu **söyler**;
   // sessizce kılavuz köküne düşüp "hedef var" izlenimi vermez.
   const missingSections = useMemo(() => HELP_ENTRIES.filter((e) => !helpSection(e.target.section)).length, []);
@@ -144,6 +166,17 @@ export default function HelpCenter({
             );
           })}
         </div>
+        {selection && selection.kind !== "yok" && (
+          <div
+            data-testid="help-selection"
+            className="mt-1.5 rounded border border-emerald-400/40 bg-emerald-400/10 px-2 py-1 text-[10.5px] leading-snug text-[var(--sl300)]"
+          >
+            <span className="font-semibold text-[var(--ac-emerald200)]">Şu an seçili: </span>
+            {selection.kind === "olcum-araci" ? "ölçüm aracı" : "panel sekmesi"} —{" "}
+            <span className="text-[var(--sl100)]">{selection.label}</span>
+            {!selectedEntry && <span className="text-[var(--ac-amber300)]"> · bu öğe için ayrı kayıt yok</span>}
+          </div>
+        )}
         {hint && (
           <p className="mt-1.5 rounded border border-[var(--t30)] bg-[var(--t08)] px-2 py-1 text-[10.5px] text-[var(--sl400)]">
             Ekrandaki öğeye göre: <span className="text-[var(--sl200)]">eşleşen kayıt öne alındı</span> — tüm kayıtlar listelenir.
