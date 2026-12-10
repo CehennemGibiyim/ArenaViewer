@@ -8,6 +8,8 @@ import { logoutWithSso } from "@/lib/logoutClient";
 import RetrievalQueuePanel from "@/components/RetrievalQueuePanel";
 import OrgShortcutPolicyPanel from "@/components/OrgShortcutPolicyPanel";
 import OrgDisplayPolicyPanel from "@/components/OrgDisplayPolicyPanel";
+import HelpDock from "@/components/HelpDock";
+import { ADMIN_TABS } from "@/lib/helpDock";
 import {
   backupAge, backupState, formatBytes, formatMetricValue, maskShareToken, shareRemaining, shadowRows,
   summarizeChecks, type CheckLevel, type EnvCheck, type ParsedMetric,
@@ -979,7 +981,9 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
     flash(`CSV indirildi (${audit.length} kayıt${aq ? ", filtreli" : ""}). Tüm geçmiş için arama kutusunu boş bırakıp yenileyin.`);
   };
 
-  const tabs: [Tab, string][] = [["profile", "Profil & MFA"], ["sessions", "Oturumlar"], ["users", "Kullanıcılar"], ["audit", "Denetim kaydı"], ["ai", "AI performans"], ["stats", "İş akışı"], ["security", "Güvenlik & saklama"], ["backup", "Yedekleme & DR"], ["sharing", "Paylaşım"], ["health", "Sistem sağlığı"], ["integration", "Entegrasyon"], ["providers", "Sağlayıcılar"], ["compliance", "Uyum"], ["policy", "Kurum politikası"], ["indications", "Şablon endikasyonları"], ["icd", "Kodlama (ICD-10)"]];
+  // Sekme listesi tek kaynakta (`helpDock.ADMIN_TABS`): yardım kayıtları aynı
+  // listeyi okur, böylece ekrandaki sekme ile kaydı ayrışamaz.
+  const tabs: [Tab, string][] = ADMIN_TABS.map((t) => [t.id as Tab, t.label]);
 
   const savePeerPct = async () => {
     const n = Number(peerPct);
@@ -1045,12 +1049,13 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
         <span className="ml-auto flex items-center gap-3">
           <span className="text-xs text-[var(--sl400)]" title={`Rol: ${user.role}`}>{user.title} {user.fullName} · <span className="font-mono text-[10px] text-[var(--sl500)]">{user.role}</span></span>
           <Link href="/resimlianlatim" prefetch={false} className="rounded-md border border-cyan-400/40 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold text-[var(--ac-cyan300)] hover:bg-cyan-500/20" title="Resimli anlatım: adım adım görsel kullanım kılavuzu">🖼 Kılavuz</Link>
+          <HelpDock tabId={tab} />
           <button className={`${btn} border border-rose-400/40 text-[var(--ac-rose300)] hover:bg-rose-400/10`} onClick={() => void logoutWithSso()}>⎋ Çıkış</button>
         </span>
       </header>
       <main className="mx-auto max-w-6xl px-5 py-6">
         <div className="flex flex-wrap gap-1.5 print:hidden">
-          {tabs.map(([id, l]) => <button key={id} onClick={() => setTab(id)} className={`${btn} ${tab === id ? "bg-cyan-400/15 text-[var(--ac-cyan300)] ring-1 ring-cyan-400/40" : "text-[var(--sl400)] hover:text-[var(--sl200)]"}`}>{l}</button>)}
+          {tabs.map(([id, l]) => <button key={id} onClick={() => setTab(id)} aria-current={tab === id ? "true" : undefined} data-help-id={`yonetim-${id}`} className={`${btn} ${tab === id ? "bg-cyan-400/15 text-[var(--ac-cyan300)] ring-1 ring-cyan-400/40" : "text-[var(--sl400)] hover:text-[var(--sl200)]"}`}>{l}</button>)}
         </div>
         {/* Ekran okuyucu: işlem sonuçları sessizce değişmesin (canlı bölge). */}
         {msg && <div role="status" aria-live="polite" className="mt-3 rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-3 py-2 text-xs font-semibold text-[var(--ac-cyan200)]">{msg}</div>}

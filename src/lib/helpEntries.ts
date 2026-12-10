@@ -11,6 +11,8 @@
  * bulunan bir dosyayı gösterir (`tests/help-center.test.ts` denetler).
  */
 
+import { ADMIN_TABS } from "./helpDock";
+
 /** Yardım gerektiren alan türü — panelde gruplama ve renk için. */
 export type HelpArea = "file" | "view" | "measure" | "ai" | "report" | "export" | "settings" | "system";
 
@@ -297,9 +299,83 @@ export function toolSelection(toolId: string | null | undefined): HelpSelection 
 }
 
 /**
+ * Yönetim paneli sekmeleri (`ADMIN_TABS` tek kaynak) → yardım kayıtları.
+ *
+ * Sekme listesi `helpDock.ts` içinde tanımlıdır (arayüz ve kayıtlar aynı listeyi
+ * okur). Kimlik `yonetim-<alan>` biçimindedir; `id` birebir `entry` alanıdır.
+ * Çapa `yonetim-<sekme>`: `AdminPanel` her sekme düğmesini bu değerle işaretler.
+ */
+export const ADMIN_TAB_HELP_ENTRIES: HelpEntry[] = ADMIN_TABS.map((row) => ({
+  id: row.entry,
+  title: `Yönetim · ${row.label}`,
+  area: "settings",
+  summary: row.what,
+  when: row.when,
+  target: { section: "ilk-acilis", menu: "14. Sayfalar" },
+  source: "src/components/AdminPanel.tsx",
+  match: [row.label],
+  anchors: [`yonetim-${row.id}`],
+}));
+
+/**
+ * Sayfa düzeyi kayıtlar: bu sayfalarda **panel de vardır** (`HelpDock`), yani
+ * "Ekranda göster" gerçek bir öğeyi bulur.
+ */
+export const PAGE_HELP_ENTRIES: HelpEntry[] = [
+  {
+    id: "yonetim-panosu",
+    title: "Yönetim panosu (sayfa)",
+    area: "settings",
+    summary:
+      "Kullanıcı/oturum yönetimi, denetim kaydı, AI performansı, yedek & DR, sağlayıcılar, uyum dosyası ve kurum politikaları sekmeleri tek sayfada toplanır; sekme listesi yardım kayıtlarıyla aynı kaynaktan gelir. Sayfa yalnız yetkili rollere açılır, açılmayan sekme sunucu ucunda da reddedilir.",
+    when: "Kurum ayarı, kullanıcı ya da denetim kaydı gerektiğinde.",
+    target: { section: "ilk-acilis", menu: "14. Sayfalar" },
+    source: "src/components/AdminPanel.tsx",
+    match: ["Yönetim paneli"],
+    anchors: ["yonetim", "yardim-dock"],
+  },
+  {
+    id: "tercihler-sayfasi",
+    title: "Kullanıcı tercihleri sayfası",
+    area: "settings",
+    summary:
+      "Açılış düzeni, varsayılan pencere ön ayarı, otomatik hanging protocol, tema, yazı tipi/kontrast ölçeği, klavye kısayolları ve parola değiştirme tek sayfada. Her alan hesaba ve cihaza iki katmanda yazılır; kurum politikası kilitliyorsa alan gerekçesiyle devre dışı görünür.",
+    when: "Çalışma düzenini kalıcı hale getirirken ya da kısayol atarken.",
+    target: { section: "tema-dil", step: "Tema seç", menu: "14. Sayfalar" },
+    source: "src/components/PreferencesPanel.tsx",
+    match: ["Kullanıcı tercihleri"],
+    anchors: ["tercihler", "tercihler-tema", "tercihler-kisayol", "yardim-dock"],
+  },
+  {
+    id: "yardim-sayfasi",
+    title: "Yardım / S.S.S. sayfası",
+    area: "system",
+    summary:
+      "Bu sayfa sık sorulan soruların uygulama içi kopyasıdır; içerik `docs/SSS.md` ile birebir aynıdır (her soru iki yönde eşleştirilir). Bir sorunun cevabı burada yoksa `?` panelini açıp ekrandaki öğeden arayın.",
+    when: "Bir düğmenin ne yaptığını değil, genel davranışı (kurulum, AI worker, yedek) sorarken.",
+    target: { section: "sorun", menu: "16. Sorun giderme" },
+    source: "src/app/yardim/page.tsx",
+    match: ["Yardım / S.S.S."],
+    anchors: ["yardim-dock"],
+  },
+  {
+    id: "resimli-anlatim",
+    title: "Resimli anlatım (sayfa)",
+    area: "system",
+    summary:
+      "Adım adım görsel kılavuz: her adımda «nerede / ne yapılır / ne olur» ve o adımın statik demoda mı yoksa yalnız yerel kurulumda mı yapılabildiği yazar. Aynı içeriğin belge hâli docs/GORSEL_ANLATIM.md dosyasındadır.",
+    when: "Bir işi ilk kez yaparken sırayı görmek istediğinizde.",
+    target: { section: "mimari", menu: "14. Sayfalar" },
+    source: "src/app/resimlianlatim/page.tsx",
+    match: ["Resimli anlatım"],
+    anchors: ["yardim-dock"],
+  },
+];
+
+/**
  * Kayıtlar. Sıra panelde görülme sırasıdır; alan başlıklarıyla gruplanır.
  */
-export const HELP_ENTRIES: HelpEntry[] = [
+const CORE_HELP_ENTRIES: HelpEntry[] = [
   // ── Dosya & çalışma ──
   {
     id: "dosya-ac",
@@ -884,3 +960,15 @@ export const HELP_PANEL_TEXT = {
   openMenu: "Menü kılavuzu",
   noTarget: "Bu kaydın kılavuz bölümü henüz yazılmadı.",
 } as const;
+
+/**
+ * Panelin gördüğü **tek** kayıt listesi: elle yazılan çekirdek kayıtlar +
+ * yönetim sekmeleri (`ADMIN_TABS`) + sayfa kayıtları. Sıra panelde görülme
+ * sırasıdır; alan başlıklarıyla gruplanır.
+ */
+export const HELP_ENTRIES: HelpEntry[] = [
+  ...CORE_HELP_ENTRIES,
+  ...ADMIN_TAB_HELP_ENTRIES,
+  ...PAGE_HELP_ENTRIES,
+];
+
