@@ -314,7 +314,7 @@ kaldırır; kaldırılınca kişisel atama yeniden geçerli olur.
 | `/kiyaslama` | Özellik kıyaslaması | GAP tablosu + `Önerilen aday modüller — henüz kod yok` |
 | `/yardim` | Yardım / S.S.S. | En çok sorulan sorular ve cevapları (docs/SSS.md ile bire bir eşlenik) + resimli anlatım kartı |
 | `/resimlianlatim` | Resimli anlatım | Adım adım görsel kılavuz: nerede / ne yapılır / ne olur + gerçek ekran görüntüleri (statik; demoda da açılır) |
-| Bağlamsal yardım (`helpHref`) | Ana araç çubuğu **?** (`title="Çalışma açma ve AI analizi adımları — resimli anlatımın ilgili bölümü"`) | `src/lib/guideStory.ts` `HELP_TOPICS` → `/resimlianlatim#bolum-<bölüm>`; çapa her bölümde gerçekten var mı test edilir. Yeni bir noktaya kısayol eklerken buraya da satır ekleyin. |
+| Bağlamsal yardım paneli (`help-center-live`) | Ana araç çubuğu **?** (`title="Bağlamsal yardım: ekrandaki düğme ne yapar, kılavuzun hangi bölümüne bakmalı"`) | `src/components/HelpCenter.tsx` + `src/lib/helpEntries.ts` (24 kayıt) + `src/lib/helpCenter.ts` (bölüm/adım çözümlemesi). Her kayıt resimli anlatımın **var olan** bölümüne (`/resimlianlatim#bolum-<bölüm>`) ya da adımına (`#bolum-<bölüm>-adim-<sıra>`) gider; adım sırası başlıktan türetilir. Öne çıkan konular (`src/lib/guideStory.ts` `HELP_TOPICS`) ve ölçüm aracı ipuçları (`TOOL_HINTS`) aynı kayıttan gelir. `test:help-center` + `test:guide-coverage` hedeflerin gerçekliğini denetler; ayrıntı §17. |
 | `/yonetim` | Yönetim | Kullanıcılar, roller, oturumlar/MFA, denetim kaydı, uyum listesi, **AI performans** — bu sekmede **duyarlılık/özgüllük/kesinlik** kartları, **yanlış pozitif listesi** (hekim gerekçesiyle) ve **AI'nın kaçırdıkları** listesi, eşik önerisi tablosu (`GET /api/ai/feedback`, `src/lib/feedbackLoop.ts`). Duyarlılık/özgüllük **motor düzeyinde** hesaplanır; özgüllük "onaylı raporda bulgu yok" proxy'sidir ve kaynağı kartta yazılır. **Altın standart (patoloji/takip) verisi yoktur** — bu tablo hekimle uyumu gösterir, klinik doğrulama çalışması değildir. Aynı sekmede **güven kalibrasyonu** kartı vardır: ısotonik (PAV) eşleme, **ECE** ve kalite sınıfı, ortalama düzeltme, **kesinlik hedefli eşik önerisi** ve **"hekim incelesin" düşük güven kuyruğu** (`src/lib/calibration.ts`). Eşleme **örneklem-içidir**, `n<30` ise üretilmez ve skor düzeltilmeden gösterilir; ters (azalan) ilişkide eşleme reddedilir. |
 | `/tercihler` | Tercihler | Tema, açılış düzeni, pencere ön ayarı, klavye kısayolları. **Statik demoda da açılır** (seçimler tarayıcıda saklanır). |
 | `/paketler` | Kurulum paketleri | Windows/Linux/macOS/Docker yolları ve dosya adları |
@@ -636,6 +636,14 @@ Ayrıntı: [KURULUM_VE_KULLANIM.md §6](KURULUM_VE_KULLANIM.md) · [WINDOWS_KURU
 
 ## 17. İpucu referansı (birebir)
 
+### Bağlamsal yardım paneli (`?`)
+
+Üst çubuktaki **?** düğmesi sağ tarafta **bağlamsal yardım** panelini açar (pencere değil, yan panel — görüntüleyici kullanılabilir kalır; `Esc` kapatır).
+Panel, o an seçili ölçüm aracının ipucuyla eşleşen kaydı **öne alır**; her kayıt dört soruyu yanıtlar: *ne yapar*, *ne zaman kullanılır*, *hangi ekran öğesi* (bölge + düğme), *hangi belge/kod*.
+Bağlantılar resimli anlatımın **var olan** bölümüne (`#bolum-<bölüm>`) veya adımına (`#bolum-<bölüm>-adim-<sıra>`) gider; olmayan bir çapa uydurulmaz (`tests/help-center.test.ts` bunu denetler).
+Arama Türkçe küçük/büyük harf ve aksan bağımsızdır; alan süzgeci: Dosya · Görünüm · Ölçüm · AI · Rapor · Dışa aktarım · Ayarlar · Sistem. Cevap panelde yoksa panel `/yardim` ve bu kılavuza yönlendirir.
+Panel statik demoda da çalışır: içerik TS sabitidir, API/DB çağrısı yoktur; `NEXT_PUBLIC_BASE_PATH` alt yolu korunur.
+
 `tests/guide-coverage.test.ts` bu tablonun kaynak dosyalardaki `title=` / `aria-label=` metinlerini içermesini zorunlu tutar.
 Yeni statik ipucu eklenirse test düşer — bu davranış **bilinçlidir**.
 
@@ -646,5 +654,6 @@ Yeni statik ipucu eklenirse test düşer — bu davranış **bilinçlidir**.
 - `DICOMweb STOW-RS ile depolanmış çalışmaya gelen yeni XA/US örneklerini ~2 sn'de bir yokla ve açık seriye ekle. DIMSE C-STORE değildir; modalite/ağ geçidi STOW-RS POST kullanmalıdır.`
 - `Windows · Linux · macOS kurulum paketleri ve dosya yolları` · `Kullanıcı tercihleri (düzen, pencere ön ayarı, otomatik protokol)` · `Oturumu kapat` · `Rapor imzasında görünecek hekim adı — düzenlemek için tıklayın`
 - `MSK ölçüm protokolleri: adlandırılmış noktalar, ölçümler ve aralık yorumu (ölçüm yardımcısı)` · `Nükleer tıp: eşik tabanlı MTV/SUVpeak ve TIC (zaman-aktivite) sınıflandırması` · `Hakkında: amaçlanan kullanım, amaçlanmayan kullanımlar, sınırlar ve sürüm bilgisi` · `ROI tabanlı TIC: aynı bölgeyi dinamik serilerde ölç, wash-out/plato/progresif sınıfla` · `Diz MR segmentasyonu: menisküs/kıkırdak/kemik (nnU-Net, MIT, araştırma amaçlı — yırtık tanısı konmaz)` · `Akciğer kantitasyonu: LAA-950, ortalama HU, PD15, hacim ve kesit dağılımı (kural tabanlı)` · `Koroner kalsiyum: piksellerden eşik + bağlantı analiziyle Agatston (ROI kutulu, model değil)`
+- `Bağlamsal yardım: ekrandaki düğme ne yapar, kılavuzun hangi bölümüne bakmalı` · `Bağlamsal yardım (?) paneli`
 - `Yüksek kontrast teması (ikincil metinleri AA eşiğine çıkarır)` · `DICOM Katmanlarını (6000-601e) Göster/Gizle` · `Çapraz referans çizgileri: diğer panellerin kesit düzlemlerini bu görüntüde çizgi olarak göster` · `Anahtar kesit ekle (K)`
 - `Amaçlanan kullanım ve sürüm bilgisi` · `Skor−eşik mesafesine göre belirsizlik bandı; kalibrasyon değildir.` · `Diz MR segmentasyonu`

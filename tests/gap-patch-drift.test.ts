@@ -22,7 +22,7 @@ const ok = (cond: boolean, msg: string) => {
   else { failed++; console.error(`FAIL ${msg}`); }
 };
 
-ok(GAP_ITEMS.length === 102, `tablo 102 madde taşır (${GAP_ITEMS.length})`);
+ok(GAP_ITEMS.length === 103, `tablo 103 madde taşır (${GAP_ITEMS.length})`);
 
 // 1) Yama taban metni budamaz
 const shrunk: string[] = [];
@@ -68,6 +68,7 @@ ok(liveText("r-patient").includes("patientLetter"), "r-patient satırı hasta me
 ok(liveText("r-export").includes("TID 1500"), "r-export satırı ölçüm SR (TID 1500) çıktısını anıyor");
 ok(liveText("t-automation").includes("findingsReason"), "t-automation satırı hekim kararının ayrı saklandığını (findingsReason) anıyor");
 ok(liveText("a-feedback").includes("aiDisagreement"), "a-feedback satırı uyuşmazlık panosunu (aiDisagreement.ts) anıyor");
+ok(liveText("w-help-live").includes("helpCenter") && liveText("w-help-live").includes("HelpCenter"), "w-help-live satırı bağlamsal yardım panelini (HelpCenter/helpCenter) anıyor");
 ok(liveText("f-series").includes("sliceGaps"), "f-series satırı kesit aralığı denetimini (sliceGaps.ts) anıyor");
 ok(liveText("v-geo").includes("shortcuts"), "v-geo satırı özelleştirilebilir kısayolları (shortcuts.ts) anıyor");
 ok(liveText("m-calib").includes("suvVariants"), "m-calib satırı SUVlbm/SUVbsa varyantlarını (suvVariants.ts) anıyor");
@@ -114,8 +115,8 @@ const varCount = GAP_ITEMS.filter((i) => i.status === "var").length;
 const kismiCount = GAP_ITEMS.filter((i) => i.status === "kismi").length;
 const yokCount = GAP_ITEMS.filter((i) => i.status === "yok").length;
 ok(c.var === varCount && c.kismi === kismiCount && c.yok === yokCount, `sayaçlar durumlarla uyumlu (${c.var}/${c.kismi}/${c.yok})`);
-ok(varCount + kismiCount + yokCount === 102, "durum toplamı 102");
-ok(c.indexPercent === Math.round((100 * (varCount + 0.5 * kismiCount)) / (varCount + kismiCount + yokCount)), `endeks var + 0,5×kısmi/102 (${c.indexPercent})`);
+ok(varCount + kismiCount + yokCount === 103, "durum toplamı 103");
+ok(c.indexPercent === Math.round((100 * (varCount + 0.5 * kismiCount)) / (varCount + kismiCount + yokCount)), `endeks var + 0,5×kısmi/103 (${c.indexPercent})`);
 ok(c.completedPercent === Math.round((100 * varCount) / (varCount + kismiCount + yokCount)), `tamamlanan madde oranı yalnız "var" sayar (${c.completedPercent})`);
 
 if (failed) { console.error(`${failed} kıyaslama drift testi başarısız`); process.exit(1); }

@@ -29,6 +29,7 @@
 
 ```bash
 npm run test:guide-coverage   # tests/guide-coverage.test.ts — statik title/aria-label ↔ kılavuz birebir
+npm run test:help-center      # tests/help-center.test.ts — yardım kaydı → var olan kılavuz bölümü/adımı
 npm run test:i18n             # tests/i18n-coverage.test.ts — 78 paket anahtar paritesi + kayıt/registry + ISO 639-3 kataloğu (src/i18n/catalog.json) denetimi
 ```
 
@@ -36,6 +37,8 @@ npm run test:i18n             # tests/i18n-coverage.test.ts — 78 paket anahtar
   `title="…"` ve `aria-label="…"` metinlerinin tamamı kılavuzda birebir geçmelidir.
 - [`menu-kilavuzu.manifest.json`](menu-kilavuzu.manifest.json) içindeki küratörlü anchor'lar da geçmelidir.
 - `KURULUM_VE_KULLANIM.md`, menü kılavuzuna bağlanmalıdır.
+- `src/lib/helpEntries.ts` içindeki her yardım kaydının bölüm/adım hedefi kılavuzda **gerçekten** bulunmalıdır
+  (`test:help-center`); bağlamsal yardım paneli (`?`) bu kayıtlardan beslenir, ayrı liste tutulmaz.
 - Ayrıca `src/components/{Workstation,RightPanel,KneeSegPanel,LanguageMenu,IntendedUseModal}.tsx` taranır; yeni statik `title`/`aria-label` doğrudan kılavuza bağlıdır.
 - Dil paketleri için `test:i18n`, her paketin `en.json` ile anahtar eşleşmesini, `src/lib/i18n.ts` kaydını ve `catalog.json` kataloğunun ISO 639-3 bütünlüğünü (benzersiz 3 harf kodları, dolu adlar, LANGUAGES ↔ canlı dil eşlemesi) doğrular — eksik anahtar, kayıt veya bozuk katalog unutulursa CI kırmızıdır. Katalog elle düzenlenmez; `npm run i18n:catalog` ile yeniden üretilir.
 - `npm test` zinciri her iki testi de içerir; GitHub Actions CI'da her PR ve main itmesinde koşar.

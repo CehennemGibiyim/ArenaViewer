@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { helpHref } from "@/lib/guideStory";
+import { TOOL_HINTS } from "@/lib/helpCenter";
 import { logoutWithSso } from "@/lib/logoutClient";
 import Viewport, { type HeatData, type OverlayData, type ScanState } from "./Viewport";
 import RefPanel from "./RefPanel";
@@ -11,6 +11,7 @@ import ReportPrintModal, { type ReportData, type SaveResult } from "./ReportPrin
 import WorklistModal from "./WorklistModal";
 import NotificationsBell from "./NotificationsBell";
 import VolumeView from "./VolumeView";
+import HelpCenter from "./HelpCenter";
 import { planLazySkeletons, skeletonToSeriesData, type LazyPacsInstance } from "@/lib/lazySeries";
 import { fillSkeletonFrames } from "@/lib/lazyFill";
 import ExportMenu from "./ExportMenu";
@@ -98,17 +99,17 @@ const CT_PRESETS: WindowPreset[] = [
 ];
 
 const TOOLS: { id: ToolName; label: string; hint: string }[] = [
-  { id: "wl", label: "W/L", hint: "Sürükle: pencere/seviye" }, { id: "pan", label: "Kaydır", hint: "Sürükle: kaydır" },
-  { id: "zoom", label: "Zoom", hint: "Sürükle: yakınlaştır" }, { id: "length", label: "Uzunluk", hint: "Sürükle: mm" },
-  { id: "angle", label: "Açı", hint: "3 nokta" }, { id: "cobb", label: "Cobb", hint: "4 nokta: iki doğru arası açı" },
-  { id: "rect", label: "Dikdörtgen", hint: "ROI istatistiği" }, { id: "ellipse", label: "Elips", hint: "ROI istatistiği" },
-  { id: "polygon", label: "Çokgen", hint: "Noktalar, çift tık: bitir" }, { id: "arrow", label: "Ok", hint: "İşaret oku + not" },
-  { id: "calib", label: "Kalibre", hint: "Bilinen uzunluğu çiz, mm gir" },
-  { id: "ellipsoid", label: "Elipsoid", hint: "Elips çiz, 3. çapı gir → hacim (mL) = π/6·d1·d2·d3" },
-  { id: "deviation", label: "Sapma", hint: "2 nokta referans doğrusu + 1 nokta: dik uzaklık (mm)" },
-  { id: "xref", label: "İmleç", hint: "3B imleç: tıklanan noktada aynı çerçevedeki diğer panellerin kesidi güncellenir" },
-  { id: "edit", label: "Düzenle", hint: "Çizilmiş ölçümü düzenle: tutamağı sürükle → nokta taşınır, gövdeyi sürükle → tümü taşınır" },
-];
+  { id: "wl", label: "W/L" }, { id: "pan", label: "Kaydır" },
+  { id: "zoom", label: "Zoom" }, { id: "length", label: "Uzunluk" },
+  { id: "angle", label: "Açı" }, { id: "cobb", label: "Cobb" },
+  { id: "rect", label: "Dikdörtgen" }, { id: "ellipse", label: "Elips" },
+  { id: "polygon", label: "Çokgen" }, { id: "arrow", label: "Ok" },
+  { id: "calib", label: "Kalibre" },
+  { id: "ellipsoid", label: "Elipsoid" },
+  { id: "deviation", label: "Sapma" },
+  { id: "xref", label: "İmleç" },
+  { id: "edit", label: "Düzenle" },
+].map((t) => ({ ...(t as { id: ToolName; label: string }), hint: TOOL_HINTS[t.id] }));
 
 const ts = () => new Date().toLocaleTimeString("tr-TR", { hour12: false });
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -209,6 +210,8 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
   const [progress, setProgress] = useState<{ count: number; total: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   const [toastMsg, setToastMsg] = useState("");
+  // Bağlamsal yardım (help-center-live): araç çubuğundaki ? düğmesi bu paneli açar.
+  const [helpOpen, setHelpOpen] = useState(false);
 
   // ───── Görünüm & Hanging Protocols ─────
   const [slice, setSlice] = useState(0);
@@ -2152,8 +2155,16 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
           <Link href="/yonetim" prefetch={false} className="rounded-lg border border-[var(--sl500)]/50 px-2.5 py-1.5 text-xs font-bold text-[var(--sl200)] hover:bg-[var(--sl500)]/10">⚙ Yönetim</Link>
           <Link href="/tercihler" prefetch={false} title="Kullanıcı tercihleri (düzen, pencere ön ayarı, otomatik protokol)" className="rounded-lg border border-[var(--sl500)]/50 px-2.5 py-1.5 text-xs font-bold text-[var(--sl200)] hover:bg-[var(--sl500)]/10">🧰 Tercihler</Link>
           <Link href="/resimlianlatim" prefetch={false} title="Resimli anlatım: adım adım görsel kullanım kılavuzu" data-testid="guide-link" className="rounded-lg border border-cyan-400/50 bg-cyan-500/10 px-2.5 py-1.5 text-xs font-bold text-[var(--ac-cyan200)] hover:bg-cyan-500/20">🖼 Resimli anlatım</Link>
-          {/* Bağlamsal yardım: doğrudan "çalışma açma" bölümüne atlar */}
-          <Link href={helpHref("calisma-acma")} prefetch={false} title="Çalışma açma ve AI analizi adımları — resimli anlatımın ilgili bölümü" className="rounded-lg border border-[var(--sl500)]/50 px-2 py-1.5 text-xs font-bold text-[var(--sl300)] hover:bg-[var(--sl500)]/10">?</Link>
+          {/* Bağlamsal yardım: ekranın kendisinden kayıt seçilir (kılavuzla aynı kaynak) */}
+          <button
+            type="button"
+            onClick={() => setHelpOpen((v) => !v)}
+            title="Bağlamsal yardım: ekrandaki düğme ne yapar, kılavuzun hangi bölümüne bakmalı"
+            aria-pressed={helpOpen}
+            aria-controls="help-center"
+            data-testid="help-toggle"
+            className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold ${helpOpen ? "border-cyan-400/70 bg-cyan-400/20 text-[var(--ac-cyan200)]" : "border-[var(--sl500)]/50 text-[var(--sl300)] hover:bg-[var(--sl500)]/10"}`}
+          >?</button>
           <button onClick={() => void logoutWithSso()} title="Oturumu kapat" className="rounded-lg border border-rose-400/40 px-2.5 py-1.5 text-xs font-bold text-[var(--ac-rose300)] hover:bg-rose-400/10">⎋ Çıkış</button>
           <NotificationsBell />
           <button onClick={openReport} className="cursor-pointer rounded-lg border border-cyan-400/60 bg-gradient-to-r from-cyan-500/20 to-emerald-500/20 px-3 py-1.5 text-xs font-bold text-[var(--ac-cyan200)] hover:text-white">📄 Rapor <span className={`ml-1 rounded-full px-1.5 text-[9px] font-black ${reportStatus === "onaylandi" ? "bg-emerald-500 text-[var(--sl950)]" : "bg-rose-500 text-white"}`}>{reportStatus === "onaylandi" ? "ONAYLI" : "TASLAK"}</span></button>
@@ -2362,6 +2373,11 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
       )}
       {doseOpen && <DosePanel open={doseOpen} onClose={() => setDoseOpen(false)} studyUid={series?.studyUid} />}
       {aboutOpen && <IntendedUseModal onClose={() => setAboutOpen(false)} />}
+      <HelpCenter
+        open={helpOpen}
+        onClose={() => setHelpOpen(false)}
+        hint={TOOL_HINTS[tool] ?? ""}
+      />
       {gspsDialog && <GspsImportDialog outcome={gspsDialog} onClose={() => setGspsDialog(null)} />}
       {series && nuclearOpen && (
         <NuclearPanel
