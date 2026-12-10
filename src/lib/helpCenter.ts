@@ -35,6 +35,7 @@ export { helpAnchor, stepAnchor };
 // initialization" hatasına yol açar. Adlandırılmış liste bunu engeller.
 export {
   HELP_AREAS, HELP_AREA_LABELS, HELP_ENTRIES, HELP_PANEL_TEXT, TOOL_HINTS, TOOL_HELP_ENTRIES,
+  ADMIN_TAB_HELP_ENTRIES, PAGE_HELP_ENTRIES,
   helpEntry, searchHelp, toolSelection, panelTabSelection, primarySelection,
   type HelpArea, type HelpEntry, type HelpTarget, type HelpSearchHit, type HelpSearchOptions,
   type HelpSelection, type PanelTab,

@@ -260,6 +260,9 @@ arkadaki görüntüleyici kullanılabilir kalır, `Esc` kapatır; açılışta i
   vurgular ve görünür alana kaydırır. Seçili araç için bu tek düğmedir. Öğe o an ekranda yoksa panel bunu söyler;
   bir modal açıksa "önce pencereyi kapat" der; uydurma vurgu yoktur. Bazı kayıtlar modal **içindeki** bir
   düğmeyi gösterir (DRL kaydet, segmentasyon araçları); modal kapalıyken panel "şu an ekranda yok" der.
+  Panel görüntüleyici dışında da çalışır: `/yonetim`, `/tercihler`, `/yardim` ve bu sayfanın üst şeridindeki **?**
+  düğmesi aynı paneli açar; orada "şu an seçili" ölçüm aracı yerine **sayfa bağlamından** gelir (yönetimde açık
+  sekme, diğerlerinde sayfanın kaydı).
 - **Dürüst sınır:** 24 kaydın tamamı en az bir gerçek arayüz öğesine bağlı, ama **her tek düğme** için ayrı kayıt
   yok (kayıtlar araç/alan düzeyinde); panel kılavuz metnini yeniden yazmaz, ona bağlanır. Cevap panelde yoksa panel **`/yardim`** ve **`MENU_KILAVUZU.md`** bağlantısı verir
   ve eşleşme yoksa uydurma kayıt göstermez.

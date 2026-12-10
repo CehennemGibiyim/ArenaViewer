@@ -10,6 +10,7 @@
  * Kaydetme sonucu **dürüstçe** yazılır: hangi katmana yazıldığı söylenir.
  */
 import Link from "next/link";
+import HelpDock from "@/components/HelpDock";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DEFAULT_PREFS, LAYOUTS, THEMES, WINDOW_PRESETS, type LayoutPref, type ThemeName, type UserPrefs } from "@/lib/prefs";
 import {
@@ -343,7 +344,10 @@ export default function PreferencesPanel() {
 
   return (
     <div className="mx-auto max-w-3xl p-6">
-      <button onClick={() => void load()} disabled={busy} className="cursor-pointer rounded border border-[var(--sl500)]/40 px-2 py-1 text-[11px] font-bold text-[var(--ac-cyan200)] hover:bg-[var(--sl500)]/10 disabled:opacity-50">↻ Yenile</button>
+      <div className="flex items-center gap-2">
+        <button onClick={() => void load()} disabled={busy} className="cursor-pointer rounded border border-[var(--sl500)]/40 px-2 py-1 text-[11px] font-bold text-[var(--ac-cyan200)] hover:bg-[var(--sl500)]/10 disabled:opacity-50">↻ Yenile</button>
+        <span className="ml-auto"><HelpDock /></span>
+      </div>
       <h1 className="text-lg font-black text-[var(--ac-cyan300)]">Kullanıcı tercihleri</h1>
       <p className="mt-1 text-xs text-[var(--sl400)]">
         Tercihleriniz <b>hesabınızda</b> (girişli kurulumda, cihazlar arası taşınır) ve <b>bu tarayıcıda</b> saklanır.
@@ -399,8 +403,9 @@ export default function PreferencesPanel() {
           </label>
 
           <label className="block text-xs">
-            <span className="font-bold text-[var(--sl200)]">Görünüm teması{sourceChip("theme")}</span>
+            <span className="font-bold text-[var(--sl200)]">{" "}Görünüm teması{sourceChip("theme")}</span>
             <select
+              data-help-id="tercihler-tema"
               className={`mt-1 w-full ${sel} ${isLocked("theme") ? "opacity-60" : ""}`}
               aria-label="Görünüm teması"
               disabled={isLocked("theme")}
@@ -490,7 +495,7 @@ export default function PreferencesPanel() {
       )}
 
       <div className="mt-4 space-y-2 rounded-xl border border-[var(--t34)] bg-[var(--t07)] p-4">
-        <h2 className="text-sm font-black text-[var(--ac-cyan300)]">Klavye kısayolları</h2>
+        <h2 className="text-sm font-black text-[var(--ac-cyan300)]" data-help-id="tercihler-kisayol">Klavye kısayolları</h2>
         <p className="text-[11px] text-[var(--sl400)]">
           Görüntüleyici kısayollarını kendiniz atayabilirsiniz. Birden çok tuş için virgülle ayırın (ör. <code>r, R2</code>).
           Boş bırakılan eylemde kısayol çalışmaz. Ayar <b>bu tarayıcıda</b> ve <b>hesabınızda</b> saklanır;

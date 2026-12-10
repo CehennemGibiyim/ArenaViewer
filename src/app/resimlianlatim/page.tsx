@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import HelpDock from "@/components/HelpDock";
 import { GUIDE_DEMO_NOTE, GUIDE_IMAGE_WIDTHS, GUIDE_INTRO, GUIDE_SECTIONS, guideImageSrc, guideStats, helpAnchor, stepAnchor } from "@/lib/guideStory";
 
 export const metadata: Metadata = {
@@ -39,6 +40,10 @@ export default function ResimliAnlatimPage() {
       </header>
 
       <main className="mx-auto max-w-5xl px-4 py-8" id="kilavuz">
+        <div className="flex items-center gap-2">
+          <Link href="/yardim" className="text-xs text-[var(--ac-cyan400)] hover:underline">← Yardım / S.S.S.</Link>
+          <span className="ml-auto"><HelpDock /></span>
+        </div>
         <h1 className="text-2xl font-black text-[var(--sl100)]">{GUIDE_INTRO.title}</h1>
         <p className="mt-2 max-w-3xl text-[13px] leading-relaxed text-[var(--sl300)]">{GUIDE_INTRO.lead}</p>
         <p className="mt-2 rounded-lg border border-amber-400/40 bg-amber-400/5 p-3 text-[12px] leading-relaxed text-[var(--ac-amber200)]">

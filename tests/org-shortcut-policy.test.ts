@@ -105,7 +105,10 @@ eq(sanitizeShortcutPatch({ bilinmeyen: ["x"] }), null, "bilinmeyen eylemli yama 
   ok(read("src/instrumentation.ts").includes("ensureOrgPolicyTable"), "tablo açılışta hazırlanır");
   ok(read("src/components/PreferencesPanel.tsx").includes('scSource === "kurum"'), "panel kurum kaynağını gösterir");
   ok(read("src/components/AdminPanel.tsx").includes("<OrgShortcutPolicyPanel />"), "yönetim panelinde politika sekmesi var");
-  ok(read("src/components/AdminPanel.tsx").includes('["policy", "Kurum politikası"]'), "sekmeye tıklanabilir giriş eklenir");
+  // Sekme listesi tek kaynakta (`helpDock.ADMIN_TABS`); AdminPanel ondan üretir.
+  // Aranan şey **ekranda tıklanabilir bir "Kurum politikası" sekmesi** olması.
+  const adminTabs = read("src/lib/helpDock.ts");
+  ok(adminTabs.includes('id: "policy"') && adminTabs.includes('label: "Kurum politikası"'), "sekmeye tıklanabilir giriş eklenir");
   eq(ORG_SHORTCUT_POLICY_KEY, "shortcuts", "anahtar sabit");
 }
 

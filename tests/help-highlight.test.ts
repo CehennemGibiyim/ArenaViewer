@@ -17,6 +17,7 @@ import {
   clearHelpHighlight, helpAnchorSelector, highlightHelp, modalOpen,
   type HelpHighlightEl, type HelpHighlightRoot,
 } from "../src/lib/helpHighlight";
+import { ADMIN_TABS } from "../src/lib/helpDock";
 import {
   HELP_ENTRIES, PANEL_TABS, PANEL_TAB_HELP_ENTRIES, TOOL_HELP_ENTRIES, TOOL_HINTS,
   panelTabSelection, primarySelection, toolSelection,
@@ -140,6 +141,9 @@ const declared = new Map<string, string[]>();
 const literal = new RegExp(`${HELP_UI_ATTR}=(?:"([a-z0-9-]+)"|\\{([^}]*)\\})`, "g");
 const templateTool = /data-help-id=\{`olcum-\$\{([a-zA-Z.]+)\.id\}`\}/g;
 const templatePanel = /data-help-id=\{`panel-\$\{id\}`\}/g;
+// Yönetim sekmeleri de şablonla işaretlenir (`yonetim-${id}`); liste tek kaynaktan
+// (`ADMIN_TABS`) okunur, böylece ekrandaki sekme ile kayıt ayrışamaz.
+const templateAdmin = /data-help-id=\{`yonetim-\$\{id\}`\}/g;
 const viaProp = /\bhelpId="([a-z0-9-]+)"/g;
 for (const f of sources) {
   // `data-help-id="x"` ve `data-help-id={koşul ? "x" : undefined}` biçimleri;
@@ -156,6 +160,12 @@ for (const f of sources) {
   for (const _ of f.text.matchAll(templatePanel)) {
     for (const tab of PANEL_TABS) {
       const anchor = `panel-${tab}`;
+      declared.set(anchor, [...(declared.get(anchor) ?? []), f.file]);
+    }
+  }
+  for (const _ of f.text.matchAll(templateAdmin)) {
+    for (const t of ADMIN_TABS) {
+      const anchor = `yonetim-${t.id}`;
       declared.set(anchor, [...(declared.get(anchor) ?? []), f.file]);
     }
   }
