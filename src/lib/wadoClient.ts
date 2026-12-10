@@ -69,6 +69,21 @@ export function chunkFrames(frames: number[], size = 12): number[][] {
 }
 
 /**
+ * Sunucudan dönen parçaları istenen karelere **yalnız sayı tutuyorsa** eşler.
+ *
+ * Neden: `parça[i] → istenen[i]` eşlemesi, sunucu eksik/fazla parça döndürdüğünde
+ * kesitleri kaydırır ve yanlış kareyi doğru sanmaya yol açar. Sayı tutmuyorsa
+ * `null` döner; çağıran tüm grubu başarısız saymalıdır (sessiz kayma yok).
+ */
+export function assignFrameParts(
+  requested: readonly number[],
+  parts: readonly { data?: string }[],
+): { frame: number; data: string }[] | null {
+  if (parts.length !== requested.length) return null;
+  return requested.map((frame, i) => ({ frame, data: parts[i]?.data ?? "" }));
+}
+
+/**
  * Eksik kareleri sunucudan ister. Önbellekte olanlar atlanır.
  * `accept` ile sıkıştırılmış aktarım istenebilir (JPEG/JPEG-LS/JPEG2000).
  */
@@ -96,15 +111,18 @@ export async function fetchFrames(
       continue;
     }
     const body = (await res.json().catch(() => null)) as { frames?: { data?: string }[] } | null;
-    const list = body?.frames ?? [];
-    group.forEach((f, i) => {
-      const data = list[i]?.data;
-      if (!data) { failed.push(f); return; }
+    const mapped = assignFrameParts(group, body?.frames ?? []);
+    if (!mapped) {
+      // Sayı uyuşmuyor: hangi parçanın hangi kare olduğu kanıtlanamaz → grup başarısız.
+      failed.push(...group);
+      continue;
+    }
+    for (const { frame, data } of mapped) {
+      if (!data) { failed.push(frame); continue; }
       const bin = typeof atob === "function" ? atob(data) : Buffer.from(data, "base64").toString("binary");
-      const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
-      cache.set(req, f, bytes);
-      loaded.push(f);
-    });
+      cache.set(req, frame, Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+      loaded.push(frame);
+    }
   }
   return { loaded, failed };
 }

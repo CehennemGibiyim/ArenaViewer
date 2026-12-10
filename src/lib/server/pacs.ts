@@ -241,6 +241,20 @@ function requestBuffer(urlStr: string, cfg: PacsConfig, accept: string, timeoutM
   });
 }
 
+/**
+ * HTTP durumunu taşıyan PACS hatası.
+ *
+ * Neden gerekli: kare getirmede 404/405/406/501 "uç nokta yok" anlamına gelir ve
+ * güvenli geri dönüş denemesini hak eder; 401/403/5xx ise **edemez** (yanlış tanı).
+ * Durum kodu yalnız mesaj metninden ayrıştırılarak değil, tiple taşınır.
+ */
+export class PacsHttpError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = "PacsHttpError";
+  }
+}
+
 /** HTTP durumunu ayırt edilebilir Türkçe mesaja çevirir. */
 export function friendlyStatus(status: number): string {
   if (status === 400) return "PACS geçersiz istek döndürdü (400) — sorgu parametrelerini kontrol edin.";
@@ -492,7 +506,7 @@ export async function wadoFrames(
   if (!list.length) throw new Error("Geçersiz kare numarası.");
   const url = `${root}/studies/${ref.studyUid}/series/${ref.seriesUid}/instances/${ref.sopUid}/frames/${list.join(",")}`;
   const res = await requestBuffer(url, cfg, accept, timeoutMs);
-  if (res.status >= 400 || !res.status) throw new Error(friendlyStatus(res.status));
+  if (res.status >= 400 || !res.status) throw new PacsHttpError(friendlyStatus(res.status), res.status);
   const ct = res.headers["content-type"] ?? "";
   if (/json/i.test(ct) && !/octet-stream/i.test(ct)) throw new Error("PACS kare yerine JSON döndürdü — kare URI'sini kontrol edin.");
   if (/multipart\/related/i.test(ct)) {
