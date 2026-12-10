@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { TOOL_HINTS, primarySelection } from "@/lib/helpCenter";
 import { logoutWithSso } from "@/lib/logoutClient";
@@ -2396,7 +2396,12 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
       {/* Kılavuzdan gelen "bu adımı ekranda bul" isteği (`?yardim=<çapa>`):
           paneli açar ve çapayı panele iletir. Vurgu kararı panelin içinde ve
           dürüstlük kurallarıyla (modal açık / öğe yok) verilir. */}
-      <HelpQuerySync onRequest={(a) => { setHelpAnchorQuery(a); setHelpOpen(true); }} />
+      {/* `useSearchParams` statik dışa aktarımda Suspense sınırı ister (Pages
+          derlemesi bu yüzden kırılıyordu); sınır burada, küçük bileşenin
+          çevresinde tutulur — görüntüleyici ağacı askıya alınmaz. */}
+      <Suspense fallback={null}>
+        <HelpQuerySync onRequest={(a) => { setHelpAnchorQuery(a); setHelpOpen(true); }} />
+      </Suspense>
       <HelpCenter
         open={helpOpen}
         onClose={() => setHelpOpen(false)}

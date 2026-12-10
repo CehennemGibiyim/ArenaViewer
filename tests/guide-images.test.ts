@@ -110,6 +110,7 @@ ok(sync.includes("replaceState"), "parametre okunduktan sonra adresten temizleni
 ok(/\^\[a-z0-9-\]\{3,40\}\$/.test(sync), "çapa biçimi doğrulanır (güvenli)");
 const ws = read("src/components/Workstation.tsx");
 ok(ws.includes("<HelpQuerySync onRequest=") && ws.includes("setHelpOpen(true)"), "görüntüleyici isteği paneli açarak karşılar");
+ok(/<Suspense[^>]*>\s*<HelpQuerySync/.test(ws), "useSearchParams Suspense sınırı içinde (statik Pages derlemesi kırılmaz)");
 ok(ws.includes("showAnchor={helpAnchorQuery}") && ws.includes("onAnchorApplied={clearHelpAnchorQuery}"), "çapa bir kez uygulanır (tekrar tetiklenmez)");
 
 // ── 6. Belge hizası ────────────────────────────────────────────────────────
