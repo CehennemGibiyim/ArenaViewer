@@ -18,6 +18,7 @@ import {
   type HelpHighlightEl, type HelpHighlightRoot,
 } from "../src/lib/helpHighlight";
 import { ADMIN_TABS } from "../src/lib/helpDock";
+import { CARD_HELP_ENTRIES } from "../src/lib/helpEntries";
 import {
   HELP_ENTRIES, PANEL_TABS, PANEL_TAB_HELP_ENTRIES, TOOL_HELP_ENTRIES, TOOL_HINTS,
   panelTabSelection, primarySelection, toolSelection,

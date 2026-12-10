@@ -2173,6 +2173,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
             aria-pressed={helpOpen}
             aria-controls="help-center"
             data-testid="help-toggle"
+            data-help-id="yardim"
             className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold ${helpOpen ? "border-cyan-400/70 bg-cyan-400/20 text-[var(--ac-cyan200)]" : "border-[var(--sl500)]/50 text-[var(--sl300)] hover:bg-[var(--sl500)]/10"}`}
           >?</button>
           <button onClick={() => void logoutWithSso()} title="Oturumu kapat" className="rounded-lg border border-rose-400/40 px-2.5 py-1.5 text-xs font-bold text-[var(--ac-rose300)] hover:bg-rose-400/10">⎋ Çıkış</button>

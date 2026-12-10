@@ -1357,7 +1357,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
               </p>
             )}
             {siemMsg && <p className="text-[11px] text-[var(--ac-cyan300)]">{siemMsg}</p>}
-            {chain && <div className={`rounded-lg border px-3 py-2 text-xs font-semibold ${chain.ok ? "border-emerald-500/40 bg-emerald-500/10 text-[var(--ac-emerald300)]" : "border-rose-500/50 bg-rose-500/10 text-[var(--ac-rose300)]"}`}>{chain.ok ? `✓ Zincir bütün: ${chain.count} kayıt, değişiklik/silme yok.` : `✗ Zincir bozuk (kayıt #${chain.brokenAtId}): ${chain.reason}`}</div>}
+            {chain && <div data-help-id="kart-denetim-zinciri" className={`rounded-lg border px-3 py-2 text-xs font-semibold ${chain.ok ? "border-emerald-500/40 bg-emerald-500/10 text-[var(--ac-emerald300)]" : "border-rose-500/50 bg-rose-500/10 text-[var(--ac-rose300)]"}`}>{chain.ok ? `✓ Zincir bütün: ${chain.count} kayıt, değişiklik/silme yok.` : `✗ Zincir bozuk (kayıt #${chain.brokenAtId}): ${chain.reason}`}</div>}
 
             {/* Bağımsız doğrulama + imzalı kanıt raporu (w-audit) */}
             <div className={`${card} space-y-1.5`} data-testid="audit-verify">
@@ -2603,7 +2603,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
 
         {tab === "health" && (
           <div className="mt-4 space-y-3">
-            <div className={`${card} flex flex-wrap items-center gap-2`}>
+            <div className={`${card} flex flex-wrap items-center gap-2`} data-help-id="kart-sistem-sagligi">
               <b className="text-sm text-[var(--sl100)]">Sistem sağlığı ve ortam denetimi</b>
               <span className="text-[11px] text-[var(--sl500)]">
                 Değerler bu sunucudan okunur; sırlar (anahtar, parola, jeton) hiçbir zaman gösterilmez.
@@ -2741,7 +2741,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
               yazıcıya yazıp geri okur. Depoya <b>yazmaz</b>, dosya <b>silmez</b>. Manifest indirmek yedek değildir: veritabanı
               yedeği <code>pg_dump</code> ile alınır (docs/YEDEK_VE_DR.md) ve yedek şifreleme anahtarı ayrıca saklanmalıdır.
             </p>
-            <div className={`${card} space-y-2`} data-testid="dr-posture-card">
+            <div className={`${card} space-y-2`} data-testid="dr-posture-card" data-help-id="kart-yedek-tatbikat">
               <div className="flex flex-wrap items-center gap-2">
                 <b className="text-sm text-[var(--sl100)]">Nesne deposu duruşu (Versioning / Object Lock)</b>
                 <span className="text-[11px] text-[var(--sl500)]">{posture ? (posture.kind === "s3" ? "S3" : "yerel disk") : "…"}</span>

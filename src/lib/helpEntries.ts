@@ -318,6 +318,54 @@ export const ADMIN_TAB_HELP_ENTRIES: HelpEntry[] = ADMIN_TABS.map((row) => ({
 }));
 
 /**
+ * Yönetim ekranındaki **kart düzeyi** çapalar (a7).
+ *
+ * Neden: sekme kaydı ("Yedekleme & DR") doğru sekme düğmesini gösteriyordu ama
+ * kullanıcı sekme içinde onlarca kart görüyor ve hangi kartın anlatıldığını
+ * bilemiyordu. Bu üç kayıt, kılavuzda en çok sorulan kartı tek tek gösterir.
+ * Kural: çapa yalnız **görünür** karta konur (gizli/sr-only çapa yok — panel
+ * görünmez öğeyi vurgulayamaz).
+ */
+export const CARD_HELP_ENTRIES: HelpEntry[] = [
+  {
+    id: "kart-sistem-sagligi",
+    title: "Sistem sağlığı kartı (ortam denetimi)",
+    area: "system",
+    summary:
+      "12 kuralı ortam yapılandırmasına bakar ve /api/metrics metnini tabloya çevirir; liveness/readiness durumu aynı kartta görünür. Sır değerleri hiçbir zaman gösterilmez — yalnız «tanımlı / tanımsız». **Denetlemedikleri:** gerçek PACS/HBYS bağlantısı (Entegrasyon sekmesinde test edilir), model doğruluğu, disk doluluğu ve sertifika süresi.",
+    when: "Kurulum sonrası ya da bir kesinti şüphesinde ilk bakılacak kart.",
+    target: { section: "sorun", menu: "14. Sayfalar" },
+    source: "src/components/AdminPanel.tsx",
+    match: ["Sistem sağlığı ve ortam denetimi"],
+    anchors: ["kart-sistem-sagligi"],
+  },
+  {
+    id: "kart-yedek-tatbikat",
+    title: "Yedek doğrulama kartı (DR tatbikatı)",
+    area: "system",
+    summary:
+      "Manifestteki her dosyanın özetini yeniden hesaplar, depoyla karşılaştırır (eksik/fazla) ve isteğe bağlı geri yükleme provası yapar. Prova **bellek içidir**: depoya yazmaz, dosya silmez. Anahtar yoksa açık içerik doğrulanamaz ve sonuç «çözülemedi» olur — sessiz başarı yoktur. Manifest indirmek yedek değildir; veritabanı yedeği pg_dump ile alınır.",
+    when: "Yedek aldıktan sonra gerçekten geri yüklenebildiğini kanıtlamak istediğinizde.",
+    target: { section: "sorun", menu: "14. Sayfalar" },
+    source: "src/components/AdminPanel.tsx",
+    match: ["Yedekleme ve felaket kurtarma (DR) tatbikatı"],
+    anchors: ["kart-yedek-tatbikat"],
+  },
+  {
+    id: "kart-denetim-zinciri",
+    title: "Denetim kaydı · hash zinciri sonucu",
+    area: "system",
+    summary:
+      "«Hash zincirini doğrula» sonucu bu şeritte yazar: bütünse kayıt sayısını, bozuksa **ilk kırılma noktasının kimliğini** ve nedenini söyler. Zincir kaydı değiştirilmiş/silinmiş olsa da kanıt üretir; sonuç yalnızca o anki taramaya aittir ve otomatik yenilenmez.",
+    when: "Bir işlemin kanıtını isterken ya da denetim öncesi bütünlük kontrolünde.",
+    target: { section: "sorun", menu: "14. Sayfalar" },
+    source: "src/components/AdminPanel.tsx",
+    match: ["Hash zincirini doğrula"],
+    anchors: ["kart-denetim-zinciri"],
+  },
+];
+
+/**
  * Sayfa düzeyi kayıtlar: bu sayfalarda **panel de vardır** (`HelpDock`), yani
  * "Ekranda göster" gerçek bir öğeyi bulur.
  */
@@ -976,5 +1024,6 @@ export const HELP_ENTRIES: HelpEntry[] = [
   ...CORE_HELP_ENTRIES,
   ...ADMIN_TAB_HELP_ENTRIES,
   ...PAGE_HELP_ENTRIES,
+  ...CARD_HELP_ENTRIES,
 ];
 
