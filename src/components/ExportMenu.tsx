@@ -19,6 +19,7 @@ import { apiFetch } from "@/lib/csrfClient";
 import { sendDerivedToPacs } from "@/lib/sendDerived";
 import { type CodeTable, parseCodeTable } from "@/lib/codeMapping";
 import { loadCodeTable, CODE_MAP_KEY } from "@/lib/codeTableClient";
+import { buildCdeBundle, cdeCoverage, parseCdeBundle, type CdeBundle } from "@/lib/rsnaCde";
 import { writePreference } from "@/lib/browserPreferences";
 import ShareImageDialog from "@/components/ShareImageDialog";
 import { useI18n } from "@/lib/i18n";
@@ -132,6 +133,10 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
   const [stowTo, setStowTo] = useState(1);
   const [codeMap, setCodeMap] = useState<CodeTable | null>(() => (typeof window === "undefined" ? null : loadCodeTable()?.table ?? null));
   const codeFileRef = useRef<HTMLInputElement | null>(null);
+  // RSNA CDE paketi: kurum dosyası (varsa) çekirdek paketin üzerine biner.
+  const [cdeFile, setCdeFile] = useState<CdeBundle | null>(null);
+  const cdeFileRef = useRef<HTMLInputElement | null>(null);
+  const [cdeOpen, setCdeOpen] = useState(false);
   const abort = useRef<AbortController | null>(null);
   const n = series?.slices.length ?? 0;
   const imageOk = !!series && (!series.specialType || series.specialType === "image") && n > 0;
@@ -284,6 +289,31 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
     toast("Kurum kod eşlemesi kaldırıldı; SR belgesinde özel kodlar 99ATIKVIEWER olarak yazılır.", 7000);
   };
 
+  /** Kurum RSNA CDE dosyasını (JSON) okur; geçersiz satırlar satır numarasıyla bildirilir. */
+  const importCde = async (file: File | null | undefined) => {
+    setOpen(false);
+    if (!file) return;
+    try {
+      const bundle = parseCdeBundle(await file.text(), { source: file.name });
+      if (bundle.entries.length === 0) {
+        toast(`CDE dosyası kullanılamadı: ${bundle.errors.slice(0, 2).join("; ") || "geçerli satır yok"}.`, 9000);
+        return;
+      }
+      setCdeFile(bundle);
+      setCdeOpen(true);
+      const warn = bundle.errors.length ? ` ${bundle.errors.length} satır reddedildi` : "";
+      toast(`${file.name}: ${bundle.entries.length} CDE eşlemesi yüklendi${warn}. Bu oturumda SR çıktısında özel kodlar CDE ile değiştirilir.`, 9000);
+    } catch (e) {
+      toast(`CDE dosyası okunamadı: ${e instanceof Error ? e.message : "hata"}`, 8000);
+    }
+  };
+  const clearCde = () => {
+    setOpen(false);
+    setCdeFile(null);
+    setCdeOpen(false);
+    toast("Kurum CDE paketi kaldırıldı; SR çıktısında yalnız DICOM standart kodları ve 99ATIKVIEWER kullanılır.", 7000);
+  };
+
   /** Ölçümler → DICOM Comprehensive SR (TID 1500): sayısal ölçüm ağacı. */
   const exportSr1500 = () => {
     if (series?.lazyPending) { toast("Çalışma yükleniyor — kesitler inmeden bu işlem yapılamaz.", 6000); return; }
@@ -305,11 +335,15 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
       title: `${series.modality} ${bodyPart || series.description} ölçümleri`,
       measurements,
       codeTable: table,
+      cdeBundle: cdeFile ? buildCdeBundle(cdeFile) : null,
     });
     download(new Blob([bytes.slice().buffer as ArrayBuffer], { type: "application/dicom" }), `SR1500-${series.modality}-${measurements.length}-olcum.dcm`);
     const cov = exportCoverage(annotations);
     const mappedNote = table ? `, kurum kod eşlemesi: ${table.accepted} terim` : ", kod eşlemesi yok (özel kodlar 99ATIKVIEWER)";
-    toast(`TID 1500 SR indirildi: ${measurements.length} sayısal ölçüm${cov.skipped.length ? ` (yazılmayan: ${cov.skipped.join(", ")})` : ""}${mappedNote}.`, 7000);
+    // CDE kapsamı: kaç bulgu/bölge teriminin ortak veri öğesi karşılığı var.
+    const terms = [...new Set(measurements.flatMap((m) => [m.finding.meaning, m.site?.meaning, m.quantity.meaning].filter((x): x is string => !!x)))];
+    const cdeNote = cdeFile ? `, CDE: ${cdeCoverage(terms, buildCdeBundle(cdeFile)).mapped}/${terms.length} terim` : "";
+    toast(`TID 1500 SR indirildi: ${measurements.length} sayısal ölçüm${cov.skipped.length ? ` (yazılmayan: ${cov.skipped.join(", ")})` : ""}${mappedNote}${cdeNote}.`, 7000);
   };
 
   /**
@@ -436,6 +470,15 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
         data-codemap-input="1"
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; void importCodeMap(f); }}
       />
+      <input
+        aria-label="RSNA CDE paketi (JSON)"
+        ref={cdeFileRef}
+        type="file"
+        accept=".json,application/json"
+        className="hidden"
+        data-cde-input="1"
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; void importCde(f); }}
+      />
       <button type="button" onClick={() => setOpen((o) => !o)} data-help-id="disa-aktar-menu" className="cursor-pointer rounded-md border border-[var(--t39)] bg-[var(--t15)] px-2 py-1 text-[11px] font-semibold text-[var(--sl300)] hover:bg-[var(--t26)]">Dışa aktar ▾</button>
       {open && (
         <div className="absolute left-0 top-full z-40 mt-1 w-64 rounded-lg border border-[var(--t39)] bg-[var(--t05)] py-1 text-[11px] text-[var(--sl200)] shadow-2xl">
@@ -456,11 +499,41 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
           <button className={item} disabled={!series} onClick={() => { setOpen(false); setShareOpen(true); }} title={t("share.title")}>🔗 {t("share.menu")}</button>
           <button className={item} onClick={() => codeFileRef.current?.click()} title="Kurumun lisanslı RadLex/SNOMED CT eşleme dosyası (CSV/TSV/JSON) — yalnız özel 99ATIKVIEWER kodları değiştirilir">🔖 Kurum kod eşlemesi yükle…{codeMap ? ` (${codeMap.accepted})` : ""}</button>
           {codeMap && <button className={item} onClick={clearCodeMap} title="Saklanan eşleme tablosunu siler">🗑 Kurum kod eşlemesini kaldır</button>}
+          <button className={item} onClick={() => cdeFileRef.current?.click()} title="RSNA ortak veri öğeleri (CDE) paketi (JSON) — yalnız özel 99ATIKVIEWER kodlarını standart koda çevirir; kurum dosyası çekirdek paketi geçersiz kılar">🏷 RSNA CDE paketi yükle…{cdeFile ? ` (${cdeFile.entries.length})` : ""}</button>
+          {cdeFile && <button className={item} onClick={() => { setOpen(false); setCdeOpen(true); }} title="Yüklenen CDE paketindeki eşlemeleri ve reddedilen satırları gösterir">🏷 CDE paketi ayrıntısı…</button>}
+          {cdeFile && <button className={item} onClick={clearCde} title="Kurum CDE paketini bu oturumdan kaldırır (saklanmaz)">🗑 CDE paketini kaldır</button>}
           <div className="px-3 py-1 text-[10px] leading-relaxed text-[var(--sl500)]">Video/PNG görüntü verisini olduğu gibi aktarır; kimlik bilgisi içermez ama anonimleştirme/DICOM etiketi taşımaz. <b>Hasta CD&apos;si</b> ise sunucudaki dosyaları kimlik bilgisiyle birlikte paketler.</div>
         </div>
       )}
       {shareOpen && series && (
         <ShareImageDialog series={series} wl={wl} ww={ww} invert={invert} slice={slice} toast={toast} onClose={() => setShareOpen(false)} />
+      )}
+      {cdeFile && cdeOpen && (
+        <div role="dialog" aria-modal="true" aria-label="RSNA CDE paketi" data-testid="cde-dialog" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
+          <div className="max-h-[70vh] w-96 overflow-auto rounded-xl border border-[var(--t39)] bg-[var(--t05)] p-4 text-xs text-[var(--sl200)] shadow-2xl">
+            <div className="mb-2 text-sm font-bold text-[var(--ac-cyan300)]">RSNA CDE paketi</div>
+            <p className="mb-2 text-[11px] text-[var(--sl400)]">
+              Sürüm {buildCdeBundle(cdeFile).version} · {cdeFile.entries.length} eşleme · kaynak: {cdeFile.entries[0]?.source ?? "kurum dosyası"}.
+              Yalnız özel (99ATIKVIEWER) kodlar standart koda çevrilir; çevrilemeyen terim özel şema olarak kalır.
+            </p>
+            {cdeFile.errors.length > 0 && (
+              <div className="mb-2 rounded border border-[var(--ac-amber300)]/40 bg-[var(--ac-amber300)]/10 p-2 text-[11px] text-[var(--ac-amber300)]">
+                {cdeFile.errors.length} satır reddedildi: {cdeFile.errors.slice(0, 5).join("; ")}
+              </div>
+            )}
+            <table className="w-full text-[11px]">
+              <thead><tr className="text-[var(--sl500)]"><th className="text-left">Anahtar</th><th className="text-left">Kod</th><th className="text-left">Şema</th></tr></thead>
+              <tbody>
+                {cdeFile.entries.slice(0, 50).map((e) => (
+                  <tr key={`${e.id}-${e.key}`} className="border-t border-[var(--t25)]">
+                    <td className="py-0.5">{e.key}</td><td>{e.code.value}</td><td>{e.code.scheme}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <button className="mt-3 cursor-pointer rounded border border-[var(--t39)] bg-[var(--t17)] px-2 py-1" onClick={() => setCdeOpen(false)}>Kapat</button>
+          </div>
+        </div>
       )}
       {dlg && (
         <div ref={dlgRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={dlg === "video" ? "Cine video dışa aktarma" : "Kesitleri PNG olarak dışa aktarma"} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">

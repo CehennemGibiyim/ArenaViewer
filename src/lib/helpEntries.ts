@@ -837,7 +837,7 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
     title: "Dışa aktarım: PDF, DICOM SR, FHIR, paylaşım",
     area: "export",
     summary:
-      "PDF yazdırma, DICOM Basic/Comprehensive SR (TID 1500), FHIR DiagnosticReport, hasta mektubu ve süreli paylaşım bağlantısı üretir. Paylaşımda yalnız anonim JPEG kesitler ve filigranlı özet gider.",
+      "PDF yazdırma, DICOM Basic/Comprehensive SR (TID 1500), FHIR DiagnosticReport, hasta mektubu ve süreli paylaşım bağlantısı üretir. SR kodları sırayla kurum eşleme dosyası, RSNA CDE paketi ve 99ATIKVIEWER özel şemasından gelir; CDE dosyası doğrulanır, geçersiz satır satır numarasıyla reddedilir. Paylaşımda yalnız anonim JPEG kesitler ve filigranlı özet gider.",
     when: "Raporu HBYS'ye, PACS'e veya hastaya iletirken.",
     target: { section: "rapor", step: "Dışa aktar / paylaş", menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş" },
     source: "src/components/ExportMenu.tsx",
