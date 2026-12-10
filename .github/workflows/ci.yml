@@ -56,8 +56,19 @@ jobs:
       - name: Üretim derlemesi
         run: npm run build
 
+      # f-batch: worker imajı `runner`dan farklı hedef. Yalnız Dockerfile statik
+      # denetimi yeterli değil; imaj gerçekten derlenmeli (scripts/src kopyası,
+      # tsx yolu, kök olmayan kullanıcı). Küme gerekmez, imaj push edilmez.
+      - name: Toplu içe aktarma worker imajı derlemesi
+        run: docker build --target worker -t atikviewer-worker:ci .
+
       - name: Birim testleri
         run: npm test
+
+      # f-batch: worker pod dağıtımı sözleşmesi (Dockerfile worker hedefi +
+      # ops/k8s CronJob/Job). Küme gerektirmez: tanım ↔ betik tutarlılığını denetler.
+      - name: Toplu içe aktarma worker dağıtımı
+        run: npm run test:batch-deploy
 
       # i-a11y: kaynak düzeyi erişilebilirlik kapısı — form alanlarının
       # erişilebilir adı, img alt, pozitif tabIndex, tıklanabilir div, aria-live.

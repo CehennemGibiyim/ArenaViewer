@@ -1,0 +1,156 @@
+# f-batch — toplu içe aktarma worker'ı: zamanlanmış tur (CronJob).
+#
+# Neden: kuyruk (batch_import_queue) tur tur işlenir; worker pod'u K8s'e kendi
+# kendine dağılmaz. Bu tanım, paylaşılan "inbox" birimindeki DICOM dosyalarını
+# 15 dakikada bir manifeste çevirip kuyruğa alır ve **tek tur** işler.
+#
+# Ön koşullar (`ops/k8s/README.md`):
+#   - Secret `atikviewer-secrets`: `database-url` (uygulama/RLS rolü, sahip rol
+#     DEĞİL), `data-encryption-key` (kuyruk payload + dosya şifreleme anahtarı).
+#   - PVC `atikviewer-batch-inbox` (ReadWriteMany): worker'ın okuyacağı DICOM'lar.
+#   - PVC `atikviewer-data` (ReadWriteMany): yerel disk depolama modunda `.data`.
+#     S3/MinIO kullanıyorsanız bu birimi ve `app-data` bağlamasını kaldırın.
+#   - Imaj: `docker build --target worker -t <registry>/atikviewer-worker:<sürüm> .`
+#
+# Önemli — sabit BATCH_ID: aynı dosya her turda yeniden kuyruğa **girmez**
+# (`(batch_id, name)` üzerinde `onConflictDoNothing`). İşlenen dosyalar inbox'tan
+# arşive taşınmazsa her turda yeniden denenmez ama kuyrukta kalır; taşıma
+# operasyonel adımdır (README).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: atikviewer-batch-worker
+  namespace: atikviewer
+  labels:
+    app.kubernetes.io/name: atikviewer
+    app.kubernetes.io/component: batch-worker
+    app.kubernetes.io/part-of: f-batch
+spec:
+  schedule: "*/15 * * * *"
+  timeZone: "Europe/Istanbul"
+  # Üst üste tur binmesin: bir tur bitmeden yenisi başlamaz (kuyruk zaten kilitli,
+  # bu ayar gereksiz yükü ve gürültülü uyarıları önler).
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  suspend: false
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/name: atikviewer
+        app.kubernetes.io/component: batch-worker
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 3600
+      ttlSecondsAfterFinished: 900
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: atikviewer
+            app.kubernetes.io/component: batch-worker
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            # Manifest üretimi ayrı adım: klasör taraması + sha256, kuyruk yazımı yok.
+            # `scripts/batch-manifest.ts` gizli/geçici dosyaları, DICOMDIR indeksini ve
+            # DICOM olmayan uzantıları atlar; sınırlar raporda görünür.
+            - name: manifest
+              image: atikviewer-worker:0.2.0
+              imagePullPolicy: IfNotPresent
+              command: ["./node_modules/.bin/tsx", "scripts/batch-manifest.ts"]
+              args:
+                - "--dir=/data/inbox"
+                - "--out=/work/manifest.json"
+                - "--max-items=20000"
+              env:
+                - name: BATCH_ID
+                  value: "inbox"
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+              volumeMounts:
+                - name: inbox
+                  mountPath: /data/inbox
+                  readOnly: true
+                - name: work
+                  mountPath: /work
+                - name: tmp
+                  mountPath: /tmp
+          containers:
+            - name: worker
+              image: atikviewer-worker:0.2.0
+              imagePullPolicy: IfNotPresent
+              args:
+                - "--once"
+                - "--manifest=/work/manifest.json"
+                - "--max-bytes=209715200"
+                - "--lease-ms=900000"
+              env:
+                - name: BATCH_MANIFEST
+                  value: "/work/manifest.json"
+                - name: BATCH_MAX_BYTES
+                  value: "209715200"
+                - name: BATCH_LEASE_MS
+                  value: "900000"
+                # Pod kimliği worker kimliği olur: eşzamanlı pod'lar aynı ögeyi almaz.
+                - name: BATCH_WORKER_ID
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.name
+                - name: DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: atikviewer-secrets
+                      key: database-url
+                - name: DATA_ENCRYPTION_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: atikviewer-secrets
+                      key: data-encryption-key
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 250m
+                  memory: 512Mi
+                limits:
+                  cpu: "2"
+                  memory: 2Gi
+              volumeMounts:
+                - name: work
+                  mountPath: /work
+                - name: tmp
+                  mountPath: /tmp
+                # Yerel disk depolama modu. S3/MinIO kullanılıyorsa bu satırı silin.
+                - name: app-data
+                  mountPath: /app/.data
+          volumes:
+            - name: inbox
+              persistentVolumeClaim:
+                claimName: atikviewer-batch-inbox
+            - name: app-data
+              persistentVolumeClaim:
+                claimName: atikviewer-data
+            - name: work
+              emptyDir: {}
+            - name: tmp
+              emptyDir:
+                sizeLimit: 256Mi

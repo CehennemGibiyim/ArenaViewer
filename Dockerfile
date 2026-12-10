@@ -50,3 +50,31 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 # yüzden üretimde önerilen yol `docker compose`'dur (rol ayrımı + FORCE + RLS
 # denetimi; `docker-compose.yml` → db-init / migrate / app).
 CMD ["sh", "-c", "./node_modules/.bin/drizzle-kit push --config=drizzle.config.ts --force && npm start"]
+
+# ── f-batch: toplu içe aktarma worker imajı ──────────────────────────────────
+# Uygulama imajı (`runner`) yalnız `.next` taşır; worker `scripts/batch-worker.ts`
+# ve `src/lib/**` içe aktardığı için ayrı hedef gerekir. Kullanım:
+#   docker build --target worker -t atikviewer-worker .
+#   docker run --rm -e DATABASE_URL=… -v /veri:/work atikviewer-worker \
+#     --once --manifest=/work/manifest.json
+# K8s Job/CronJob tanımları `ops/k8s/` altında; imaj etiketi oradaki
+# `image:` alanıyla aynı olmalı (`tests/batch-worker-deploy.test.ts` denetler).
+# Sınır: bu imaj Next.js sunucusu çalıştırmaz; yalnız kuyruk/worker betiklerini
+# koşar. `tsx` geliştirme bağımlılığıdır ve `deps` katmanında kurulur.
+FROM node:22-alpine AS worker
+WORKDIR /app
+ENV NODE_ENV=production \
+    NEXT_TELEMETRY_DISABLED=1
+RUN apk add --no-cache libc6-compat \
+  && addgroup -S app && adduser -S app -G app
+COPY --from=deps /app/node_modules ./node_modules
+COPY --from=builder /app/package.json ./package.json
+COPY --from=builder /app/tsconfig.json ./tsconfig.json
+COPY --from=builder /app/src ./src
+COPY --from=builder /app/scripts ./scripts
+# Kuyruk dosyaları (manifest + DICOM) salt okunur bir birimden gelir; çalışma
+# dizini `/work` yazılabilir olmalı (CronJob initContainer manifesti buraya yazar).
+RUN mkdir -p /work && chown -R app:app /app /work
+USER app
+WORKDIR /app
+ENTRYPOINT ["./node_modules/.bin/tsx", "scripts/batch-worker.ts"]
