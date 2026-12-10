@@ -148,7 +148,7 @@ export default function HangingProtocolEditorModal({ open, onClose, onApplyProto
 
   return (
     <div role="presentation" className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="hanging-editor-title" className="flex h-full max-h-[90dvh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-[var(--t34)] bg-[var(--t05)] shadow-2xl text-[var(--sl200)]">
+      <div ref={dialogRef} tabIndex={-1} data-help-id="asma-protokolu-dugme" role="dialog" aria-modal="true" aria-labelledby="hanging-editor-title" className="flex h-full max-h-[90dvh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-[var(--t34)] bg-[var(--t05)] shadow-2xl text-[var(--sl200)]">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--t25)] px-4 py-3 bg-[var(--t08)]">
           <div className="flex items-center gap-2">

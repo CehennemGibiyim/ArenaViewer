@@ -86,7 +86,7 @@ export default function LungQuantPanel({ series, onClose, onAddToFindings }: Pro
   };
 
   return (
-    <div ref={dialogRef} tabIndex={-1} className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" data-testid="lung-quant-panel" role="dialog" aria-modal="true" aria-label="Akciğer kantitasyonu">
+    <div ref={dialogRef} tabIndex={-1} className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" data-help-id="akciger-panel" data-testid="lung-quant-panel" role="dialog" aria-modal="true" aria-label="Akciğer kantitasyonu">
       <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-[var(--t39)] bg-[var(--t05)] text-xs text-[var(--sl200)] shadow-2xl">
         <div className="flex items-center justify-between border-b border-[var(--t25)] px-4 py-2">
           <div>

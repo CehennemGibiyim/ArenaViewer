@@ -2113,13 +2113,13 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
         <Btn on={autoLayout} tone="violet" onClick={toggleAutoLayout} title="Hanging protocol: modaliteye göre otomatik düzen" data-help-id="oto-duzen">
           Oto-düzen
         </Btn>
-        <Btn tone="violet" onClick={() => setHangingModalOpen(true)} title="Özel Asma Protokolü Kuralları Editörü">
+        <Btn tone="violet" onClick={() => setHangingModalOpen(true)} data-help-id="asma-protokolu-dugme" title="Özel Asma Protokolü Kuralları Editörü">
           ⚙ Protokoller
         </Btn>
-        <Btn on={syncPanels} tone="violet" onClick={() => { setSyncPanels((v) => !v); toast(syncPanels ? "Paneller arası kesit senkronu kapatıldı." : "Paneller arası kesit senkronu açıldı."); }} title="Paneller arası kesit senkronu (anatomik konuma göre)">
+        <Btn on={syncPanels} tone="violet" data-help-id="senkron-dugme" onClick={() => { setSyncPanels((v) => !v); toast(syncPanels ? "Paneller arası kesit senkronu kapatıldı." : "Paneller arası kesit senkronu açıldı."); }} title="Paneller arası kesit senkronu (anatomik konuma göre)">
           Senkron
         </Btn>
-        <Btn on={viewSync} tone="violet" onClick={() => { setViewSync((v) => !v); toast(viewSync ? "Görünüm kilidi kapatıldı: her panel kendi zoom/kaydırmasını kullanır." : "Görünüm kilidi açıldı: ana panel ve önceki tetkik paneli zoom/kaydırmayı paylaşır."); }} title="Görünüm kilidi (zoom + kaydır): ana panel ve önceki tetkik paneli aynı görünümü paylaşır; iki tarafta da değiştirilebilir">
+        <Btn on={viewSync} tone="violet" data-help-id="gorunum-kilit" onClick={() => { setViewSync((v) => !v); toast(viewSync ? "Görünüm kilidi kapatıldı: her panel kendi zoom/kaydırmasını kullanır." : "Görünüm kilidi açıldı: ana panel ve önceki tetkik paneli zoom/kaydırmayı paylaşır."); }} title="Görünüm kilidi (zoom + kaydır): ana panel ve önceki tetkik paneli aynı görünümü paylaşır; iki tarafta da değiştirilebilir">
           Görünüm
         </Btn>
         <Btn onClick={() => requestMpr("not")} title="Çok düzlemli yeniden kesit: aksiyel, koronal, sagittal ve MIP" data-help-id="mpr">
@@ -2129,9 +2129,9 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
           3B Hacim
         </Btn>
         <div className="mx-1 h-6 w-px shrink-0 bg-[var(--t30)]" />
-        <Btn onClick={exportPng} title="Geçerli kesiti PNG kaydet">PNG</Btn>
-        <Btn onClick={exportAnon} title="Anonimleştirilmiş DICOM (ZIP)">Anonim DICOM</Btn>
-        <Btn onClick={() => { if (lazyGate("Nodül takibi yapılamaz")) return; if (!series || !isImageSeries) { toast("Önce bir görüntü serisi açın."); return; } setNoduleOpen(true); }} title="Nodül takibi: zaman serisi, Lung-RADS özeti, hacim ikilenme süresi">Nodül takibi</Btn>
+        <Btn onClick={exportPng} data-help-id="png-dugme" title="Geçerli kesiti PNG kaydet">PNG</Btn>
+        <Btn onClick={exportAnon} data-help-id="anonim-dugme" title="Anonimleştirilmiş DICOM (ZIP)">Anonim DICOM</Btn>
+        <Btn onClick={() => { if (lazyGate("Nodül takibi yapılamaz")) return; if (!series || !isImageSeries) { toast("Önce bir görüntü serisi açın."); return; } setNoduleOpen(true); }} data-help-id="nodul-takibi" title="Nodül takibi: zaman serisi, Lung-RADS özeti, hacim ikilenme süresi">Nodül takibi</Btn>
         <Btn onClick={() => { if (lazyGate("Segmentasyon yapılamaz")) return; if (!series || !isImageSeries) { toast("Segmentasyon için bir görüntü serisi açın."); return; } setSegOpen(true); }} title="Segmentasyon editörü: fırça/silgi, eşik dolgusu, bölge büyütme, hacim (mL), DICOM SEG/RTSTRUCT" data-help-id="segmentasyon">🧩 Segmentasyon</Btn>
         <ExportMenu series={isImageSeries ? series : null} wl={wl} ww={ww} invert={invert} slice={slice} rotation={rotation} flipH={flipH} flipV={flipV} keyImages={keyImages} annotations={annotations} pxMm={pxMm} bodyPart={series?.bodyPart ?? ""} toast={toast} />
         <Btn onClick={() => void toggleFullscreen()} title="Tam ekran" data-help-id="tam-ekran">⛶</Btn>
@@ -2197,36 +2197,36 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
           <Btn on={tool === "msk"} tone="violet" title="MSK ölçüm protokolleri: adlandırılmış noktalar, ölçümler ve aralık yorumu (ölçüm yardımcısı)" onClick={() => { if (tool !== "msk" && lazyGate("MSK ölçümü yapılamaz")) return; mskSelect(tool === "msk" ? null : (mskProtocolId ?? "wrist-pa")); }}>🦴 MSK</Btn>
         )}
         {series && series.slices.length > 0 && (series.modality === "PT" || series.modality === "NM" || series.suv) && (
-          <Btn on={nuclearOpen} title="Nükleer tıp: eşik tabanlı MTV/SUVpeak ve TIC (zaman-aktivite) sınıflandırması" onClick={() => { if (lazyGate("Nükleer analiz yapılamaz")) return; setNuclearOpen((v) => !v); }}>🧪 Nükleer</Btn>
+          <Btn on={nuclearOpen} data-help-id="nukleer-panel" title="Nükleer tıp: eşik tabanlı MTV/SUVpeak ve TIC (zaman-aktivite) sınıflandırması" onClick={() => { if (lazyGate("Nükleer analiz yapılamaz")) return; setNuclearOpen((v) => !v); }}>🧪 Nükleer</Btn>
         )}
-        <Btn on={doseOpen} tone="amber" title="Radyasyon dozu: RDSR (X-Ray Radiation Dose SR) dosyası oku; CTDIvol/DLP, etkin doz (yaklaşık) ve DRL karşılaştırması. Değerler yalnız belgede yazılanlardır; dozimetri ölçümü değildir." onClick={() => setDoseOpen((v) => !v)}>☢ Doz</Btn>
-        <Btn on={aboutOpen} title="Hakkında: amaçlanan kullanım, amaçlanmayan kullanımlar, sınırlar ve sürüm bilgisi" onClick={() => setAboutOpen((v) => !v)}>ℹ️ Hakkında</Btn>
+        <Btn on={doseOpen} tone="amber" data-help-id="doz-panel" title="Radyasyon dozu: RDSR (X-Ray Radiation Dose SR) dosyası oku; CTDIvol/DLP, etkin doz (yaklaşık) ve DRL karşılaştırması. Değerler yalnız belgede yazılanlardır; dozimetri ölçümü değildir." onClick={() => setDoseOpen((v) => !v)}>☢ Doz</Btn>
+        <Btn on={aboutOpen} data-help-id="hakkinda-panel" title="Hakkında: amaçlanan kullanım, amaçlanmayan kullanımlar, sınırlar ve sürüm bilgisi" onClick={() => setAboutOpen((v) => !v)}>ℹ️ Hakkında</Btn>
         {series && series.slices.length > 0 && all.length > 1 && (
-          <Btn on={ticOpen} title="ROI tabanlı TIC: aynı bölgeyi dinamik serilerde ölç, wash-out/plato/progresif sınıfla" onClick={() => { if (lazyGate("TIC analizi yapılamaz")) return; setTicOpen((v) => !v); }}>📈 TIC</Btn>
+          <Btn on={ticOpen} data-help-id="tic-panel" title="ROI tabanlı TIC: aynı bölgeyi dinamik serilerde ölç, wash-out/plato/progresif sınıfla" onClick={() => { if (lazyGate("TIC analizi yapılamaz")) return; setTicOpen((v) => !v); }}>📈 TIC</Btn>
         )}
         {series && series.modality === "MR" && series.slices.length >= 12 && series.slices.length > 0 && (
-          <Btn on={kneeSegOpen} tone="amber" title="Diz MR segmentasyonu: menisküs/kıkırdak/kemik (nnU-Net, MIT, araştırma amaçlı — yırtık tanısı konmaz)" onClick={() => { if (lazyGate("Diz segmentasyonu yapılamaz")) return; setKneeSegOpen((v) => !v); }}>🦵 Diz MR</Btn>
+          <Btn on={kneeSegOpen} tone="amber" data-help-id="diz-panel" title="Diz MR segmentasyonu: menisküs/kıkırdak/kemik (nnU-Net, MIT, araştırma amaçlı — yırtık tanısı konmaz)" onClick={() => { if (lazyGate("Diz segmentasyonu yapılamaz")) return; setKneeSegOpen((v) => !v); }}>🦵 Diz MR</Btn>
         )}
         {series && series.modality === "CT" && series.slices.length > 1 && (
-          <Btn on={lungQuantOpen} title="Akciğer kantitasyonu: LAA-950, ortalama HU, PD15, hacim ve kesit dağılımı (kural tabanlı)" onClick={() => { if (lazyGate("Akciğer kantitasyonu yapılamaz")) return; setLungQuantOpen((v) => !v); }}>🫁 Akciğer</Btn>
+          <Btn on={lungQuantOpen} data-help-id="akciger-panel" title="Akciğer kantitasyonu: LAA-950, ortalama HU, PD15, hacim ve kesit dağılımı (kural tabanlı)" onClick={() => { if (lazyGate("Akciğer kantitasyonu yapılamaz")) return; setLungQuantOpen((v) => !v); }}>🫁 Akciğer</Btn>
         )}
         {series && series.modality === "CT" && series.slices.length > 1 && (
-          <Btn on={calciumOpen} tone="amber" title="Koroner kalsiyum: piksellerden eşik + bağlantı analiziyle Agatston (ROI kutulu, model değil)" onClick={() => { if (lazyGate("Kalsiyum taraması yapılamaz")) return; setCalciumOpen((v) => !v); }}>🫀 Kalsiyum</Btn>
+          <Btn on={calciumOpen} tone="amber" data-help-id="kalsiyum-panel" title="Koroner kalsiyum: piksellerden eşik + bağlantı analiziyle Agatston (ROI kutulu, model değil)" onClick={() => { if (lazyGate("Kalsiyum taraması yapılamaz")) return; setCalciumOpen((v) => !v); }}>🫀 Kalsiyum</Btn>
         )}
         <div className="mx-1 h-5 w-px shrink-0 bg-[var(--t30)]" />
         <Btn on={highContrast} tone="amber" title="Yüksek kontrast teması (ikincil metinleri AA eşiğine çıkarır)" onClick={toggleHighContrast}>◐ Kontrast</Btn>
         <Btn on={invert} tone="amber" onClick={() => setInvert((v) => !v)}>Ters</Btn>
-        <Btn onClick={() => setRotation((r) => ((r + 90) % 360) as Rot)} title="R">⟳ Döndür</Btn>
-        <Btn on={flipH} onClick={() => setFlipH((v) => !v)} title="H">⇆</Btn>
+        <Btn onClick={() => setRotation((r) => ((r + 90) % 360) as Rot)} data-help-id="don-dugme" title="R">⟳ Döndür</Btn>
+        <Btn on={flipH} onClick={() => setFlipH((v) => !v)} data-help-id="cevir-dugme" title="H">⇆</Btn>
         <Btn on={flipV} onClick={() => setFlipV((v) => !v)} title="V">⇅</Btn>
         <Btn onClick={() => { if (series) { resetView(series); toast("Görüntü ayarları sıfırlandı.", 2500); } else toast("Önce bir görüntü serisi açın."); }}>Sıfırla</Btn>
         {series?.overlays && series.overlays.length > 0 && (
-          <Btn on={showOverlays} tone="emerald" onClick={() => setShowOverlays((v) => !v)} title="DICOM Katmanlarını (6000-601e) Göster/Gizle">
+          <Btn on={showOverlays} tone="emerald" data-help-id="katman-dugme" onClick={() => setShowOverlays((v) => !v)} title="DICOM Katmanlarını (6000-601e) Göster/Gizle">
             Katman (60xx)
           </Btn>
         )}
         {series?.gsps && series.gsps.length > 0 && (
-          <Btn on={false} tone="violet" onClick={importGsps} title="PR (sunum durumu) belgesindeki ölçümleri çalışmaya al — kesit eşleşmesi SOP Instance UID ile yapılır">
+          <Btn on={false} tone="violet" data-help-id="gsps-ice-alma" onClick={importGsps} title="PR (sunum durumu) belgesindeki ölçümleri çalışmaya al — kesit eşleşmesi SOP Instance UID ile yapılır">
             PR ölçümünü al ({series.gsps.reduce((n, g) => n + g.graphics.length, 0)})
           </Btn>
         )}
@@ -2240,13 +2240,13 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
           </>
         )}
         <div className="mx-1 h-5 w-px shrink-0 bg-[var(--t30)]" />
-        <select aria-label="Pencere ön ayarı" value="" onChange={(e) => { const p = allPresets.find((x) => x.name === e.target.value); if (p) { setWl(p.wl); setWw(p.ww); } }} className="shrink-0 rounded-md border border-[var(--t30)] bg-[var(--t10)] px-2 py-1 text-xs text-[var(--sl200)] focus:outline-none">
+        <select aria-label="Pencere ön ayarı" data-help-id="pencere-onayari" value="" onChange={(e) => { const p = allPresets.find((x) => x.name === e.target.value); if (p) { setWl(p.wl); setWw(p.ww); } }} className="shrink-0 rounded-md border border-[var(--t30)] bg-[var(--t10)] px-2 py-1 text-xs text-[var(--sl200)] focus:outline-none">
           <option value="" disabled>Pencere</option>{allPresets.map((p) => <option key={p.name} value={p.name}>{p.name} ({p.wl}/{p.ww})</option>)}
         </select>
         <Btn onClick={savePreset}>＋ Ön ayar</Btn>
         <div className="mx-1 h-5 w-px shrink-0 bg-[var(--t30)]" />
         <FusionControl all={all} primary={isImageSeries ? series : null} cfg={fusionCfg} onChange={(c) => { if (c && lazyGate("Füzyon yapılamaz")) return; setFusionCfg(c); }} slice={slice} />
-        <Btn on={refLinesOn} tone="violet" onClick={() => { setRefLinesOn((v) => { setRefLines(!v); return !v; }); }} title="Çapraz referans çizgileri: diğer panellerin kesit düzlemlerini bu görüntüde çizgi olarak göster">Ref. çizgi</Btn>
+        <Btn on={refLinesOn} tone="violet" data-help-id="capraz-referans" onClick={() => { setRefLinesOn((v) => { setRefLines(!v); return !v; }); }} title="Çapraz referans çizgileri: diğer panellerin kesit düzlemlerini bu görüntüde çizgi olarak göster">Ref. çizgi</Btn>
         <Btn tone="amber" onClick={captureKey} title="Anahtar kesit ekle (K)" data-help-id="anahtar-kesit">★ Anahtar kesit{keyImages.length ? ` (${keyImages.length})` : ""}</Btn>
         {pxOverride[series?.id ?? ""] && <span className="shrink-0 rounded border border-emerald-400/30 px-1.5 py-0.5 text-[10px] text-[var(--ac-emerald300)]">kalibre</span>}
       </div>

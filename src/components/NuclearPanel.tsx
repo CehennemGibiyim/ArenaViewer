@@ -184,7 +184,7 @@ export default function NuclearPanel({ series, onClose, onAddToFindings }: Props
   const noise = Math.max(1, ...(sample?.values.slice(0, 1) ?? [1]));
 
   return (
-    <div ref={dialogRef} tabIndex={-1} className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" data-testid="nuclear-panel" role="dialog" aria-modal="true" aria-label="Nükleer tıp analizi">
+    <div ref={dialogRef} tabIndex={-1} className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" data-help-id="nukleer-panel" data-testid="nuclear-panel" role="dialog" aria-modal="true" aria-label="Nükleer tıp analizi">
       <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-[var(--t39)] bg-[var(--t05)] text-xs text-[var(--sl200)] shadow-2xl">
         <div className="flex items-center justify-between border-b border-[var(--t25)] px-4 py-2">
           <div>

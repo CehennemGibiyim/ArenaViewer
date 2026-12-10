@@ -140,7 +140,7 @@ export default function KneeSegPanel({ series, onClose, onAddToFindings, toast }
   const totalMl = stats?.reduce((a, s) => a + s.ml, 0) ?? 0;
 
   return (
-    <div ref={dialogRef} tabIndex={-1} className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" data-testid="knee-seg-panel" role="dialog" aria-modal="true" aria-label="Diz MR segmentasyonu">
+    <div ref={dialogRef} tabIndex={-1} className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" data-help-id="diz-panel" data-testid="knee-seg-panel" role="dialog" aria-modal="true" aria-label="Diz MR segmentasyonu">
       <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-amber-400/40 bg-[var(--t05)] text-xs text-[var(--sl200)] shadow-2xl">
         <div className="flex items-center justify-between border-b border-[var(--t25)] px-4 py-2">
           <div>

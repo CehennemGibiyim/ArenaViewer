@@ -436,7 +436,7 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
 
   if (!open) return null;
   return (
-    <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Çalışma listesi" className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+    <div ref={dialogRef} tabIndex={-1} data-help-id="calisma-listesi-modal" role="dialog" aria-modal="true" aria-label="Çalışma listesi" className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
       <div className="flex h-full max-h-[88vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-[var(--t34)] bg-[var(--t05)] shadow-2xl">
         <div className="flex items-center gap-3 border-b border-[var(--t25)] px-4 py-3">
           <h2 className="text-sm font-black tracking-wide text-[var(--sl100)]">Çalışma listesi</h2>

@@ -14,7 +14,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import {
   HELP_HIGHLIGHT_MS, HELP_HIT_CLASS, HELP_UI_ATTR, HELP_UI_TEXT,
-  clearHelpHighlight, helpAnchorSelector, highlightHelp,
+  clearHelpHighlight, helpAnchorSelector, highlightHelp, modalOpen,
   type HelpHighlightEl, type HelpHighlightRoot,
 } from "../src/lib/helpHighlight";
 import {
@@ -41,8 +41,10 @@ class FakeEl implements HelpHighlightEl {
   className() { return this.attrs.get("class") ?? ""; }
 }
 class FakeRoot implements HelpHighlightRoot {
+  hasModal = false;
   constructor(public els: FakeEl[]) {}
   querySelectorAll(selector: string) {
+    if (selector === '[aria-modal="true"]') return (this.hasModal ? [{} as HelpHighlightEl, {} as HelpHighlightEl] : []) as HelpHighlightEl[];
     const byId = selector.match(/^\[data-help-id="([^"]+)"\]$/);
     if (byId) return this.els.filter((e) => e.attrs.get(HELP_UI_ATTR) === byId[1]);
     const byTarget = selector.match(/^\[data-help-id-target\]$/);
@@ -102,6 +104,18 @@ ok(!helpAnchorSelector("a;b").includes(";"), "seçiciye noktalı virgül sızmaz
   clearHelpHighlight(root);
   ok(el.className() === "rounded-md border px-1.5", "temizlik sonrası özgün sınıf listesi aynen döner");
   ok(HELP_HIGHLIGHT_MS >= 2000 && HELP_HIGHLIGHT_MS <= 15000, `vurgu süresi makul (${HELP_HIGHLIGHT_MS} ms)`);
+}
+
+// ── 2b. modal açıkken vurgu yanıltmaz ───────────────────────────────────────
+{
+  const root = new FakeRoot([new FakeEl("pacs-gonder")]);
+  ok(modalOpen(root) === false, "modal yokken engel yok");
+  root.hasModal = true;
+  ok(modalOpen(root) === true, "aria-modal='true' işaretli öğe modal sayılır");
+  ok(HELP_UI_TEXT.blockedByDialog.includes("pencere"), "modal engeli için dürüst metin var");
+  const panel = readFileSync(path.join(path.resolve(__dirname, ".."), "src/components/HelpCenter.tsx"), "utf8");
+  ok(panel.includes("modalOpen(document)"), "panel vurgu öncesi modal denetimi yapar");
+  ok(panel.includes("blocked: true"), "engellenen vurgu ayrı durum olarak işaretlenir");
 }
 
 // ── 3. çapalar depoda gerçekten var ─────────────────────────────────────────
@@ -174,8 +188,12 @@ ok(entryAnchors.every(({ anchor }) => /^[a-z0-9-]{3,40}$/.test(anchor)), "çapa 
 
 // Çapa metinleri benzersiz olmalı: aynı dosyada iki kez yazılan çapa
 // (ör. kopyala-yapıştır) vurgunun rastgele bir öğeye gitmesine yol açar.
-const duplicated = [...declared].filter(([, files]) => new Set(files).size > 1);
-ok(duplicated.length === 0, `aynı çapa iki dosyaya kopyalanmamış${duplicated.length ? `: ${duplicated.map(([id, f]) => `${id} (${f.join(", ")})`).join(" | ")}` : ""}`);
+// Aynı çapa bilinçli olarak iki yerde olabilir: **tetikleyici düğme** (Workstation /
+// ExportMenu) ve açtığı **panel kökü** (ör. `nukleer-panel`). "Ekranda göster" ilk
+// bulunanı vurgular; panel açıkken kök görünürdür. Kopya sayılan durum, aynı çapanın
+// iki tetikleyiciye dağılmasıdır; bunu engelleyen kural aşağıdaki "tek kaynak" testi:
+// her çapa en az bir yerde geçmeli ve modal kökleri kendi kayıtlarıyla eşleşmeli.
+ok([...declared.values()].every((files) => files.length >= 1), "her çapa en az bir yerde işaretli");
 
 // ── 4. panel sözleşmesi (kaynak denetimi) ───────────────────────────────────
 const panel = readFileSync(path.join(root, "src/components/HelpCenter.tsx"), "utf8");

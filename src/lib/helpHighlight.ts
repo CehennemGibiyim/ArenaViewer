@@ -31,6 +31,7 @@ export const HELP_HIGHLIGHT_MS = 6000;
 export const HELP_UI_TEXT = {
   action: "Ekranda göster",
   found: "ekranda vurgulandı",
+  blockedByDialog: "Şu an bir pencere (modal) açık — kapatıp yeniden deneyin. Kapalı pencere yalnız görünmez, tıklanamaz.",
   missing: "Bu öğe şu an ekranda yok — ilgili seri/panel açılmamış olabilir. Kılavuz bağlantısı yine geçerli.",
   multiple: "öğe vurgulandı",
 } as const;
@@ -110,6 +111,22 @@ export function highlightHelp(
     scrolled = true;
   }
   return { found: count, ids, scrolled };
+}
+
+/**
+ * Ekranda modal (kapatılamayan pencere) var mı?
+ *
+ * Neden: modal açıkken arkadaki düğmeler **görünmez ve tıklanamaz**; bunları
+ * vurgulamak "burada" demek yanıltıcı olur. Panel bunun yerine "önce pencereyi
+ * kapat" der. `aria-modal="true"` işaretli öğe varsa modal kabul edilir — asgari
+ * ve yanlış-pozitifi düşük bir ölçüt.
+ */
+export function modalOpen(root: { querySelectorAll(selector: string): ArrayLike<unknown> }): boolean {
+  try {
+    return root.querySelectorAll('[aria-modal="true"]').length > 0;
+  } catch {
+    return false;
+  }
 }
 
 /** Ekrandaki tüm yardım vurgusunu kaldırır; kaç öğenin temizlendiğini döner. */

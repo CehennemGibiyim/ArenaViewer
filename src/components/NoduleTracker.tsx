@@ -272,7 +272,7 @@ export default function NoduleTracker({ patientId, patientName, studyDate, measu
   const inp = "rounded border border-[var(--t30)] bg-[var(--t10)] px-1.5 py-0.5 text-[var(--sl100)]";
 
   return (
-    <div ref={dialogRef} tabIndex={-1} className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-label="Nodül takibi ve RECIST">
+    <div ref={dialogRef} tabIndex={-1} className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" data-help-id="nodul-takibi" role="dialog" aria-modal="true" aria-label="Nodül takibi ve RECIST">
       <div className="flex max-h-full w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-[var(--t39)] bg-[var(--t05)] text-xs text-[var(--sl200)] shadow-2xl">
         <div className="flex items-center justify-between border-b border-[var(--t25)] px-4 py-2">
           <div><span className="text-sm font-bold text-[var(--ac-cyan300)]">Nodül takibi</span> <span className="text-[var(--sl400)]">· {patientName} · {patientId}</span></div>

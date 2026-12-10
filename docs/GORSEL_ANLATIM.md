@@ -258,7 +258,7 @@ arkadaki görüntüleyici kullanılabilir kalır, `Esc` kapatır; açılışta i
   ikisi birden seçiliyse araç önceliklidir.
 - **Ekranda göster:** karttaki **◎ Ekranda göster** düğmesi kaydın çapalarını (`data-help-id`) sayfada arar,
   vurgular ve görünür alana kaydırır. Seçili araç için bu tek düğmedir. Öğe o an ekranda yoksa panel bunu söyler;
-  uydurma vurgu yoktur.
+  bir modal açıksa "önce pencereyi kapat" der; uydurma vurgu yoktur.
 - **Dürüst sınır:** 24 kaydın tamamı en az bir gerçek arayüz öğesine bağlı, ama **her tek düğme** için ayrı kayıt
   yok (kayıtlar araç/alan düzeyinde); panel kılavuz metnini yeniden yazmaz, ona bağlanır. Cevap panelde yoksa panel **`/yardim`** ve **`MENU_KILAVUZU.md`** bağlantısı verir
   ve eşleşme yoksa uydurma kayıt göstermez.
