@@ -6,8 +6,9 @@
  * gerektiğinde çalıştırır:
  *
  *   1) npm run build && npm start          # ya da: npm run demo:local
- *   2) node scripts/guide-screenshots.mjs --url http://127.0.0.1:3000
+ *   2) npm run guide:screenshots -- --url http://127.0.0.1:3000 [--interactive]
  *   3) docs/img/ ve public/kilavuz/ altına ekran-*.jpg yazılır
+ *      (`--interactive`: her kare öncesi hazırlığı elle yapıp ENTER'a basılır)
  *   4) npm run test:guide-images           # görselleri bulur
  *
  * Kurallar (bilinçli):
@@ -27,10 +28,13 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
 
+// Adres **yalnız** `--url` ile verilir: ortam değişkeni okumak .env.example
+// belge-senkron testini gereksiz yere büyütür (bkz. tests/env-docs.test.ts).
 const argUrl = (() => {
   const i = process.argv.indexOf("--url");
-  return i >= 0 ? process.argv[i + 1] : process.env.BASE_URL ?? "http://127.0.0.1:3000";
+  return i >= 0 ? process.argv[i + 1] : "http://127.0.0.1:3000";
 })();
+const interactive = process.argv.includes("--interactive");
 const only = (() => {
   const i = process.argv.indexOf("--only");
   return i >= 0 ? process.argv[i + 1] : null;
@@ -99,7 +103,7 @@ for (const t of targets) {
 
     // Plan adımları **insan** hazırlığı tarif eder; otomasyon yalnız doğrular.
     // Bu yüzden yakalama öncesi kullanıcıya bekleme fırsatı verilir.
-    if (process.env.GUIDE_SCREENSHOT_INTERACTIVE === "1") {
+    if (interactive) {
       process.stdout.write("  … hazırlığı yapın, ENTER'a basın\n");
       await new Promise((res) => process.stdin.once("data", res));
     }

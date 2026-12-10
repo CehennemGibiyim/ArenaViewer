@@ -84,6 +84,9 @@ ok(script.includes("hasta verisi"), "betik hasta verisi uyarısını yazar");
 ok(script.includes("viewport: { width: 1600, height: 900 }"), "yakalama boyutu sabit (kılavuz genişlikleriyle tutarlı)");
 ok(script.includes("public/kilavuz"), "dosya public/kilavuz altına da kopyalanır");
 ok(script.includes("Playwright bulunamadı") || script.includes("Tarayıcı başlatılamadı"), "tarayıcı yoksa anlaşılır hata (sessiz çökme yok)");
+// Ortam değişkeni okumaz: adres `--url`, etkileşim `--interactive` ile gelir
+// (aksi hâlde `.env.example` belge-senkron testi haklı olarak düşer).
+ok(!script.includes("process.env.BASE_URL") && !script.includes("process.env.GUIDE_SCREENSHOT"), "betik ortam değişkeni okumaz (argüman kullanır)");
 const pkg = read("package.json");
 ok(pkg.includes('"guide:screenshots"'), "npm betiği tanımlı (guide:screenshots)");
 
