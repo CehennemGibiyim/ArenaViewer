@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { TOOL_HINTS } from "@/lib/helpCenter";
+import { TOOL_HINTS, toolSelection } from "@/lib/helpCenter";
 import { logoutWithSso } from "@/lib/logoutClient";
 import Viewport, { type HeatData, type OverlayData, type ScanState } from "./Viewport";
 import RefPanel from "./RefPanel";
@@ -2180,7 +2180,17 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
 
       {/* ── Üst Çubuk 2: Araçlar & Kontroller ── */}
       <div aria-label="Görüntü araçları" className="relative z-10 flex shrink-0 flex-wrap items-center gap-1 border-b border-[var(--t25)] bg-[var(--t04)] px-2 py-1 print:hidden">
-        {TOOLS.map((t) => <Btn key={t.id} on={tool === t.id} title={t.hint} onClick={() => setTool(t.id)} data-help-id="olcum-araci">{t.label}</Btn>)}
+        {TOOLS.map((t) => (
+          <Btn
+            key={t.id}
+            on={tool === t.id}
+            title={t.hint}
+            onClick={() => setTool(t.id)}
+            data-help-id={`olcum-${t.id}`}
+            // Seçili araç erişilebilir biçimde de bildirilir (renkle sınırlı değil).
+            aria-current={tool === t.id ? "true" : undefined}
+          >{t.label}</Btn>
+        ))}
         {series && series.modality !== "US" && series.slices.length > 0 && (
           <Btn on={tool === "msk"} tone="violet" title="MSK ölçüm protokolleri: adlandırılmış noktalar, ölçümler ve aralık yorumu (ölçüm yardımcısı)" onClick={() => { if (tool !== "msk" && lazyGate("MSK ölçümü yapılamaz")) return; mskSelect(tool === "msk" ? null : (mskProtocolId ?? "wrist-pa")); }}>🦴 MSK</Btn>
         )}
@@ -2380,6 +2390,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
         open={helpOpen}
         onClose={() => setHelpOpen(false)}
         hint={TOOL_HINTS[tool] ?? ""}
+        selection={toolSelection(tool)}
       />
       {gspsDialog && <GspsImportDialog outcome={gspsDialog} onClose={() => setGspsDialog(null)} />}
       {series && nuclearOpen && (

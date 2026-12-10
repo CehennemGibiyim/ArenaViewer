@@ -34,9 +34,10 @@ export { helpAnchor, stepAnchor };
 // (guideStory → helpCenter) içe aktarımında "Cannot access before
 // initialization" hatasına yol açar. Adlandırılmış liste bunu engeller.
 export {
-  HELP_AREAS, HELP_AREA_LABELS, HELP_ENTRIES, HELP_PANEL_TEXT, TOOL_HINTS,
-  helpEntry, searchHelp,
+  HELP_AREAS, HELP_AREA_LABELS, HELP_ENTRIES, HELP_PANEL_TEXT, TOOL_HINTS, TOOL_HELP_ENTRIES,
+  helpEntry, searchHelp, toolSelection,
   type HelpArea, type HelpEntry, type HelpTarget, type HelpSearchHit, type HelpSearchOptions,
+  type HelpSelection,
 } from "./helpEntries";
 
 /** Kimliği doğrulanmış kaydın resimli anlatım adresi (alt yol korunur). */

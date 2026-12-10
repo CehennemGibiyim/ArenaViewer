@@ -40,7 +40,8 @@ ok(HELP_ENTRIES.length >= 20, `yeterli sayıda yardım kaydı (${HELP_ENTRIES.le
 ok(new Set(HELP_ENTRIES.map((e) => e.id)).size === HELP_ENTRIES.length, "kayıt kimlikleri benzersiz");
 ok(HELP_ENTRIES.every((e) => /^[a-z0-9-]{3,40}$/.test(e.id)), "kimlikler çapa/URL güvenli (küçük harf, tire)");
 ok(HELP_ENTRIES.every((e) => e.title.length >= 4 && e.title.length <= 60), "başlık okunur uzunlukta");
-ok(HELP_ENTRIES.every((e) => e.summary.length >= 60 && e.summary.length <= 700), "özet iki–dört cümle (60–700 karakter)");
+ok(HELP_ENTRIES.every((e) => e.summary.length >= 40 && e.summary.length <= 700), "özet okunur uzunlukta (40–700 karakter)");
+ok(HELP_ENTRIES.filter((e) => !e.id.startsWith("olcum-")).every((e) => e.summary.length >= 60), "şemsiye/alan kayıtları iki–dört cümle (≥60 karakter)");
 ok(HELP_ENTRIES.every((e) => e.when.length >= 15), "her kayıtta \"ne zaman\" satırı var");
 ok(HELP_ENTRIES.every((e) => HELP_AREAS.includes(e.area)), "her kayıt geçerli bir alanda");
 ok(HELP_AREAS.every((a) => !!HELP_AREA_LABELS[a]), "her alanın okunur etiketi var");

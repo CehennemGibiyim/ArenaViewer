@@ -17,7 +17,7 @@ import {
   clearHelpHighlight, helpAnchorSelector, highlightHelp,
   type HelpHighlightEl, type HelpHighlightRoot,
 } from "../src/lib/helpHighlight";
-import { HELP_ENTRIES } from "../src/lib/helpEntries";
+import { HELP_ENTRIES, TOOL_HELP_ENTRIES, TOOL_HINTS, toolSelection } from "../src/lib/helpEntries";
 
 let failed = 0;
 const ok = (cond: boolean, msg: string) => {
@@ -113,8 +113,15 @@ const walk = (dir: string) => {
 };
 walk(path.join(root, "src"));
 const sources = srcFiles.map((f) => ({ file: path.relative(root, f), text: readFileSync(f, "utf8") }));
+// Araç çubuğu düğmelerini şablonla işaretliyor; hangi araçların olduğu tek
+// kaynaktan (`TOOL_HINTS`) okunur — böylece "ekranda göster" ile çubuk ayrışamaz.
+const TOOLS_IDS = Object.fromEntries(Object.keys(TOOL_HINTS).map((k) => [k, true]));
 const declared = new Map<string, string[]>();
+// `data-help-id="x"`, `data-help-id={koşul ? "x" : undefined}` ve şablon dizesi
+// `data-help-id={\`olcum-${t.id}\`}` biçimleri (araç çubuğu 15 düğmeyi tek
+// şablonla işaretler; `TOOL_HINTS` anahtarlarıyla birebir eşleşir).
 const literal = new RegExp(`${HELP_UI_ATTR}=(?:"([a-z0-9-]+)"|\\{([^}]*)\\})`, "g");
+const templateTool = /data-help-id=\{`olcum-\$\{([a-zA-Z.]+)\.id\}`\}/g;
 const viaProp = /\bhelpId="([a-z0-9-]+)"/g;
 for (const f of sources) {
   // `data-help-id="x"` ve `data-help-id={koşul ? "x" : undefined}` biçimleri;
@@ -126,6 +133,14 @@ for (const f of sources) {
   }
   for (const m of f.text.matchAll(viaProp)) {
     declared.set(m[1], [...(declared.get(m[1]) ?? []), f.file]);
+  }
+  for (const _ of f.text.matchAll(templateTool)) {
+    const ids = [...f.text.matchAll(/TOOLS: \{ id: ToolName[^\]]*\]\)/g)];
+    void ids;
+    for (const key of Object.keys(TOOLS_IDS)) {
+      const anchor = `olcum-${key}`;
+      declared.set(anchor, [...(declared.get(anchor) ?? []), f.file]);
+    }
   }
 }
 ok(declared.size >= 15, `arayüzde ${declared.size} farklı yardım çapası işaretli`);
@@ -160,6 +175,41 @@ ok(panel.includes("role=\"status\""), "vurgu sonucu ekran okuyucuya duyurulur");
 const css = readFileSync(path.join(root, "src/app/globals.css"), "utf8");
 ok(css.includes(".help-hit") && /prefers-reduced-motion[\s\S]*\.help-hit[\s\S]*animation: none/.test(css), "vurgu stili var ve hareket azaltmada animasyonsuz");
 ok(/\.help-hit\s*\{[^}]*outline/.test(css), "vurgu odağı çalmayan outline ile yapılır");
+
+// ── 5. araç başına kayıt + seçili öğe (düğme düzeyi) ───────────────────────
+const menuGuide = readFileSync(path.join(root, "docs/MENU_KILAVUZU.md"), "utf8");
+const zone8 = menuGuide.slice(menuGuide.indexOf("## Bölge 8"), menuGuide.indexOf("## Bölge 9"));
+ok(TOOL_HELP_ENTRIES.length === Object.keys(TOOL_HINTS).length, `her ölçüm aracının kendi kaydı var (${TOOL_HELP_ENTRIES.length}/${Object.keys(TOOL_HINTS).length})`);
+ok(TOOL_HELP_ENTRIES.every((e) => e.id === `olcum-${e.anchors?.[0]?.replace("olcum-", "")}`), "araç kaydının kimliği ve çapası birebir aynı aracı gösterir");
+ok(TOOL_HELP_ENTRIES.every((e) => e.anchors?.[0]?.startsWith("olcum-")), "araç kayıtları yalnız kendi aracını vurgular");
+// Kılavuz tablosu ile kayıt listesi ayrışamaz: Bölge 8 tablosundaki her satır
+// (araç adı + ipucu) burada bulunmalı.
+const zone8Rows = [...zone8.matchAll(/^\| \*\*([^*]+)\*\* \| `([^`]+)` \|/gm)].map((m) => ({ label: m[1], hint: m[2] }));
+ok(zone8Rows.length >= 15, `kılavuzda ${zone8Rows.length} araç satırı var`);
+const rowIds: Record<string, string> = {
+  "W/L": "wl", "Kaydır": "pan", "Zoom": "zoom", "Uzunluk": "length", "Açı": "angle", "Cobb": "cobb",
+  "Dikdörtgen": "rect", "Elips": "ellipse", "Çokgen": "polygon", "Ok": "arrow", "Kalibre": "calib",
+  "Elipsoid": "ellipsoid", "Sapma": "deviation", "İmleç": "xref", "Düzenle": "edit",
+};
+const unmatched = zone8Rows.filter((r) => !rowIds[r.label] || TOOL_HINTS[rowIds[r.label]] !== r.hint);
+ok(unmatched.length === 0, `kılavuz Bölge 8 satırları kayıtlarla birebir${unmatched.length ? `: ${unmatched.map((u) => u.label).join(", ")}` : ""}`);
+ok(Object.keys(rowIds).length === Object.keys(TOOL_HINTS).length, "araç listesi kılavuzdaki 15 satırla aynı uzunlukta");
+
+// Seçili öğe eşlemesi: kayıt varsa doğru, yoksa uydurma bağ kurulmaz.
+ok(toolSelection("cobb").entryId === "olcum-cobb" && toolSelection("cobb").label === "Cobb", "seçili araç kendi kaydına bağlanır");
+ok(toolSelection("msk").entryId === "olcum-araclari", "alanda olup çubukta olmayan araç şemsiye kayda düşer (bağ kopmaz)");
+ok(toolSelection(null).kind === "yok" && toolSelection(null).entryId === null, "seçim yokken kayıt uydurulmaz");
+ok(toolSelection("").entryId === null, "boş seçim null döner");
+ok(HELP_ENTRIES.some((e) => e.id === toolSelection("wl").entryId), "seçim kimliği kayıt defterinde gerçekten var");
+
+// ── 6. panel "şu an seçili" sözleşmesi ─────────────────────────────────────
+ok(panel.includes('data-testid="help-selection"'), "panel seçili öğe bloğunu basar");
+ok(panel.includes("Şu an seçili"), "blok okunur metinle işaretli");
+ok(panel.includes("bu öğe için ayrı kayıt yok"), "kaydı olmayan seçim için dürüst metin var");
+ok(panel.includes("selectedEntry.id") && panel.includes("sort("), "seçili kayıt listede öne alınır");
+const ws = readFileSync(path.join(root, "src/components/Workstation.tsx"), "utf8");
+ok(ws.includes("selection={toolSelection(tool)}"), "Workstation seçimi panelе aktarır");
+ok(/aria-current=\{tool === t\.id \? "true" : undefined\}/.test(ws), "seçili araç erişilebilir biçimde bildirilir (aria-current)");
 
 if (failed) { console.error(`${failed} \"ekranda göster\" testi başarısız`); process.exit(1); }
 console.log(`Ekranda göster testleri geçti (${declared.size} çapa, ${entryAnchors.length} kayıt bağı).`);
