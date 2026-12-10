@@ -352,6 +352,18 @@ export const CARD_HELP_ENTRIES: HelpEntry[] = [
     anchors: ["kart-yedek-tatbikat"],
   },
   {
+    id: "kart-yedek-geri-yukle",
+    title: "Yedekten geri yükleme planı (sihirbaz)",
+    area: "system",
+    summary:
+      "Dört adım: manifest seç → bütünlük denetimi → plan → onay ve DR raporu. Bozuk/elle düzenlenmiş manifest reddedilir; denetimde hata varsa plan üretilmez. Plan «yazılabilir / zaten aynı / fazla (silinmez) / depoda yok» ayrımını korur. **Bayt yazmaz**: manifest içerik taşımadığı için bu ekran yalnız planı ve denetim kanıtını üretir; veritabanı kapsam dışıdır (pg_dump/pg_restore).",
+    when: "Yedeğin gerçekten geri yüklenebilir olduğunu ekrandan kanıtlamak istediğinizde.",
+    target: { section: "sorun", menu: "14. Sayfalar" },
+    source: "src/components/RestoreWizardPanel.tsx",
+    match: ["Yedekten geri yükleme planı"],
+    anchors: ["kart-yedek-geri-yukle"],
+  },
+  {
     id: "kart-denetim-zinciri",
     title: "Denetim kaydı · hash zinciri sonucu",
     area: "system",

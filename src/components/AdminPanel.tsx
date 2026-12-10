@@ -18,6 +18,7 @@ import { drReadiness, type DrillReport } from "@/lib/backupDrill";
 import ErasurePanel from "@/components/ErasurePanel";
 import IndicationCatalogPanel from "@/components/IndicationCatalogPanel";
 import IcdCodingPanel from "@/components/IcdCodingPanel";
+import RestoreWizardPanel from "@/components/RestoreWizardPanel";
 
 type Tab = "profile" | "sessions" | "users" | "audit" | "ai" | "stats" | "security" | "integration" | "providers" | "compliance" | "health" | "backup" | "sharing" | "policy" | "indications" | "icd";
 interface AuditRow { id: number; ts: string; username: string; action: string; entityType: string; entityId: string; details: string; hash: string }
@@ -2741,6 +2742,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
               yazıcıya yazıp geri okur. Depoya <b>yazmaz</b>, dosya <b>silmez</b>. Manifest indirmek yedek değildir: veritabanı
               yedeği <code>pg_dump</code> ile alınır (docs/YEDEK_VE_DR.md) ve yedek şifreleme anahtarı ayrıca saklanmalıdır.
             </p>
+            <RestoreWizardPanel flash={flash} user={user?.username ?? ""} />
             <div className={`${card} space-y-2`} data-testid="dr-posture-card" data-help-id="kart-yedek-tatbikat">
               <div className="flex flex-wrap items-center gap-2">
                 <b className="text-sm text-[var(--sl100)]">Nesne deposu duruşu (Versioning / Object Lock)</b>

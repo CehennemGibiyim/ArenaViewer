@@ -22,6 +22,10 @@
  */
 
 import { createHash, createHmac, randomBytes } from "node:crypto";
+import { parseManifest, safeKey, stringifyManifest, type BackupEntry, type BackupManifest } from "./backupManifest";
+
+export { parseManifest, safeKey, stringifyManifest };
+export type { BackupEntry, BackupManifest };
 import fs from "node:fs";
 import path from "node:path";
 
@@ -51,13 +55,6 @@ export interface StorageAdapter {
   describe(): string;
 }
 
-/** Anahtar güvenliği: yol kaçışı (`..`) ve mutlak yollar reddedilir. */
-export function safeKey(key: string): string {
-  const k = key.replace(/\\/g, "/").replace(/^\/+/, "");
-  if (!k || k.split("/").some((p) => p === ".." || p === ".")) throw new Error(`Geçersiz nesne anahtarı: ${key}`);
-  if (k.length > 512) throw new Error("Nesne anahtarı çok uzun");
-  return k;
-}
 
 // ───────────────────────── S3 (SigV4) ─────────────────────────
 
@@ -358,32 +355,6 @@ export function s3FromEnv(env: Record<string, string | undefined> = process.env)
 
 // ───────────────────────── Yedek/geri yükleme ─────────────────────────
 
-export interface BackupEntry {
-  key: string;
-  size: number;
-  sha256: string;
-  /** Dosya depoda AES-GCM ile şifreli mi (yani okurken çözülmeli mi)? */
-  encrypted: boolean;
-  /**
-   * `sha256` hangi içeriğe ait:
-   *  - `"plain"`: açık (şifre çözülmüş) içerik — normal durum, taşınabilir yedek,
-   *  - `"cipher"`: depodaki şifreli baytlar — anahtar kaybolduğunda (çözülemez
-   *    dosyalar) yalnız bütünlük denetimi yapılabilir, içerik doğrulanamaz.
-   */
-  shaScope: "plain" | "cipher";
-}
-
-export interface BackupManifest {
-  format: "atikviewer-yedek";
-  version: 1;
-  createdAt: string;
-  appVersion: string;
-  /** Kaynak tanımı: "fs:./.data" ya da "s3:host/bucket". */
-  source: string;
-  entries: BackupEntry[];
-  /** Toplam açık (şifre çözülmüş) bayt — kapasite planlaması için. */
-  totalBytes: number;
-}
 
 /** Manifest oluşturur; girdiler anahtara göre sıralıdır (tekrarlanabilir çıktı). */
 export function createManifest(
@@ -495,58 +466,6 @@ export function planRestore(
   const wanted = new Set(manifest.entries.map((e) => e.key));
   const extra = existing.map((e) => e.key).filter((k) => !wanted.has(k));
   return { write, skip, extra };
-}
-
-/** Manifesti JSON olarak serileştirir (sabit alan sırası). */
-export function stringifyManifest(m: BackupManifest): string {
-  return JSON.stringify(
-    {
-      format: m.format,
-      version: m.version,
-      createdAt: m.createdAt,
-      appVersion: m.appVersion,
-      source: m.source,
-      totalBytes: m.totalBytes,
-      entries: m.entries.map((e) => ({ key: e.key, size: e.size, sha256: e.sha256, encrypted: e.encrypted, shaScope: e.shaScope })),
-    },
-    null,
-    2,
-  );
-}
-
-/** Manifest JSON'unu doğrular (bozuk/elle düzenlenmiş yedek reddedilir). */
-export function parseManifest(json: string): BackupManifest {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(json);
-  } catch {
-    throw new Error("Yedek manifesti geçerli JSON değil");
-  }
-  const m = raw as Partial<BackupManifest>;
-  if (!m || typeof m !== "object") throw new Error("Yedek manifesti boş");
-  if (m.format !== "atikviewer-yedek") throw new Error("Yedek biçimi tanınmıyor");
-  if (m.version !== 1) throw new Error(`Desteklenmeyen yedek sürümü: ${String(m.version)}`);
-  if (!Array.isArray(m.entries)) throw new Error("Yedek dosya listesi yok");
-  const entries = m.entries.map((e) => {
-    if (!e || typeof e.key !== "string" || !/^[a-f0-9]{64}$/i.test(String(e.sha256))) throw new Error("Yedek dosya kaydı geçersiz");
-    return {
-      key: safeKey(e.key),
-      size: Number(e.size) || 0,
-      sha256: String(e.sha256).toLowerCase(),
-      encrypted: e.encrypted !== false,
-      // Eski yedeklerde alan yok: varsayılan "plain" (taşınabilir yedek).
-      shaScope: (e.shaScope === "cipher" ? "cipher" : "plain") as BackupEntry["shaScope"],
-    };
-  });
-  return {
-    format: "atikviewer-yedek",
-    version: 1,
-    createdAt: String(m.createdAt ?? ""),
-    appVersion: String(m.appVersion ?? ""),
-    source: String(m.source ?? ""),
-    entries,
-    totalBytes: entries.reduce((n, e) => n + e.size, 0),
-  };
 }
 
 /** Yedek dosya adı: `yedek-<sürüm>-<tarih>.json` (sıralanabilir). */

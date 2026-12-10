@@ -458,12 +458,18 @@ export default function GapAnalysis() {
             Bu liste, yol haritasını seçerken değerlendirilmek üzere hazırlanmıştır. Buradaki hiçbir madde için satır
             eklenmedi ve <strong className="text-[var(--sl200)]">kod yazılmadı</strong>; bir aday ancak kod + test + satırıyla
             VAR/KISMİ olur. Lisans, kanıt ve önkoşul satırları 2026-11-26&apos;ta incelenmiştir; karar sizinle birlikte verilecektir.
+            <strong className="text-[var(--sl200)]"> İstisna:</strong> geri yükleme sihirbazı (yedekten geri yükleme planı) tamamlandı —
+            kodu, testi ve kıyaslama satırı (`g-backup-dr`) var; kart «TAMAMLANDI» olarak işaretlidir.
           </p>
           <div className="mt-3 grid gap-3 lg:grid-cols-2">
             {CANDIDATE_MODULES.map((c) => (
               <div key={c.id} className="flex flex-col rounded-xl border border-[var(--t30)] bg-[var(--t06)] p-4">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded border border-rose-400/50 bg-rose-400/10 px-2 py-0.5 font-mono text-[9px] font-black text-[var(--ac-rose300)]">ÖNERİLEN · KOD YOK</span>
+                  {c.evidence.startsWith("**Tamamlandı**") ? (
+                    <span className="rounded border border-emerald-400/50 bg-emerald-400/10 px-2 py-0.5 font-mono text-[9px] font-black text-[var(--ac-emerald300)]">TAMAMLANDI · VAR</span>
+                  ) : (
+                    <span className="rounded border border-rose-400/50 bg-rose-400/10 px-2 py-0.5 font-mono text-[9px] font-black text-[var(--ac-rose300)]">ÖNERİLEN · KOD YOK</span>
+                  )}
                   {c.nextUp && (
                     <span className="rounded border border-cyan-400/50 bg-cyan-400/10 px-2 py-0.5 font-mono text-[9px] font-black text-[var(--ac-cyan300)]">SIRADAKİ</span>
                   )}

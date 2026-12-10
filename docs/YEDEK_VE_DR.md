@@ -156,6 +156,32 @@ Sözleşmeler:
 Hazırlık değerlendirmesi (`readiness`): yedek yok veya >30 gün → **kritik**,
 >7 gün → **uyarı**, son doğrulama başarısız → **kritik**.
 
+### 3.1.1 Geri yükleme planı sihirbazı (panel)
+
+**Yönetim → Yedekleme & DR → «Yedekten geri yükleme planı»** dört adımdır; her
+adım kanıt üretir ve adım atlanamaz (`src/lib/restoreWizard.ts`):
+
+| Adım | Ne yapılır | Ne yazılır |
+|---|---|---|
+| 1 · Manifest seç | `GET ?download=1` ile indirilmiş JSON yüklenir; biçim/sürüm doğrulanır | Bozuk ya da elle düzenlenmiş manifest **reddedilir** (özet/biçim hatası) |
+| 2 · Bütünlük denetimi | `POST { verify }` | Depodaki özetler tutuyor mu, kaç hata/uyarı |
+| 3 · Plan | `POST { restore }` | `yazılabilir / zaten aynı / fazla (silinmez) / depoda YOK` |
+| 4 · Onay ve rapor | Onay kutucuğu + `⤓ DR raporunu indir` | Denetim kanıtı metni (kim, ne zaman, hangi manifest, hangi plan, sınırlar) |
+
+Sözleşmeler:
+
+- **Sihirbaz bayt yazmaz.** Manifest dosya **içeriği** taşımaz; `POST /api/admin/backup`
+  yalnız plan üretir. Bu yüzden son adım "geri yükleme tamamlandı" **demez**; planı
+  ve sınırları raporlar. Gerçek yazma, depo erişimiyle ayrı bir iştir (madde 4).
+- Denetimde **hata varsa plan üretilmez**; adım geçişi kilitli kalır.
+- Depoda içeriği olmayan dosya `yazılamaz` olarak sayılır — uydurma başarı yok.
+- `shaScope: "cipher"` girdiler ayrı listelenir: **bütünlük** doğrulanır, **içerik**
+  doğrulanamaz (anahtar yoksa).
+- Fazla dosyalar `extra` olarak raporlanır, **silinmez**.
+- **Veritabanı kapsam dışıdır** (`pg_dump`/`pg_restore`, madde 2).
+- DR raporu hasta verisi içermez (yalnız depo anahtarları, sayaçlar ve işlemi yapan kullanıcı).
+- Test: `npm run test:restore-wizard` (34 doğrulama).
+
 ### 3.2 Nesne deposu duruşu (`/api/admin/backup/posture`)
 
 "Object Lock var" demek yapılandırmayı okumakla kanıtlanmaz: yedeklerin **kilitli
