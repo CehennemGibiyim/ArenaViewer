@@ -1439,7 +1439,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
           <div className="mt-4 space-y-3">
             <div className="rounded-lg border border-amber-400/30 bg-amber-400/5 p-3 text-xs text-[var(--ac-amber200)]">{perf?.note ?? "Yükleniyor…"}</div>
             {/* Gölge mod (t-validation): AI adayları rapora girmeden ölçülür — /api/shadow/summary */}
-            <div className={`${card} space-y-1.5`} data-testid="shadow-summary">
+            <div className={`${card} space-y-1.5`} data-testid="shadow-summary" data-help-id="ai-golge">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <b className="text-xs text-[var(--sl200)]">Gölge mod özeti</b>
                 <span className="text-[10.5px] text-[var(--sl500)]">

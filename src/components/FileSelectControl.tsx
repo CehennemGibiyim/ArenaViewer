@@ -32,7 +32,7 @@ async function readDirectory(handle: DirectoryHandle, onCount: (n: number) => vo
  * Gömülü önizleme / Firefox / Safari: webkitdirectory klasik seçicisi.
  * Görünür düğme gerçek bir button'dır; saydam katman tıklama yakalamaz.
  */
-export default function FileSelectControl({ directory = false, onFiles }: { directory?: boolean; onFiles: (files: File[]) => void }) {
+export default function FileSelectControl({ directory = false, onFiles, helpId }: { directory?: boolean; onFiles: (files: File[]) => void; helpId?: string }) {
   const input = useRef<HTMLInputElement>(null);
   const [scanCount, setScanCount] = useState<number | null>(null);
   const label = directory ? "Klasör aç" : "Dosya aç";
@@ -71,6 +71,7 @@ export default function FileSelectControl({ directory = false, onFiles }: { dire
       <button
         type="button"
         aria-label={label}
+        data-help-id={helpId}
         title={directory ? "Klasörü ve tüm alt klasörlerini tara" : "DICOM veya görüntü dosyalarını seç; uzantı kısıtı yok"}
         disabled={scanCount !== null}
         onClick={() => void open()}

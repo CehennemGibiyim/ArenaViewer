@@ -87,6 +87,7 @@ export default function LanguageMenu() {
   return (
     <div ref={rootRef} className="relative">
       <button
+        data-help-id="dil-sec"
         type="button"
         title="Dil seç"
         aria-label="Dil seç"

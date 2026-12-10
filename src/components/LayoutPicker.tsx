@@ -21,6 +21,8 @@ interface Props {
   className?: string;
   /** Yalnız simge göster (üst çubuk); panelde etiket de görünür. */
   iconOnly?: boolean;
+  /** Bağlamsal yardım çapası (`data-help-id`) — "Ekranda göster" bu öğeyi bulur. */
+  helpId?: string;
 }
 
 /** Düğme içindeki minik ızgara simgesi (satır × sütun kareleri). */
@@ -38,7 +40,7 @@ function Glyph({ option }: { option: LayoutOption }) {
   );
 }
 
-export default function LayoutPicker({ value, onChange, className = "", iconOnly = false }: Props) {
+export default function LayoutPicker({ value, onChange, className = "", iconOnly = false, helpId }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const options = layoutOptions();
 
@@ -63,6 +65,7 @@ export default function LayoutPicker({ value, onChange, className = "", iconOnly
       role="radiogroup"
       aria-label={LAYOUT_PICKER_LABEL}
       data-layout-picker=""
+      data-help-id={helpId}
       onKeyDown={onKeyDown}
       className={`flex snap-x snap-mandatory items-center gap-1 overflow-x-auto overscroll-x-contain pb-0.5 ${className}`}
     >

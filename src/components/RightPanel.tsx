@@ -132,7 +132,7 @@ export default function RightPanel(p: Props) {
     <div className="flex h-full w-full flex-col border-l border-[var(--t25)] bg-[var(--t05)]">
       <div className="flex shrink-0 border-b border-[var(--t25)]">
         {([["ai", "Vision AI"], ["rapor", "Rapor"], ["olcum", `Ölçüm${p.annotations.length ? ` (${p.annotations.length})` : ""}`], ["dicom", "DICOM"], ["gecmis", "Geçmiş"]] as const).map(([id, label]) => (
-          <button key={id} onClick={() => setTab(id)} className={`flex-1 cursor-pointer px-1 py-2.5 text-[11px] font-semibold tracking-wide ${tab === id ? "border-b-2 border-cyan-400 text-[var(--ac-cyan300)]" : "text-[var(--sl400)] hover:text-[var(--sl200)]"}`}>{label}</button>
+          <button key={id} onClick={() => setTab(id)} data-help-id={id === "gecmis" ? "olcum-gecmisi" : undefined} className={`flex-1 cursor-pointer px-1 py-2.5 text-[11px] font-semibold tracking-wide ${tab === id ? "border-b-2 border-cyan-400 text-[var(--ac-cyan300)]" : "text-[var(--sl400)] hover:text-[var(--sl200)]"}`}>{label}</button>
         ))}
       </div>
 
@@ -168,7 +168,7 @@ export default function RightPanel(p: Props) {
 
             <textarea aria-label="Klinik bilgi / hekim notu" value={p.clinicalNote} onChange={(e) => p.setClinicalNote(e.target.value)} placeholder="Klinik bilgi / hekim notu…" rows={2} className="w-full resize-none rounded-lg border border-[var(--t30)] bg-[var(--t10)] p-2.5 text-xs text-[var(--sl200)] placeholder:text-[var(--sl600)] focus:border-cyan-400/50 focus:outline-none" />
 
-            <button onClick={p.onStart} disabled={!series || busy || !!(series.specialType && series.specialType !== "image")} className="cursor-pointer rounded-lg bg-gradient-to-r from-cyan-500 to-emerald-500 px-4 py-2.5 text-sm font-bold text-[#06131a] shadow-lg disabled:opacity-40">
+            <button onClick={p.onStart} disabled={!series || busy || !!(series.specialType && series.specialType !== "image")} data-help-id="ai-analiz-baslat" className="cursor-pointer rounded-lg bg-gradient-to-r from-cyan-500 to-emerald-500 px-4 py-2.5 text-sm font-bold text-[#06131a] shadow-lg disabled:opacity-40">
               {busy ? "Kareler tek tek işleniyor…" : p.resolved === "image-review" ? `▶ ${status === "done" ? "Yeniden incele" : "Görüntü incelemesini başlat"} (${series?.slices.length ?? 0} kare)` : status === "done" ? "⟳ Yeniden analiz et" : `▶ Analizi başlat (${series?.slices.length ?? 0} kesit)`}
             </button>
             {p.onStartAll && (p.loadedCount ?? 0) > 1 && (
