@@ -1107,6 +1107,7 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <button
                     type="button"
+                    data-help-id="drl-kaydet"
                     onClick={() => void saveDrl()}
                     disabled={drlBusy || !canEditDrl}
                     title={canEditDrl
