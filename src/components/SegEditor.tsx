@@ -483,7 +483,7 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
             <div className="mt-1 text-[10px] text-[var(--ac-amber300)]/80">Hacim ve eksen piksel aralığına göredir; RECIST için uzun eksen adayıdır, hekim onayına tabidir.</div>
           </div>
 
-          <div className="rounded border border-[var(--t25)] p-2">
+          <div className="rounded border border-[var(--t25)] p-2" data-help-id="seg-araclari">
             <div className="text-[var(--sl400)]">Eşik (HU) — dolgu ve bölge büyütme</div>
             <div className="mt-1 flex items-center gap-1">
               <input aria-label="Eşik alt sınırı (HU)" type="number" value={lo} onChange={(e) => setLo(Number(e.target.value))} className="w-20 rounded border border-[var(--t35)] bg-[var(--t05)] px-1 py-0.5 text-[var(--sl200)]" />
@@ -524,9 +524,9 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
           </div>
 
           <div className="grid grid-cols-3 gap-1">
-            <button data-testid="seg-undo" disabled={!canUndo(history)} title="Son maske değişikliğini geri al" className="rounded border border-[var(--t35)] px-2 py-1 text-[var(--sl300)] hover:border-cyan-400/50 disabled:opacity-40" onClick={undo}>↶ Geri al</button>
+            <button data-help-id="seg-geri-al" data-testid="seg-undo" disabled={!canUndo(history)} title="Son maske değişikliğini geri al" className="rounded border border-[var(--t35)] px-2 py-1 text-[var(--sl300)] hover:border-cyan-400/50 disabled:opacity-40" onClick={undo}>↶ Geri al</button>
             <button data-testid="seg-redo" disabled={!canRedo(history)} title="Geri alınan değişikliği yeniden uygula" className="rounded border border-[var(--t35)] px-2 py-1 text-[var(--sl300)] hover:border-cyan-400/50 disabled:opacity-40" onClick={redo}>↷ Yinele</button>
-            <button data-testid="seg-interpolate" title="İki boyalı kesit arasındaki boş kesitleri şekil tabanlı doldurur (en çok 20 kesitlik boşluk; öneridir)" className="rounded border border-amber-400/40 px-2 py-1 text-[var(--ac-amber200)] hover:bg-amber-400/10" onClick={interpolate}>⟳ Arası doldur</button>
+            <button data-help-id="seg-arasi-doldur" data-testid="seg-interpolate" title="İki boyalı kesit arasındaki boş kesitleri şekil tabanlı doldurur (en çok 20 kesitlik boşluk; öneridir)" className="rounded border border-amber-400/40 px-2 py-1 text-[var(--ac-amber200)] hover:bg-amber-400/10" onClick={interpolate}>⟳ Arası doldur</button>
           </div>
 
           <div className="grid grid-cols-2 gap-1">

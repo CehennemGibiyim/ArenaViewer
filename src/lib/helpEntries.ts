@@ -635,6 +635,31 @@ export const HELP_ENTRIES: HelpEntry[] = [
     anchors: ["gsps-ice-alma"],
   },
 
+  {
+    id: "drl-kayit",
+    title: "Kurum DRL'si: kaydet, onayla, geri al",
+    area: "report",
+    summary:
+      "Düzenlenen/kişisel/mevcut kurum değerlerini kurum DRL'si olarak kaydeder; onay zorunlu modunda yeni değer **ikinci kişi onaylayınca** canlıya yazılır. Kaydeden kendi sürümünü onaylayamaz; onay geri alma gerekçelidir ve canlı değer bir önceki onaylı sürüme döner. Örnek değerler yazılmaz, her işlem denetime düşer.",
+    when: "Kurumun doz referans düzeylerini tanımlarken veya sürüm onaylarken (radyolog/yönetici).",
+    target: { section: "rapor", menu: "Bölge 8 — Ölçüm araç çubuğu" },
+    source: "src/components/DosePanel.tsx",
+    match: ["Kurum DRL"],
+    anchors: ["drl-kaydet"],
+  },
+  {
+    id: "seg-editor-araclari",
+    title: "Segmentasyon editörü araçları (fırça, ara doldurma, geri al)",
+    area: "measure",
+    summary:
+      "Fırça/silgi ile maske çizer, eşik dolgusu ve bölge büyütme ile tohumdan alan üretir, «Arası doldur» iki boyalı kesit arasındaki boşlukları şekil tabanlı tahmin eder (en çok 20 kesit, **öneridir**). Geri al/yinele geçmişi tutar; maske tarayıcıda saklanır ve DICOM SEG/RTSTRUCT dışa aktarımı Dışa aktar menüsünden yapılır.",
+    when: "Bir organ/lezyon maskesini elle düzeltirken veya AI tohumunu gözden geçirirken.",
+    target: { section: "calisma-acma", step: "Ölçüm al ve anahtar kesit ekle", menu: "Bölge 6 — Segmentasyon · Dışa aktar · Tam ekran · İkinci ekran" },
+    source: "src/components/SegEditor.tsx",
+    match: ["Segmentasyon editörü: fırça/silgi, eşik dolgusu, bölge büyütme, hacim (mL), DICOM SEG/RTSTRUCT"],
+    anchors: ["seg-araclari", "seg-geri-al", "seg-arasi-doldur"],
+  },
+
   // ── Yapay zekâ ──
   {
     id: "ai-analiz",
