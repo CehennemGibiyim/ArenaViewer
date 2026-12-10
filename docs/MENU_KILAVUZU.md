@@ -120,7 +120,7 @@ Sağ üstteki sayfa düğmeleri: **📦 Kurulum** (`/paketler`), **📊 Kıyasla
 | **KLİNİK KARAR İÇİN KULLANILAMAZ** | Kalıcı yasal/güvenlik bandı; her ekranda görünür. |
 | 📦 **Kurulum** | `Windows · Linux · macOS kurulum paketleri ve dosya yolları` → [`/paketler`](/paketler) |
 | 📊 **Kıyaslama** | Özellik kıyaslama tablosu ve aday modüller → [`/kiyaslama`](/kiyaslama) |
-| ⚙ **Yönetim** | Kullanıcılar, roller, oturumlar/MFA, denetim kaydı, uyum listesi, AI performans, **Yedekleme & DR**, **Paylaşım**, **Sistem sağlığı** → [`/yonetim`](/yonetim) |
+| ⚙ **Yönetim** | Kullanıcılar, roller, oturumlar/MFA, denetim kaydı, uyum listesi, AI performans, **Yedekleme & DR** (tatbikat, **geri yükleme planı sihirbazı**, nesne deposu duruşu, DR defteri), **Paylaşım**, **Sistem sağlığı** → [`/yonetim`](/yonetim) |
 | 🧰 **Tercihler** | `Kullanıcı tercihleri (düzen, pencere ön ayarı, otomatik protokol)` → [`/tercihler`](/tercihler) |
 | ⎋ **Çıkış** | `Oturumu kapat` |
 | 🔔 | Bildirim zili (kritik bulgu / sistem bildirimleri; radyolog-yöneticide ayrıca **DRL onayı** sekmesi — onay bekleyen DRL sürümleri yaşlarıyla, «Onayla» doğrudan sürümü onaylar, «Kanallara bildir» kuyruğu e-posta/SMS/pager/webhook kanallarına iletir; onay «ikinci kişi» kuralına bağlıdır, kendi kaydınız onaylanamaz) |
