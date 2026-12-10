@@ -90,7 +90,22 @@ ok(!script.includes("process.env.BASE_URL") && !script.includes("process.env.GUI
 const pkg = read("package.json");
 ok(pkg.includes('"guide:screenshots"'), "npm betiği tanımlı (guide:screenshots)");
 
-// ── 6. Kart düzeyi çapalar belgelenmiş ─────────────────────────────────────
+// ── 6. Çekim belgesi planla ayrışmaz ───────────────────────────────────────
+// Kullanıcının yerelde izleyeceği kontrol listesi, plan dosyasındaki her görseli
+// ve her gerekçeli adımı anmalı; belge ile plan ayrışırsa kişi yanlış kare çeker.
+const cekim = read("docs/KILAVUZ_GORSEL_CEKIMI.md");
+ok(cekim.length > 800, "çekim belgesi dolu (adım adım)");
+for (const p of SCREENSHOT_PLAN) {
+  ok(cekim.includes(p.image), `çekim belgesi "${p.image}" görselini listeliyor`);
+}
+for (const u of UNPLANNED_STEPS) {
+  ok(cekim.includes(u.stepTitle), `çekim belgesi çekilmeyecek adımı anıyor (${u.stepTitle})`);
+}
+ok(cekim.includes("--interactive"), "belge etkileşimli modu tarif ediyor");
+ok(cekim.includes("pip") === false || cekim.includes("guide:screenshots"), "belge doğru komutu veriyor");
+ok(/hasta (adı|verisi)/i.test(cekim), "belge hasta verisi uyarısını içeriyor");
+
+// ── 7. Kart düzeyi çapalar belgelenmiş ─────────────────────────────────────
 ok(read("docs/MENU_KILAVUZU.md").includes("Kart düzeyi"), "menü kılavuzu kart düzeyi çapaları anıyor");
 
 if (failed) { console.error(`${failed} "görsel yakalama planı" testi başarısız`); process.exit(1); }

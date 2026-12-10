@@ -279,7 +279,8 @@ arkadaki görüntüleyici kullanılabilir kalır, `Esc` kapatır; açılışta i
   + `npm run guide:screenshots` (yerelde, tarayıcı gerekir). Betik, plan çapalarından hiçbiri ekranda yoksa o
   görseli **yazmaz** ve nedenini raporlar. Terminal/hata ekranı gibi arayüzle temsil edilemeyen adımlar planda
   değil, gerekçeleriyle `UNPLANNED_STEPS` listesinde. `test:guide-screenshots` planın kılavuza, çapalara ve
-  betik sözleşmesine bağlı kaldığını denetler.
+  betik sözleşmesine bağlı kaldığını denetler. Adım adım çekim listesi: **`docs/KILAVUZ_GORSEL_CEKIMI.md`**
+  (11 kare, her biri için "ekranda ne olmalı", hasta verisi kontrol listesi).
 - **Kart düzeyi:** yönetim ekranında **Sistem sağlığı** kartı, **Yedek doğrulama** kartı ve **denetim hash zinciri
   sonucu** şeridi tek tek gösterilebilir (`kart-*` çapaları); sekme kaydı doğru sekmeyi, kart kaydı doğru kartı
   gösterir — ikisi farklı soruları yanıtlar.
