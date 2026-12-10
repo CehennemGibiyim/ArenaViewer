@@ -1626,17 +1626,26 @@ geldiğinde yalnız ortam değişkenleri tanımlanır.
 
 ### Gözlem: Prometheus, Grafana ve Loki (g-metrics)
 
-`/api/metrics` Prometheus metin biçiminde **6 metrik** yayımlar (`atik_db_up`,
-`atik_build_info`, `atik_studies_total`, `atik_reports_total`,
-`atik_notifications_total`, `atik_audit_events_total`); `METRICS_TOKEN` tanımlıysa
-`Authorization: Bearer` zorunludur, tanımsızsa uç nokta ağ güvenlik duvarıyla
-sınırlandırılmalıdır. Kurum içi yığın için hazır **örnekler** `ops/observability/`
+`/api/metrics` Prometheus metin biçiminde **10 metrik** yayımlar. DB/derleme
+sayımları (`atik_db_up`, `atik_build_info`, `atik_studies_total`,
+`atik_reports_total`, `atik_notifications_total`, `atik_audit_events_total`)
+istek anında veritabanından okunur. **Süreç içi sayaçlar**
+`atik_api_auth_total`, `atik_api_auth_seconds`, `atik_audit_writes_total`,
+`atik_metrics_series_dropped_total`) ise `authorize()` ve `audit()` içinde
+artırılır; `rate()`/`histogram_quantile()` bunlarla gerçek hız verir ve DB
+kapalıyken de kazınabilir. Yetki sayaçları **rota + sonuç + rol + kurum**
+etiketlidir: rota normalizasyonu kimlikleri `:id`e indirger, `METRICS_MAX_SERIES`
+(varsayılan 500) sınırı aşılırsa seriler `__other__` kovasına katlanır ve düşen
+sayısı yayımlanır. `METRICS_TOKEN` tanımlıysa `Authorization: Bearer` zorunludur,
+tanımsızsa uç nokta ağ güvenlik duvarıyla sınırlandırılmalıdır. Kurum içi yığın için hazır **örnekler** `ops/observability/`
 altındadır: Prometheus kazıma (`prometheus.yml`), içe aktarılabilir Grafana panosu
 (`grafana-dashboard.json`), Loki (`loki-config.yml`) ve Promtail
 (`promtail-config.yml`). Kurulum adımları, metrik sözlüğü ve dürüst sınırlar:
 **[docs/OBSERVABILITY_KURULUM.md](docs/OBSERVABILITY_KURULUM.md)**.
 Örnekler canlı bir yığında çalıştırılmadı; `npm run test:observability` yalnız yapı
-sözleşmesini ve pano ↔ metrik adı uyumunu denetler (gerçek kazımayı değil).
+sözleşmesini ve pano ↔ metrik adı uyumunu denetler (gerçek kazımayı değil),
+`npm run test:metrics-registry` ise sayaç/histogram davranışını (rate() için
+monotonluk, kardinalite sınırı, Prometheus metin biçimi) gerçek nesnelerle sınar.
 
 ## Rol matrisi, veri sahibi başvurusu ve parola sıfırlama
 

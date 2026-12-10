@@ -10,6 +10,7 @@ import { activeOrgForSession, listMemberships } from "./membershipRepo";
 import { effectiveRole } from "@/lib/membership";
 import { dbDownRecently, markDbDown } from "./dbGuard";
 import { can } from "@/lib/rbac";
+import { metricsRegistry } from "@/lib/metricsRegistry";
 import { authPosture } from "@/lib/authPosture";
 
 /**
@@ -195,6 +196,20 @@ export async function authorize(
   req: NextRequest,
   roles?: Role[]
 ): Promise<{ user: UserInfo } | { error: NextResponse }> {
+  const started = performance.now();
+  const result = await authorizeDecision(req, roles);
+  recordAuthMetric(req, result, performance.now() - started);
+  return result;
+}
+
+/**
+ * Yetki kararının kendisi. Ölçüm ayrı sarmalayıcıda: karar mantığı değişmeden
+ * kalır, metrik kaydı isteği asla bozmaz (kayıt kendi içinde yutulur).
+ */
+async function authorizeDecision(
+  req: NextRequest,
+  roles?: Role[]
+): Promise<{ user: UserInfo } | { error: NextResponse }> {
   const user = await currentUser(req);
   if (!user) return { error: NextResponse.json({ error: "Oturum gerekli" }, { status: 401 }) };
   const explicitRoles = !!(roles && roles.length > 0);
@@ -215,4 +230,33 @@ export async function authorize(
     }
   }
   return { user };
+}
+
+/** Yetki kararını metrik kayıt defterine yazar (rota + sonuç + rol + kurum). */
+function recordAuthMetric(
+  req: NextRequest,
+  result: { user: UserInfo } | { error: NextResponse },
+  elapsedMs: number,
+): void {
+  try {
+    const route = req.nextUrl?.pathname ?? "";
+    if ("error" in result) {
+      const status = result.error.status;
+      metricsRegistry().recordAuth({
+        route,
+        outcome: status === 401 ? "oturum-yok" : "yetki-yok",
+        seconds: elapsedMs / 1000,
+      });
+      return;
+    }
+    metricsRegistry().recordAuth({
+      route,
+      outcome: "ok",
+      role: result.user.role,
+      tenant: result.user.org,
+      seconds: elapsedMs / 1000,
+    });
+  } catch {
+    /* metrik kaydı yetkilendirmeyi bozmaz */
+  }
 }

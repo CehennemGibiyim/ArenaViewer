@@ -17,6 +17,7 @@ import {
   missingDashboardPanels, panelExpressions, parseEmittedMetricNames, scrapeConfigProblems,
   validateDashboard, type DashboardLike,
 } from "../src/lib/observability";
+import { REGISTRY_METRIC_NAMES } from "../src/lib/metricsRegistry";
 
 let failed = 0;
 const ok = (cond: boolean, msg: string) => {
@@ -63,12 +64,17 @@ ok(Boolean(solodash?.targets?.some((t) => /\{job="atikviewer"\}/.test(t.expr ?? 
 ok(flattenPanels(dashboard).every((p) => !p.datasource || typeof p.datasource !== "object" || String(p.datasource.uid).startsWith("${DS_")), "paneller sabit veri kaynağı uid'i yerine değişken kullanır");
 
 // ── 3) Pano ↔ uç nokta metrik uyumu ────────────────────────────────────────
-const emitted = parseEmittedMetricNames(route);
-ok(emitted.length === 6, `uç nokta 6 metrik üretiyor (bulunan: ${emitted.join(", ")})`);
+const emitted = [...new Set([...parseEmittedMetricNames(route), ...REGISTRY_METRIC_NAMES])].sort();
+ok(emitted.length === 10, `uç nokta 10 metrik üretiyor (bulunan: ${emitted.join(", ")})`);
 ok(
   ["atik_audit_events_total", "atik_build_info", "atik_db_up", "atik_notifications_total", "atik_reports_total", "atik_studies_total"]
     .every((m) => emitted.includes(m)),
-  "bilinen metrik adlarının tümü rotada tanımlı",
+  "bilinen DB/derleme metriklerinin tümü rotada tanımlı",
+);
+ok(
+  ["atik_api_auth_total", "atik_api_auth_seconds", "atik_audit_writes_total", "atik_metrics_series_dropped_total"]
+    .every((m) => emitted.includes(m)),
+  "süreç içi sayaçlar sözleşme listesinde (rate() kaynağı)",
 );
 const verdict = validateDashboard(dashboard, emitted);
 ok(verdict.missing.length === 0, `panoda üretilmeyen metrik yok (${verdict.missing.join(", ") || "yok"})`);
@@ -78,6 +84,10 @@ ok(dashboardMetrics(dashboard).length === emitted.length, "pano metrik sayısı 
 ok(metricNamesInExpr("sum by (work_status) (atik_studies_total)").join(",") === "atik_studies_total", "etiket adları metrik sanılmaz");
 ok(metricNamesInExpr('atik_db_up{ortam="uretim"}').join(",") === "atik_db_up", "etiket değeri metrik sanılmaz");
 ok(metricNamesInExpr("atik_db_up or atik_db_up").length === 1, "aynı metrik iki kez sayılmaz");
+ok(
+  metricNamesInExpr("histogram_quantile(0.95, sum by (le) (rate(atik_api_auth_seconds_bucket[5m])))").join(",") === "atik_api_auth_seconds",
+  "histogram _bucket soneki taban metrik adına indirgenir",
+);
 ok(metricNamesInExpr('{job="atikviewer"} |= "x"').length === 0, "Loki sorgusu metrik olarak sayılmaz");
 ok(metricNamesInExpr("").length === 0 && metricNamesInExpr(undefined as unknown as string).length === 0, "boş/tanımsız ifade güvenli");
 ok(panelExpressions(dashboard).every((p) => typeof p.panel === "string" && p.panel.length > 0), "her sorgu panel başlığıyla etiketlenir");

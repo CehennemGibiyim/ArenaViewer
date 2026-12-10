@@ -69,7 +69,10 @@ export function flattenPanels(dashboard: DashboardLike | null | undefined): Dash
 export function metricNamesInExpr(expr: string): string[] {
   if (typeof expr !== "string" || !expr) return [];
   const found = expr.match(METRIC_RE) ?? [];
-  return [...new Set(found)];
+  // Histogram türevleri panoda `_bucket`/`_sum`/`_count` ile sorgulanır ama
+  // uç nokta tek taban adı üretir; karşılaştırma taban ad üzerinden yapılır.
+  const base = found.map((m) => m.replace(/_(bucket|sum|count)$/, ""));
+  return [...new Set(base)];
 }
 
 /** Panoların tüm sorguları (boş ifadeler atlanır). */
@@ -174,6 +177,9 @@ export const REQUIRED_DASHBOARD_PANELS: ReadonlyArray<{ title: string; type: str
   { title: "Raporlar (durum)", type: "timeseries" },
   { title: "Bildirim/takip görevleri", type: "timeseries" },
   { title: "Denetim kaydı (toplam)", type: "stat" },
+  { title: "API yetki kararları (hız)", type: "timeseries" },
+  { title: "Yetki gecikmesi p95 + kardinalite taşması", type: "timeseries" },
+  { title: "Denetim yazma hızı", type: "timeseries" },
   { title: "Hatalar (günlük)", type: "logs" },
 ];
 
