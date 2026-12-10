@@ -18,6 +18,10 @@ import {
   HELP_AREAS, HELP_AREA_LABELS, HELP_ENTRIES, HELP_PANEL_TEXT,
   helpEntryHref, helpSection, helpStepHref, searchHelp, type HelpArea,
 } from "@/lib/helpCenter";
+import {
+  HELP_HIGHLIGHT_MS, HELP_UI_TEXT, clearHelpHighlight, highlightHelp,
+  type HelpHighlightResult,
+} from "@/lib/helpHighlight";
 
 const AREA_TONE: Record<HelpArea, string> = {
   file: "border-cyan-400/40 text-[var(--ac-cyan200)]",
@@ -41,14 +45,45 @@ export default function HelpCenter({
 }) {
   const [query, setQuery] = useState(initialQuery);
   const [area, setArea] = useState<HelpArea | "all">("all");
+  /** Son "Ekranda göster" sonucu — kullanıcıya dürüst geri bildirim. */
+  const [lastHit, setLastHit] = useState<{ id: string; result: HelpHighlightResult } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
-
-  useEscapeKey(onClose, open);
 
   useEffect(() => {
     if (open) inputRef.current?.focus({ preventScroll: true });
   }, [open]);
+
+  // Panel kapanınca ekranda vurgu izi kalmaz. Kapanış üst bileşende de olur
+  // (Escape/✕), bu yüzden temizlik hem burada hem `onClose` sarmalayıcısında:
+  // efekt yalnız DOM'u temizler, durum güncellemez (gereksiz render yok).
+  useEffect(() => {
+    if (!open) clearHelpHighlight(document);
+  }, [open]);
+
+  const close = () => {
+    clearHelpHighlight(document);
+    setLastHit(null);
+    onClose();
+  };
+
+  // Escape kapanışı da vurguyu temizlemeli (üst bileşen panelli kapatıyor).
+  useEscapeKey(close, open);
+
+  useEffect(() => {
+    if (!lastHit) return;
+    const t = window.setTimeout(() => {
+      clearHelpHighlight(document);
+      setLastHit(null);
+    }, HELP_HIGHLIGHT_MS);
+    return () => window.clearTimeout(t);
+  }, [lastHit]);
+
+  const showOnScreen = (helpId: string, anchors: readonly string[]) => {
+    clearHelpHighlight(document);
+    const result = highlightHelp(anchors, document);
+    setLastHit({ id: helpId, result });
+  };
 
   const hits = useMemo(() => searchHelp({ query, area, hint }), [query, area, hint]);
   // Kaydın bağlandığı kılavuz bölümü gerçekten yoksa panel bunu **söyler**;
@@ -73,7 +108,7 @@ export default function HelpCenter({
         </div>
         <button
           type="button"
-          onClick={onClose}
+          onClick={close}
           aria-label="Bağlamsal yardımı kapat"
           className="cursor-pointer rounded border border-[var(--t39)] px-2 py-0.5 text-[11px] font-bold text-[var(--sl300)] hover:bg-[var(--t26)]"
         >✕</button>
@@ -155,7 +190,25 @@ export default function HelpCenter({
                   {entry.source && (
                     <code className="rounded bg-[var(--t12)] px-1 py-0.5 font-mono text-[9.5px] text-[var(--sl400)]">{entry.source}</code>
                   )}
+                  {!!entry.anchors?.length && (
+                    <button
+                      type="button"
+                      onClick={() => showOnScreen(entry.id, entry.anchors ?? [])}
+                      data-testid={`help-highlight-${entry.id}`}
+                      className="cursor-pointer rounded border border-emerald-400/50 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-[var(--ac-emerald200)] hover:bg-emerald-500/20"
+                    >◎ {HELP_UI_TEXT.action}</button>
+                  )}
                 </div>
+                {lastHit?.id === entry.id && (
+                  <p
+                    role="status"
+                    className="mt-1 rounded border border-[var(--t30)] bg-[var(--t08)] px-2 py-1 text-[10px] leading-snug text-[var(--sl400)]"
+                  >
+                    {lastHit.result.found === 0
+                      ? HELP_UI_TEXT.missing
+                      : `${lastHit.result.found} ${lastHit.result.found > 1 ? HELP_UI_TEXT.multiple : HELP_UI_TEXT.found}`}
+                  </p>
+                )}
               </article>
             </li>
           ))}

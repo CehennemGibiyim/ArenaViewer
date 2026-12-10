@@ -52,6 +52,12 @@ export interface HelpEntry {
    * anahtar sözcükler. Panel bunlarla "şu an açık olan" öğeyi işaretler.
    */
   match?: string[];
+  /**
+   * Arayüzdeki gerçek öğelerin `data-help-id` değerleri ("Ekranda göster").
+   * Kayıt bir öğe grubuna denk geliyorsa birden çok çapa taşır. Boş/verilmezse
+   * panel vurgu düğmesi **göstermez** — var olmayan bir öğeye işaret etmez.
+   */
+  anchors?: string[];
 }
 
 /**
@@ -69,6 +75,7 @@ export const HELP_ENTRIES: HelpEntry[] = [
     target: { section: "calisma-acma", step: "Dosya / klasör / ZIP yükle", menu: "Bölge 1 — Dosya & çalışma listesi" },
     source: "src/components/FileSelectControl.tsx",
     match: ["DICOM veya görüntü dosyalarını seç", "Klasörü ve tüm alt klasörlerini tara"],
+    anchors: ["dosya-ac", "klasor-ac"],
   },
   {
     id: "calisma-listesi",
@@ -80,6 +87,7 @@ export const HELP_ENTRIES: HelpEntry[] = [
     target: { section: "calisma-acma", menu: "Bölge 1 — Dosya & çalışma listesi" },
     source: "src/components/WorklistModal.tsx",
     match: ["Çalışma listesi / PACS"],
+    anchors: ["calisma-listesi"],
   },
   {
     id: "sunucuya-kaydet",
@@ -91,6 +99,7 @@ export const HELP_ENTRIES: HelpEntry[] = [
     target: { section: "calisma-acma", step: "Sunucuya kaydet (isteğe bağlı)", menu: "Bölge 1 — Dosya & çalışma listesi" },
     source: "src/components/Workstation.tsx",
     match: ["Görüntüleri şifreli olarak sunucuya kaydet"],
+    anchors: ["sunucuya-kaydet"],
   },
 
   // ── Görüntüleme ──
@@ -115,6 +124,7 @@ export const HELP_ENTRIES: HelpEntry[] = [
     target: { section: "calisma-acma", menu: "Bölge 5 — MPR · 3B · PNG · Anonim DICOM · Nodül" },
     source: "src/lib/mpr.ts",
     match: ["Çok düzlemli yeniden kesit"],
+    anchors: ["mpr", "3b-hacim"],
   },
   {
     id: "ucb-hacim",
@@ -126,6 +136,7 @@ export const HELP_ENTRIES: HelpEntry[] = [
     target: { section: "calisma-acma", menu: "Bölge 5 — MPR · 3B · PNG · Anonim DICOM · Nodül" },
     source: "src/components/VolumeRender.tsx",
     match: ["3B hacim görünümünü doğrudan aç"],
+    anchors: ["3b-hacim"],
   },
   {
     id: "duzen-oto-duzen",
@@ -137,6 +148,7 @@ export const HELP_ENTRIES: HelpEntry[] = [
     target: { section: "ilk-acilis", step: "Ana arayüz", menu: "Bölge 3 — Izgara düzeni + Oto-düzen" },
     source: "src/components/LayoutPicker.tsx",
     match: ["Hanging protocol: modaliteye göre otomatik düzen"],
+    anchors: ["oto-duzen", "izgara-duzeni"],
   },
   {
     id: "ikinci-ekran",
@@ -148,6 +160,7 @@ export const HELP_ENTRIES: HelpEntry[] = [
     target: { section: "calisma-acma", menu: "Bölge 6 — Segmentasyon · Dışa aktar · Tam ekran · İkinci ekran" },
     source: "src/components/MirrorView.tsx",
     match: ["Aktif seriyi ikinci pencerede/ekranda canlı yayınla"],
+    anchors: ["ikinci-ekran"],
   },
 
   // ── Ölçüm ──
@@ -161,6 +174,7 @@ export const HELP_ENTRIES: HelpEntry[] = [
     target: { section: "calisma-acma", step: "Ölçüm al ve anahtar kesit ekle", menu: "Bölge 8 — Ölçüm araç çubuğu" },
     source: "src/components/Workstation.tsx",
     match: ["Sürükle: mm", "ROI istatistiği", "3 nokta"],
+    anchors: ["olcum-araci"],
   },
   {
     id: "seg-editor",
@@ -172,6 +186,7 @@ export const HELP_ENTRIES: HelpEntry[] = [
     target: { section: "calisma-acma", menu: "Bölge 6 — Segmentasyon · Dışa aktar · Tam ekran · İkinci ekran" },
     source: "src/lib/segmentation.ts",
     match: ["Segmentasyon editörü: fırça/silgi"],
+    anchors: ["segmentasyon"],
   },
   {
     id: "olcum-gecmisi",
@@ -182,6 +197,7 @@ export const HELP_ENTRIES: HelpEntry[] = [
     when: "Takip çalışmalarında büyüme/küçülme gösterirken.",
     target: { section: "rapor", menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş" },
     source: "src/components/MeasureHistoryPanel.tsx",
+    anchors: ["olcum-gecmisi"],
   },
 
   // ── Yapay zekâ ──
@@ -195,6 +211,7 @@ export const HELP_ENTRIES: HelpEntry[] = [
     target: { section: "ai", step: "Analizi başlat", menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş" },
     source: "src/components/RightPanel.tsx",
     match: ["Analizi başlat"],
+    anchors: ["ai-analiz-baslat"],
   },
   {
     id: "ai-golge",
@@ -205,6 +222,7 @@ export const HELP_ENTRIES: HelpEntry[] = [
     when: "Modeli klinik akışa sokmadan performans izlerken.",
     target: { section: "ai", menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş" },
     source: "src/app/api/shadow/route.ts",
+    anchors: ["ai-golge"],
   },
   {
     id: "ai-uyusmazlik",
@@ -228,6 +246,7 @@ export const HELP_ENTRIES: HelpEntry[] = [
     target: { section: "rapor", step: "Onayla (kilitlenir)", menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş" },
     source: "src/components/ReportPrintModal.tsx",
     match: ["Rapor imzasında görünecek hekim adı"],
+    anchors: ["rapor-onayla"],
   },
   {
     id: "rapor-disa-aktar",
@@ -238,6 +257,7 @@ export const HELP_ENTRIES: HelpEntry[] = [
     when: "Raporu HBYS'ye, PACS'e veya hastaya iletirken.",
     target: { section: "rapor", step: "Dışa aktar / paylaş", menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş" },
     source: "src/components/ExportMenu.tsx",
+    anchors: ["rapor-disa-aktar", "disa-aktar-menu"],
   },
   {
     id: "pacs-gonder",
@@ -248,6 +268,7 @@ export const HELP_ENTRIES: HelpEntry[] = [
     when: "Sonucu arşive geri yazarken.",
     target: { section: "rapor", step: "Dışa aktar / paylaş", menu: "Bölge 6 — Segmentasyon · Dışa aktar · Tam ekran · İkinci ekran" },
     source: "src/app/api/pacs/stow/route.ts",
+    anchors: ["pacs-gonder"],
   },
 
   // ── Ayarlar & hesap ──
@@ -261,6 +282,7 @@ export const HELP_ENTRIES: HelpEntry[] = [
     target: { section: "tema-dil", step: "Tema seç", menu: "Bölge 1 — Dosya & çalışma listesi" },
     source: "src/lib/prefsStore.ts",
     match: ["Yüksek kontrast teması (ikincil metinleri AA eşiğine çıkarır)"],
+    anchors: ["tema-sec"],
   },
   {
     id: "dil",
@@ -271,6 +293,7 @@ export const HELP_ENTRIES: HelpEntry[] = [
     when: "Arayüz dilini değiştirmek istediğinizde.",
     target: { section: "tema-dil", step: "Dil seç", menu: "Bölge 1 — Dosya & çalışma listesi" },
     source: "src/lib/i18n.ts",
+    anchors: ["dil-sec"],
   },
   {
     id: "tercihler",
@@ -282,6 +305,7 @@ export const HELP_ENTRIES: HelpEntry[] = [
     target: { section: "tema-dil", menu: "Bölge 3 — Izgara düzeni + Oto-düzen" },
     source: "src/components/PreferencesPanel.tsx",
     match: ["Kullanıcı tercihleri"],
+    anchors: ["tercihler"],
   },
   {
     id: "yonetim",
@@ -292,6 +316,7 @@ export const HELP_ENTRIES: HelpEntry[] = [
     when: "Kurum ayarı ya da denetim kaydı gerektiğinde.",
     target: { section: "ilk-acilis", menu: "14. Sayfalar" },
     source: "src/components/AdminPanel.tsx",
+    anchors: ["yonetim"],
   },
 
   // ── Sistem & sorun giderme ──
@@ -324,6 +349,7 @@ export const HELP_ENTRIES: HelpEntry[] = [
     when: "Cevap bu panelde yoksa.",
     target: { section: "sorun", menu: "16. Sorun giderme" },
     source: "docs/SSS.md",
+    anchors: ["yardim"],
   },
 ];
 

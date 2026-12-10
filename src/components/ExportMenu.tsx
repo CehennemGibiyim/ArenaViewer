@@ -436,7 +436,7 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
         data-codemap-input="1"
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; void importCodeMap(f); }}
       />
-      <button type="button" onClick={() => setOpen((o) => !o)} className="cursor-pointer rounded-md border border-[var(--t39)] bg-[var(--t15)] px-2 py-1 text-[11px] font-semibold text-[var(--sl300)] hover:bg-[var(--t26)]">Dışa aktar ▾</button>
+      <button type="button" onClick={() => setOpen((o) => !o)} data-help-id="disa-aktar-menu" className="cursor-pointer rounded-md border border-[var(--t39)] bg-[var(--t15)] px-2 py-1 text-[11px] font-semibold text-[var(--sl300)] hover:bg-[var(--t26)]">Dışa aktar ▾</button>
       {open && (
         <div className="absolute left-0 top-full z-40 mt-1 w-64 rounded-lg border border-[var(--t39)] bg-[var(--t05)] py-1 text-[11px] text-[var(--sl200)] shadow-2xl">
           <button className={item} onClick={() => openDlg("video")}>🎞 Cine video (MP4/WebM)…</button>
@@ -446,7 +446,7 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
           <button className={item} onClick={exportKo}>★ Anahtar kesitler → DICOM KO</button>
           <button className={item} onClick={exportPr} title="Pencere, döndürme ve çevirme ayarlarını GSPS belgesi olarak kaydeder">🖼 Görünüm → DICOM PR (sunum durumu)</button>
           <div className="my-1 border-t border-[var(--t30)]" />
-          <button className={item} disabled={sending !== null} onClick={() => { setStowType("anon-all"); setStowFrom(1); setStowTo(n); setStowDlg(true); setOpen(false); }} title="Nesne türü (KO / PR / anonim seri) ve anonim gönderimde kesit aralığını seçerek gönderir">☁ PACS&apos;e gönder (STOW)…</button>
+          <button className={item} data-help-id="pacs-gonder" disabled={sending !== null} onClick={() => { setStowType("anon-all"); setStowFrom(1); setStowTo(n); setStowDlg(true); setOpen(false); }} title="Nesne türü (KO / PR / anonim seri) ve anonim gönderimde kesit aralığını seçerek gönderir">☁ PACS&apos;e gönder (STOW)…</button>
           <button className={item} disabled={sending !== null} onClick={() => void exportSeg("seg", "pacs")} title="İşaretli alanlardan üretilen DICOM SEG'i PACS'e STOW-RS ile geri yazar">☁ SEG → PACS&apos;e gönder (STOW)</button>
           <button className={item} disabled={sending !== null} onClick={() => void exportSeg("rtstruct", "pacs")} title="İşaretli alanlardan üretilen RTSTRUCT'u PACS'e STOW-RS ile geri yazar">☁ RTSTRUCT → PACS&apos;e gönder (STOW)</button>
           <button className={item} onClick={() => { setOpen(false); setQueueOpen(true); void refreshQueue(); }} title="PACS'a yazılamayan SEG/RTSTRUCT nesnelerini listeler, yeniden dener veya kaldırır (A0.3)">⏳ Gönderim kuyruğu{queueCount !== null ? ` (${queueCount})` : ""}</button>

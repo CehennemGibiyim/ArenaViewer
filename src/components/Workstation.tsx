@@ -2075,6 +2075,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
           <a href={`/?fresh=${APP_BUILD}`} title="Arayüz paketini temiz biçimde yeniden yükle" className="rounded px-1.5 py-1 text-[10px] text-[var(--sl400)] hover:bg-white/10 hover:text-white">↻ Yenile</a>
           <select
             aria-label={t("theme.label")}
+            data-help-id="tema-sec"
             disabled={themeLocked}
             title={themeLocked ? "Tema kurum politikasıyla kilitli" : undefined}
             value={themeSel}
@@ -2088,10 +2089,10 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
           </select>
           <LanguageMenu />
         </div>
-        <FileSelectControl onFiles={(files) => void processFiles(files, undefined, "dosya")} />
-        <FileSelectControl directory onFiles={(files) => void processFiles(files, undefined, "klasör")} />
-        <Btn onClick={() => setWorklistOpen(true)} title="Çalışma listesi / PACS">📋 Liste</Btn>
-        <Btn disabled={savingFiles} onClick={() => void saveToServer()} title="Görüntüleri şifreli olarak sunucuya kaydet">{savingFiles ? "Kaydediliyor…" : "☁ Sunucuya kaydet"}</Btn>
+        <FileSelectControl helpId="dosya-ac" onFiles={(files) => void processFiles(files, undefined, "dosya")} />
+        <FileSelectControl directory helpId="klasor-ac" onFiles={(files) => void processFiles(files, undefined, "klasör")} />
+        <Btn onClick={() => setWorklistOpen(true)} title="Çalışma listesi / PACS" data-help-id="calisma-listesi">📋 Liste</Btn>
+        <Btn disabled={savingFiles} onClick={() => void saveToServer()} title="Görüntüleri şifreli olarak sunucuya kaydet" data-help-id="sunucuya-kaydet">{savingFiles ? "Kaydediliyor…" : "☁ Sunucuya kaydet"}</Btn>
         <div className="mx-1 h-6 w-px shrink-0 bg-[var(--t30)]" />
 
         <Btn on={showSeriesPanel} onClick={() => setShowSeriesPanel((v) => !v)} title="Seri listesini göster/gizle">Seriler</Btn>
@@ -2102,11 +2103,12 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
           value={layout as LayoutPref}
           onChange={(l) => { setLayout(l as Layout); setAutoLayout(false); }}
           iconOnly
+          helpId="izgara-duzeni"
           className="max-w-[16rem] shrink-0"
         />
 
         {/* Hanging Protocols Selector & Editor */}
-        <Btn on={autoLayout} tone="violet" onClick={toggleAutoLayout} title="Hanging protocol: modaliteye göre otomatik düzen">
+        <Btn on={autoLayout} tone="violet" onClick={toggleAutoLayout} title="Hanging protocol: modaliteye göre otomatik düzen" data-help-id="oto-duzen">
           Oto-düzen
         </Btn>
         <Btn tone="violet" onClick={() => setHangingModalOpen(true)} title="Özel Asma Protokolü Kuralları Editörü">
@@ -2118,21 +2120,22 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
         <Btn on={viewSync} tone="violet" onClick={() => { setViewSync((v) => !v); toast(viewSync ? "Görünüm kilidi kapatıldı: her panel kendi zoom/kaydırmasını kullanır." : "Görünüm kilidi açıldı: ana panel ve önceki tetkik paneli zoom/kaydırmayı paylaşır."); }} title="Görünüm kilidi (zoom + kaydır): ana panel ve önceki tetkik paneli aynı görünümü paylaşır; iki tarafta da değiştirilebilir">
           Görünüm
         </Btn>
-        <Btn onClick={() => requestMpr("not")} title="Çok düzlemli yeniden kesit: aksiyel, koronal, sagittal ve MIP">
+        <Btn onClick={() => requestMpr("not")} title="Çok düzlemli yeniden kesit: aksiyel, koronal, sagittal ve MIP" data-help-id="mpr">
           MPR
         </Btn>
-        <Btn onClick={() => requestMpr("3b")} title="3B hacim görünümünü doğrudan aç (WebGL2 gerekir)" data-testid="open-3d-volume">
+        <Btn onClick={() => requestMpr("3b")} title="3B hacim görünümünü doğrudan aç (WebGL2 gerekir)" data-testid="open-3d-volume" data-help-id="3b-hacim">
           3B Hacim
         </Btn>
         <div className="mx-1 h-6 w-px shrink-0 bg-[var(--t30)]" />
         <Btn onClick={exportPng} title="Geçerli kesiti PNG kaydet">PNG</Btn>
         <Btn onClick={exportAnon} title="Anonimleştirilmiş DICOM (ZIP)">Anonim DICOM</Btn>
         <Btn onClick={() => { if (lazyGate("Nodül takibi yapılamaz")) return; if (!series || !isImageSeries) { toast("Önce bir görüntü serisi açın."); return; } setNoduleOpen(true); }} title="Nodül takibi: zaman serisi, Lung-RADS özeti, hacim ikilenme süresi">Nodül takibi</Btn>
-        <Btn onClick={() => { if (lazyGate("Segmentasyon yapılamaz")) return; if (!series || !isImageSeries) { toast("Segmentasyon için bir görüntü serisi açın."); return; } setSegOpen(true); }} title="Segmentasyon editörü: fırça/silgi, eşik dolgusu, bölge büyütme, hacim (mL), DICOM SEG/RTSTRUCT">🧩 Segmentasyon</Btn>
+        <Btn onClick={() => { if (lazyGate("Segmentasyon yapılamaz")) return; if (!series || !isImageSeries) { toast("Segmentasyon için bir görüntü serisi açın."); return; } setSegOpen(true); }} title="Segmentasyon editörü: fırça/silgi, eşik dolgusu, bölge büyütme, hacim (mL), DICOM SEG/RTSTRUCT" data-help-id="segmentasyon">🧩 Segmentasyon</Btn>
         <ExportMenu series={isImageSeries ? series : null} wl={wl} ww={ww} invert={invert} slice={slice} rotation={rotation} flipH={flipH} flipV={flipV} keyImages={keyImages} annotations={annotations} pxMm={pxMm} bodyPart={series?.bodyPart ?? ""} toast={toast} />
         <Btn onClick={() => void toggleFullscreen()} title="Tam ekran">⛶</Btn>
         <Btn
           onClick={toggleMirror}
+          data-help-id="ikinci-ekran"
           title={mirrorOn ? "İkinci ekran yayınını durdur" : "Aktif seriyi ikinci pencerede/ekranda canlı yayınla (WL/WW, kesit, zoom)"}
           className={mirrorOn ? "border-emerald-400/60 text-[var(--ac-emerald200)]" : undefined}
         >🖥 {mirrorOn ? "Yayın açık" : "İkinci ekran"}</Btn>
@@ -2152,8 +2155,8 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
           <span className="rounded border border-amber-400/40 bg-amber-400/10 px-2 py-1 text-[9px] font-bold tracking-wide text-[var(--ac-amber300)]">KLİNİK KARAR İÇİN KULLANILAMAZ</span>
           <Link href="/paketler" prefetch={false} title="Windows · Linux · macOS kurulum paketleri ve dosya yolları" className="rounded-lg border border-emerald-400/50 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-bold text-[var(--ac-emerald200)] hover:bg-emerald-500/20">📦 Kurulum</Link>
           <Link href="/kiyaslama" prefetch={false} className="rounded-lg border border-violet-400/50 bg-violet-500/10 px-2.5 py-1.5 text-xs font-bold text-[var(--ac-violet200)] hover:bg-violet-500/20">📊 Kıyaslama</Link>
-          <Link href="/yonetim" prefetch={false} className="rounded-lg border border-[var(--sl500)]/50 px-2.5 py-1.5 text-xs font-bold text-[var(--sl200)] hover:bg-[var(--sl500)]/10">⚙ Yönetim</Link>
-          <Link href="/tercihler" prefetch={false} title="Kullanıcı tercihleri (düzen, pencere ön ayarı, otomatik protokol)" className="rounded-lg border border-[var(--sl500)]/50 px-2.5 py-1.5 text-xs font-bold text-[var(--sl200)] hover:bg-[var(--sl500)]/10">🧰 Tercihler</Link>
+          <Link href="/yonetim" prefetch={false} data-help-id="yonetim" className="rounded-lg border border-[var(--sl500)]/50 px-2.5 py-1.5 text-xs font-bold text-[var(--sl200)] hover:bg-[var(--sl500)]/10">⚙ Yönetim</Link>
+          <Link href="/tercihler" prefetch={false} data-help-id="tercihler" title="Kullanıcı tercihleri (düzen, pencere ön ayarı, otomatik protokol)" className="rounded-lg border border-[var(--sl500)]/50 px-2.5 py-1.5 text-xs font-bold text-[var(--sl200)] hover:bg-[var(--sl500)]/10">🧰 Tercihler</Link>
           <Link href="/resimlianlatim" prefetch={false} title="Resimli anlatım: adım adım görsel kullanım kılavuzu" data-testid="guide-link" className="rounded-lg border border-cyan-400/50 bg-cyan-500/10 px-2.5 py-1.5 text-xs font-bold text-[var(--ac-cyan200)] hover:bg-cyan-500/20">🖼 Resimli anlatım</Link>
           {/* Bağlamsal yardım: ekranın kendisinden kayıt seçilir (kılavuzla aynı kaynak) */}
           <button
@@ -2177,7 +2180,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
 
       {/* ── Üst Çubuk 2: Araçlar & Kontroller ── */}
       <div aria-label="Görüntü araçları" className="relative z-10 flex shrink-0 flex-wrap items-center gap-1 border-b border-[var(--t25)] bg-[var(--t04)] px-2 py-1 print:hidden">
-        {TOOLS.map((t) => <Btn key={t.id} on={tool === t.id} title={t.hint} onClick={() => setTool(t.id)}>{t.label}</Btn>)}
+        {TOOLS.map((t) => <Btn key={t.id} on={tool === t.id} title={t.hint} onClick={() => setTool(t.id)} data-help-id="olcum-araci">{t.label}</Btn>)}
         {series && series.modality !== "US" && series.slices.length > 0 && (
           <Btn on={tool === "msk"} tone="violet" title="MSK ölçüm protokolleri: adlandırılmış noktalar, ölçümler ve aralık yorumu (ölçüm yardımcısı)" onClick={() => { if (tool !== "msk" && lazyGate("MSK ölçümü yapılamaz")) return; mskSelect(tool === "msk" ? null : (mskProtocolId ?? "wrist-pa")); }}>🦴 MSK</Btn>
         )}

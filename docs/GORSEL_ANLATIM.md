@@ -253,8 +253,10 @@ arkadaki görüntüleyici kullanılabilir kalır, `Esc` kapatır; açılışta i
 - **Nereye gider:** Her kayıt resimli anlatımın **var olan** bölümüne (`#bolum-<bölüm>`) ya da adımına
   (`#bolum-<bölüm>-adim-<sıra>`) bağlanır. Var olmayan bir çapaya bağlantı üretilmez — `test:help-center`
   bölüm/adım hedeflerinin kılavuzda gerçekten bulunduğunu denetler.
-- **Dürüst sınır:** Kayıtlar araç/alan düzeyindedir (24 kayıt), düğme düzeyinde değildir; panel kılavuz metnini
-  yeniden yazmaz, ona bağlanır. Cevap panelde yoksa panel **`/yardim`** ve **`MENU_KILAVUZU.md`** bağlantısı verir
+- **Ekranda göster:** karttaki **◎ Ekranda göster** düğmesi kaydın çapalarını (`data-help-id`) sayfada arar,
+  vurgular ve görünür alana kaydırır. Öğe o an ekranda yoksa panel bunu söyler; uydurma vurgu yoktur.
+- **Dürüst sınır:** 24 kaydın tamamı en az bir gerçek arayüz öğesine bağlı, ama **her tek düğme** için ayrı kayıt
+  yok (kayıtlar araç/alan düzeyinde); panel kılavuz metnini yeniden yazmaz, ona bağlanır. Cevap panelde yoksa panel **`/yardim`** ve **`MENU_KILAVUZU.md`** bağlantısı verir
   ve eşleşme yoksa uydurma kayıt göstermez.
 - **Kaynak:** `src/lib/helpEntries.ts` (veri) + `src/lib/helpCenter.ts` (bölüm/adım çözümlemesi) +
   `src/components/HelpCenter.tsx` (panel); güncel tutma kuralı `MENU_KILAVUZU.md` §17.
