@@ -62,7 +62,7 @@ check(workerStageIdx > dockerfile.indexOf("AS runner"), "Dockerfile: `worker` he
 check(/FROM node:\d+-alpine AS worker/.test(workerStage), "Dockerfile: worker hedefi alpine node tabanlı");
 check(/COPY --from=deps \/app\/node_modules \.\/node_modules/.test(workerStage), "Dockerfile: worker bağımlılıkları `deps` katmanından alır (tsx dahil)");
 for (const p of ["package.json", "tsconfig.json", "src", "scripts"]) {
-  check(new RegExp(`COPY --from=builder /app/${p.replace(/\./g, "\\.")} `).test(workerStage), `Dockerfile: worker '/app/${p}' kopyalar`);
+  check(workerStage.includes(`COPY --from=builder /app/${p} `), `Dockerfile: worker '/app/${p}' kopyalar`);
 }
 check(!/COPY --from=builder \/app\/\.next/.test(workerStage), "Dockerfile: worker imajı Next.js derlemesini taşımaz");
 check(/USER app/.test(workerStage), "Dockerfile: worker kök olmayan kullanıcıyla çalışır");
@@ -132,7 +132,7 @@ for (const flag of ["--once", "--manifest=", "--max-bytes=", "--lease-ms=", "--w
   check(workerSrc.includes(flag), `batch-worker.ts: ${flag} bayrağını destekler`);
 }
 for (const flag of ["--dir=", "--out=", "--batch-id=", "--max-items=", "--max-bytes=", "--no-hash", "--allow-unknown"]) {
-  check(manifestCli.includes(`--${flag.replace(/^--/, "").replace(/=$/, "=")}`) || manifestCli.includes(flag), `batch-manifest.ts: ${flag} bayrağını destekler`);
+  check(manifestCli.includes(flag), `batch-manifest.ts: ${flag} bayrağını destekler`);
 }
 // Ortam değişkenleri okunuyor mu? (tanımda kullanılan her ad kodda geçmeli)
 const envNames = new Set([...[...cron.matchAll(/^\s*- name: ([A-Z][A-Z0-9_]+)$/gm), ...job.matchAll(/^\s*- name: ([A-Z][A-Z0-9_]+)$/gm)].map((m) => m[1]!)]);
