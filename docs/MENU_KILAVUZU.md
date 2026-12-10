@@ -652,6 +652,8 @@ Arama Türkçe küçük/büyük harf ve aksan bağımsızdır; alan süzgeci: Do
 
 **Ekranda göster:** kaydın `anchors` çapaları varsa kartta **◎ Ekranda göster** düğmesi çıkar. Düğme, o kayda karşılık gelen arayüz öğesini (`data-help-id`) sayfada arar, ~1,1 sn'lik bir çerçeveyle vurgular ve görünür alana kaydırır; vurgu 6 sn sonra ya da panel kapanınca kalkar (kalıcı iz yok). Öğe **o an ekranda değilse** panel bunu açıkça yazar ("şu an ekranda yok — ilgili seri/panel açılmamış olabilir") ve kılavuz bağlantısı geçerli kalır; uydurma bir öğe işaretlenmez. Vurgu yalnız `outline` çizer — odağı çalmaz, tıklamayı engellemez, `prefers-reduced-motion` açıkken animasyon yapmaz. Çapaların arayüzde gerçekten bulunduğunu `tests/help-highlight.test.ts` depo taramasıyla denetler.
 
+**Modal açıkken:** bir pencere (modal) açıksa arkadaki düğmeler görünmez ve tıklanamaz olduğu için panel vurgu yapmaz; «Şu an bir pencere (modal) açık — kapatıp yeniden deneyin» der. Açık modalın kendi kökü de çapalıdır (ör. `nukleer-panel`), yani kayıt açık pencereyi de gösterebilir.
+
 Panel statik demoda da çalışır: içerik TS sabitidir, API/DB çağrısı yoktur; `NEXT_PUBLIC_BASE_PATH` alt yolu korunur.
 
 `tests/guide-coverage.test.ts` bu tablonun kaynak dosyalardaki `title=` / `aria-label=` metinlerini içermesini zorunlu tutar.

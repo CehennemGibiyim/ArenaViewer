@@ -41,7 +41,7 @@ export default function IntendedUseModal({ onClose }: { onClose: () => void }) {
       data-testid="intended-use"
       role="dialog"
       aria-modal="true"
-      aria-label="Hakkında ve amaçlanan kullanım"
+      data-help-id="hakkinda-modal" aria-label="Hakkında ve amaçlanan kullanım"
     >
       <div className="max-h-[88vh] w-[46rem] max-w-full overflow-y-auto rounded-lg border border-[var(--t37)] bg-[var(--t12)] p-4 text-[var(--sl200)] shadow-2xl">
         <div className="mb-2 flex items-center justify-between">

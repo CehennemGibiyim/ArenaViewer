@@ -939,7 +939,7 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div
-        role="dialog"
+        data-help-id="doz-panel" role="dialog"
         aria-modal="true"
         aria-labelledby="dose-title"
         aria-describedby="dose-disclaimer"

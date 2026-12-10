@@ -128,7 +128,7 @@ export default function CalciumPanel({ series, slice, onClose, onAddToFindings }
       data-testid="calcium-panel"
       role="dialog"
       aria-modal="true"
-      aria-label="Koroner kalsiyum taraması"
+      data-help-id="kalsiyum-panel" aria-label="Koroner kalsiyum taraması"
     >
       <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-[var(--t39)] bg-[var(--t05)] text-xs text-[var(--sl200)] shadow-2xl">
         <div className="flex items-center justify-between border-b border-[var(--t25)] px-4 py-2">

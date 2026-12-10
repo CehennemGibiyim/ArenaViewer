@@ -70,7 +70,7 @@ export default function TicPanel({ series, all, slice, annotations, onClose, onA
   };
 
   return (
-    <div ref={dialogRef} tabIndex={-1} className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-label="ROI tabanlı TIC analizi">
+    <div ref={dialogRef} tabIndex={-1} className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true" data-help-id="tic-panel" aria-label="ROI tabanlı TIC analizi">
       <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-[var(--t35)] bg-[var(--t06)] p-4 text-[var(--sl200)] shadow-2xl">
         <div className="flex items-start justify-between gap-3">
           <div>

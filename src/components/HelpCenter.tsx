@@ -19,7 +19,7 @@ import {
   helpEntryHref, helpSection, helpStepHref, searchHelp, type HelpArea,
 } from "@/lib/helpCenter";
 import {
-  HELP_HIGHLIGHT_MS, HELP_UI_TEXT, clearHelpHighlight, highlightHelp,
+  HELP_HIGHLIGHT_MS, HELP_UI_TEXT, clearHelpHighlight, highlightHelp, modalOpen,
   type HelpHighlightResult,
 } from "@/lib/helpHighlight";
 import type { HelpSelection } from "@/lib/helpCenter";
@@ -53,7 +53,7 @@ export default function HelpCenter({
   const [query, setQuery] = useState(initialQuery);
   const [area, setArea] = useState<HelpArea | "all">("all");
   /** Son "Ekranda göster" sonucu — kullanıcıya dürüst geri bildirim. */
-  const [lastHit, setLastHit] = useState<{ id: string; result: HelpHighlightResult } | null>(null);
+  const [lastHit, setLastHit] = useState<{ id: string; result: HelpHighlightResult; blocked?: boolean } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
@@ -88,6 +88,12 @@ export default function HelpCenter({
 
   const showOnScreen = (helpId: string, anchors: readonly string[]) => {
     clearHelpHighlight(document);
+    // Modal açıkken arkadaki öğe görünmez/tıklanamaz: yanıltıcı vurgu yerine
+    // "önce pencereyi kapat" denir.
+    if (modalOpen(document)) {
+      setLastHit({ id: helpId, result: { found: 0, ids: [], scrolled: false }, blocked: true });
+      return;
+    }
     const result = highlightHelp(anchors, document);
     setLastHit({ id: helpId, result });
   };
@@ -237,7 +243,9 @@ export default function HelpCenter({
                     role="status"
                     className="mt-1 rounded border border-[var(--t30)] bg-[var(--t08)] px-2 py-1 text-[10px] leading-snug text-[var(--sl400)]"
                   >
-                    {lastHit.result.found === 0
+                    {lastHit.blocked
+                      ? HELP_UI_TEXT.blockedByDialog
+                      : lastHit.result.found === 0
                       ? HELP_UI_TEXT.missing
                       : `${lastHit.result.found} ${lastHit.result.found > 1 ? HELP_UI_TEXT.multiple : HELP_UI_TEXT.found}`}
                   </p>
