@@ -595,6 +595,20 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   HMAC-SHA256 imzalı POST ile gönderilir; hata olursa üstel geri çekilmeyle
   yeniden denenir, vazgeçilen olaylar silinmez. Yönetim → Denetim kaydı'ndan
   kuyruk durumu izlenir ve elle boşaltılır.
+- **Denetim → WORM (S3 Object Lock):** Şifreli arşiv, kurumun silinemez
+  (WORM) kovasına **gövde + imzalı manifesto** olarak aktarılır. `AUDIT_WORM_*`
+  tanımlı değilse aktarım kapalıdır (varsayılan); `AUDIT_WORM_REQUIRED=1`
+  eksik yapılandırmayı sağlıkta **hata** yapar. Kilit **kova oluşturulurken**
+  açılmalıdır — API ile sonradan etkinleştirilemez. Anahtar içerik adreslidir
+  (`prefix/YYYY/MM/<ad>-<sha12>.enc`), yani aynı arşiv ikinci kez yüklenmez
+  (Object Lock üzerine yazmayı zaten reddeder). `POST /api/audit/archive/worm`
+  yönetici oturumu ya da `Bearer CRON_SECRET` ile çalışır; WORM kapalıysa
+  **409** döner (sessiz «tamam» yok). `npm run audit-worm` zamanlayıcı betiği
+  arşiv koşusundan **sonra** koşmalıdır. Yerel disk adaptörü Object Lock
+  isteğini yutmak yerine açıkça reddeder. Yönetim → Denetim kartında WORM
+  durumu ve «WORM'a aktar» düğmesi vardır. Test: `test:audit-worm`
+  (9 kontrol: yapılandırma/anahtar/plan, sahte ağ ile gerçek SigV4 + Object
+  Lock başlıkları, idempotent koşu, FS reddi).
 - **Kare düzeyinde getirme (WADO-RS frames):** `.../instances/{sop}/frames/1,2,3`
   ile yalnız görünen kareler indirilir; istemcide LRU önbellek (240 kare) ve ±2
   ön getirme penceresi vardır. Büyük çalışmalarda tüm instance indirmek yerine
