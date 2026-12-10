@@ -69,6 +69,9 @@ içe aktarırken Grafana Prometheus ve Loki veri kaynaklarını sorar:
 | Çalışmalar (iş durumu) | `sum by (work_status) (atik_studies_total)` | İş durumuna göre çalışma sayısı |
 | Raporlar (durum) | `sum by (status) (atik_reports_total)` | Rapor durumuna göre sayı |
 | Bildirim/takip görevleri | `sum by (kind, status) (atik_notifications_total)` | Bildirim ve takip görevi sayısı |
+| API yetki kararları (hız) | `sum by (outcome, role) (rate(atik_api_auth_total[5m]))` | Yetki katmanı kararlarının saniyedeki hızı (sonuç + rol) |
+| Yetki gecikmesi p95 + kardinalite taşması | `histogram_quantile(0.95, sum by (le) (rate(atik_api_auth_seconds_bucket[5m])))` + `atik_metrics_series_dropped_total` | Yetki katmanı süresi ve kardinalite taşması (0 olmalı) |
+| Denetim yazma hızı | `sum by (action) (rate(atik_audit_writes_total[5m]))` | Yazılan denetim kayıtlarının eylem başına hızı |
 | Hatalar (günlük) | `{job="atikviewer"} \|~ "(?i)(hata\|error\|uyari\|warn)"` | Loki'den hata/uyarı satırları |
 
 Pano başlığı **«(örnek)»** etiketlidir; üretim panosu olarak değil, başlangıç
@@ -97,6 +100,10 @@ Pano başlığı **«(örnek)»** etiketlidir; üretim panosu olarak değil, ba�
 | `atik_reports_total` | gauge | `status` | `reports` tablosu |
 | `atik_notifications_total` | gauge | `kind`, `status` | `notifications` tablosu |
 | `atik_audit_events_total` | counter | — | `audit_logs` sayısı |
+| `atik_api_auth_total` | counter | `route`, `outcome`, `role`, `tenant` | `authorize()` her çağrısında (`ok`/`oturum-yok`/`yetki-yok`) |
+| `atik_api_auth_seconds` | histogram | `route` (+ `le`) | Yetki katmanı süresi (oturum çözümü + rol denetimi) |
+| `atik_audit_writes_total` | counter | `action` | `audit()` başarılı yazımı |
+| `atik_metrics_series_dropped_total` | counter | — | Kardinalite sınırı aşıldığında `__other__` kovasına katlanan seriler |
 
 Tablo `/api/metrics` uç noktasının ürettiği adlarla **birebir** tutulur; uç
 noktaya metrik eklenirse `npm run test:observability` panonun ve bu tablonun
@@ -106,11 +113,32 @@ güncellenmesini ister.
 
 - Örnek dosyalar canlı bir yığında **çalıştırılmadı**; Grafana şeması 10/11 ile
   uyumlu en küçük alt küme kullanılır (`schemaVersion: 39`).
-- Metrikler **istek anında** veritabanından sayılır; `rate()` ile türetilen
-  paneller gerçek olay hızı değil, toplam sayımın eğimidir. Olay hızı için
-  sayaçların uygulama içinde artırılması ayrı bir iştir.
-- `atik_*` sayımları **tüm kurumları** kapsar; kiracı bazlı kırılım (etiket)
-  yoktur. Çok kurumlu kurulumda pano yalnız toplam gösterge olarak okunmalıdır.
+- **İki metrik ailesi vardır ve karıştırılmamalıdır:** (a) `atik_studies_total`,
+  `atik_reports_total`, `atik_notifications_total`, `atik_audit_events_total`
+  istek anında **veritabanından sayılır** (gauge eğilimlidir; `_total` adı
+  tarihseldir). (b) `atik_api_auth_total`, `atik_api_auth_seconds`,
+  `atik_audit_writes_total` süreç içinde **artırılan gerçek sayaçlardır**;
+  `rate()`/`histogram_quantile()` bunlarla doğru çalışır. Süreç içi sayaçlar
+  deploy/restart ile sıfırlanır — Prometheus bunu `resets()` olarak algılar ve
+  hızı doğru hesaplar; **kurulumda `rate()` penceresi restart'tan uzun olmalı**.
+- Çok örnekli (replica) kurulumda her örnek kendi sayaçlarını üretir;
+  Prometheus ikisini ayrı seri olarak kazır ve `sum(...)` ile toplar. Örnek
+  başına kırılım gerekmiyorsa `sum by (...)` kullanın (pano böyle yapar).
+- Kiracı kırılımı **yalnız yetki denetiminde** vardır (`tenant` etiketi =
+  etkin üyelik kodu; oturumsuz istekte `-`). Çalışma/rapor/bildirim sayımları
+  hâlâ tüm kurumları kapsar; çok kurumlu kurulumda bu paneller toplam
+  göstergedir. Kiracı bazlı iş metrikleri ayrı bir iştir (kardinalite ve
+  hasta mahremiyeti nedeniyle bilinçli olarak eklenmedi).
+- Yetki sayaçları **tüm HTTP isteklerini kapsamaz**: yalnız `authorize()`
+  çağıran uçlar (API'nin çoğunluğu) sayılır. Statik sayfalar, proxy katmanı ve
+  oturumsuz sağlık uçları bu sayaçlarda görünmez; tam HTTP metrikleri için
+  ters vekil (nginx/envoy) erişim günlüğü kullanın.
+- Rota etiketleri normalize edilir (`uuid`/sayı/uzun token → `:id`); etiket
+  değerleri 48 karakterde kırpılır. `METRICS_MAX_SERIES` (varsayılan 500) her
+  vektörde seri sayısını sınırlar; aşılırsa yeni seri **açılmaz**, aynı etiket
+  adlarıyla `__other__` kovasına katlanır ve
+  `atik_metrics_series_dropped_total` artar. Bu sayaç sürekli artıyorsa rota
+  normalizasyonu ya da etiket kaynağı gözden geçirilmelidir.
 - `METRICS_TOKEN` tanımlı değilse uç nokta açıktır; yalnız güvenlik duvarıyla
   korunmalıdır.
 - Günlüklerde **hasta kimliği bulunmamalıdır**; toplayıcı yapılandırması günlük

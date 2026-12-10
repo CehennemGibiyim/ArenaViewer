@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { prometheusText, type MetricSeries } from "@/lib/server/metrics";
+import { metricsRegistry } from "@/lib/metricsRegistry";
 import { APP_VERSION } from "@/lib/version";
 import { withTenantScope } from "@/lib/server/tenantContext";
 
@@ -78,6 +79,10 @@ export async function GET(req: NextRequest) {
     const v = Number((audit.rows[0] as { v: number }).v);
     series.push({ name: "atik_audit_events_total", help: "Denetim kaydı sayısı", type: "counter", points: [{ labels: {}, value: v }] });
   } catch { /* yok */ }
+
+  // Süreç içi sayaçlar/histogramlar: rate() ile gerçek hız verir; DB kapalıyken
+  // de kazınabilir. Kiracı/rota etiketleri normalize edilir (sınırlı kardinalite).
+  series.push(...metricsRegistry().snapshot());
 
   return new NextResponse(prometheusText(series), {
     headers: { "Content-Type": "text/plain; version=0.0.4; charset=utf-8", "Cache-Control": "no-store" },

@@ -8,6 +8,7 @@ import { asc, desc, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { enqueueDelivery } from "@/lib/server/auditDeliveryRepo";
 import { auditLogs } from "@/db/schema";
+import { metricsRegistry } from "@/lib/metricsRegistry";
 import { canRunDdl } from "./schemaDdl";
 
 /**
@@ -94,6 +95,9 @@ export async function audit(
       prevHash,
       hash,
     }).returning({ id: auditLogs.id });
+    // Süreç içi sayaç: /api/metrics'teki DB toplamı hız vermez; bu sayaç
+    // rate() ile gerçek denetim yazma hızını verir (deploy'da sıfırlanır).
+    metricsRegistry().recordAuditWrite(action);
     // SIEM teslimat kuyruğu: denetim satırıyla AYNI işlemde yazılır; böylece
     // kuyruk ile kayıt arasında kaçak oluşmaz. Kuyruk yazılamazsa denetim
     // kaydı yine de tutulur (asıl kaynak audit_logs; dışa aktarma yedeği var).

@@ -20,105 +20,506 @@
   "title": "ATIKVIEWER — Genel bakış (örnek)",
   "description": "g-metrics örnek panosu. Örnek dosyalar canlı bir yığında çalıştırılmadı; metrik sayımları tüm kurumları kapsar ve istek anında DB'den sayılır.",
   "uid": "atikviewer-ornek-genel-bakis",
-  "tags": ["atikviewer", "örnek", "g-metrics"],
+  "tags": [
+    "atikviewer",
+    "örnek",
+    "g-metrics"
+  ],
   "timezone": "browser",
   "schemaVersion": 39,
   "version": 1,
   "refresh": "1m",
   "editable": true,
   "graphTooltip": 1,
-  "time": { "from": "now-24h", "to": "now" },
-  "templating": { "list": [] },
-  "annotations": { "list": [] },
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": []
+  },
   "panels": [
     {
       "id": 1,
       "type": "stat",
       "title": "Veritabanı",
       "description": "atik_db_up: 1 = sorgu başarılı, 0 = veritabanına ulaşılamıyor.",
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 0 },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 0,
+        "y": 0
+      },
       "options": {
-        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
         "colorMode": "background",
         "graphMode": "none"
       },
       "fieldConfig": {
         "defaults": {
           "mappings": [
-            { "type": "value", "options": { "0": { "text": "Kapalı", "color": "red" }, "1": { "text": "Açık", "color": "green" } } }
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Kapalı",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "Açık",
+                  "color": "green"
+                }
+              }
+            }
           ],
-          "thresholds": { "mode": "absolute", "steps": [{ "color": "red", "value": null }, { "color": "green", "value": 1 }] }
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
         },
         "overrides": []
       },
-      "targets": [{ "refId": "A", "expr": "atik_db_up", "instant": true }]
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "atik_db_up",
+          "instant": true
+        }
+      ]
     },
     {
       "id": 2,
       "type": "stat",
       "title": "Sürüm",
       "description": "atik_build_info{version}: çalışan derlemenin sürüm etiketi.",
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 0 },
-      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "none", "graphMode": "none" },
-      "fieldConfig": { "defaults": { "mappings": [], "thresholds": { "mode": "absolute", "steps": [{ "color": "text", "value": null }] } }, "overrides": [] },
-      "targets": [{ "refId": "A", "expr": "atik_build_info", "instant": true, "legendFormat": "{{version}}" }]
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 4,
+        "y": 0
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "atik_build_info",
+          "instant": true,
+          "legendFormat": "{{version}}"
+        }
+      ]
     },
     {
       "id": 3,
       "type": "stat",
       "title": "Denetim kaydı (toplam)",
       "description": "atik_audit_events_total: tüm kurumların denetim kaydı sayısı (kümülatif).",
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "gridPos": { "h": 4, "w": 6, "x": 8, "y": 0 },
-      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "none", "graphMode": "area" },
-      "fieldConfig": { "defaults": { "mappings": [], "thresholds": { "mode": "absolute", "steps": [{ "color": "blue", "value": null }] } }, "overrides": [] },
-      "targets": [{ "refId": "A", "expr": "atik_audit_events_total", "instant": true }]
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 8,
+        "y": 0
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "area"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "atik_audit_events_total",
+          "instant": true
+        }
+      ]
     },
     {
       "id": 4,
       "type": "timeseries",
       "title": "Çalışmalar (iş durumu)",
       "description": "atik_studies_total{work_status}: iş durumuna göre çalışma sayısı (tüm kurumlar).",
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 4 },
-      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
-      "fieldConfig": { "defaults": { "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 8, "showPoints": "never" }, "unit": "short" }, "overrides": [] },
-      "targets": [{ "refId": "A", "expr": "sum by (work_status) (atik_studies_total)", "legendFormat": "{{work_status}}" }]
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 4
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never"
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (work_status) (atik_studies_total)",
+          "legendFormat": "{{work_status}}"
+        }
+      ]
     },
     {
       "id": 5,
       "type": "timeseries",
       "title": "Raporlar (durum)",
       "description": "atik_reports_total{status}: rapor durumuna göre sayı (tüm kurumlar).",
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 4 },
-      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
-      "fieldConfig": { "defaults": { "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 8, "showPoints": "never" }, "unit": "short" }, "overrides": [] },
-      "targets": [{ "refId": "A", "expr": "sum by (status) (atik_reports_total)", "legendFormat": "{{status}}" }]
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 4
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never"
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (status) (atik_reports_total)",
+          "legendFormat": "{{status}}"
+        }
+      ]
     },
     {
       "id": 6,
       "type": "timeseries",
       "title": "Bildirim/takip görevleri",
       "description": "atik_notifications_total{kind,status}: bildirim ve takip görevi sayısı.",
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 4 },
-      "options": { "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
-      "fieldConfig": { "defaults": { "custom": { "drawStyle": "bars", "lineWidth": 1, "fillOpacity": 20, "showPoints": "never" }, "unit": "short" }, "overrides": [] },
-      "targets": [{ "refId": "A", "expr": "sum by (kind, status) (atik_notifications_total)", "legendFormat": "{{kind}} / {{status}}" }]
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 4
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 1,
+            "fillOpacity": 20,
+            "showPoints": "never"
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (kind, status) (atik_notifications_total)",
+          "legendFormat": "{{kind}} / {{status}}"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never"
+          },
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "id": 8,
+      "title": "API yetki kararları (hız)",
+      "description": "atik_api_auth_total: yetki katmanı kararlarının saniyedeki hızı (sonuç + rol + kurum). Kurum etiketi etkin üyelik kodudur; oturumsuz isteklerde \"-\".",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 21
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (outcome, role) (rate(atik_api_auth_total[5m]))",
+          "legendFormat": "{{outcome}} / {{role}}"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never"
+          },
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "id": 9,
+      "title": "Yetki gecikmesi p95 + kardinalite taşması",
+      "description": "histogram_quantile(0.95, atik_api_auth_seconds_bucket): yetki katmanı süresi (oturum çözümü + rol denetimi). atik_metrics_series_dropped_total: kardinalite sınırı aşıldığında __other__ kovasına katlanan seri sayısı (0 olmalı; artıyorsa METRICS_MAX_SERIES ya da etiket normalizasyonu gözden geçirilmeli).",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 21
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(atik_api_auth_seconds_bucket[5m])))",
+          "legendFormat": "p95"
+        },
+        {
+          "refId": "B",
+          "expr": "atik_metrics_series_dropped_total",
+          "legendFormat": "düşen seri"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never"
+          },
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "id": 10,
+      "title": "Denetim yazma hızı",
+      "description": "atik_audit_writes_total: yazılan denetim kayıtlarının eylem adına göre hızı (DB toplamından farkı: bu sayaç hız verir, deploy'da sıfırlanır).",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 21
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (action) (rate(atik_audit_writes_total[5m]))",
+          "legendFormat": "{{action}}"
+        }
+      ]
     },
     {
       "id": 7,
       "type": "logs",
       "title": "Hatalar (günlük)",
       "description": "Loki: {job=\"atikviewer\"} içinde hata/uyarı satırları. `LOG_FORMAT=json` + Promtail json aşaması ile `level` etiketi eklenebilir; JSON kullanılmıyorsa metin filtresi çalışır. Günlüklerde hasta kimliği bulunmamalıdır.",
-      "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
-      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 12 },
-      "options": { "showTime": true, "showLabels": false, "wrapLogMessage": true, "sortOrder": "Descending", "dedupStrategy": "none" },
+      "datasource": {
+        "type": "loki",
+        "uid": "${DS_LOKI}"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 12
+      },
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "dedupStrategy": "none"
+      },
       "targets": [
-        { "refId": "A", "expr": "{job=\"atikviewer\"} |~ \"(?i)(hata|error|uyari|warn)\"", "datasource": { "type": "loki", "uid": "${DS_LOKI}" } }
+        {
+          "refId": "A",
+          "expr": "{job=\"atikviewer\"} |~ \"(?i)(hata|error|uyari|warn)\"",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          }
+        }
       ]
     }
   ]
