@@ -46,6 +46,21 @@ export interface GuideStep {
   image?: string;
   /** Görsel alt metni (erişilebilirlik). */
   alt?: string;
+  /**
+   * Görselin **sergilediği** menü bölgesi (`docs/MENU_KILAVUZU.md` başlığı,
+   * birebir). Kılavuz ekran görüntüsünü menü kılavuzuna bağlar: kullanıcı
+   * görselde gördüğü bölgeyi orada bulur. Uydurma bölge yazılmaz —
+   * `tests/guide-images.test.ts` her başlığın belgede geçtiğini denetler.
+   */
+  zone?: string;
+  /**
+   * Bu adımın **arayüzdeki karşılığı**: yardım kayıtlarının gösterdiği
+   * `data-help-id` çapaları. Kılavuz → yardım yönünde bağ kurar ("bu adımı
+   * ekranda bul"). Boş bırakılırsa bağ yoktur; uydurma çapa yazılmaz
+   * (`tests/guide-images.test.ts` her çapanın kayıtlarda tanımlı olduğunu
+   * denetler).
+   */
+  anchors?: string[];
 }
 
 export interface GuideSection {
@@ -141,6 +156,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         result: "Hiçbir dosya açılmadan da tüm düğmeler görünür; pasif olanlar tıklanınca nedenini söyler.",
         web: "evet",
         image: "ekran-ana-arayuz.jpg",
+        zone: "Bölge 1 — Dosya & çalışma listesi",
+        anchors: ["dosya-ac", "calisma-listesi", "panel-ai"],
         alt: "ATIKVIEWER ana arayüz ekran görüntüsü (boş, hasta verisi yok)",
       },
       {
@@ -150,6 +167,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         result: "Aradığınız düğmeyi önce bölge numarasıyla bulun; ayrıntısı MENU_KILAVUZU'da aynı numaradadır.",
         web: "evet",
         image: "ekran-menu-haritasi.jpg",
+        zone: "Bölge 3 — Izgara düzeni + Oto-düzen · **🖼 Resimli anlatım** · **⚙ Yönetim** · **🧰 Tercihler**",
+        anchors: ["izgara-duzeni", "yonetim", "tercihler"],
         alt: "Numaralandırılmış menü haritası ekran görüntüsü",
       },
     ],
@@ -201,6 +220,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         result: "Otomatik seçim modalite + içerikten tahmin eder; emin değilse açıkça söyler.",
         web: "evet",
         image: "sema-ai-akisi.svg",
+        anchors: ["panel-ai"],
         alt: "Vision AI analiz karar ağacı şeması",
       },
       {
@@ -260,6 +280,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         result: "Yüksek kontrast ikincil metinleri AA eşiğine çıkarır.",
         web: "evet",
         image: "sema-tema-dil.svg",
+        anchors: ["tema-sec", "dil-sec"],
         alt: "Tema ve dil değiştirme mekanizması şeması",
       },
       {
@@ -372,4 +393,62 @@ export function guideStats(sections: readonly GuideSection[] = GUIDE_SECTIONS) {
     partial: steps.filter((s) => s.web === "kismi").length,
     images: new Set(steps.map((s) => s.image).filter(Boolean)).size,
   };
+}
+
+/**
+ * Bağlamsal yardım kaydı → kılavuz **ekran görüntüsü** bağı.
+ *
+ * Kayıt kılavuzun bir adımına bağlanır (`target.section` + `target.step`);
+ * adımın görseli varsa o kaydın kartında "🖼 Bu adımın görseli" bağlantısı
+ * çıkar. Böylece "Ekranda göster" (hangi düğme?) ile "görseli" (kılavuzda
+ * nerede?) çift yönlü bağlanır.
+ *
+ * Kural: **görseli olmayan adım için `null`** — uydurma görsel yok.
+ */
+export function stepImageFor(
+  sectionId: string,
+  stepTitle?: string,
+  sections: readonly GuideSection[] = GUIDE_SECTIONS,
+): string | null {
+  if (!stepTitle) return null;
+  const section = sections.find((s) => s.id === sectionId);
+  const step = section?.steps.find((s) => s.title === stepTitle);
+  return step?.image ?? null;
+}
+
+/**
+ * Bir adımın arayüzdeki karşılığı: `anchors` alanı **tek doğruluk kaynağıdır**
+ * (yardım kayıtlarındaki çapalar). Kılavuz sayfası bu listeyi "ekranda bul"
+ * düğmelerine çevirir; boşsa bağ kurulmaz.
+ */
+export function stepAnchors(
+  sectionId: string,
+  stepTitle: string,
+  sections: readonly GuideSection[] = GUIDE_SECTIONS,
+): readonly string[] {
+  const section = sections.find((s) => s.id === sectionId);
+  return section?.steps.find((s) => s.title === stepTitle)?.anchors ?? [];
+}
+
+/** Görselleri olan adımların listesi (kılavuz → menü bölgesi dizini). */
+export function guideImageIndex(sections: readonly GuideSection[] = GUIDE_SECTIONS) {
+  return sections.flatMap((s) =>
+    s.steps
+      .map((st, i) => ({ file: st.image, zone: st.zone, alt: st.alt ?? st.title, section: s.id, step: st.title, anchor: stepAnchor(s.id, i) }))
+      .filter((x): x is typeof x & { file: string } => !!x.file),
+  );
+}
+
+/**
+ * Görsel türü: **ekran görüntüsü** (`ekran-*.jpg`) ile **şema/diyagram**
+ * (`sema-*`, `diyagram-*`) ayrılır.
+ *
+ * Neden ayrım: bir şema kavramı anlatır (veri akışı, karar ağacı) ve
+ * **arayüzde bir bölgeye** karşılık gelmez; ekran görüntüsü ise gerçek bir
+ * bölgenin kanıtıdır. Şemaya "Bölge N" yazmak kullanıcıyı yanlış yere
+ * gönderir. Bu yüzden `zone` yalnız ekran görüntülerinde **zorunludur**.
+ */
+export const GUIDE_SCREENSHOT_PREFIX = "ekran-";
+export function isScreenshot(file: string): boolean {
+  return file.startsWith(GUIDE_SCREENSHOT_PREFIX);
 }

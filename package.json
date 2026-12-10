@@ -292,6 +292,7 @@
     "test:help-center": "tsx tests/help-center.test.ts",
     "test:help-highlight": "tsx tests/help-highlight.test.ts",
     "test:help-dock": "tsx tests/help-dock.test.ts",
+    "test:guide-images": "tsx tests/guide-images.test.ts",
     "test:prefs-store": "tsx tests/prefs-store.test.ts",
     "test:scroll": "tsx tests/scroll-pages.test.ts",
     "test:hl7-adt": "tsx tests/hl7-adt.test.ts",

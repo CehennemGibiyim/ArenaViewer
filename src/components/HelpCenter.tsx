@@ -18,6 +18,7 @@ import {
   HELP_AREAS, HELP_AREA_LABELS, HELP_ENTRIES, HELP_PANEL_TEXT,
   helpEntryHref, helpSection, helpStepHref, searchHelp, type HelpArea,
 } from "@/lib/helpCenter";
+import { stepAnchor, stepImageFor } from "@/lib/guideStory";
 import {
   HELP_HIGHLIGHT_MS, HELP_UI_TEXT, clearHelpHighlight, highlightHelp, modalOpen,
   type HelpHighlightResult,
@@ -36,7 +37,7 @@ const AREA_TONE: Record<HelpArea, string> = {
 };
 
 export default function HelpCenter({
-  open, onClose, hint = "", selection = null, initialQuery = "",
+  open, onClose, hint = "", selection = null, initialQuery = "", showAnchor = null, onAnchorApplied,
 }: {
   open: boolean;
   onClose: () => void;
@@ -49,6 +50,20 @@ export default function HelpCenter({
    */
   selection?: HelpSelection | null;
   initialQuery?: string;
+  /**
+   * Dışarıdan gelen "bunu ekranda göster" isteği — çapa kimliği.
+   *
+   * Kaynağı kılavuz sayfasıdır (`/#help-ara=<çapa>`): kullanıcı "bu adımı
+   * ekranda bul" der, görüntüleyici paneli açar ve o çapayı vurgular. Çapa
+   * kayıtlarda **tanımlı** değilse istek yok sayılır (uydurma vurgu yok).
+   */
+  showAnchor?: string | null;
+  /**
+   * Dış isteğin **uygulandığını** üst bileşene bildirir. Üst bileşen adresteki
+   * `?yardim=` parametresini temizler; böylece kullanıcı paneli kapatıp yeniden
+   * açtığında eski istek yeniden tetiklenmez (beklenmedik vurgu olmaz).
+   */
+  onAnchorApplied?: () => void;
 }) {
   const [query, setQuery] = useState(initialQuery);
   const [area, setArea] = useState<HelpArea | "all">("all");
@@ -85,6 +100,31 @@ export default function HelpCenter({
     }, HELP_HIGHLIGHT_MS);
     return () => window.clearTimeout(t);
   }, [lastHit]);
+
+  /**
+   * Dış istek (`/?yardim=<çapa>`): panel açıkken ve istek değiştiğinde bir kez
+   * vurgular. Kayıt bulunamazsa dokunmaz; kullanıcı listeyi görür ve kendi
+   * seçer. `showOnScreen` tanımından **önce** çağrılmaz (fonksiyon hoisting'i
+   * için ref üzerinden değil, efekt gövdesinde doğrudan kullanılır).
+   */
+  useEffect(() => {
+    if (!open || !showAnchor) return;
+    // Kayıt bulunamazsa istek yine "uygulandı" sayılır: aksi hâlde adresteki
+    // parametre sonsuza kadar kalır ve her açılışta yeniden denenir.
+    const entry = HELP_ENTRIES.find((e) => (e.anchors ?? []).includes(showAnchor)) ?? null;
+    const t = window.setTimeout(() => {
+      clearHelpHighlight(document);
+      if (entry) {
+        if (modalOpen(document)) {
+          setLastHit({ id: entry.id, result: { found: 0, ids: [], scrolled: false }, blocked: true });
+        } else {
+          setLastHit({ id: entry.id, result: highlightHelp([showAnchor], document) });
+        }
+      }
+      onAnchorApplied?.();
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [open, showAnchor, onAnchorApplied]);
 
   const showOnScreen = (helpId: string, anchors: readonly string[]) => {
     clearHelpHighlight(document);
@@ -198,7 +238,14 @@ export default function HelpCenter({
           </p>
         )}
         <ul className="flex flex-col gap-1.5">
-          {hits.map(({ entry, hintMatch }) => (
+          {hits.map(({ entry, hintMatch }) => {
+            // Kaydın kılavuz adımının **gerçek** görseli var mı? Yoksa bağlantı
+            // basılmaz — uydurma "görsel" bağlantısı kullanıcıyı boşa götürür.
+            const sec = helpSection(entry.target.section);
+            const idx = entry.target.step && sec ? sec.steps.findIndex((x) => x.title === entry.target.step) : -1;
+            const img = stepImageFor(entry.target.section, entry.target.step);
+            const stepImage = img && sec && idx >= 0 ? { file: img, anchor: stepAnchor(entry.target.section, idx) } : null;
+            return (
             <li key={entry.id}>
               <article
                 id={`help-kayit-${entry.id}`}
@@ -237,6 +284,15 @@ export default function HelpCenter({
                       className="cursor-pointer rounded border border-emerald-400/50 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-[var(--ac-emerald200)] hover:bg-emerald-500/20"
                     >◎ {HELP_UI_TEXT.action}</button>
                   )}
+                  {stepImage && (
+                    <Link
+                      href={`${base}/resimlianlatim#${stepImage.anchor}`}
+                      prefetch={false}
+                      data-testid={`help-step-image-${entry.id}`}
+                      title={`Kılavuzdaki karşılığı: docs/img/${stepImage.file}`}
+                      className="rounded border border-violet-400/50 bg-violet-500/10 px-2 py-0.5 text-[10px] font-bold text-[var(--ac-violet200)] hover:bg-violet-500/20"
+                    >🖼 {HELP_PANEL_TEXT.stepImage}</Link>
+                  )}
                 </div>
                 {lastHit?.id === entry.id && (
                   <p
@@ -252,7 +308,8 @@ export default function HelpCenter({
                 )}
               </article>
             </li>
-          ))}
+            );
+          })}
         </ul>
       </div>
 
