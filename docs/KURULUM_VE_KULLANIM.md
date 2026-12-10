@@ -202,6 +202,32 @@ veritabanısız kullanım yeterlidir. Docker yolunda şema ilk açılışta otom
   sağ-tuş sürükle ile pencere/parlaklık, `W/L` düğmeleriyle hazır pencereler (yumuşak doku, kemik, akciğer).
 - **Ölçüm araç çubuğu:** Cetvel, Açı, Çokgen/Elips ROI, RECIST, Hounsfield profili; ölçüm tablosu
   dışa aktarılabilir.
+
+### 4.1. Yüzey alanı ve hacim raporu (3B Hacim sekmesi)
+
+`3B Hacim` sekmesinin alt şeridinden **Kaynak** (Eşik ya da Segmentasyon maskesi), **Kalite** ve
+**Düzgünleştir** seçilip `⬇ STL indir` denildiğinde dosyayla birlikte bir **Ölçüm** satırı çıkar:
+
+| Değer | Nasıl hesaplanır | Nasıl okunur |
+|---|---|---|
+| **Alan (cm²)** | Mesh üçgenlerinin alanları toplamı | Yüzey alanı; 3B baskıda malzeme/kabuk tahmini için. |
+| **Hacim (mL)** | Kapalı mesh'te tetra toplamı (1 mL = 1 cm³) | Yapının yaklaşık hacmi. |
+| **Voksel tabanı** | Voksel sayısı × voksel hacmi (maskeden ya da eşik üstü voksellerden) | Karşılaştırma çizgisi. |
+| **Sapma** | (mesh hacmi − taban) / taban | Negatif çıkar: yüzey voksel sınırlarından üretildiği için büzülür. |
+
+Kurallar:
+
+- Sapma **uyarı eşiğinin** (±%2 … ±%12, örnekleme adımına göre) dışına çıkarsa metin bunu
+  **büyük harfle** yazar; kaliteyi artırın («İnce») ya da maskeyi denetleyin.
+- Yüzey **kapalı değilse** (eksik üçgen, delik) hacim **verilmez**; satır kaç açık kenar olduğunu
+  yazar. Uydurma sayı üretilmez.
+- **Düzgünleştir** hacmi ~%1–3 kaydırır, alanı azaltır; iki değer de bu yüzden aynı ekranda raporlanır.
+**3B baskı ön denetimi** aynı satırda ikinci bir not olarak çıkar: yüzey kapalı mı (dilimleyici için
+su geçirmez), sınır kutusu `220×220×250 mm` masaüstü yatağa sığıyor mu, en ince boyut 1 mm'nin
+altında mı. Bu **ön kontroldür**; dilimleyici (Cura/PrusaSlicer) ve baskı sonucu garanti edilmez.
+
+- Ölçüm **yaklaşıktır**; radyoterapi doz hesabı, evreleme ya da tedavi kararı için **kullanılmaz**.
+  Tümör hacmi takibi için tek ölçüm değil, aynı ayarlarla tekrarlanan seri ölçümler gerekir.
 - **Sağ panel — Vision AI · Rapor · Ölçüm · DICOM · Geçmiş:** AI analiz düğmeleri (BT toraks, akciğer
   grafisi, diz MR), rapor şablonu ve `Taslak` düğmesi burada. Her taslak
   **"KLİNİK KARAR İÇİN KULLANILAMAZ"** bandıyla uyarı taşır; rapor radyoloji uzmanına aittir.

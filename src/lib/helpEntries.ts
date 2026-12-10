@@ -491,7 +491,7 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
     title: "3B Hacim (VR/MIP, STL)",
     area: "view",
     summary:
-      "WebGL2 ile hacim gerçeklemesi: renk/opaklık aktarımı, gölgelendirme, kesme düzlemi, kemik çıkarma; eşik veya segmentasyon maskesinden binary STL indirir. Yalnız görselleştirmedir; doz/RT hesabı için değildir.",
+      "WebGL2 ile hacim gerçeklemesi: renk/opaklık aktarımı, gölgelendirme, kesme düzlemi, kemik çıkarma; eşik veya segmentasyon maskesinden binary STL indirir; indirme ile birlikte yüzey alanı (cm²) ve hacim (mL) raporlanır, hacim voksel tabanına göre sapması ve uyarı eşiğiyle birlikte yazılır (yüzey kapalı değilse hacim verilmez). Yaklaşık ölçümdür; doz/RT hesabı için değildir.",
     when: "Kemik yüzeyi, kemik dışı yapı ya da 3B baskı ön izlemesi gerektiğinde.",
     target: { section: "calisma-acma", menu: "Bölge 5 — MPR · 3B · PNG · Anonim DICOM · Nodül" },
     source: "src/components/VolumeRender.tsx",

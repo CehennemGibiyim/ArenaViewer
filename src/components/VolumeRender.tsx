@@ -5,7 +5,8 @@ import type { SeriesData } from "@/lib/types";
 import { isoSurface, toBinaryStl, volGeo, type Mesh } from "@/lib/volume";
 import { halfExtents, resolveClip } from "@/lib/vrClip";
 import { smoothMesh } from "@/lib/meshSmooth";
-import { loadStoredMask, surfaceFromMask } from "@/lib/segSurface";
+import { loadStoredMask, maskVoxelCount, surfaceFromMask } from "@/lib/segSurface";
+import { compareWithVoxels, countVoxelsAbove, formatMeasurement, measureMesh, printCheck, voxelBasis, type PrintCheck, type SurfaceMeasurement } from "@/lib/meshMeasure";
 
 /**
  * 3B hacim görüntüleme (WebGL2 ışın izleme): VR (opaklık/renk aktarım işlevi, isteğe bağlı gölgelendirme) ve MIP.
@@ -118,6 +119,8 @@ export default function VolumeRender({ series }: Props) {
   // ayrı bir hacimdir. Karıştırılırsa "segmentasyon" sanılan yüzey komşu yapı olur.
   const [stlSource, setStlSource] = useState<"threshold" | "seg">("threshold");
   const [smoothOn, setSmoothOn] = useState(false);
+  // Ölçüm sonucu: STL üretildiğinde doldurulur, kaynak/eşik/kalite değişince temizlenir.
+  const [measure, setMeasure] = useState<{ m: SurfaceMeasurement; text: string; warn: boolean; print: PrintCheck } | null>(null);
   const [clipAxis, setClipAxis] = useState(-1);
   const [clipPct, setClipPct] = useState(50);
   const [clipFlip, setClipFlip] = useState(false);
@@ -214,10 +217,12 @@ export default function VolumeRender({ series }: Props) {
       const t0 = performance.now();
       let mesh0: Mesh;
       let kaynak = "yuzey";
+      let maskForMeasure: ReturnType<typeof loadStoredMask> = null;
       if (stlSource === "seg") {
         const mask = loadStoredMask(series.id);
         if (!mask) { setStlBusy("Bu seri için kayıtlı segmentasyon maskesi yok. Önce Segmentasyon düzenleyicisinde maske çizin (maske bu tarayıcıda saklanır)."); return; }
         if (mask.slices.size === 0) { setStlBusy("Segmentasyon maskesi boş: boyanmış kesit yok, yüzey üretilecek hacim yok."); return; }
+        maskForMeasure = mask;
         mesh0 = surfaceFromMask(mask, series, stlQ);
         if (mesh0.count === 0) { setStlBusy("Segmentasyon maskesinden yüzey üretilemedi (yapı çok ince ya da örnekleme altında kaldı). Kaliteyi artırın."); return; }
         kaynak = "segmentasyon";
@@ -237,6 +242,17 @@ export default function VolumeRender({ series }: Props) {
       const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `${kaynak}-${series.modality}-${stlSource === "seg" ? "mask" : stlThr}.stl`;
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 3000);
       setStlBusy(`STL hazır: ${mesh.count.toLocaleString("tr-TR")} üçgen · ${(bytes.length / 1e6).toFixed(1)} MB · ${Math.round(performance.now() - t0)} ms${smoothNote}`);
+      // Alan/hacim raporu: mesh + voksel tabanı karşılaştırması (dürüst sapma).
+      // Örnekleme adımı: surfaceFromMask/isoSurface içindeki f ve fz ile aynı kural.
+      const g = volGeo(series);
+      const step = Math.max(1, Math.ceil(Math.max(g.w, g.h) / stlQ), Math.ceil(g.n / stlQ));
+      const basis = maskForMeasure
+        ? voxelBasis(series, maskVoxelCount(maskForMeasure))
+        : voxelBasis(series, countVoxelsAbove(series, stlThr));
+      const m = measureMesh(mesh);
+      const cmp = compareWithVoxels(m, basis, step);
+      const print = printCheck(m);
+      setMeasure({ m, text: formatMeasurement(m, cmp), warn: !!cmp?.outsideTolerance || !m.closed || !print.fitsBed, print });
     } catch (e) { setStlBusy(`STL oluşturulamadı: ${e instanceof Error ? e.message : "hata"}`); }
   };
 
@@ -284,21 +300,33 @@ export default function VolumeRender({ series }: Props) {
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-[var(--t25)] bg-[var(--t05)] px-2 py-1">
         <span className="font-bold text-[var(--ac-cyan300)]">STL</span>
         <label className="flex items-center gap-1" title="Eşik piksel değerine, segmentasyon ise Segmentasyon düzenleyicisinde çizilen maskeye göre yüzey üretir">Kaynak
-          <select aria-label="STL yüzey kaynağı" value={stlSource} onChange={(e) => { setStlSource(e.target.value === "seg" ? "seg" : "threshold"); setStlBusy(""); }} className="rounded border border-[var(--t30)] bg-[var(--t10)] px-1">
+          <select aria-label="STL yüzey kaynağı" value={stlSource} onChange={(e) => { setStlSource(e.target.value === "seg" ? "seg" : "threshold"); setStlBusy(""); setMeasure(null); }} className="rounded border border-[var(--t30)] bg-[var(--t10)] px-1">
             <option value="threshold">Eşik</option>
             <option value="seg">Segmentasyon maskesi</option>
           </select>
         </label>
-        <label className="flex items-center gap-1" title={stlSource === "seg" ? "Segmentasyon maskesinde eşik kullanılmaz" : undefined}>Eşik<input aria-label="STL eşiği" type="number" value={stlThr} disabled={stlSource === "seg"} onChange={(e) => setStlThr(Number(e.target.value))} className="w-16 rounded border border-[var(--t30)] bg-[var(--t10)] px-1 disabled:opacity-40" />{series.unit}</label>
-        <label className="flex items-center gap-1" title="Taubin λ|μ düzleştirme: yüzeyi yumuşatır, hacmi neredeyse korur"><input type="checkbox" checked={smoothOn} onChange={(e) => setSmoothOn(e.target.checked)} />Düzgünleştir</label>
+        <label className="flex items-center gap-1" title={stlSource === "seg" ? "Segmentasyon maskesinde eşik kullanılmaz" : undefined}>Eşik<input aria-label="STL eşiği" type="number" value={stlThr} disabled={stlSource === "seg"} onChange={(e) => { setStlThr(Number(e.target.value)); setMeasure(null); }} className="w-16 rounded border border-[var(--t30)] bg-[var(--t10)] px-1 disabled:opacity-40" />{series.unit}</label>
+        <label className="flex items-center gap-1" title="Taubin λ|μ düzleştirme: yüzeyi yumuşatır, hacmi neredeyse korur"><input type="checkbox" checked={smoothOn} onChange={(e) => { setSmoothOn(e.target.checked); setMeasure(null); }} />Düzgünleştir</label>
         <label className="flex items-center gap-1">Kalite
-          <select aria-label="STL kalitesi" value={stlQ} onChange={(e) => setStlQ(Number(e.target.value))} className="rounded border border-[var(--t30)] bg-[var(--t10)] px-1">
+          <select aria-label="STL kalitesi" value={stlQ} onChange={(e) => { setStlQ(Number(e.target.value)); setMeasure(null); }} className="rounded border border-[var(--t30)] bg-[var(--t10)] px-1">
             <option value={96}>Hızlı</option><option value={128}>Orta</option><option value={192}>İnce (yavaş)</option>
           </select>
         </label>
         <button data-testid="stl-btn" className={btn(false)} onClick={() => void exportStl()}>⬇ STL indir</button>
         <span className="text-[var(--sl400)]">{stlBusy}</span>
       </div>
+      {measure && (
+        <div data-testid="stl-measure" className="flex shrink-0 flex-wrap items-center gap-x-2 border-t border-[var(--t25)] bg-[var(--t05)] px-2 py-1 text-[10px]">
+          <span className="font-bold text-[var(--ac-cyan300)]">Ölçüm</span>
+          <span className={measure.warn ? "text-[var(--ac-amber300)]" : "text-[var(--sl300)]"}>{measure.text}</span>
+          <span className="text-[var(--sl500)]" data-testid="stl-print-check">{measure.print.note}</span>
+          <span className="text-[var(--sl500)]" data-testid="stl-measure-limit">
+            {measure.m.closed
+              ? `Yaklaşık ölçüm (${measure.m.triangles.toLocaleString("tr-TR")} üçgen; yüzey voksel sınırlarından). Doz hesabı için kullanılmaz.`
+              : `Yüzey kapalı değil (${measure.m.openEdges} açık kenar): hacim hesaplanmadı. Düzgünleştirip yeniden deneyin ya da maskeyi denetleyin.`}
+          </span>
+        </div>
+      )}
     </div>
   );
 }
