@@ -271,6 +271,15 @@ arkadaki görüntüleyici kullanılabilir kalır, `Esc` kapatır; açılışta i
   `MENU_KILAVUZU.md` başlığı); şema/diyagramlara bölge yazılmaz — onlar kavram anlatır, arayüz bölgesi değildir.
   `test:guide-images` dört bağı denetler: dosya gerçek + `docs/img` ≡ `public/kilavuz`, bölge belgede geçiyor,
   adım çapası kayıtlarda tanımlı, panel↔kılavuz bağlantıları basılıyor.
+- **Görselsiz adımlar (dürüst sınır):** kılavuzun bir kısmı hâlâ görselsiz ve görsel **uydurulmuyor**. Yakalama
+  akışı hazır: `src/lib/guideScreenshotPlan.ts` (11 adım: hangi ekran, hangi öğe görünürken, hangi menü bölgesi)
+  + `npm run guide:screenshots` (yerelde, tarayıcı gerekir). Betik, plan çapalarından hiçbiri ekranda yoksa o
+  görseli **yazmaz** ve nedenini raporlar. Terminal/hata ekranı gibi arayüzle temsil edilemeyen adımlar planda
+  değil, gerekçeleriyle `UNPLANNED_STEPS` listesinde. `test:guide-screenshots` planın kılavuza, çapalara ve
+  betik sözleşmesine bağlı kaldığını denetler.
+- **Kart düzeyi:** yönetim ekranında **Sistem sağlığı** kartı, **Yedek doğrulama** kartı ve **denetim hash zinciri
+  sonucu** şeridi tek tek gösterilebilir (`kart-*` çapaları); sekme kaydı doğru sekmeyi, kart kaydı doğru kartı
+  gösterir — ikisi farklı soruları yanıtlar.
 - **Dürüst sınır:** 24 kaydın tamamı en az bir gerçek arayüz öğesine bağlı, ama **her tek düğme** için ayrı kayıt
   yok (kayıtlar araç/alan düzeyinde); panel kılavuz metnini yeniden yazmaz, ona bağlanır. Cevap panelde yoksa panel **`/yardim`** ve **`MENU_KILAVUZU.md`** bağlantısı verir
   ve eşleşme yoksa uydurma kayıt göstermez.

@@ -656,11 +656,15 @@ Arama Türkçe küçük/büyük harf ve aksan bağımsızdır; alan süzgeci: Do
 
 **Modal açıkken:** bir pencere (modal) açıksa arkadaki düğmeler görünmez ve tıklanamaz olduğu için panel vurgu yapmaz; «Şu an bir pencere (modal) açık — kapatıp yeniden deneyin» der. Açık modalın kendi kökü de çapalıdır (ör. `nukleer-panel`), yani kayıt açık pencereyi de gösterebilir.
 
+**Kart düzeyi çapalar:** yönetim ekranında üç kart tek tek gösterilebilir — **Sistem sağlığı** kartı (`kart-sistem-sagligi`, 12 kural + liveness/readiness, neyi *denetlemediği* yazılı), **Yedek doğrulama** kartı (`kart-yedek-tatbikat`, özet yeniden hesaplama + bellek içi geri yükleme provası) ve **denetim hash zinciri sonucu** şeridi (`kart-denetim-zinciri`, yalnız doğrulama çalıştırıldıktan sonra görünür). Sekme kaydı doğru sekmeyi, kart kaydı doğru kartı gösterir.
+
 **Kılavuz görseli ↔ adım:** kaydın bağlandığı kılavuz adımının gerçek ekran görüntüsü varsa kartta **🖼 Bu adımın görseli** bağlantısı çıkar (aynı adım çapası; görseli olmayan adımda bağlantı basılmaz). Ters yönde `/resimlianlatim` adımları arayüzdeki karşılığını `?yardim=<çapa>` bağlantısıyla gösterir: görüntüleyici yardım panelini o öğe için açar (öğe yoksa ya da modal açıksa dürüstçe söyler). Ekran görüntüleri ayrıca bu belgedeki **bölge başlığını** taşır; şema/diyagramlara bölge yazılmaz.
 
 **Sayfalarda da panel var (dock):** aynı panel `/yonetim`, `/tercihler`, `/yardim` ve `/resimlianlatim` sayfalarının üst şeridinde **?** düğmesiyle açılır (`src/components/HelpDock.tsx`; panelin kendisi tektir, kopya panel yoktur). Görüntüleyicide "şu an seçili" ölçüm aracından gelir; bu sayfalarda **sayfa bağlamından**: `/yonetim`'de açık sekme (ör. «Denetim kaydı»), diğerlerinde sayfanın kendi kaydı. Seçim yoksa panel "seçim yok" der. Yol eşlemesi tek kaynakta (`src/lib/helpDock.ts`) ve alt yolu (`/ArenaViewer/...`) korur.
 
 **Yönetim sekmeleri:** 16 sekmenin her biri kendi kaydını (`yonetim-<sekme>`) ve çapasını (`data-help-id="yonetim-<sekme>"`) taşır; sekme listesi **tek kaynaktan** (`ADMIN_TABS`) gelir, `AdminPanel` listeyi elle yazmaz — ekrandaki sekme ile kayıt ayrışamaz (`tests/help-dock.test.ts`). Her sekme açıkken `aria-current` ile bildirilir.
+
+**Görseli olmayan adımlar (dürüst sınır):** kılavuzun bir kısmı henüz görselsiz. Görsel **uydurulmaz** (şema çizip «ekran görüntüsü» demek ya da başka ekranın fotoğrafını kullanmak yanlış düğmeye gönderir). Yakalama akışı hazırdır: `src/lib/guideScreenshotPlan.ts` hangi adımın hangi ekranda, hangi öğe görünürken çekileceğini tanımlar; `npm run guide:screenshots -- --url http://127.0.0.1:3000` (yerelde, tarayıcı gerekir) `docs/img/ekran-*.jpg` üretir, çapası ekranda bulunamayan görseli **yazmaz**. Görsel çekildikten sonra adımın `image` alanına dosya adı yazılır; `test:guide-images` görseli iki klasörde birden ister, `test:guide-screenshots` planın kılavuza ve çapalara bağlı kaldığını denetler.
 
 Panel statik demoda da çalışır: içerik TS sabitidir, API/DB çağrısı yoktur; `NEXT_PUBLIC_BASE_PATH` alt yolu korunur.
 
