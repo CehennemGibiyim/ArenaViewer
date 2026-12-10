@@ -204,5 +204,8 @@ export async function archiveStatus(deps: ArchiveDeps = {}) {
   } catch {
     list = [];
   }
-  return { days: cfg.days, batch: cfg.batch, dir: cfg.dir, archives: list.slice(-10), storage: storage.describe() };
+  // WORM durumu burada taşınır: yönetici "kilitli depoya aktarım açık mı" sorusunu
+  // ayrı bir ekran açmadan görür (sır sızdırmaz: yalnız host/kova/mod/gün).
+  const { wormPosture } = await import("./auditWorm");
+  return { days: cfg.days, batch: cfg.batch, dir: cfg.dir, archives: list.slice(-10), storage: storage.describe(), worm: wormPosture() };
 }

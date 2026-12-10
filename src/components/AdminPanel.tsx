@@ -398,8 +398,21 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
   const [siemMsg, setSiemMsg] = useState("");
   const loadAudit = useCallback(async () => { const r = await api<AuditRow[]>(`/api/audit?limit=300&q=${encodeURIComponent(aq)}`); if (r.ok) setAudit(r.data); }, [aq]);
   const loadArchive = async () => {
-    const r = await api<{ days: number; batch: number; dir: string; archives: { key: string; size: number }[]; storage: string }>("/api/audit/archive");
+    const r = await api<{ days: number; batch: number; dir: string; archives: { key: string; size: number }[]; storage: string; worm: { enabled: boolean; required: boolean; mode: string; days: number; bucketHost: string; issues: { severity: string; code: string; message: string }[]; summary: string } }>("/api/audit/archive");
     if (r.ok) setArch(r.data);
+  };
+  /** Arşivi WORM (S3 Object Lock) kovasına aktarır; kapalıysa sunucu 409 + neden döner. */
+  const uploadWormNow = async () => {
+    setArchBusy(true); setWormMsg("");
+    const r = await api<{ ran: boolean; summary: string; reason: string; uploaded: { key: string }[]; failed: { sourceKey: string; error: string }[] }>("/api/audit/archive/worm", { method: "POST" });
+    setArchBusy(false);
+    if (!r.ok) {
+      const d = r.data as unknown as { reason?: string; summary?: string; error?: string };
+      setWormMsg(`WORM aktarımı yapılmadı: ${d.reason ?? d.summary ?? d.error ?? "yapılandırma/yetki hatası"}`);
+      return;
+    }
+    setWormMsg(`${r.data.summary}${r.data.failed.length ? " — hatalı nesneler için günlüğe bakın" : ""}`);
+    await loadArchive();
   };
   /** Saklama koşusunu elle tetikler (zamanlayıcı kurumdadır; uç idempotent değil, kopyalar). */
   const runArchiveNow = async () => {
@@ -425,7 +438,8 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
   const [fbError, setFbError] = useState("");
   // Sistem sağlığı (g-metrics + ortam denetimi) — Yönetim → Sağlık
   // Denetim arşivi (g-audit-export): saklama politikası + doğrulama
-  const [arch, setArch] = useState<{ days: number; batch: number; dir: string; archives: { key: string; size: number }[]; storage: string } | null>(null);
+  const [arch, setArch] = useState<{ days: number; batch: number; dir: string; archives: { key: string; size: number }[]; storage: string; worm?: { enabled: boolean; required: boolean; mode: string; days: number; bucketHost: string; issues: { severity: string; code: string; message: string }[]; summary: string } } | null>(null);
+  const [wormMsg, setWormMsg] = useState("");
   const [archMsg, setArchMsg] = useState("");
   const [archBusy, setArchBusy] = useState(false);
   const [health, setHealth] = useState<HealthOut | null>(null);
@@ -1383,9 +1397,17 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
               <div className="flex flex-wrap items-center gap-2">
                 <button className={`${btn} border border-cyan-400/40 text-[var(--ac-cyan300)] hover:bg-cyan-400/10 disabled:opacity-40`} disabled={archBusy} onClick={() => void runArchiveNow()}>🗄 Arşiv koşusunu çalıştır</button>
                 <button className={`${btn} border border-emerald-400/40 text-[var(--ac-emerald300)] hover:bg-emerald-400/10 disabled:opacity-40`} disabled={archBusy} onClick={() => void verifyArchiveNow()}>🔐 Arşivi doğrula (imza + zincir)</button>
+                <button className={`${btn} border border-violet-400/40 text-[var(--ac-violet300)] hover:bg-violet-400/10 disabled:opacity-40`} disabled={archBusy || !arch?.worm?.enabled} onClick={() => void uploadWormNow()} title={arch?.worm?.enabled ? "Arşivi Object Lock'lı kovaya yükler (gövde + imzalı manifesto)" : "WORM yapılandırılmadı"}>📤 WORM&apos;a aktar</button>
                 <span className="text-[10px] text-[var(--sl500)]">arşive kopyalar; denetim tablosu DELETE işlemine kapalı olduğu için silmez</span>
               </div>
               {archMsg && <p className="text-[10.5px] leading-relaxed text-[var(--ac-cyan300)]">{archMsg}</p>}
+              {arch?.worm && (
+                <p className={`text-[10.5px] leading-relaxed ${arch.worm.enabled ? "text-[var(--sl400)]" : arch.worm.required ? "text-[var(--ac-rose300)]" : "text-[var(--sl500)]"}`} data-testid="audit-worm">
+                  <b>WORM:</b> {arch.worm.summary}
+                  {arch.worm.issues.length > 0 && <span> · {arch.worm.issues[0]!.message}</span>}
+                </p>
+              )}
+              {wormMsg && <p className="text-[10.5px] leading-relaxed text-[var(--ac-violet200)]" role="status" aria-live="polite">{wormMsg}</p>}
               {arch && arch.archives.length > 0 && (
                 <div className="max-h-32 space-y-0.5 overflow-auto font-mono text-[10px] text-[var(--sl400)]">
                   {arch.archives.map((a) => <div key={a.key} className="truncate">{a.key.replace(arch.dir + "/", "")} · {(a.size / 1024).toFixed(1)} KB</div>)}
