@@ -38,7 +38,7 @@ async function main() {
   const { issueSessionCookie, SESSION_COOKIE } = await import("../src/lib/server/session");
   const { createSession } = await import("../src/lib/server/sessionStore");
   const { setActiveOrg } = await import("../src/lib/server/membershipRepo");
-  const { ensureMeasurementTenantSchema, listMeasurements, resetMeasurementSchemaCache, upsertMeasurements } =
+  const { ensureMeasurementTenantSchema, listMeasurements, resetMeasurementSchemaCache } =
     await import("../src/lib/server/measurementRepo");
   const { scopeForUser } = await import("../src/lib/server/tenantRepo");
   const { GET, POST } = await import("../src/app/api/measurements/route");

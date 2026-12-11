@@ -112,7 +112,7 @@ const route = src("src/app/api/measurements/route.ts");
 // Kurum anahtarı (t-privacy): tekil hedef artık depoda ve **org dahil**
 // (`org, patient_id, study_date, label`); uç yalnız kapsamlı depoyu çağırır.
 const repo = src("src/lib/server/measurementRepo.ts");
-ok(repo.includes("onConflictDoUpdate") && repo.includes("measurementHistory.org"), "depo aynı dörtlüde (kurum dahil) günceller");
+ok(repo.includes("onConflictDoUpdate") && /measurementHistory[.]org\b/.test(repo), "depo aynı dörtlüde (kurum dahil) günceller");
 ok(route.includes("measurement.save"), "sunucu kaydı denetime yazar");
 ok(route.includes("upsertMeasurements") && route.includes("scopeForUser"), "uç kapsamı oturumdan türetip kapsamlı depoyu çağırır");
 

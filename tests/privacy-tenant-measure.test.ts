@@ -130,7 +130,7 @@ ok(!/onConflictDoUpdate/.test(route), "tekil hedef uçta değil depoda tanımlı
 ok(!/db\.select\(\)/.test(route), "uç doğrudan kapsamsız sorgu yapmaz");
 
 const erasure = read("src/lib/server/erasureRepo.ts");
-ok(erasure.includes("measurementHistory.org"), "anonimleştirme ölçüm satırlarını kurumla sınırlar");
+ok(/measurementHistory[.]org\b/.test(erasure), "anonimleştirme ölçüm satırlarını kurumla sınırlar");
 ok(/scope\.mode === "yok"[\s\S]{0,120}sql`false`/.test(erasure), "anonimleştirme kapsam yokken satır güncellemez");
 
 // ── şema geçişi gerçek veritabanında ──────────────────────────────────────
