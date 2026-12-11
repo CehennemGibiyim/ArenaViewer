@@ -109,7 +109,12 @@ ok(nuclear.includes("/api/measurements") && nuclear.includes("suv,"), "nükleer 
 const writer = src("src/components/MeasurementHistoryWriter.tsx");
 ok(writer.includes("buildHistoryEntries") && writer.includes("/api/measurements"), "yazma paneli köprüyü ve ucu kullanır");
 const route = src("src/app/api/measurements/route.ts");
-ok(route.includes("onConflictDoUpdate") && route.includes("measurement.save"), "sunucu aynı üçlüde günceller ve denetime yazar");
+// Kurum anahtarı (t-privacy): tekil hedef artık depoda ve **org dahil**
+// (`org, patient_id, study_date, label`); uç yalnız kapsamlı depoyu çağırır.
+const repo = src("src/lib/server/measurementRepo.ts");
+ok(repo.includes("onConflictDoUpdate") && repo.includes("measurementHistory.org"), "depo aynı dörtlüde (kurum dahil) günceller");
+ok(route.includes("measurement.save"), "sunucu kaydı denetime yazar");
+ok(route.includes("upsertMeasurements") && route.includes("scopeForUser"), "uç kapsamı oturumdan türetip kapsamlı depoyu çağırır");
 
 if (failed) {
   console.error(`\n${failed} ölçüm geçmişi testi başarısız.`);

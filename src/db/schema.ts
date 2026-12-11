@@ -706,6 +706,12 @@ export const aiModelRuns = pgTable(
  * Ölçüm geçmişi (c-measure-history): hasta + tarih + lezyon başına tek ölçüm.
  * Nodül takibi panelinin tarayıcı kaydına ek olarak sunucuda kalıcı ve paylaşımlı
  * geçmiş tutulur; aynı üçlü yeniden gönderilirse satır güncellenir.
+ *
+ * `org` (t-privacy): satırın kurumu. Önceden yalnız hasta numarasıyla bağlıydı;
+ * bu yüzden bir kurumun kullanıcısı, hasta numarasını bilerek **başka kurumun**
+ * hasta adını ve lezyon ölçümlerini okuyabiliyor (ve yeni yazımda eziyor) idi.
+ * Tekillik artık `(org, patient_id, study_date, label)`; org boş satırlar
+ * (`includeUnassigned`) geçiş döneminde görünür kalır.
  */
 export const measurementHistory = pgTable(
   "measurement_history",
@@ -713,6 +719,8 @@ export const measurementHistory = pgTable(
     id: serial("id").primaryKey(),
     patientId: text("patient_id").notNull(),
     patientName: text("patient_name").notNull().default(""),
+    /** Satırın kurumu; izolasyon kapalıyken boş (geçiş dönemi satırları). */
+    org: text("org").notNull().default(""),
     studyDate: text("study_date").notNull(),
     label: text("label").notNull(),
     anatomy: text("anatomy").notNull().default(""),
@@ -724,8 +732,9 @@ export const measurementHistory = pgTable(
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex("measurement_history_uq").on(t.patientId, t.studyDate, t.label),
-    index("measurement_history_patient_idx").on(t.patientId, t.studyDate),
+    /** Tekillik **kurum içinde**: aynı hasta no iki kurumda meşru olarak bulunur. */
+    uniqueIndex("measurement_history_org_uq").on(t.org, t.patientId, t.studyDate, t.label),
+    index("measurement_history_org_patient_idx").on(t.org, t.patientId, t.studyDate),
   ]
 );
 

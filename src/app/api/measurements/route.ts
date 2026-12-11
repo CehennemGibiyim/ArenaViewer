@@ -1,25 +1,30 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, asc, eq, sql, type SQL } from "drizzle-orm";
-import { db } from "@/db";
-import { measurementHistory } from "@/db/schema";
 import { authorize } from "@/lib/server/auth";
 import { audit } from "@/lib/server/audit";
+import { scopeForUser } from "@/lib/server/tenantRepo";
+import { enterTenantScope } from "@/lib/server/tenantContext";
+import { listMeasurements, upsertMeasurements, type MeasurementInput } from "@/lib/server/measurementRepo";
+import { canWriteMeasurements, measurementWriteMode } from "@/lib/measurementTenant";
 
 export const dynamic = "force-dynamic";
 
 const MAX_ENTRIES = 500;
-/** Çakışmada yeni değeri koru: `excluded.<kolon>`. */
-const sqlExcluded = (column: string): SQL => sql.raw(`excluded.${column}`);
 const isoDate = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
- * Ölçüm geçmişi (c-measure-history).
+ * Ölçüm geçmişi (c-measure-history / t-privacy).
  *
  * GET  /api/measurements?patientId=…&label=…  → hastanın yapılandırılmış ölçümleri
  * POST /api/measurements { entries: [{ patientId, studyDate, label, longMm, … }] }
  *
- * Aynı hasta + tarih + lezyon üçlüsü tekildir; yeniden gönderim satırı günceller
- * (mükerrer nokta üretmez). Kayıtlar denetim izine yazılır.
+ * Aynı kurum + hasta + tarih + lezyon dörtlüsü tekildir; yeniden gönderim satırı
+ * günceller (mükerrer nokta üretmez). Kayıtlar denetim izine yazılır.
+ *
+ * **Kurum kapsamı (t-privacy):** bu uç eskiden yalnız hasta numarasıyla
+ * filtreliyordu; bir kurumun kullanıcısı başka kurumun hasta adını ve
+ * ölçümlerini okuyabiliyor, yazımda o satırı ezebiliyordu. Kapsam artık
+ * `measurementRepo` içinde **her iki yönde** uygulanır (okuma koşulu + yazımda
+ * kurum anahtarı); etkin kurumu olmayan oturum hiçbir satır görmez.
  */
 export async function GET(req: NextRequest) {
   const a = await authorize(req);
@@ -28,27 +33,10 @@ export async function GET(req: NextRequest) {
   const patientId = (sp.get("patientId") ?? "").trim();
   if (!patientId) return NextResponse.json({ error: "patientId gerekli" }, { status: 400 });
   if (patientId.length > 128) return NextResponse.json({ error: "patientId çok uzun" }, { status: 400 });
-  const label = (sp.get("label") ?? "").trim();
-  const where = label
-    ? and(eq(measurementHistory.patientId, patientId), eq(measurementHistory.label, label))
-    : eq(measurementHistory.patientId, patientId);
-  const rows = await db
-    .select()
-    .from(measurementHistory)
-    .where(where)
-    .orderBy(asc(measurementHistory.studyDate))
-    .limit(2000);
-  const measurements = rows.map((r) => ({
-    patientId: r.patientId,
-    patientName: r.patientName,
-    studyDate: r.studyDate,
-    label: r.label,
-    anatomy: r.anatomy,
-    kind: r.kind,
-    longMm: r.longMm,
-    hu: r.hu,
-    suv: r.suv,
-  }));
+  const label = (sp.get("label") ?? "").trim().slice(0, 128);
+  const scope = scopeForUser(a.user);
+  enterTenantScope(scope); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
+  const measurements = await listMeasurements(patientId, label, scope);
   return NextResponse.json({ measurements });
 }
 
@@ -73,7 +61,7 @@ export async function POST(req: NextRequest) {
   if (body.entries.length > MAX_ENTRIES) return NextResponse.json({ error: "Çok fazla ölçüm" }, { status: 413 });
 
   const rejected: number[] = [];
-  const values = body.entries.flatMap((e, i) => {
+  const values: MeasurementInput[] = body.entries.flatMap((e, i) => {
     const patientId = str(e.patientId);
     const studyDate = str(e.studyDate, 10);
     const label = str(e.label);
@@ -94,29 +82,24 @@ export async function POST(req: NextRequest) {
       longMm,
       hu: hu === null ? null : hu,
       suv: suv === null ? null : suv,
-      createdBy: a.user.id,
     }];
   });
   if (values.length === 0) return NextResponse.json({ error: "Geçerli ölçüm yok", rejected }, { status: 400 });
 
-  await db
-    .insert(measurementHistory)
-    .values(values)
-    .onConflictDoUpdate({
-      target: [measurementHistory.patientId, measurementHistory.studyDate, measurementHistory.label],
-      set: {
-        longMm: sqlExcluded("long_mm"),
-        hu: sqlExcluded("hu"),
-        suv: sqlExcluded("suv"),
-        anatomy: sqlExcluded("anatomy"),
-        kind: sqlExcluded("kind"),
-        patientName: sqlExcluded("patient_name"),
-        createdBy: sqlExcluded("created_by"),
-      },
-    });
+  const scope = scopeForUser(a.user);
+  enterTenantScope(scope); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
+  if (!canWriteMeasurements(scope)) {
+    // Etkin kurum yokken yazım reddedilir: `org = ''` anahtarı tüm kurumların
+    // geçiş satırlarını paylaşır, biri diğerinin ölçümünü ezerdi.
+    return NextResponse.json({
+      error: "Etkin kurum seçili değil; ölçüm kaydı kurum kapsamı olmadan yazılamaz.",
+      scope: measurementWriteMode(scope),
+    }, { status: 409 });
+  }
+  const saved = await upsertMeasurements(values, scope, a.user.id);
   await audit(a.user, "measurement.save", "patient", values[0].patientId, {
-    count: values.length,
+    count: saved,
     studyDate: values[0].studyDate,
   }).catch(() => undefined);
-  return NextResponse.json({ ok: true, saved: values.length, rejected });
+  return NextResponse.json({ ok: true, saved, rejected });
 }

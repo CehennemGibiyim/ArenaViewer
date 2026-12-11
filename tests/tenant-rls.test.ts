@@ -87,7 +87,11 @@ async function pureSection(): Promise<void> {
     const before = tables.filter((t) => t.i < (m.index ?? 0));
     return before[before.length - 1]?.name ?? "?";
   });
-  eq(orgTables.length, 13, `şemada 13 org sütunlu tablo var (${orgTables.join(", ")})`);
+  // `measurement_history` de org sütunu taşır (t-privacy) ama RLS yerine
+  // **uygulama katmanında** kapsanır (gerekçe `RLS_EXCLUSIONS`ta): satır sahibi
+  // hasta numarasıyla belirsizdi, politika iki kurumun aynı hastasını ayıramaz.
+  eq(orgTables.length, 14, `şemada 14 org sütunlu tablo var (${orgTables.join(", ")})`);
+  ok(orgTables.includes("measurement_history"), "ölçüm geçmişi org sütunu taşır (t-privacy)");
   const uncovered = orgTables.filter((t) => !RLS_TABLES.includes(t) && !(t in RLS_EXCLUSIONS));
   eq(uncovered, [], "org sütunlu her tablo kapsamda ya da gerekçeli muafiyette");
   const bogus = [...RLS_TABLES].filter((t) => !tables.some((x) => x.name === t));

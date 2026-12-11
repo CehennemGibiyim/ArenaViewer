@@ -50,8 +50,12 @@ Onayda (`PATCH /api/privacy/erasure/{id}`) yazılım şunları yapar:
 1. Eşleşen çalışmalarda `patient_name → ANONIM`, `patient_id → TR-000000`,
    `patient_age → -`; ölçüm geçmişinde ad silinir, hasta no anonimleşir.
    **Satırlar silinmez** (tıbbi saklama yükümlülüğü + denetim izi).
-2. Ölçüm eşleşmesi yalnız **hasta numarasıyla** yapılır; tekil dizin
-   (`measurement_history_uq`) çakışırsa `TR-000000-<başvuru>` yazılır.
+2. Ölçüm eşleşmesi yalnız **hasta numarasıyla** ve **kararı veren yöneticinin
+   etkin kurumuyla** yapılır: aynı hasta numarası iki kurumda meşru olabildiği için
+   anonimleştirme başka kurumun ölçüm satırına **dokunmaz** (etkin kurum yoksa
+   hiçbir satır güncellenmez). Kurum içi tekil dizin
+   (`measurement_history_org_uq`) çakışırsa `TR-000000-<başvuru>` yazılır. Ayrıntı
+   ve sınırlar: `docs/SSS.md` §31.
 3. Onay **sonrası** tarama yeniden koşar — bu kez **anonimleştirme öncesi**
    kimliklerle ve onay öncesi çalışma kimlikleriyle; aksi hâlde anonimleşmiş
    alanlar hiçbir şeyle eşleşmez ve sonuç yanıltıcı olur.

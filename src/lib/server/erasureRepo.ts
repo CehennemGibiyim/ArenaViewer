@@ -6,7 +6,7 @@
  * Hiçbir satır silinmez: rapor/denetim bağı korunur (KVKK m.7 istisnaları ve
  * tıbbi saklama yükümlülüğü nedeniyle geri dönüşsüz silme yerine anonimleştirme).
  */
-import { and, desc, eq, inArray, or } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { erasureRequests, measurementHistory, studies, users } from "@/db/schema";
 import { audit } from "./audit";
@@ -14,6 +14,7 @@ import { leakAuditSummary } from "@/lib/identityLeakScan";
 import { noRecordResidual, residualAudit, unverifiedResidual, verifyResidual, type ResidualVerification } from "@/lib/erasureVerify";
 import { ensureErasureVerifyColumns } from "./erasureSchema";
 import { scanIdentityLeaksForErasure, scanTextForAdmin, studyIdentityForErasure, type ErasureScanOutcome } from "./privacyScanRepo";
+import { scopeForUser } from "./tenantRepo";
 import type { UserInfo } from "@/lib/types";
 import {
   anonymizedStudyFields, canTransition, validateErasureRequest, type ErasureStatus,
@@ -128,7 +129,16 @@ export async function decideErasure(
     // Ölçüm geçmişi de hasta kimliği taşır; ad temizlenir, hasta no anonimleşir.
     // Eşleşme YALNIZ hasta numarasıyladır: ada göre eşleşme aynı adlı başka
     // hastanın satırlarını da temizleyebilirdi (ad tek başına kimlik değildir).
-    const mhWhere = eq(measurementHistory.patientId, req.patientId);
+    // **Kurum kapsamı (t-privacy):** aynı hasta numarası iki kurumda meşru
+    // olabilir; anonimleştirme başka kurumun kaydına dokunmaz. Kapsam `yok` ise
+    // hiçbir satır güncellenmez (fail-closed).
+    const scope = scopeForUser(actor);
+    const erasureOrg = scope.mode === "org" ? scope.org : "";
+    const mhWhere = scope.mode === "yok"
+      ? sql`false`
+      : scope.mode === "org"
+        ? and(eq(measurementHistory.patientId, req.patientId), eq(measurementHistory.org, erasureOrg))
+        : eq(measurementHistory.patientId, req.patientId);
     const anonMh = (pid: string) =>
       db.update(measurementHistory).set({ patientName: anon.patientName, patientId: pid }).where(mhWhere);
     try {
