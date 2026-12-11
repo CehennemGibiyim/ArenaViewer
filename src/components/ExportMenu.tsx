@@ -20,6 +20,7 @@ import { sendDerivedToPacs } from "@/lib/sendDerived";
 import { type CodeTable, parseCodeTable } from "@/lib/codeMapping";
 import { loadCodeTable, CODE_MAP_KEY } from "@/lib/codeTableClient";
 import { buildCdeBundle, cdeCoverage, parseCdeBundle, type CdeBundle } from "@/lib/rsnaCde";
+import { COVERAGE_NOTE, buildCoverageReport, coverageCsv, coverageTemplate } from "@/lib/codeCoverage";
 import { writePreference } from "@/lib/browserPreferences";
 import ShareImageDialog from "@/components/ShareImageDialog";
 import { useI18n } from "@/lib/i18n";
@@ -137,6 +138,8 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
   const [cdeFile, setCdeFile] = useState<CdeBundle | null>(null);
   const cdeFileRef = useRef<HTMLInputElement | null>(null);
   const [cdeOpen, setCdeOpen] = useState(false);
+  /** Kod eşleme kapsam raporu (c-sr-tid1500) — belgeye çıkacak kodların kapsamı. */
+  const [coverageOpen, setCoverageOpen] = useState(false);
   const abort = useRef<AbortController | null>(null);
   const n = series?.slices.length ?? 0;
   const imageOk = !!series && (!series.specialType || series.specialType === "image") && n > 0;
@@ -499,6 +502,7 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
           <button className={item} disabled={!series} onClick={() => { setOpen(false); setShareOpen(true); }} title={t("share.title")}>🔗 {t("share.menu")}</button>
           <button className={item} onClick={() => codeFileRef.current?.click()} title="Kurumun lisanslı RadLex/SNOMED CT eşleme dosyası (CSV/TSV/JSON) — yalnız özel 99ATIKVIEWER kodları değiştirilir">🔖 Kurum kod eşlemesi yükle…{codeMap ? ` (${codeMap.accepted})` : ""}</button>
           {codeMap && <button className={item} onClick={clearCodeMap} title="Saklanan eşleme tablosunu siler">🗑 Kurum kod eşlemesini kaldır</button>}
+          <button className={item} data-help-id="kod-kapsam" onClick={() => { setOpen(false); setCoverageOpen(true); }} title="TID 1500 belgesinde hangi terimlerin standart kodla, hangilerinin 99ATIKVIEWER özel koduyla yazılacağını gösterir; eşlenmeyen terimler için boş şablon indirilir">📊 Kod eşleme kapsamı…{annotations.length ? "" : " (ölçüm yok)"}</button>
           <button className={item} onClick={() => cdeFileRef.current?.click()} title="RSNA ortak veri öğeleri (CDE) paketi (JSON) — yalnız özel 99ATIKVIEWER kodlarını standart koda çevirir; kurum dosyası çekirdek paketi geçersiz kılar">🏷 RSNA CDE paketi yükle…{cdeFile ? ` (${cdeFile.entries.length})` : ""}</button>
           {cdeFile && <button className={item} onClick={() => { setOpen(false); setCdeOpen(true); }} title="Yüklenen CDE paketindeki eşlemeleri ve reddedilen satırları gösterir">🏷 CDE paketi ayrıntısı…</button>}
           {cdeFile && <button className={item} onClick={clearCde} title="Kurum CDE paketini bu oturumdan kaldırır (saklanmaz)">🗑 CDE paketini kaldır</button>}
@@ -508,6 +512,56 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
       {shareOpen && series && (
         <ShareImageDialog series={series} wl={wl} ww={ww} invert={invert} slice={slice} toast={toast} onClose={() => setShareOpen(false)} />
       )}
+      {coverageOpen && series && (() => {
+        // Kapsam, SR belgesine **gerçekten** giren ölçümler üzerinden hesaplanır
+        // (aynı `annotationsToMeasurements` + aynı kod tablosu) — ekranda başka
+        // sayı, belgede başka kod olmasın.
+        const table = codeMap ?? loadCodeTable()?.table ?? null;
+        const ms = annotationsToMeasurements(annotations, {
+          pxMm: pxMm > 0 ? pxMm : 1,
+          site: bodyPart ? siteCode(bodyPart, table) : undefined,
+          series: { seriesUid: series.seriesUid, sopClassUid: series.sopClassUid, sopUids: series.sopUids ?? [] },
+        });
+        const rep = buildCoverageReport(ms, table);
+        const tone = rep.coverage === 100 ? "text-[var(--ac-emerald300)]" : rep.coverage === 0 ? "text-[var(--ac-rose300)]" : "text-[var(--ac-amber300)]";
+        return (
+          <div role="dialog" aria-modal="true" aria-label="Kod eşleme kapsamı" data-testid="coverage-dialog" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
+            <div className="max-h-[80vh] w-[30rem] overflow-auto rounded-xl border border-[var(--t39)] bg-[var(--t05)] p-4 text-xs text-[var(--sl200)] shadow-2xl">
+              <div className="mb-2 text-sm font-bold text-[var(--ac-cyan300)]">Kod eşleme kapsamı</div>
+              <div className={`mb-2 rounded border border-[var(--t35)] bg-[var(--t11)] p-2 text-[11px] ${tone}`} data-testid="coverage-summary">{rep.summary}</div>
+              <div className="mb-2 text-[10.5px] text-[var(--sl400)]">
+                Tablo: <b>{rep.tableLoaded ? `${rep.tableSource} (${rep.tableAccepted} satır)` : "yüklenmemiş"}</b>
+                {!rep.tableLoaded && " — özel terimler standart koda çevrilmiyor."}
+                {rep.tableErrors.length > 0 && <span className="text-[var(--ac-rose300)]"> · {rep.tableErrors.length} satır reddedildi</span>}
+              </div>
+              {rep.rows.length === 0 && <p className="text-[11px] text-[var(--sl500)]">Belgede kodlanacak ölçüm yok. Ekranda sayısal ölçüm (uzunluk/elipsoid/ROI/çokgen) işaretleyin.</p>}
+              {rep.rows.length > 0 && (
+                <table className="w-full text-[10.5px]">
+                  <thead><tr className="text-[var(--sl500)]"><th className="text-left">Terim</th><th className="text-left">Yer</th><th className="text-left">Kod</th><th className="text-right">Adet</th></tr></thead>
+                  <tbody>
+                    {rep.rows.slice(0, 60).map((r, i) => (
+                      <tr key={`${r.slot}-${r.value}-${i}`} className="border-t border-[var(--t25)]">
+                        <td className="py-0.5">{r.meaning}</td>
+                        <td className="text-[var(--sl500)]">{r.slot}</td>
+                        <td className={r.state === "ozel-kaldi" ? "text-[var(--ac-rose300)]" : r.state === "eslendi" ? "text-[var(--ac-emerald300)]" : "text-[var(--sl400)]"}>
+                          {r.state === "ozel-kaldi" ? "99ATIKVIEWER (özel)" : `${r.scheme}:${r.value}`}
+                        </td>
+                        <td className="text-right">{r.occurrences}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              <p className="mt-2 text-[10px] leading-snug text-[var(--sl500)]">{COVERAGE_NOTE}</p>
+              <div className="mt-3 flex flex-wrap justify-end gap-2">
+                <button className="cursor-pointer rounded border border-[var(--t39)] px-2 py-1" disabled={rep.rows.length === 0} onClick={() => download(new Blob([coverageCsv(rep)], { type: "text/csv;charset=utf-8" }), `kod-kapsami-${rep.coverage}.csv`)}>⬇ Kapsam CSV</button>
+                <button className="cursor-pointer rounded border border-[var(--t39)] px-2 py-1" disabled={rep.missing.length === 0} title="Eşlenmeyen terimler için kurum eşleme şablonu — kod kolonu BOŞ bırakılır, kod tahmin edilmez" onClick={() => download(new Blob([coverageTemplate(rep)], { type: "text/csv;charset=utf-8" }), "kod-esleme-sablonu.csv")}>⬇ Eksikler için şablon</button>
+                <button className="cursor-pointer rounded bg-[var(--t17)] px-3 py-1 font-bold" onClick={() => setCoverageOpen(false)}>Kapat</button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
       {cdeFile && cdeOpen && (
         <div role="dialog" aria-modal="true" aria-label="RSNA CDE paketi" data-testid="cde-dialog" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
           <div className="max-h-[70vh] w-96 overflow-auto rounded-xl border border-[var(--t39)] bg-[var(--t05)] p-4 text-xs text-[var(--sl200)] shadow-2xl">

@@ -220,3 +220,13 @@ Tabloda olmayan cümle **kaynak dilde kalır** ve işaretlenir; kapsam %100 değ
 «ek bilgi yok» gibi şablon satırları seçilen dilde hazır gelir (tıbbi yorum değildir).
 Yüklenen tablo doğrulanır: geçersiz satırlar **satır numarasıyla** reddedilir.
 Ayrıntı: [MENU_KILAVUZU.md](MENU_KILAVUZU.md) → Bölge 11 · Rapor çevirisi. Test: `npm run test:report-body-i18n`.
+
+## 26. PACS'e giden belgede kaç kodun standart olduğunu nereden görürüm?
+
+Dışa aktar menüsündeki **📊 Kod eşleme kapsamı…** belgeye girecek kodları terim bazında listeler:
+kaçı standart (DCM/SCT/LN/UCUM/SRT), kaçı kurumun lisanslı eşleme tablosuyla çevrildi, kaçı
+`99ATIKVIEWER` özel kodu olarak kaldı. Kapsam yüzdesi ve eşlenmeyen terimler adıyla yazılır;
+**⬇ Eksikler için şablon** indirdiğinizde kod kolonu **boş** gelir — yazılım kod tahmin etmez,
+kurum kendi lisanslı sözlüğünden doldurur. Kapsam yalnız “özel kod yerine standart kod yazıldı mı”
+sorusunu ölçer; kodun doğru kavramı gösterdiğinin kanıtı değildir ve hekim onayı gerektirir.
+Ayrıntı: [MENU_KILAVUZU.md](MENU_KILAVUZU.md) → Bölge 6 · Dışa aktar. Test: `npm run test:code-coverage`.
