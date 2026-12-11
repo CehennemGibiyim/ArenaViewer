@@ -230,3 +230,13 @@ kaçı standart (DCM/SCT/LN/UCUM/SRT), kaçı kurumun lisanslı eşleme tablosuy
 kurum kendi lisanslı sözlüğünden doldurur. Kapsam yalnız “özel kod yerine standart kod yazıldı mı”
 sorusunu ölçer; kodun doğru kavramı gösterdiğinin kanıtı değildir ve hekim onayı gerektirir.
 Ayrıntı: [MENU_KILAVUZU.md](MENU_KILAVUZU.md) → Bölge 6 · Dışa aktar. Test: `npm run test:code-coverage`.
+
+## 27. FHIR'deki bir çalışmanın serilerini görüntüleyicide nasıl açtırırım?
+
+`GET /api/his/fhir/series?studyUid=<StudyInstanceUID>` ImagingStudy kaynağını FHIR sunucusundan çeker,
+serileri (UID, modalite, açıklama, örnek sayısı) ve **WADO-RS kökünü** döndürür. Kök, ImagingStudy'nin
+`endpoint` alanından gelir; adres güvenilmiyorsa (göreli, `ftp:`, `user:parola@`, `#fragment` içeren)
+**reddedilir** ve yapılandırılmış PACS kökü kullanılır. `series.uid` geçersizse seri «çekilemez» olarak
+işaretlenir — **UID uydurulmaz**, `numberOfInstances` yoksa 0 yazılmaz. Uç görüntüyü indirmez, yalnız
+nereden çekileceğini söyler; gösterilen görüntünün doğru hasta olduğunu kanıtlamaz.
+Ayrıntı: [MENU_KILAVUZU.md](MENU_KILAVUZU.md) → Bölge 11 · FHIR girişi. Test: `npm run test:fhir-series`.

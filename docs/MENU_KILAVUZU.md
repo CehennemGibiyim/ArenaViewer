@@ -516,6 +516,29 @@ kurum kodu en fazla 64 karakter olabilir; kontrol karakteri/taşma **400** döne
 yazılmaz) — yani tüm kurumlar aynı HBYS köprüsünü kullanır; kurum başına ayrı FHIR
 kimliği bu sürümde yoktur.
 
+#### FHIR girişi: sipariş ve **seri eşlemesi** (`e-fhir-in`)
+
+FHIR girişi iki iş yapar:
+
+| Ne | Uç | Ne yapar |
+|---|---|---|
+| Sipariş/çalışma | `POST /api/his/fhir`, `GET ?pull=ServiceRequest` | ServiceRequest/ImagingStudy → çalışma kaydı (`fhir` kaynaklı) |
+| **Seri eşlemesi** | `GET /api/his/fhir/series?studyUid=…` | ImagingStudy'nin serilerini ve **WADO-RS kökünü** çözer |
+
+Seri eşlemesi (`src/lib/fhirSeries.ts`):
+
+- Her seri için `seriesUid`, DICOM seri numarası (`number` — **UID değildir**), modalite,
+  açıklama, örnek sayısı ve örnek UID'leri okunur. `numberOfInstances` yoksa **null** döner (0 uydurulmaz).
+- **UID uydurulmaz:** `series.uid` geçersizse seri «çekilemez» olarak işaretlenir ve gerekçesi yazılır;
+  `numberOfInstances` ile örnek UID sayısı tutarsızsa uyarı verilir.
+- **Endpoint güvenliği:** yalnız mutlak `http(s)` adres; `user:pass@`, `#fragment` ve diğer şemalar
+  **reddedilir** (ImagingStudy içeriği dış kaynaklı veridir). Seriye özel endpoint çalışma düzeyini
+  geçersiz kılar; endpoint yoksa yapılandırılmış PACS kökü kullanılacağı yazılır.
+- Uç dönen kaynağın UID'sini istenen UID ile **doğrular** (yanlış tetkikin serileri gösterilmez),
+  2 MB üstü yanıtı reddeder ve denetime yalnız **host** yazar (tam URL yazılmaz).
+- `?modality=CT` yalnız o modalitedeki **çekilebilir** serileri süzer; eşleşme yoksa boş liste + gerekçe.
+- Bu uç görüntüyü **indirmez**; nereden çekileceğini söyler. Gösterilen görüntünün doğru hasta olduğunu kanıtlamaz.
+
 ### Yönetim → İş akışı: RADPEER kalite toplantısı (konferans)
 
 `/yonetim` → **İş akışı** sekmesindeki «İkinci okuma (RADPEER)» kartının altındaki
