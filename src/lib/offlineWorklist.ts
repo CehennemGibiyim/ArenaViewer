@@ -15,6 +15,8 @@ export const OFFLINE_WORKLIST_VERSION = 1 as const;
 export const OFFLINE_WORKLIST_TTL_MS = 24 * 60 * 60_000;
 export const OFFLINE_WORKLIST_MAX_ITEMS = 200;
 export const OFFLINE_WORKLIST_KEY_PREFIX = "av_offline_worklist:";
+/** Kopyanın süresi dolmadan önce uyarı eşiği (2 saat). */
+export const OFFLINE_WORKLIST_WARN_MS = 2 * 60 * 60_000;
 
 export interface OfflineWorklistItem {
   /** Sunucudaki kayıt kimliği (hasta kimliği değil; çevrimdışı açmada kullanılmaz) */
@@ -29,6 +31,15 @@ export interface OfflineWorklistItem {
   workStatus: string;
   reportStatus: "taslak" | "onaylandi" | null;
   sliceCount: number;
+}
+
+/** Kopyanın durumu: `yok` (hiç yok), `taze`, `yakinda_doluyor`, `suresi_gecte`. */
+export type OfflineCopyState = "yok" | "taze" | "yakinda_doluyor" | "suresi_gecte";
+
+export interface OfflineCopyStatus {
+  state: OfflineCopyState;
+  /** Kalan süre (ms); `yok`/`suresi_gecte` durumunda 0. */
+  remainingMs: number;
 }
 
 export interface OfflineWorklistCache {
@@ -107,6 +118,35 @@ export function parseOfflineCache(raw: unknown): OfflineWorklistCache | null {
   return { version: OFFLINE_WORKLIST_VERSION, savedAt, items };
 }
 
+/**
+ * Kopyanın yaşına göre durum. `null` → `yok`; gelecekteki `savedAt` (cihaz saati
+ * geri alınmış) `isOfflineCacheFresh` ile aynı şekilde **geçersiz** sayılır.
+ * Saf fonksiyon: panel sayacı da aynı kuralı kullanır, iki yerde ayrışmaz.
+ */
+export function offlineCopyStatus(
+  savedAt: number | null,
+  now = Date.now(),
+  ttlMs = OFFLINE_WORKLIST_TTL_MS,
+  warnMs = OFFLINE_WORKLIST_WARN_MS,
+): OfflineCopyStatus {
+  if (savedAt === null || !Number.isFinite(savedAt)) return { state: "yok", remainingMs: 0 };
+  const age = now - savedAt;
+  if (age < 0 || age > ttlMs) return { state: "suresi_gecte", remainingMs: 0 };
+  const remainingMs = ttlMs - age;
+  return { state: remainingMs <= warnMs ? "yakinda_doluyor" : "taze", remainingMs };
+}
+
+/** Kalan süreyi «2 sa 05 dk» / «45 dk» biçiminde yazar; süre yoksa «—». */
+export function formatRemaining(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return "—";
+  const totalMin = Math.floor(ms / 60_000);
+  if (totalMin < 1) return "1 dk'dan az";
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  if (!h) return `${m} dk`;
+  return `${h} sa ${String(m).padStart(2, "0")} dk`;
+}
+
 export function isOfflineCacheFresh(cache: OfflineWorklistCache, now = Date.now(), ttlMs = OFFLINE_WORKLIST_TTL_MS): boolean {
   const age = now - cache.savedAt;
   return age >= 0 && age <= ttlMs;
@@ -124,6 +164,19 @@ export function readOfflineCache(
   if (!parsed) { storage.removeItem(key); return null; }
   if (!isOfflineCacheFresh(parsed, now, ttlMs)) { storage.removeItem(key); return null; }
   return parsed;
+}
+
+/**
+ * Diskteki kopyayı **silmeden** okur (süre denetimi yapmaz).
+ *
+ * Neden: `readOfflineCache` bayat/bozuk kaydı siler, ama kullanıcıya «bu cihazda
+ * kopya yok» demek ile «kopya vardı, süresi doldu» demek aynı şey değildir.
+ * Çevrimdışıyken ikincisi doğru mesajdır (yeniden bağlanınca tazelenir).
+ */
+export function peekOfflineCache(storage: StorageLike, userId: number | string): OfflineWorklistCache | null {
+  const raw = storage.getItem(offlineWorklistKey(userId));
+  if (!raw) return null;
+  try { return parseOfflineCache(JSON.parse(raw)); } catch { return null; }
 }
 
 export function writeOfflineCache(storage: StorageLike, userId: number | string, rows: StudyRow[], now = Date.now()): OfflineWorklistCache {

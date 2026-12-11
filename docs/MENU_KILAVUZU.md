@@ -616,6 +616,25 @@ ikisi de seçildiği anda uygulanır, «Kaydet» ile hesaba ve bu tarayıcıya y
   ise tüm sayfalarda geçerli **tam** kontrast temasıdır ve bundan bağımsızdır.
 - **Dürüst sınır:** px ile sabitlenmiş mikro etiketler (`text-[10px]`) bilinçli olarak
   sabit kalır — yalnız rem tabanlı metin/boşluk büyür; ölçek bir zoom değildir.
+#### Çevrimdışı çalışma listesi kopyası ve kalan süre (i-mobile)
+
+`Bölge 1` → **📋 Çalışma listesi** → `Yerel / HBYS` sekmesindeki **«çevrimdışı kopya»**
+onay kutusu, listeyi bu cihaza **maskeli** olarak yazar (ad baş harf, hasta no son 2 hane;
+görüntü, rapor metni ve çalışma UID'si saklanmaz). Kopya **24 saat** geçerlidir ve çıkışta silinir.
+
+| Arayüz öğesi | Ne gösterir |
+|---|---|
+| `kalan 2 sa 05 dk` | Kopyanın süresi dolmadan önce **kalan süre**; son 2 saatte sarı ve «süre doluyor» notuyla. |
+| `kopyanın süresi doldu` | Süre geçmiş: kayıt cihazdan silinmiştir, sunucuya bağlanınca tazelenir. |
+| `kopyayı sil` | Kopyayı hemen siler (ayar açık kalır, sonraki yüklemede yeniden yazılır). |
+
+- **Neden kalan süre:** süre dolduğunda liste sessizce kayboluyordu; kullanıcı «çevrimdışıyken
+  elimde ne var» sorusunun yanıtını ancak ağ koptuğunda görüyordu. Sayaç 30 saniyede bir tazelenir.
+- **Ayrı mesajlar:** «çevrimdışı kopya yok» ile «kopyanın süresi doldu» artık ayrı yazılır —
+  ikincisi kopyanın **var olduğunu ve silindiğini** söyler, birincisi söylemez.
+- **Dürüst sınır:** kalan süre **cihaz saatiyle** hesaplanır (sunucu saati doğrulanmaz); cihaz saati
+  geri alınırsa kopya geçersiz sayılır ve silinir.
+
 - **Kaydırmalı düzen seçici:** iş istasyonunun üst çubuğunda açılır liste yerine 8 düğmeli
   yatay şerit vardır (`src/components/LayoutPicker.tsx`). Dokunmatikte şerit kayar,
   `aria-label` «2×2 — 4 panel» gibi panel sayısını söyler; ok tuşları döngüsel gezer.

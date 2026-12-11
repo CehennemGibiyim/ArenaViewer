@@ -12,7 +12,8 @@ import CohortPanel from "./CohortPanel";
 import { parsePreviewMeta, decodeFrameToRgba } from "@/lib/pacsPreview";
 import { DEFAULT_WORKLIST_PREFS, mergeWorklistPrefs, worklistPrefsFromStored, type WorklistPrefs } from "@/lib/worklistPrefs";
 import {
-  clearOfflineCache, offlineOptInKey, readOfflineCache, writeOfflineCache,
+  clearOfflineCache, formatRemaining, offlineCopyStatus, offlineOptInKey, peekOfflineCache,
+  readOfflineCache, writeOfflineCache,
   type OfflineWorklistCache,
 } from "@/lib/offlineWorklist";
 
@@ -185,6 +186,9 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
   const [offlineCache, setOfflineCache] = useState<OfflineWorklistCache | null>(null);
   const [offlineMeta, setOfflineMeta] = useState<{ savedAt: number; count: number } | null>(null);
   const [offlineErr, setOfflineErr] = useState("");
+  // Kalan süre sayacı: 30 sn'de bir tazelenir; kopya dolduğunda kullanıcı bunu
+  // «sessizce kaybolmuş liste» olarak değil, açık bir durum olarak görür.
+  const [nowTick, setNowTick] = useState(() => Date.now());
   // Ekip etiketleri (h-label): yalnız sunucu listesinde, satır başına açılır.
   const [labelRow, setLabelRow] = useState<StudyRow | null>(null);
 
@@ -212,15 +216,23 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
       }
     } catch {
       let cache: OfflineWorklistCache | null = null;
+      // «Kopya yok» ile «kopya vardı, süresi doldu» ayrı mesajlardır: ikincisi
+      // yeniden bağlanınca tazeleneceğini söyler, birincisi söylemez. Bu yüzden
+      // silen okumadan **önce** kayda bakılır.
+      let expired = false;
       try {
         const st = safeStorage();
+        const peeked = st ? peekOfflineCache(st, user.id) : null;
+        expired = !!peeked && offlineCopyStatus(peeked.savedAt).state === "suresi_gecte";
         cache = st ? readOfflineCache(st, user.id) : null;
-      } catch { cache = null; }
+      } catch { cache = null; expired = false; }
       setRows([]);
       setOfflineCache(cache);
       setOfflineErr(cache
         ? "Sunucuya ulaşılamadı — aşağıdaki **çevrimdışı kopya** gösteriliyor (salt okunur)."
-        : "Sunucuya ulaşılamadı; bu cihazda geçerli çevrimdışı kopya yok.");
+        : expired
+          ? "Sunucuya ulaşılamadı; bu cihazdaki çevrimdışı kopyanın **24 saatlik süresi doldu** ve silindi. Yeniden bağlanınca tazelenir."
+          : "Sunucuya ulaşılamadı; bu cihazda geçerli çevrimdışı kopya yok.");
     } finally {
       setLoading(false);
     }
@@ -258,11 +270,30 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
         const on = st.getItem(offlineOptInKey(user.id)) === "1";
         offlineOnRef.current = on;
         setOfflineOn(on);
+        const found = on ? peekOfflineCache(st, user.id) : null;
         const c = on ? readOfflineCache(st, user.id) : null;
         setOfflineMeta(c ? { savedAt: c.savedAt, count: c.items.length } : null);
+        if (on && !c) {
+          // Kopya yok/süresi doldu: sessiz kalmak «çevrimdışıyken elimde ne var»
+          // sorusunu yanıtsız bırakırdı. Ayar açık kalır, kullanıcıya söylenir.
+          const expired = !!found && offlineCopyStatus(found.savedAt).state === "suresi_gecte";
+          setOfflineErr(expired
+            ? "Çevrimdışı kopyanın 24 saatlik süresi doldu ve silindi; sunucuya bağlanınca tazelenecek."
+            : found
+              ? ""
+              : "Bu cihazda henüz çevrimdışı kopya yok; filtre temizken liste bir sonraki yüklemede saklanır.");
+        }
       } catch { /* depolama kapalı: çevrimdışı kopya kullanılamaz */ }
     })();
   }, [open, user.id]);
+
+  // Kalan süre sayacı yalnız modal açıkken ve kopya varken çalışır (boşuna
+  // zamanlayıcı tutmamak için); kapanışta temizlenir.
+  useEffect(() => {
+    if (!open || !offlineMeta) return;
+    const t = setInterval(() => setNowTick(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, [open, offlineMeta]);
 
   const toggleOffline = () => {
     const st = safeStorage();
@@ -433,6 +464,8 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
     return hay.includes(needle) && (status === "" || it.workStatus === status);
   });
   const offlineAge = offlineCache ? new Date(offlineCache.savedAt).toLocaleString("tr-TR") : "";
+  // Kalan süre: cihaz saatiyle hesaplanır (dürüst sınır: sunucu saati doğrulanmaz).
+  const offlineKalan = offlineCopyStatus(offlineMeta?.savedAt ?? null, nowTick);
 
   if (!open) return null;
   return (
@@ -461,7 +494,17 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
                 <input type="checkbox" checked={offlineOn} onChange={toggleOffline} className="h-4 w-4" />
                 çevrimdışı kopya
               </label>
-              {offlineMeta && (
+              {offlineMeta && offlineKalan.state !== "yok" && (
+                <span
+                  className={`min-h-9 self-center px-1 text-[10px] font-semibold ${offlineKalan.state === "suresi_gecte" ? "text-[var(--ac-rose300)]" : offlineKalan.state === "yakinda_doluyor" ? "text-[var(--ac-yellow200)]" : "text-[var(--sl500)]"}`}
+                  data-offline-remaining={offlineKalan.state}
+                >
+                  {offlineKalan.state === "suresi_gecte"
+                    ? "kopyanın süresi doldu"
+                    : `kalan ${formatRemaining(offlineKalan.remainingMs)}${offlineKalan.state === "yakinda_doluyor" ? " — süre doluyor" : ""}`}
+                </span>
+              )}
+              {offlineMeta && offlineKalan.state !== "yok" && (
                 <button type="button" onClick={clearOfflineCopy} className="min-h-9 cursor-pointer rounded border border-[var(--t30)] px-2 text-[10px] text-[var(--sl400)] hover:text-[var(--ac-rose300)]" title={`Son kopya: ${new Date(offlineMeta.savedAt).toLocaleString("tr-TR")} · ${offlineMeta.count} satır`}>kopyayı sil</button>
               )}
               {worklistMsg && <span className="text-[10px] text-[var(--sl400)]">{worklistMsg}</span>}
