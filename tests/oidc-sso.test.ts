@@ -271,7 +271,11 @@ async function main(): Promise<void> {
   const src = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
   const start = src("src/app/api/auth/oidc/start/route.ts");
   ok(start.includes("ssoConfigured") && start.includes("httpOnly: true"), "başlatma ucu yalnız yapılandırılmışsa çalışır, çerezler HttpOnly");
-  ok(start.includes("safeReturnPath"), "dönüş yolu göreli tutulur (açık yönlendirme koruması)");
+  // w-auth: dönüş yolu artık **tek kuraldan** geçer (`src/lib/returnPath.ts`).
+  // Eski `safeReturnPath` kontrolü `/<ters bölü>evil` kaçışını kaçırıyordu; kaynak
+  // metni yerine davranışı sınayan test: `tests/return-path.test.ts`.
+  ok(start.includes("returnPathOr") && start.includes('from "@/lib/returnPath"'),
+    "dönüş yolu ortak kuraldan geçer (açık yönlendirme koruması, tek kaynak)");
   const cb = src("src/app/api/auth/oidc/callback/route.ts");
   ok(cb.includes("ssoComplete") && cb.includes("auth.sso_login") && cb.includes("auth.sso_denied"), "callback doğrular ve girişi denetime yazar");
   ok(cb.includes("findAccountByUsername") && cb.includes("acc.active"), "otomatik hesap açılmaz; yerel hesap aranır ve etkin olmalı");
