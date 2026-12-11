@@ -10,7 +10,7 @@
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import { countByRule, formatIssues, scanA11ySource, type A11yIssue } from "../src/lib/a11yAudit";
+import { collectStaticIds, countByRule, formatIssues, scanA11ySource, type A11yIssue } from "../src/lib/a11yAudit";
 
 const argv = process.argv.slice(2);
 const json = argv.includes("--json");
@@ -37,9 +37,13 @@ const files = roots.flatMap((r) => {
   }
 });
 
-const issues: A11yIssue[] = files.flatMap((f) =>
-  scanA11ySource(relative(process.cwd(), f), readFileSync(f, "utf8")),
-);
+// İki aşama: önce **tüm** dosyalardaki statik id'ler toplanır (bileşenler arası
+// `aria-labelledby` bağı geçerli olabilir), sonra her dosya denetlenir.
+const sources = files.map((f) => ({ file: relative(process.cwd(), f), text: readFileSync(f, "utf8") }));
+const knownIds = new Set<string>();
+for (const s of sources) for (const id of collectStaticIds(s.text, s.file)) knownIds.add(id);
+
+const issues: A11yIssue[] = sources.flatMap((s) => scanA11ySource(s.file, s.text, knownIds));
 
 if (json) {
   process.stdout.write(JSON.stringify({ files: files.length, violations: issues.length, byRule: countByRule(issues), issues }, null, 2) + "\n");
