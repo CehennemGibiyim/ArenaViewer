@@ -107,6 +107,11 @@ ok(panel.includes("max-h-[72vh]") && panel.includes("overflow-y-auto"), "panel e
 ok(panel.includes("HELP_PANEL_TEXT.empty") && panel.includes("HELP_PANEL_TEXT.search"), "boş sonuç ve arama metinleri tek kaynaktan");
 const ws = read("src/components/Workstation.tsx");
 ok(ws.includes("aria-pressed={helpOpen}") && ws.includes("aria-controls=\"help-center\""), "? düğmesi durum/durum hedefini bildirir (erişilebilirlik)");
+// `aria-controls` duyurulan kimlik gerçekten var olmalı: kırık bağ sessiz hatadır
+// (i-a11y `aria-ref` kuralı; burada panelin kendi kimliği doğrudan denetlenir).
+ok(panel.includes('id="help-center"'), "panel aria-controls hedefini (id=help-center) gerçekten taşıyor");
+const dockSrc = read("src/components/HelpDock.tsx");
+ok(dockSrc.includes("aria-controls=\"help-center\"") && panel.includes('id="help-center"'), "dock düğmesi de panelin gerçek kimliğine bağlanıyor");
 ok(ws.includes("const [helpOpen, setHelpOpen] = useState(false)"), "panel varsayılan kapalı (kendiliğinden açılmaz)");
 ok(/hint=\{TOOL_HINTS\[tool\]/.test(ws), "açık araç ölçüm ipucu panelin eşleştirmesine aktarılır");
 

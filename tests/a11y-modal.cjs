@@ -226,6 +226,48 @@ async function main() {
       assert.equal(fails.length, 0, `${fails.length}/${samples.length} denetim AA altında: ${list}`);
     });
 
+    // ── ID bağları gerçekten çözülüyor mu (çalışma anı) ───────────────────
+    // Kaynak denetimi (`test:a11y-audit`) kimliğin **var olduğunu** doğrular;
+    // burada o an DOM'da **çözüldüğü** doğrulanır: `aria-labelledby` hedefi
+    // gerçekten basılmamışsa ekran okuyucu adı okumaz ve bunu kimse fark etmez.
+    // Panel **açıkken** ölçülür: `aria-controls` hedefi koşullu render edilen
+    // paneldir; kapalıyken DOM'da yoktur. Bu yüzden `aria-controls` bağı yalnız
+    // panel açıkken anlamlıdır ve test o durumu kurar.
+    await check("yardım paneli açıkken ID bağları çözülüyor", async () => {
+      const toggle = page.getByTestId("help-toggle");
+      await toggle.click();
+      await page.getByTestId("help-center").waitFor();
+      const r = await page.evaluate(() => {
+        const attrs = ["aria-labelledby", "aria-describedby", "aria-controls"];
+        const broken = [];
+        let checked = 0;
+        for (const el of document.querySelectorAll(attrs.map((a) => `[${a}]`).join(","))) {
+          for (const a of attrs) {
+            const v = el.getAttribute(a);
+            if (!v) continue;
+            for (const id of v.split(/\s+/).filter(Boolean)) {
+              checked++;
+              if (!document.getElementById(id)) broken.push(`${el.tagName.toLowerCase()}[${a}="${id}"]`);
+            }
+          }
+        }
+        return { checked, broken };
+      });
+      // Kapatmadan önce bağın hedefi gerçekten var mı: `aria-controls` paneli gösteriyor mu.
+      const linked = await page.evaluate(() => {
+        const btn = document.querySelector('[data-testid="help-toggle"]');
+        const id = btn && btn.getAttribute("aria-controls");
+        const target = id ? document.getElementById(id) : null;
+        return { id, exists: !!target, role: target ? target.getAttribute("role") : null };
+      });
+      await page.keyboard.press("Escape");
+      await page.getByTestId("help-center").waitFor({ state: "detached" });
+      assert.ok(r.checked > 0, "sayfada hiç ID bağı yok; denetim anlamsız olur");
+      assert.deepEqual(r.broken, [], `kırık ID bağları: ${r.broken.join(", ")}`);
+      assert.equal(linked.exists, true, `aria-controls="${linked.id}" hedefi panel açıkken yok`);
+      assert.equal(linked.role, "complementary", `denetlenen bölge role=${linked.role}`);
+    });
+
     // ── Kapanış öncesi temel durum ────────────────────────────────────────
     await check("modal kapalıyken hiçbir öğe inert değil", async () => {
       const before = await state(page);

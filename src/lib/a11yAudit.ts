@@ -16,15 +16,27 @@
  *      taşır ya da düğme olur.
  *   5. `aria-live` yalnız `polite`/`assertive`/`off` olabilir.
  *   6. `<html>` etiketi `lang` taşımalı (ekran okuyucu telaffuzu).
+ *   7. **ID bağı çözülmeli:** `aria-labelledby` / `aria-describedby` /
+ *      `aria-controls` değerindeki her `id` ve statik `<label htmlFor>` hedefi
+ *      gerçekten var olmalı. Kırık bağ **sessiz** bir erişilebilirlik hatasıdır:
+ *      ekran okuyucu adı okumaz, `aria-controls` hiçbir yeri denetlemez ama
+ *      tarayıcı hata vermez (axe/Lighthouse da bu denetimi yapmaz).
+ *      Hedef, taranan dosya kümesinin **tümündeki** `id`'lerle eşleştirilir
+ *      (bileşen bir başka bileşenin içindeki başlığa bağlanabilir).
  *
  * Sınır (dürüst): kaynak denetimi **çalışma anındaki** erişilebilirlik ağacını
  * doğrulamaz; NVDA/VoiceOver oturumu kurumda yapılmalıdır. Kural kümesi bilinçli
  * olarak dar ve yanlış-pozitifsiz tutulur: burada yakalanmayan ama gerçek olan
  * sorunlar olabilir, tersi olmaz (kural eklemek için test gerekir).
+ * ID bağı kuralı **varlığı** doğrular, o an DOM'da **render edildiğini**
+ * doğrulamaz: iki bileşen aynı sayfada birlikte basılmıyorsa kaynak denetimi
+ * bunu bilemez (o durum tarayıcı testinin konusudur).
  */
 import ts from "typescript";
 
-export type A11yRule = "form-label" | "img-alt" | "tabindex" | "clickable" | "aria-live" | "html-lang";
+export type A11yRule =
+  | "form-label" | "img-alt" | "tabindex" | "clickable" | "aria-live" | "html-lang"
+  | "aria-ref" | "label-for";
 
 export interface A11yIssue {
   file: string;
@@ -42,6 +54,8 @@ export const RULE_DESCRIPTIONS: Record<A11yRule, string> = {
   clickable: "tıklanabilir div/span düğme olmalı ya da role+tabIndex+klavye işleyicisi taşımalı",
   "aria-live": "aria-live değeri polite|assertive|off olmalı",
   "html-lang": "<html> lang taşımalı (ekran okuyucu telaffuzu)",
+  "aria-ref": "aria-labelledby/describedby/controls hedefi var olan bir id olmalı (kırık bağ sessiz hatadır)",
+  "label-for": "<label htmlFor> hedefi var olan bir id olmalı",
 };
 
 const FORM_TAGS = new Set(["input", "select", "textarea"]);
@@ -101,14 +115,40 @@ function labelTargets(sf: ts.SourceFile): LabelIndex {
   return { ids, dynamic };
 }
 
+const ID_REF_ATTRS = ["aria-labelledby", "aria-describedby", "aria-controls"];
+
+/**
+ * Bir kaynaktaki statik `id` değerleri.
+ *
+ * Denetim dosya dosya çalışır ama bir bileşen başka bileşenin içindeki başlığa
+ * bağlanabilir (`aria-labelledby`); bu yüzden hedef kümesi **tüm** taranan
+ * dosyalardan toplanır.
+ */
+export function collectStaticIds(text: string, file = "x.tsx"): Set<string> {
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const ids = new Set<string>();
+  const visit = (node: ts.Node) => {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const a = attr(node, "id");
+      if (a?.initializer && ts.isStringLiteral(a.initializer)) ids.add(a.initializer.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return ids;
+}
+
 /**
  * Kaynağı denetler. `file` yalnız rapor içindir.
  * Not: yanlış pozitif üretmemek için belirsiz durumlar (dinamik `aria-label`,
  * `{...spread}`) **geçer** sayılır.
  */
-export function scanA11ySource(file: string, text: string): A11yIssue[] {
+export function scanA11ySource(file: string, text: string, knownIds?: Iterable<string>): A11yIssue[] {
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const targets = labelTargets(sf);
+  // Hedef havuzu: bu dosyanın id'leri + çağıranın verdiği (depo) id'ler.
+  const pool = collectStaticIds(text, file);
+  if (knownIds) for (const id of knownIds) pool.add(id);
   /** `<label>` içinde miyiz? (React'te sarmalayan etiket etikettir.) */
   const labelDepth: number[] = [];
   const issues: A11yIssue[] = [];
@@ -172,6 +212,22 @@ export function scanA11ySource(file: string, text: string): A11yIssue[] {
       }
       // 6) html lang — yalnız kök belge bileşeninde anlamlı
       if (tag === "html" && !has(node, "lang")) report(node, "html-lang", tag, "<html> lang taşımıyor");
+      // 7) ID bağları: kırık `aria-labelledby`/`describedby`/`controls` sessiz hatadır.
+      //    Dinamik değer (`aria-labelledby={x}`) statik çözülemez → yanlış pozitif üretmemek
+      //    için atlanır; yalnız sabit metinler denetlenir.
+      for (const refAttr of ID_REF_ATTRS) {
+        const a = attr(node, refAttr);
+        if (!a?.initializer || !ts.isStringLiteral(a.initializer)) continue;
+        for (const token of a.initializer.text.split(/\s+/).filter(Boolean)) {
+          if (!pool.has(token)) report(node, "aria-ref", tag, `${refAttr}="${token}" hedefi yok (kırık bağ)`);
+        }
+      }
+      if (tag === "label") {
+        const a = attr(node, "htmlFor");
+        if (a?.initializer && ts.isStringLiteral(a.initializer) && !pool.has(a.initializer.text)) {
+          report(node, "label-for", tag, `htmlFor="${a.initializer.text}" hedefi yok (kırık bağ)`);
+        }
+      }
     }
 
     ts.forEachChild(node, visit);

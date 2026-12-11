@@ -164,6 +164,11 @@ export default function HelpCenter({
     <aside
       role="complementary"
       aria-label={HELP_PANEL_TEXT.title}
+      /* Sabit metin bilinçli: kaynak denetimi (`src/lib/a11yAudit.ts`) `aria-controls`
+         hedefini yalnız JSX'teki **sabit** id ile eşleştirebilir; sabiti değişkene
+         taşımak bağı denetimden kaçırır. Değiştirilirse iki düğmedeki
+         `aria-controls="help-center"` de birlikte değişmeli (test bunu doğrular). */
+      id="help-center"
       data-testid="help-center"
       className="fixed bottom-2 right-2 z-40 flex max-h-[72vh] w-[min(26rem,92vw)] flex-col overflow-hidden rounded-xl border border-cyan-400/40 bg-[var(--t05)]/97 text-xs text-[var(--sl200)] shadow-2xl backdrop-blur print:hidden"
     >

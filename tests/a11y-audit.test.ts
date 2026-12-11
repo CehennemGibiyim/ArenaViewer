@@ -13,7 +13,7 @@
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import { countByRule, formatIssues, RULE_DESCRIPTIONS, scanA11ySource, type A11yRule } from "../src/lib/a11yAudit";
+import { collectStaticIds, countByRule, formatIssues, RULE_DESCRIPTIONS, scanA11ySource, type A11yRule } from "../src/lib/a11yAudit";
 
 let ok = 0;
 function assert(name: string, cond: boolean) {
@@ -65,6 +65,22 @@ assert("assertive geçerli", !rules('<div aria-live="assertive" />').includes("a
 assert("lang yoksa ihlal", rules("<html><body /></html>").includes("html-lang"));
 assert("lang varsa geçerli", !rules('<html lang="tr"><body /></html>').includes("html-lang"));
 
+// ── 7) Kural: ID bağları (aria-ref / label-for) ─────────────────────────
+assert("kırık aria-labelledby ihlal", rules('<div aria-labelledby="yok" />').includes("aria-ref"));
+assert("var olan aria-labelledby geçerli", !rules('<h2 id="b">Başlık</h2><div aria-labelledby="b" />').includes("aria-ref"));
+assert("kırık aria-describedby ihlal", rules('<input aria-label="x" aria-describedby="yok" />').includes("aria-ref"));
+assert("kırık aria-controls ihlal", rules('<button aria-controls="yok">?</button>').includes("aria-ref"));
+assert("çoklu id: biri eksikse ihlal", rules('<p id="a" /><div aria-describedby="a yok" />').filter((r) => r === "aria-ref").length === 1);
+assert("çoklu id: hepsi varsa geçerli", !rules('<p id="a" /><p id="b" /><div aria-describedby="a b" />').includes("aria-ref"));
+assert("dinamik bağ statik çözülemez → atlanır", !rules("<div aria-labelledby={x} />").includes("aria-ref"));
+assert("şablon bağ da atlanır", !rules('<div aria-labelledby={`t-${i}`} />').includes("aria-ref"));
+assert("kırık htmlFor ihlal", rules('<label htmlFor="yok">Ad</label>').includes("label-for"));
+assert("eşleşen htmlFor geçerli", !rules('<label htmlFor="e">Ad</label><input id="e" />').includes("label-for"));
+assert("başka dosyadaki id hedefi geçerli", !scanA11ySource("b.tsx", '<div aria-labelledby="uzak" />', ["uzak"]).length);
+assert("id havuzu dışa aktarılır", collectStaticIds('<p id="a" /><div id="b" />').size === 2);
+assert("id havuzu dinamik id'yi saymaz (statik değil)", collectStaticIds("<p id={x} />").size === 0);
+assert("kırık bağ satır bildirir", scanA11ySource("t.tsx", '\n<div aria-controls="yok" />')[0]?.line === 2);
+
 // ── Rapor yardımcıları ─────────────────────────────────────────────────
 const mixed = scan('<input placeholder="x" /><img src="y" />');
 assert("kural başına sayım", countByRule(mixed)["form-label"] === 1 && countByRule(mixed)["img-alt"] === 1);
@@ -84,7 +100,10 @@ function walk(dir: string, out: string[] = []): string[] {
 }
 
 const repoFiles = [...walk(join(process.cwd(), "src/components")), ...walk(join(process.cwd(), "src/app"))];
-const repoIssues = repoFiles.flatMap((f) => scanA11ySource(relative(process.cwd(), f), readFileSync(f, "utf8")));
+const repoSources = repoFiles.map((f) => ({ file: relative(process.cwd(), f), text: readFileSync(f, "utf8") }));
+const repoIds = new Set<string>();
+for (const s of repoSources) for (const id of collectStaticIds(s.text, s.file)) repoIds.add(id);
+const repoIssues = repoSources.flatMap((s) => scanA11ySource(s.file, s.text, repoIds));
 assert("depoda taranacak çok sayıda bileşen var", repoFiles.length > 60);
 assert(
   `depoda erişilebilirlik ihlali yok${repoIssues.length ? `:\n${formatIssues(repoIssues.slice(0, 12))}` : ""}`,
@@ -94,6 +113,9 @@ const unlabeled = repoIssues.filter((i) => i.rule === "form-label").length;
 assert("form alanlarının tümü adlandırılmış", unlabeled === 0);
 
 // Yeni kural eklenirse buraya da yazılmalı: kural kümesi sabittir.
-assert("kural kümesi 6 kural", Object.keys(RULE_DESCRIPTIONS).length === 6);
+assert("kural kümesi 8 kural", Object.keys(RULE_DESCRIPTIONS).length === 8);
+// Çapraz dosya bağı gerçekten çözülüyor: yardım paneli kimliği hem düğmede hem panelde.
+assert("yardım paneli kimliği id havuzunda", repoIds.has("help-center"));
+assert("kırık id bağı yok", repoIssues.filter((i) => i.rule === "aria-ref" || i.rule === "label-for").length === 0);
 
 console.log(`a11y-audit: ${ok} assert OK (${repoFiles.length} dosya, ${repoIssues.length} ihlal)`);

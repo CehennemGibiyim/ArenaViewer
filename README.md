@@ -168,9 +168,16 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   saran `<label>`; *placeholder ad sayılmaz*), `img` için `alt`, statik **pozitif
   `tabIndex` yasak**, tıklanabilir `div`/`span` ya düğme olmalı ya da
   `role`+`tabIndex`+klavye işleyicisi taşımalı (dekoratif arka perde `role="presentation"`),
-  `aria-live` yalnız `polite|assertive|off`, `<html lang>` zorunlu. Yönetim panelindeki
+  `aria-live` yalnız `polite|assertive|off`, `<html lang>` zorunlu. **ID bağları
+  çözülür:** `aria-labelledby`/`aria-describedby`/`aria-controls` ve statik
+  `<label htmlFor>` hedefi gerçekten var olan bir `id` olmalı (hedef havuzu tüm
+  tarama kümesinden toplanır, dinamik değerler statik çözülemediği için atlanır) —
+  kırık bağ sessiz hatadır: ekran okuyucu adı okumaz, tarayıcı hata vermez. Bu
+  kural ilk koşuda gerçek bir kusur buldu (iki `?` düğmesi `aria-controls="help-center"`
+  diyordu, panelde o `id` yoktu). Yönetim panelindeki
   işlem sonuçları `role="status" aria-live="polite"` ile duyurulur. İlk koşuda bulunan
-  **61 adsız form alanı + 5 tıklanabilir `div`** kapatıldı; denetim CI'da ayrı adımdır.
+  **61 adsız form alanı + 5 tıklanabilir `div`** kapatıldı; denetim CI'da ayrı adımdır
+  (`test:a11y-audit` 52 assert, 94 dosya, 0 ihlal).
   **Gerçek tarayıcı (Playwright/Chromium, `npm run test:a11y-browser`)** yalnız `inert`
   ve odak tuzağını değil, ayrıca: ilk **Tab** durağının «İçeriğe geç» bağlantısı olduğunu,
   odaklanınca ekranda göründüğünü (`translateY(-200%)` kalkar) ve **Enter** ile odağın
