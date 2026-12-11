@@ -207,3 +207,16 @@ Ana araç çubuğundaki **?** düğmesi sağda **bağlamsal yardım panelini** a
 ## 24. RSNA CDE kod paketi nedir, ne işe yarar?
 
 Dışa aktar menüsündeki **🏷 RSNA CDE paketi yükle…** ortak veri öğeleri (Common Data Elements) dosyasını okur; amaç DICOM SR (TID 1500) belgesindeki bulgu/bölge/miktar kodlarının farklı kurumlarda aynı kavramla kodlanmasıdır. Kod sırası: kurum kod eşlemesi → CDE → `99ATIKVIEWER`; standart DICOM/SNOMED CT kodu ezilmez, çevrilemeyen terim özel şemada kalır. Yüklenen dosya doğrulanır: geçersiz satır **satır numarasıyla reddedilir**, yinelenen anahtarda son satır geçerli olur ve uyarı çıkar, sürüm etiketi bildirimde görünür. Çekirdek paket yalnız doğrulanmış kodları taşır; **RID numarası gömülmez** (çevrimdışı doğrulanamadığı için yanlış atıf yazılmaz) — RID'ler kurum dosyasından gelir. Paket tarayıcıya yazılmaz, oturumluktur. Ayrıntı: [RSNA_CDE.md](RSNA_CDE.md). Test: `npm run test:rsnacde`.
+
+## 25. Raporu başka dile nasıl çeviririm — otomatik çeviri var mı?
+
+Rapor penceresindeki **🌐 Rapor çevirisi** hedef dili seçip gövdeyi önizlemenizi sağlar
+(Türkçe · English · Deutsch · Français · Español · العربية). **Otomatik/makine çeviri yoktur:**
+radyoloji metninde tek bir yanlış çeviri anlamı ters çevirebildiği için gövde cümleleri yalnız
+kurumun **hekim onaylı cümle tablosuyla** (`kaynak cümle = karşılık`) değişir.
+
+Tabloda olmayan cümle **kaynak dilde kalır** ve işaretlenir; kapsam %100 değilse ekran
+«KISMİ ÇEVİRİ — %75» yazar ve belge **tam çeviri sayılmaz**. Bölüm başlıkları, tarih ve
+«ek bilgi yok» gibi şablon satırları seçilen dilde hazır gelir (tıbbi yorum değildir).
+Yüklenen tablo doğrulanır: geçersiz satırlar **satır numarasıyla** reddedilir.
+Ayrıntı: [MENU_KILAVUZU.md](MENU_KILAVUZU.md) → Bölge 11 · Rapor çevirisi. Test: `npm run test:report-body-i18n`.

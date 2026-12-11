@@ -1110,8 +1110,8 @@ export const CANDIDATE_MODULES: CandidateModule[] = [
     title: "Rapor gövdesi ve hasta mektubunun tam çok dilli üretimi",
     field: "Raporlama · çok dillilik",
     license: "Özgün şablonlar — tıbbi çeviri için kurum/uzman onayı gerekir",
-    evidence: "83 dil arayüz çevirisi var; hasta mektubu TR/EN/DE. Rapor gövdesi Türkçe",
-    blocker: "Tıbbi metin çevirisinin hekim onayından geçmesi; şablon makrolarının dile duyarlı hâle getirilmesi",
+    evidence: "**Kısmen tamamlandı** — `src/lib/reportBodyI18n.ts`: 6 hedef dilde (tr/en/de/fr/es/ar; ar rtl) bölüm başlıkları + tarih/etiket şablonları; gövde cümleleri yalnız kurumun **hekim onaylı cümle tablosuyla** değişir (`kaynak = karşılık`, satır numaralı doğrulama). Tabloda olmayan cümle kaynak dilde kalır, kapsam %100 değilse belge «KISMİ ÇEVİRİ» olarak işaretlenir; çıktı metni durumu başında taşır. Ekran: rapor penceresi → «🌐 Rapor çevirisi». tests/report-body-i18n.test.ts (43 doğrulama)",
+    blocker: "**Kalan:** kurumun gerçek onaylı çeviri tablosu (diller arası tıbbi metin) bu depoda yok; makine çevirisi bilinçli olarak yapılmaz, bu yüzden tam çeviri kurumun tablosuna bağlıdır",
     value: "Yabancı hastaya taburculuk/takip mektubu; kurumlar arası paylaşımda dil engeli kalkar",
   },
   {
