@@ -18,7 +18,8 @@ import { decryptText, encryptText } from "@/lib/server/crypto";
 import { loadPacsConfig } from "@/lib/server/pacsConfig";
 import { stowInstance } from "@/lib/server/pacs";
 import { validateDerivedDicomBytes, type DerivedKind } from "@/lib/derivedStow";
-import { dueForStowRetry, isRetryableStowError, publicRow, STOW_BATCH } from "@/lib/server/stowQueue";
+import { dueForStowRetry, isRetryableStowError, MAX_STOW_ATTEMPTS, publicRow, STOW_BATCH, stowRetryDelayMs } from "@/lib/server/stowQueue";
+import { runQueueRound, stowPolicy } from "@/lib/queueRunner";
 import type { UserInfo } from "@/lib/types";
 import type { PacsConfig } from "@/lib/pacsPresets";
 import { canRunDdl } from "./schemaDdl";
@@ -122,25 +123,44 @@ export async function flushStowQueue(user: UserInfo, limit = STOW_BATCH): Promis
     ? await db.select().from(stowQueue).where(eq(stowQueue.owner, own)).orderBy(asc(stowQueue.id)).limit(limit)
     : await db.select().from(stowQueue).orderBy(asc(stowQueue.id)).limit(limit);
   const due = rows.filter((r) => dueForStowRetry(r, r.lastAttemptAt));
-  let sent = 0, failed = 0;
+  // Tur döngüsü ortak yürütücüde (`queueRunner`); politika bu kuyruğun KENDİ
+  // fonksiyonlarından gelir — backoff ve vazgeçme eşiği değişmez.
   let lastError = "";
-  for (const r of due) {
-    try {
-      await attemptQueuedSend(r, cfg);
+  const rep = await runQueueRound(due, stowPolicy({ isRetryable: isRetryableStowError, maxAttempts: MAX_STOW_ATTEMPTS, delayMs: stowRetryDelayMs }), {
+    run: async (r) => {
+      try {
+        await attemptQueuedSend(r, cfg);
+        return null;
+      } catch (e) {
+        const msg = (e instanceof Error ? e.message : String(e)).slice(0, 500);
+        lastError = msg;
+        return msg;
+      }
+    },
+    onOk: async (r) => {
       await db.delete(stowQueue).where(eq(stowQueue.id, r.id));
       await audit(user, "pacs.queue_retry", "study", r.studyUid, { kind: r.kind, result: "sent" });
-      sent++;
-    } catch (e) {
-      const msg = (e instanceof Error ? e.message : String(e)).slice(0, 500);
-      const retryable = isRetryableStowError(msg);
+    },
+    onRetry: async (r, msg, nextDueAt) => {
       await db.update(stowQueue)
         .set({ attempts: r.attempts + 1, lastError: msg, lastAttemptAt: new Date() })
         .where(eq(stowQueue.id, r.id));
-      await audit(user, "pacs.queue_retry", "study", r.studyUid, { kind: r.kind, result: "failed", retryable, error: msg.slice(0, 200) });
-      failed++;
-      lastError = msg;
-    }
-  }
+      await audit(user, "pacs.queue_retry", "study", r.studyUid, {
+        kind: r.kind, result: "failed", retryable: true, error: msg.slice(0, 200), nextDueAt,
+      });
+    },
+    onGiveUp: async (r, msg) => {
+      // Vazgeçilen nesne SİLİNMEZ ve deneme sayacı artmaz: kullanıcı görsün, elle silebilsin.
+      await db.update(stowQueue)
+        .set({ lastError: msg, lastAttemptAt: new Date() })
+        .where(eq(stowQueue.id, r.id));
+      await audit(user, "pacs.queue_retry", "study", r.studyUid, {
+        kind: r.kind, result: "gave_up", retryable: false, error: msg.slice(0, 200),
+      });
+    },
+  });
+  const sent = rep.ok.length;
+  const failed = rep.retried.length + rep.gaveUp.length;
   return { configured: true, tried: due.length, sent, failed, ...(lastError ? { lastError: lastError.slice(0, 300) } : {}) };
 }
 

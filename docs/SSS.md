@@ -240,3 +240,24 @@ serileri (UID, modalite, açıklama, örnek sayısı) ve **WADO-RS kökünü** d
 işaretlenir — **UID uydurulmaz**, `numberOfInstances` yoksa 0 yazılmaz. Uç görüntüyü indirmez, yalnız
 nereden çekileceğini söyler; gösterilen görüntünün doğru hasta olduğunu kanıtlamaz.
 Ayrıntı: [MENU_KILAVUZU.md](MENU_KILAVUZU.md) → Bölge 11 · FHIR girişi. Test: `npm run test:fhir-series`.
+
+## 28. Kuyruktaki bir dosya neden yeniden denenmiyor; vazgeçilen dosya kaybolur mu?
+
+İki kuyruk da (toplu içe aktarma ve PACS'a gönderim) **aynı** tur döngüsünü kullanır:
+her ögenin kaderi üç durumdan biridir — **başarılı**, **yeniden denenecek**, **vazgeçildi**.
+
+- **İçerik hatası** (geçersiz DICOM, PACS'ın nesneyi reddetmesi `0008,1198`, 4xx kimlik/adres hatası)
+  yeniden **denenmez**: aynı içerik aynı cevabı verir. Bu ögeler «vazgeçildi» olur.
+- **Ağ/zaman aşımı/5xx/429** yeniden denenir; bekleme süresi her denemede ikiye katlanır
+  (toplu içe aktarma 20 sn'den 10 dk'ya, PACS gönderimi 30 sn'den 1 saate kadar).
+  Deneme sınırı aşılınca öge vazgeçmiş sayılır.
+- **Vazgeçilen öge silinmez.** Kuyrukta görünür kalır, deneme sayacı artmaz; sorunu
+  giderdikten sonra elle silebilir veya yeniden kuyruğa alabilirsiniz.
+- Bir dosyanın hatası turu **durdurmaz**: kalan dosyalar işlenmeye devam eder.
+  Duraklatma istenirse yalnız **öge sınırında** uygulanır; yarıda kalan dosya için
+  «gönderildi/işlendi» denmez, sonraki tura bırakılır.
+- Çok worker'lı kurulumda sonucu **yalnız kilidi tutan** worker yazabilir; kilidi
+  kaybeden worker'ın sonucu yazılmaz ve o öge başarı sayılmaz.
+
+Test: `npm run test:queue-runner` (47 doğrulama) + `npm run test:batch-import`,
+`npm run test:stow-queue`, `npm run test:batch-round`, `npm run test:batch-lease`.

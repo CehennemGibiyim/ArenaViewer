@@ -19,12 +19,15 @@ import { createHash, randomUUID } from "node:crypto";
 import * as dicomParser from "dicom-parser";
 import {
   batchProgressSummary,
+  batchRetryDelayMs,
   buildBatchErrorReport,
   isRetryableBatchError,
+  MAX_BATCH_ATTEMPTS,
   planBatchRoundDetailed,
   publicBatchItem,
   type BatchItemView,
 } from "../src/lib/batchImport";
+import { batchImportPolicy, runQueueRound } from "../src/lib/queueRunner";
 import {
   claimBatchRound,
   createBatch,
@@ -137,45 +140,46 @@ export async function runBatchRound(
     leaseMs: opts.leaseMs,
   });
 
-  let processed = 0;
-  let done = 0;
-  let failed = 0;
-  for (const it of claimed.round) {
-    try {
+  // Tur döngüsü ortak yürütücüde (`src/lib/queueRunner.ts`); politika bu
+  // kuyruğun KENDİ sınıflandırma/backoff kurallarından gelir, davranış değişmez.
+  const policy = batchImportPolicy({
+    isRetryable: isRetryableBatchError,
+    maxAttempts: MAX_BATCH_ATTEMPTS,
+    delayMs: batchRetryDelayMs,
+  });
+  // Kilit yarışını kaybeden öge (fin.ok === false) başarı sayılmaz; bunu
+  // "yeniden denenebilir ağ hatası" gibi göstermek yanıltıcı olurdu, bu yüzden
+  // ayrı bir sınıflandırma metniyle raporlanır ve vazgeçme yoluna düşmez.
+  const LOST_LEASE = "Kilit yarışı kaybedildi: sonuç yazılmadı (başka worker işledi)";
+  const rep = await runQueueRound(claimed.round, policy, {
+    run: async (it) => {
       const bytes = opts.readPayload
         ? await opts.readPayload(it)
         : ((await readBatchPayloadById(it.id)) ?? Buffer.alloc(0));
       const inspected = inspectBatchItem(it, bytes);
-      if (!inspected.ok) {
-        await finishBatchClaim({ id: it.id, workerId, outcome: "failed", error: inspected.error, filename: it.name });
-        processed++;
-        failed++;
-        continue;
-      }
+      if (!inspected.ok) return inspected.error;
       if (opts.ingest) {
         // Manifest çalışma UID'si taşımıyorsa DICOM'un kendi StudyInstanceUID'si
         // kullanılır (uydurma eşleştirme yok; kayıt yoksa ingest açık hata verir).
         const target = it.studyUid ? it : { ...it, studyUid: inspected.studyUid };
         const ingested = await opts.ingest(target, bytes);
-        if (!ingested.ok) {
-          await finishBatchClaim({ id: it.id, workerId, outcome: "failed", error: ingested.error, filename: it.name });
-          processed++;
-          failed++;
-          continue;
-        }
+        if (!ingested.ok) return ingested.error;
       }
+      // Sonuç **yalnız kilit sahibi** olarak yazılır; yarışta kaybedilirse bu
+      // öge `done` sayılmaz (hata metni sınıflandırmaya girer, tur durmaz).
       const fin = await finishBatchClaim({ id: it.id, workerId, outcome: "done", filename: it.name });
-      processed++;
-      if (fin.ok) done++;
-      // Kilit yarışta kaybedildiyse sonuç **yazılmadı**: done sayılmaz.
-      else failed++;
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      await finishBatchClaim({ id: it.id, workerId, outcome: "failed", error: msg, filename: it.name }).catch(() => {});
-      processed++;
-      failed++;
-    }
-  }
+      return fin.ok ? null : LOST_LEASE;
+    },
+    onRetry: async (it, msg) => {
+      await finishBatchClaim({ id: it.id, workerId, outcome: "failed", error: msg, filename: it.name });
+    },
+    onGiveUp: async (it, msg) => {
+      await finishBatchClaim({ id: it.id, workerId, outcome: "failed", error: msg, filename: it.name });
+    },
+  });
+  const processed = rep.tried;
+  const done = rep.ok.length;
+  const failed = rep.retried.length + rep.gaveUp.length + rep.crashed.length;
   return {
     processed, done, failed,
     bytes: claimed.bytes,
