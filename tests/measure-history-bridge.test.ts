@@ -112,7 +112,13 @@ const route = src("src/app/api/measurements/route.ts");
 // Kurum anahtarı (t-privacy): tekil hedef artık depoda ve **org dahil**
 // (`org, patient_id, study_date, label`); uç yalnız kapsamlı depoyu çağırır.
 const repo = src("src/lib/server/measurementRepo.ts");
-ok(repo.includes("onConflictDoUpdate") && /measurementHistory[.]org\b/.test(repo), "depo aynı dörtlüde (kurum dahil) günceller");
+// Not: kaynak metninde "…<nokta>org" aramak CodeQL'de "eksik URL sanitizasyonu"
+// olarak işaretleniyor (`.org` gerçek bir üst düzey alan adı). Arama yerine hedef
+// dizisi ayrıştırılıp sütun adları tek tek denetlenir.
+const target = repo.slice(repo.indexOf("target: ["), repo.indexOf("],", repo.indexOf("target: [")));
+ok(repo.includes("onConflictDoUpdate"), "depo çakışmada günceller");
+ok(["org", "patientId", "studyDate", "label"].every((c) => new RegExp(`\\b${c}\\b`).test(target)),
+  `kurum anahtarı tekil hedefe dahil: ${target.replace(/\s+/g, " ").slice(0, 120)}`);
 ok(route.includes("measurement.save"), "sunucu kaydı denetime yazar");
 ok(route.includes("upsertMeasurements") && route.includes("scopeForUser"), "uç kapsamı oturumdan türetip kapsamlı depoyu çağırır");
 

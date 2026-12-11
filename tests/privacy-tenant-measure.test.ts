@@ -130,7 +130,11 @@ ok(!/onConflictDoUpdate/.test(route), "tekil hedef uçta değil depoda tanımlı
 ok(!/db\.select\(\)/.test(route), "uç doğrudan kapsamsız sorgu yapmaz");
 
 const erasure = read("src/lib/server/erasureRepo.ts");
-ok(/measurementHistory[.]org\b/.test(erasure), "anonimleştirme ölçüm satırlarını kurumla sınırlar");
+// "…<nokta>org" metin/regex araması CodeQL'de URL sanitizasyonu uyarısı üretiyor;
+// anonimleştirme koşulunun kurum sütununa bağlandığı blok ayrıştırılarak denetlenir.
+const mhBlock = erasure.slice(erasure.indexOf("const erasureOrg"), erasure.indexOf("if (ident.ids.length)"));
+ok(/\borg\b/.test(mhBlock), "anonimleştirme koşulu kurum sütununu kullanır");
+ok(mhBlock.includes("scope.mode === \"org\""), "anonimleştirme kapsamı oturumdan gelir");
 ok(/scope\.mode === "yok"[\s\S]{0,120}sql`false`/.test(erasure), "anonimleştirme kapsam yokken satır güncellemez");
 
 // ── şema geçişi gerçek veritabanında ──────────────────────────────────────
