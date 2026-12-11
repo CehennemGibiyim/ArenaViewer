@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authnRequestRedirect, newSamlId, SAML_COOKIE, samlConfig, signSamlState } from "@/lib/server/saml";
+import { returnPathOr } from "@/lib/returnPath";
 
 export const dynamic = "force-dynamic";
 
@@ -20,9 +21,9 @@ export async function GET(req: NextRequest) {
   }
 
   const acsUrl = cfg.acsUrl || new URL("/api/auth/saml/callback", origin).toString();
-  // Yalnız yerel yol: açık yönlendirme (open redirect) yok.
-  const rawNext = req.nextUrl.searchParams.get("next") ?? "/";
-  const next = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/";
+  // Yalnız aynı kökende kalan yol: açık yönlendirme (open redirect) yok.
+  // Kural tek kaynakta (`src/lib/returnPath.ts`); `/\evil` gibi kaçışlar da elenir.
+  const next = returnPathOr(req.nextUrl.searchParams.get("next"));
   const relay = newSamlId();
   const id = newSamlId();
   const { url } = authnRequestRedirect(cfg, { id, acsUrl, relayState: relay });

@@ -261,3 +261,22 @@ her ögenin kaderi üç durumdan biridir — **başarılı**, **yeniden denenece
 
 Test: `npm run test:queue-runner` (47 doğrulama) + `npm run test:batch-import`,
 `npm run test:stow-queue`, `npm run test:batch-round`, `npm run test:batch-lease`.
+
+## 29. Giriş yaptıktan sonra «kaldığım yere dön» bağlantısı beni başka bir siteye götürebilir mi?
+
+Hayır. Giriş sonrası dönüş yolu yalnız **bu uygulamanın kendi adreslerine** izin verir;
+başka bir alan adına çıkan yol **sessizce** ana sayfaya çevrilir (hata mesajı çıkmaz,
+çünkü kullanıcı için yapılacak doğru şey girişi tamamlamaktır).
+
+- Bu kural tek yerde durur (`src/lib/returnPath.ts`) ve **yerel giriş formu, OIDC/SSO
+  başlatma ve dönüşü, SAML başlatma ve dönüşü** aynı kuralı kullanır — birinde düzeltilen
+  bir açık diğerinde açık kalmaz.
+- Daha önce `//baska-site` reddediliyordu ama `/<ters bölü>baska-site` gibi bir yol kabul
+  ediliyordu ve tarayıcı bunu **başka bir siteye** çeviriyordu. Kötü niyetli bir bağlantıya
+  tıklayan kullanıcı gerçek giriş ekranında kimliğini doğruladıktan sonra saldırganın
+  sitesine düşebilirdi (oltalama). Bu kapatıldı: adresin **çözümlenen kökeni** bu uygulamayla
+  aynı olmak zorunda.
+- **Dürüst sınır:** bu, tarayıcıdaki diğer sekmelerde açık bağlantılara karşı bir koruma
+  değildir; adres çubuğundaki alan adını yine siz doğrulamalısınız. Test: `npm run test:return-path`.
+
+Test: `npm run test:return-path` (53 assert).

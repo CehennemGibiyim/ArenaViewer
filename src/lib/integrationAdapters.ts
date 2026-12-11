@@ -214,13 +214,17 @@ export interface IdentityReceipt {
   detail: string;
 }
 
-/** Açık yönlendirme koruması: `//evil`, `http://…`, boşluk ve satır sonu reddedilir. */
-export function safeReturnPath(p: string | undefined): string | null {
-  const v = (p ?? "/").trim();
-  if (!v.startsWith("/") || v.startsWith("//")) return null;
-  if (/[\s\r\n]/.test(v)) return null;
-  return v.length > 256 ? v.slice(0, 256) : v;
-}
+/**
+ * Açık yönlendirme koruması — **tek kaynak** `src/lib/returnPath.ts`.
+ *
+ * Eski elle yazılmış kontrol yalnız `//` ile başlamayı reddediyordu; `/\evil.example`
+ * gibi tek eğik çizgiyle başlayıp tarayıcıda başka kökene çözümlenen yollar
+ * geçiyordu (açık yönlendirme). Burada yalnız yeniden dışa aktarılır: sahte kimlik
+ * adaptörü ile giriş akışları **aynı** kuralı kullanır.
+ */
+import { safeReturnPath } from "./returnPath";
+
+export { safeReturnPath };
 
 /** Sahte OIDC: gerçek bilet vermez; deterministik `state` ile akışı gösterir. */
 export function mockIdentity(req: IdentityRequest = {}): IdentityReceipt {

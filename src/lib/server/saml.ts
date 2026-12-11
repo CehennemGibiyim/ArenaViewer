@@ -15,6 +15,7 @@ import {
   type XmlNode,
 } from "./xmlC14n";
 import { sanitizeUsername } from "./usernames";
+import { returnPathOr } from "@/lib/returnPath";
 
 /**
  * KURUMSAL KİMLİK — SAML 2.0 Service Provider (SP-initiated, HTTP-Redirect +
@@ -239,7 +240,9 @@ export function verifySamlState(value: string | undefined | null, env: NodeJS.Pr
     const o = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as SamlState;
     if (typeof o.i !== "string" || typeof o.r !== "string" || typeof o.a !== "string" || typeof o.t !== "number") return null;
     if (now - o.t > SAML_STATE_TTL_MS || o.t > now + 60_000) return null;
-    return { ...o, x: typeof o.x === "string" && o.x.startsWith("/") && !o.x.startsWith("//") ? o.x : "/" };
+    // İmzalı olsa da dönüş yolu **tek kuraldan** geçer: `/\evil.example` imzalı
+    // çerezde taşınsa bile başka kökene çözümlenir (açık yönlendirme).
+    return { ...o, x: returnPathOr(o.x) };
   } catch {
     return null;
   }
