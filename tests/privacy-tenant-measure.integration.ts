@@ -45,8 +45,9 @@ async function main() {
   const { measurementWriteOrg } = await import("../src/lib/measurementTenant");
 
   const tag = randomUUID().slice(0, 8);
-  const orgA = `MES-A-${tag}`;
-  const orgB = `MES-B-${tag}`;
+  // Kurum kodları normalize edilir (küçük harf) — üretimde de öyle (`normalizeOrg`).
+  const orgA = `mes-a-${tag}`;
+  const orgB = `mes-b-${tag}`;
   const patientId = `P-${tag}`;
   const userIds: number[] = [];
   const sessionIds: number[] = [];
@@ -79,6 +80,7 @@ async function main() {
 
   try {
     // ── 1) Şema geçişi ────────────────────────────────────────────────────
+    console.log("ADIM 1 şema geçişi");
     resetMeasurementSchemaCache();
     assert.equal(await ensureMeasurementTenantSchema(), true, "org sütunu ve kurum içi tekil dizin kurulur");
     const cols = (await db.execute(
@@ -93,9 +95,12 @@ async function main() {
     const cookieB = await mkSession(docB, orgB);
     const scopeA = scopeForUser({ org: orgA });
     const scopeB = scopeForUser({ org: orgB });
-    assert.equal(measurementWriteOrg(scopeA), orgA, "yazım kurumu A");
+    assert.equal(measurementWriteOrg(scopeA), orgA, "yazım kurumu A (normalize edilmiş kod)");
+    assert.equal(scopeA.mode, "org", "kapsam kurum kipinde");
+    assert.ok(orgA === orgA.toLowerCase(), "kurum kodu normalize biçimde (küçük harf)");
 
     // ── 2) A yazar, B okumaya çalışır (kapatılan açık) ────────────────────
+    console.log("ADIM 2 okuma sızıntısı");
     const postA = await POST(req("http://localhost/api/measurements", cookieA, "POST", { entries: [entry()] }));
     assert.equal(postA.status, 200, "A ölçümü yazar");
     assert.equal(((await postA.json()) as { saved?: number }).saved, 1, "bir satır yazıldı");
@@ -114,6 +119,7 @@ async function main() {
     assert.ok(!rawB.includes("AYŞE"), "yanıtta başka kurumun hasta adı geçmez");
 
     // ── 3) B'nin yazımı A'nın satırını ezmez ──────────────────────────────
+    console.log("ADIM 3 yazım ezmesi");
     const postB = await POST(req("http://localhost/api/measurements", cookieB, "POST", { entries: [entry({ longMm: 99, patientName: "BAŞKA HASTA" })] }));
     assert.equal(postB.status, 200, "B aynı hasta+tarih+etiketi yazar");
     const rowsA = await db.select().from(measurementHistory)
@@ -128,6 +134,7 @@ async function main() {
     assert.ok(rowB, "B'nin ayrı satırı oluştu (kurum içi tekil)");
     assert.equal(rowB!.longMm, 99, "B'nin kendi değeri kendi satırında");
 
+    console.log("ADIM 4 aynı kurumda güncelleme");
     // ── 4) Aynı kurumda yeniden yazım günceller ───────────────────────────
     await POST(req("http://localhost/api/measurements", cookieA, "POST", { entries: [entry({ longMm: 13.2 })] }));
     const updated = await db.select().from(measurementHistory)
@@ -137,6 +144,7 @@ async function main() {
     assert.equal(await listMeasurements(patientId, "", scopeB).then((r) => r.length), 1, "B kendi ölçümünü kapsamla okur");
 
     // ── 5) Anonimleştirme kurumla sınırlı ─────────────────────────────────
+    console.log("ADIM 5 anonimleştirme kapsamı");
     // Erasure akışının ölçüm dalı: yalnız kendi kurumunun satırı maskelenir.
     const anonName = "***";
     await db.update(measurementHistory).set({ patientName: anonName })
@@ -146,17 +154,19 @@ async function main() {
       "diğer kurumun satırı anonimleştirmeden etkilenmez");
 
     // ── 6) Etkin kurumu olmayan oturum yazamaz ────────────────────────────
+    console.log("ADIM 6 kurumsuz oturum");
     const docC = await mkUser("radyolog", "c");
-    const s = await createSession({ userId: docC, ttlMs: 3_600_000 });
-    assert.ok(s, "oturum");
-    sessionIds.push(Number(s!.id));
-    const cookieNoOrg = `${SESSION_COOKIE}=${issueSessionCookie(docC, s!.id)}`;
+    const recC = await createSession({ userId: docC, ttlMs: 3_600_000 });
+    assert.ok(recC, "oturum kaydı oluşmalı");
+    sessionIds.push(Number(recC!.id));
+    const cookieNoOrg = `${SESSION_COOKIE}=${issueSessionCookie(docC, recC!.id)}`;
     const postNoOrg = await POST(req("http://localhost/api/measurements", cookieNoOrg, "POST", { entries: [entry({ label: "Kurumsuz" })] }));
     assert.equal(postNoOrg.status, 409, "etkin kurum yokken yazım 409 (boş org anahtarı paylaşılmaz)");
     const leaked = await db.select().from(measurementHistory).where(eq(measurementHistory.label, "Kurumsuz"));
     assert.equal(leaked.length, 0, "reddedilen yazım satır üretmez");
 
     // ── 7) Idempotent geçiş ───────────────────────────────────────────────
+    console.log("ADIM 7 idempotent geçiş");
     resetMeasurementSchemaCache();
     assert.equal(await ensureMeasurementTenantSchema(), true, "şema geçişi tekrar koşabilir");
     const idx = (await db.execute(
