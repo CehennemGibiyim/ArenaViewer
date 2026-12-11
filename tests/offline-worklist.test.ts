@@ -1,6 +1,7 @@
 import {
   OFFLINE_WORKLIST_MAX_ITEMS, OFFLINE_WORKLIST_TTL_MS, buildOfflineCache, clearAllOfflineCaches,
-  isOfflineCacheFresh, maskPatientId, maskPatientName, offlineWorklistKey, parseOfflineCache,
+  OFFLINE_WORKLIST_WARN_MS, formatRemaining, isOfflineCacheFresh, maskPatientId, maskPatientName,
+  offlineCopyStatus, offlineWorklistKey, parseOfflineCache, peekOfflineCache,
   readOfflineCache, toOfflineItem, writeOfflineCache, type OfflineWorklistItem,
 } from "../src/lib/offlineWorklist";
 import type { StudyRow } from "../src/lib/types";
@@ -90,6 +91,34 @@ writeOfflineCache(st, 9, [row()], now);
 st.setItem("av_offline_worklist_on:7", "1");
 eq("hijyen sayısı", clearAllOfflineCaches(st), 2);
 eq("depo boş (opt-in anahtarı kalır)", st.dump(), { "av_offline_worklist_on:7": "1" });
+
+// ── kopya durumu / kalan süre (i-mobile: süre dolmadan uyarı) ───────────────
+eq("kopya yok", offlineCopyStatus(null, now), { state: "yok", remainingMs: 0 });
+eq("taze kopya", offlineCopyStatus(now, now + 1000).state, "taze");
+eq("TTL tam sınırında uyarı", offlineCopyStatus(now, now + OFFLINE_WORKLIST_TTL_MS).state, "yakinda_doluyor");
+eq("uyarı eşiği tam sınırında uyarı", offlineCopyStatus(now, now + OFFLINE_WORKLIST_TTL_MS - OFFLINE_WORKLIST_WARN_MS).state, "yakinda_doluyor");
+eq("eşiğin 1 ms öncesi taze", offlineCopyStatus(now, now + OFFLINE_WORKLIST_TTL_MS - OFFLINE_WORKLIST_WARN_MS - 1).state, "taze");
+eq("TTL aşımı dolmuş", offlineCopyStatus(now, now + OFFLINE_WORKLIST_TTL_MS + 1).state, "suresi_gecte");
+eq("gelecek tarih dolmuş sayılır", offlineCopyStatus(now, now - 1).state, "suresi_gecte");
+ok("kalan süre monoton azalır", offlineCopyStatus(now, now + 60_000).remainingMs > offlineCopyStatus(now, now + 120_000).remainingMs);
+eq("kalan süre taze kopyada TTL'e eşit", offlineCopyStatus(now, now).remainingMs, OFFLINE_WORKLIST_TTL_MS);
+eq("dolmuş kopyada kalan süre 0", offlineCopyStatus(now, now + OFFLINE_WORKLIST_TTL_MS + 5).remainingMs, 0);
+eq("geçersiz savedAt yok", offlineCopyStatus(Number.NaN, now).state, "yok");
+// biçimlendirme
+eq("saat+dk", formatRemaining(2 * 3_600_000 + 5 * 60_000), "2 sa 05 dk");
+eq("yalnız dk", formatRemaining(45 * 60_000), "45 dk");
+eq("bir dakikadan az", formatRemaining(30_000), "1 dk'dan az");
+eq("sıfır süre", formatRemaining(0), "—");
+eq("negatif süre", formatRemaining(-5), "—");
+// durum ile okuma aynı kuralı kullanır: bayat kopya okumada silinir, durumda «dolmuş»
+const st2 = memStorage();
+writeOfflineCache(st2, 5, [row()], now);
+ok("dosyadaki kopya taze okunur", readOfflineCache(st2, 5, now + 1000) !== null);
+eq("durum da taze", offlineCopyStatus(peekOfflineCache(st2, 5)!.savedAt, now + 1000).state, "taze");
+eq("peek bayat kopyayı silmez", peekOfflineCache(st2, 5)?.items.length, 1);
+eq("bayat kopya okumada silinir", readOfflineCache(st2, 5, now + OFFLINE_WORKLIST_TTL_MS + 1), null);
+eq("okuma sonrası dosya boş", peekOfflineCache(st2, 5), null);
+eq("peek bozuk kayıtta null", (() => { st2.setItem(offlineWorklistKey(5), "bozuk"); return peekOfflineCache(st2, 5); })(), null);
 
 // ── rapor durumu daraltması ─────────────────────────────────────────────────
 const odd = toOfflineItem(row({ reportStatus: "yok" as unknown as OfflineWorklistItem["reportStatus"] }));

@@ -49,6 +49,17 @@ ok(!off.includes("fetch(") && !off.includes("/api/"), "çevrimdışı sayfa hast
 ok(off.includes("data-retry-link") && !off.includes("<script"), "çevrimdışı sayfada betik yok (yeniden yazım hizmet işçisinde)");
 ok(sw.includes("offlinePage") && sw.includes('replace(/href="\\//g'), "hizmet işçisi çevrimdışı sayfayı basePath ile sunuyor");
 
+// ── çevrimdışı kopya: kalan süre görünürlüğü ──
+// Süre dolduğunda liste sessizce kaybolmamalı: modal kalan süreyi yazar ve
+// «kopya yok» ile «süresi doldu» ayrı mesajlarla anlatılır.
+const wl = read("src/components/WorklistModal.tsx");
+ok(/offlineCopyStatus\(offlineMeta\?\.savedAt/.test(wl), "çalışma listesi kalan süreyi kopya durumundan hesaplıyor");
+ok(wl.includes("formatRemaining(offlineKalan.remainingMs)"), "kalan süre insan okunur biçimde gösteriliyor");
+ok(wl.includes("kopyanın süresi doldu"), "süresi dolmuş kopya ayrı durum olarak yazılıyor");
+ok(wl.includes("peekOfflineCache") && /expired[\s\S]{0,400}Süresi doldu|süresi doldu/.test(wl), "süresi dolan kopya «kopya yok»tan ayrılıyor (silmeden bakan okuma)");
+ok(wl.includes("data-offline-remaining"), "kalan süre durumu işaretli (test/otomasyon için)");
+ok(/setInterval\(\(\) => setNowTick/.test(wl) && /clearInterval/.test(wl), "sayaç 30 sn'de bir tazelenir ve kapanışta temizlenir");
+
 // ── kayıt ve meta ──
 const reg = read("src/components/ServiceWorkerRegister.tsx");
 ok(reg.includes('process.env.NODE_ENV !== "production"'), "hizmet işçisi yalnızca üretimde kaydediliyor");
