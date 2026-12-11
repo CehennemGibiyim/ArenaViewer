@@ -129,6 +129,14 @@ jobs:
           PATIENT_IDENTITY_INTEGRATION: "1"
         run: npm run test:patient-identity-integration
 
+      # t-privacy: ölçüm geçmişinin kurum kapsamı — gerçek PostgreSQL + gerçek
+      # rota. Kapatılan açığın kanıtı: B kurumu A'nın hasta numarasıyla sorgular,
+      # A'nın hasta adı/ölçümü dönmez ve B'nin yazımı A'nın satırını ezmez.
+      - name: PostgreSQL ölçüm geçmişi kurum kapsamı testi
+        env:
+          PRIVACY_TENANT_MEASURE_INTEGRATION: "1"
+        run: npm run test:privacy-tenant-measure-integration
+
       # w-export: hasta CD'si / DICOMDIR — gerçek depolama + PostgreSQL + rota.
       - name: PostgreSQL hasta CD'si (DICOMDIR) entegrasyon testi
         env:

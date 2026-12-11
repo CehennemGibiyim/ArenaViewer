@@ -79,7 +79,7 @@ export const RLS_EXCLUSIONS: Readonly<Record<string, string>> = {
   notifications:
     "`study_uid`/`report_id` ile bağlı ama `study_uid` kurumlar arası benzersiz değil; satır sahipliği belirsiz → uygulama filtresi (`notificationScopeCondition`) korur",
   measurement_history:
-    "yalnız hasta numarasıyla bağlı (benzersiz ebeveyn FK'si yok); satır sahibi belirsiz",
+    "ebeveyn FK'si yok; kurum `org` sütununda tutulur ve kapsam **uygulama katmanında** (`measurementRepo`) okuma koşulu + yazım anahtarı olarak uygulanır — aynı hasta numarası iki kurumda meşru",
   his_results:
     "HBYS kaynaklı, hasta numarası/`study_uid` ile bağlı; ebeveyn `id` FK'si yok",
   shadow_findings:

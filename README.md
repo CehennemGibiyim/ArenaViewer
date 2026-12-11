@@ -506,7 +506,11 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   lezyon adı imzası); eşleşen lezyonlarda Δ mm / Δ%, yeni ve saptanmayan
   lezyonlar, **lenf nodu kısa eksen tablosu** (normal/takip/patolojik) gösterilir
   ve CSV'ye eklenir. **Sunucu ölçüm geçmişi:** ölçümler `measurement_history`
-  tablosuna (`/api/measurements`, hasta + tarih + lezyon tekil) yazılır. Üç yazan
+  tablosuna (`/api/measurements`, **kurum + hasta + tarih + lezyon** tekil) yazılır;
+  satır **kurum kapsamlıdır** (`org` sütunu): başka kurumun hasta numarasıyla
+  sorgulama o kurumun ölçümünü/adını döndürmez, yazım o satırı ezmez, etkin
+  kurumu olmayan oturum yazamaz (409) — `src/lib/server/measurementRepo.ts`,
+  `test:privacy-tenant-measure`. Üç yazan
   arayüz vardır: nodül takibi, **Ölçüm sekmesi → «☁ Ölçümleri geçmişe yaz»**
   (uzunluk/elipsoid/dikdörtgen anotasyonları mm + ROI ortalaması HU ile, etiket
   kullanıcıdan; yazılamayan türler ve 0/>500 mm ölçüler yazılmaz) ve **nükleer tıp
@@ -1711,7 +1715,7 @@ monotonluk, kardinalite sınırı, Prometheus metin biçimi) gerçek nesnelerle 
 
 Arama (`?q=`) yalnız role **görünür** alanlarda çalışır; aksi hâlde tam adla arama, maskelenmiş kimliği doğrulama kanalına dönüşürdü. Ham DICOMweb metadata uçları (`/api/dicomweb/...`) standart uyumu için tam bırakılmıştır; bunlar yetkili oturum ister.
 
-**Veri sahibi başvurusu (silme/anonimleştirme).** KVKK m.7/m.11 kapsamında personel Yönetim → Güvenlik → *Veri sahibi başvuruları*'ndan gerekçeli başvuru açar; kararı **yalnız yönetici** verir. Onayda eşleşen çalışmaların ve ölçüm geçmişinin ad/hasta no/yaş alanları `ANONIM` / `TR-000000` / `-` ile anonimleştirilir, satırlar **silinmez** (tıbbi saklama yükümlülüğü ve denetim izi). Üç aşama da zincirli denetime yazılır (`privacy.erasure_request`, `privacy.erasure_approved`, `privacy.erasure_rejected`). Ölçüm geçmişi **yalnız hasta numarasıyla** eşleştirilir (ada göre eşleşme aynı adlı başka hastanın satırlarını da temizleyebilirdi). Anonim hasta no (`TR-000000`) aynı gün/etiketli ölçümde tekil dizinle (`measurement_history_uq`) çakışırsa o başvuru için `TR-000000-<başvuru>` yazılır — satır silinmez.
+**Veri sahibi başvurusu (silme/anonimleştirme).** KVKK m.7/m.11 kapsamında personel Yönetim → Güvenlik → *Veri sahibi başvuruları*'ndan gerekçeli başvuru açar; kararı **yalnız yönetici** verir. Onayda eşleşen çalışmaların ve ölçüm geçmişinin ad/hasta no/yaş alanları `ANONIM` / `TR-000000` / `-` ile anonimleştirilir, satırlar **silinmez** (tıbbi saklama yükümlülüğü ve denetim izi). Üç aşama da zincirli denetime yazılır (`privacy.erasure_request`, `privacy.erasure_approved`, `privacy.erasure_rejected`). Ölçüm geçmişi **yalnız hasta numarasıyla** eşleştirilir (ada göre eşleşme aynı adlı başka hastanın satırlarını da temizleyebilirdi). Anonimleştirme yalnız **kendi kurumunun** ölçüm satırlarına dokunur (`measurementHistory.org`). Anonim hasta no (`TR-000000`) aynı gün/etiketli ölçümde tekil dizinle (`measurement_history_org_uq`, kurum + hasta + tarih + etiket) çakışırsa o başvuru için `TR-000000-<başvuru>` yazılır — satır silinmez.
 
 **Kalan kimlik doğrulaması (`src/lib/erasureVerify.ts`).** Onaydan hemen sonra tarama **yeniden** koşar — bu kez anonimleştirme **öncesi** kimliklerle ve onay öncesi çalışma kimlikleriyle; aksi hâlde anonimleşmiş alanlar hiçbir şeyle eşleşmez ve sonuç yanıltıcı olur. Kalan eşleşme sayısı/riski başvuru kaydına (`residual_hits`, `residual_risk`, `verified_at`) ve ayrı bir denetim olayına (`privacy.erasure_verify`) yalnız **sayı** olarak yazılır; kimlik metni saklanmaz. Panelde «Kalan kimlik» sütunu üç durumu ayırır: `eşleşme yok` (garanti değil), `N eşleşme (risk)` (elle redaksiyon gerekir) ve `doğrulanamadı` (kimlik iğnesi yok/tarama hatası). Tarama kapsamı rapor alanlarının ötesine geçer: **imza meta verisi**, **rapor ekleri**, **sürüm geçmişi** ve **ikinci okuma notu** da taranır (en çok 500 çalışma / 500 rapor / 2000 ek satır; sınır dolduğunda sonuç `tarama-sinirli`). Uçtan uca prosedür — piksel (burned-in) temizliği, yedek imhası, kapanış kontrol listesi — `docs/VERI_SAHIBI_BASVURUSU.md`'de.
 
@@ -1835,6 +1839,7 @@ npm run test:dp                     # Douglas–Peucker kontur sadeleştirme
 npm run test:recistfull             # RECIST hedef seçimi + non-hedef + genel yanıt
 npm run test:tracking               # lezyon eşleştirme + nodül takibi köprüsü
 npm run test:measure-history        # sunucu ölçüm geçmişi serileri + trend + CSV
+npm run test:privacy-tenant-measure # ölçüm geçmişi kurum kapsamı: sızıntı + yazım ezmesi kapalı (54 assert)
 npm run test:measure-history-bridge # anotasyon → geçmiş köprüsü (mm/HU, etiket, sınırlar)
 npm run test:lungquant              # LAA-950, PD15, kesit profili, örnekleme
 npm run test:calcium-detect         # piksel tabanlı kalsiyum: eşik, komşuluk, ROI, kenar, rapor satırı

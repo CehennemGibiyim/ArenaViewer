@@ -320,3 +320,41 @@ kayıtta bu sınır açıkça yazılır.
 
 Test: `npm run test:esign` + `npm run test:esign-receipt` (sertifika zinciri her
 koşuda `openssl` ile üretilir, depoda özel anahtar tutulmaz).
+
+## 31. Ölçüm geçmişimde başka kurumun hastasını görebilir miyim?
+
+Hayır — ama bu eskiden mümkündü, bu yüzden ayrıntılı yazıyoruz.
+
+Ölçüm geçmişi (`measurement_history`) yalnız **hasta numarasıyla** bağlıydı ve
+satırın kurumu yoktu. Sonuç: B kurumunun bir kullanıcısı, A kurumunun hasta
+numarasını (ör. `TR-000123`) bilerek `GET /api/measurements?patientId=…`
+çağırdığında **başka kurumun hasta adını, lezyon etiketlerini ve mm/HU/SUV
+ölçümlerini** okuyabiliyordu. Yazım tarafı daha ağırdı: tekil anahtar
+`(hasta, tarih, etiket)` olduğu için B'nin yazımı A'nın satırını
+**eziyordu** — geri dönüşü olmayan veri bozulması.
+
+Artık:
+
+- Her satırda **kurum** (`org`) var; tekil anahtar **kurum + hasta + tarih +
+  etiket**.
+- Okuma **her zaman** kurum koşuluyla yapılır. Etkin kurum yoksa **hiçbir satır**
+  dönmez (fail-closed). Hasta numarası olmadan tüm ölçümleri listeleyen bir yol
+  **yoktur**.
+- Yazım kullanıcının kurumuna düşer; **etkin kurum seçili değilse yazım 409 ile
+  reddedilir** (boş kurum anahtarı tüm kurumların geçiş satırlarını paylaşır).
+- Eski kurumsuz satırlar (`org = ''`) geçiş döneminde **okunur ama ezilmez**.
+- Veri sahibi başvurusunda anonimleştirme yalnız **kendi kurumunun** ölçüm
+  satırlarına dokunur.
+
+**Dürüst sınırlar:** bu tablo için veritabanı düzeyi satır güvenliği (RLS)
+bilinçli olarak kurulmaz — satır sahibi hasta numarasıyla belirsizdi; kapsam
+**uygulama katmanında** (`measurementRepo`) uygulanır ve gerekçesi
+`tenantRlsSql.ts` muafiyet listesinde yazılıdır. Şema geçişi (org sütunu + yeni
+tekil dizin) çalışma anında yalnız DDL yetkisi varsa yapılır; uygulama rolü tablo
+sahibi değilse geçiş **migration'ın** işidir ve kapsam yine uygulanır (sütun
+yoksa sorgu açık hatayla düşer, sessizce kapsamsız okumaya dönmez). Kapsam
+**uygulama katmanındadır**: aynı veritabanına doğrudan bağlanabilen bir yönetici
+bu kuralı atlar.
+
+Test: `npm run test:privacy-tenant-measure` (54 assert) + `npm run
+test:privacy-tenant-measure-integration` (gerçek PostgreSQL + gerçek rota).
