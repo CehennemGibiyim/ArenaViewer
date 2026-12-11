@@ -24,6 +24,7 @@ import { useFocusTrap } from "@/lib/useFocusTrap";
 import { fmtConf } from "@/lib/format";
 import StructuredScorePanel from "@/components/StructuredScorePanel";
 import PatientLetterModal from "@/components/PatientLetterModal";
+import ReportTranslationModal from "@/components/ReportTranslationModal";
 import LinkedFindingsText from "@/components/LinkedFindingsText";
 import { measureSummary, measureSummaryText, parseMeasurements } from "@/lib/measureTable";
 import { checkReportConsistency } from "@/lib/reportConsistency";
@@ -240,6 +241,8 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
   // Odak tuzağı: rapor penceresi ve üstteki onay diyaloğu (i-a11y).
   useFocusTrap(dialogRef, open);
   useFocusTrap(confirmRef, open && dialog);
+  // Rapor gövdesi çeviri önizlemesi (i18n-report-body)
+  const [translateOpen, setTranslateOpen] = useState(false);
   // Hasta mektubu (d-patient-letter)
   const [letterOpen, setLetterOpen] = useState(false);
   const [error, setError] = useState("");
@@ -888,6 +891,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
             {report.id && <button type="button" onClick={() => { setSigOpen((v) => !v); setSigMsg(""); if (!sigOpen) void loadSignatures(report.id!); }} title="Elektronik imza kaydı (NES değildir; içerik SHA-256 ile mühürlenir)" className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${sigOpen ? "border-emerald-400/60 bg-emerald-500/10 text-[var(--ac-emerald200)]" : "cursor-pointer border-[var(--t39)] bg-[var(--t17)] text-[var(--sl200)] hover:bg-[var(--t26)]"}`}>✍ İmza kaydı</button>}
             {report.id && <button type="button" onClick={() => void downloadFhir(report.id!)} disabled={!approved} title={approved ? "FHIR DiagnosticReport indir" : "Sadece radyoloji uzmanı onayı sonrası alınabilir"} className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${approved ? "cursor-pointer border-[var(--t39)] bg-[var(--t17)] text-[var(--sl200)] hover:bg-[var(--t26)]" : "cursor-not-allowed border-[var(--t39)] bg-[var(--t17)]/50 text-[var(--sl500)] opacity-60"}`}>FHIR ⬇</button>}
             {report.id && <button type="button" onClick={() => void sendToPacs(report.id!)} disabled={!approved || busy} title={approved ? "Raporu DICOM SR olarak yapılandırılmış PACS'e gönder (STOW-RS)" : "Sadece radyoloji uzmanı onayı sonrası gönderilebilir"} className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${approved ? "cursor-pointer border-violet-400/50 bg-violet-500/10 text-[var(--ac-violet200)] hover:bg-violet-500/20" : "cursor-not-allowed border-[var(--t39)] bg-[var(--t17)]/50 text-[var(--sl500)] opacity-60"}`}>PACS’e gönder ⇧</button>}
+            <button onClick={() => setTranslateOpen(true)} data-help-id="rapor-ceviri" title="Rapor gövdesini kurumun hekim onaylı cümle tablosuyla başka dile çevirir; makine çevirisi yapılmaz, kısmi çeviri açıkça işaretlenir" className="cursor-pointer rounded-lg border border-sky-400/50 px-3 py-1.5 text-xs font-bold text-[var(--ac-sky200)] hover:bg-sky-400/10">🌐 Rapor çevirisi</button>
             <button onClick={() => setLetterOpen(true)} title="Hasta dostu sonuç mektubu (TR/EN/DE, sade dil)" className="cursor-pointer rounded-lg border border-emerald-400/50 px-3 py-1.5 text-xs font-bold text-[var(--ac-emerald200)] hover:bg-emerald-400/10">💬 Hasta mektubu</button>
             <button onClick={approved ? printReport : undefined} disabled={!approved} title={approved ? "Yazdır / PDF olarak kaydet" : "Sadece radyoloji uzmanı onayı sonrası alınabilir"} className={`rounded-lg px-3.5 py-1.5 text-xs font-bold ${approved ? "cursor-pointer bg-cyan-500 text-[var(--sl950)] hover:bg-cyan-400" : "cursor-not-allowed bg-[var(--sl600)] text-[var(--sl400)] opacity-60"}`}>🖨 Yazdır / PDF</button>
             <button type="button" onClick={onClose} aria-label="Rapor penceresini kapat" className="cursor-pointer rounded-lg border border-[var(--t39)] bg-[var(--t17)] p-1.5 text-xs text-[var(--sl400)] hover:text-[var(--sl100)]">✕</button>
@@ -1580,6 +1584,22 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
             {missingReasons.length > 0 && <div className="mt-2 text-[11px] text-[var(--ac-rose300)]">{missingReasons.length} bulgu için ret/düzenleme gerekçesi eksik; onay için gerekçe zorunlu.</div>}
           </div>
         </div>
+      )}
+      {translateOpen && (
+        <ReportTranslationModal
+          source={{
+            clinicalInfo: report.clinicalInfo,
+            technique: report.technique,
+            findingsText: report.findingsText,
+            impression: report.impression,
+            recommendation: report.recommendation,
+            patientName: report.patientName,
+            studyDate: report.studyDate,
+            modality: report.modality,
+            approved: approved,
+          }}
+          onClose={() => setTranslateOpen(false)}
+        />
       )}
       {letterOpen && (
         <PatientLetterModal

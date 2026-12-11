@@ -213,6 +213,25 @@ Dört analiz modu (her biri yalnız **taslak** üretir):
 - Üstte durum bandı: `⚠ ONAYLANMAMIŞ TASLAK` veya `✓ ONAYLI · KİLİTLİ`.
 - **📄 Raporu aç** / **onayla** → kilitlenir; SR/yazdırma akışı buradan ilerler; sürüm geçmişi tutulur.
 
+#### Rapor çevirisi (`🌐`) — makine çevirisi yok
+
+Rapor penceresindeki **🌐 Rapor çevirisi** düğmesi gövdeyi başka dilde önizler
+(hedef dil: `Türkçe · English · Deutsch · Français · Español · العربية`; Arapça sağdan sola açılır).
+
+| Ne çevrilir | Nasıl |
+|---|---|
+| Bölüm başlıkları, tarih/etiketler, "ek bilgi yok" satırı | Şablon metni; seçilen dilde hazır gelir (tıbbi yorum değil) |
+| Gövde cümleleri (teknik, bulgular, izlenim, öneri) | Yalnız **kurumun hekim onaylı cümle tablosuyla**: satır başına `kaynak cümle = karşılık` |
+
+- Tabloda **olmayan cümle çevrilmez**, kaynak dilde kalır ve altında «N cümle çevrilmedi» olarak işaretlenir.
+  Yarı çeviri yapılmaz (cümlenin bir kısmı çevrilip diğeri bırakılmaz).
+- Kapsam %100 değilse başlık **«KISMİ ÇEVİRİ — %75»** olarak yazar; hiç eşleşme yoksa **«ÇEVİRİ YOK»**.
+  Bu belge **tam çeviri sayılmaz**; uyarı metni bunu açıkça söyler.
+- Tablo satırları doğrulanır: hedef boş, kaynak 8 karakterden kısa, biçim hatası **satır numarasıyla
+  reddedilir**; yinelenen satırda son satır geçerli + uyarı; `kaynak = aynı metin` çeviri sayılmaz (uyarı).
+- Kopyalanan/yazdırılan metin çeviri durumunu **belgenin başında** taşır (kısmi çeviri fark edilmeden kullanılmasın).
+- Otomatik/makine çeviri, çeviri servisi veya ağ çağrısı **yoktur**. Çevrilen belge klinik kullanım için hekim onayı gerektirir.
+
 #### Cümle → bulgu bağlantısı (kalıcı)
 
 Rapor penceresinde bulguların altında **«Cümle → bulgu bağlantısı»** listesi çıkar: serbest metin
