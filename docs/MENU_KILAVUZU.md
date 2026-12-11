@@ -636,6 +636,25 @@ Dört başarısız denemeden sonra satır **ölü mektup** olarak işaretlenir (
   sorgu parametreleri görünümde maskelenir, denetime yalnız sayaç ve kanal kimlikleri yazılır.
 - Kuyruk en fazla 100 satır tutar; 7 günü geçen teslim edilmiş kayıtlar düşer (düşen sayısı yazılır).
 
+#### Kuyruk turu kuralları — toplu içe aktarma ve PACS gönderimi ortak
+
+İki kuyruk (**toplu içe aktarma** ve **PACS'a geri gönderim**) aynı tur döngüsünü kullanır
+(`src/lib/queueRunner.ts`); kuyruğa özgü farklar politika nesnesiyle verilir:
+
+| | Toplu içe aktarma | PACS gönderim kuyruğu |
+|---|---|---|
+| Yeniden deneme | 20 sn × 2ⁿ, tavan 10 dk | 30 sn × 2ⁿ, tavan 1 saat |
+| Vazgeçme | 6. denemede | 8. denemede |
+| Yeniden denenmez | geçersiz DICOM, içerik reddi, 4xx | içerik reddi (`0008,1198`), 4xx |
+
+- Her ögenin kaderi üç durumdan biridir: **başarılı**, **yeniden denenecek**, **vazgeçildi**.
+- **Vazgeçilen öge silinmez**: kuyrukta görünür kalır, deneme sayacı artmaz.
+- Bir ögenin hatası turu **durdurmaz**; kalan ögeler işlenir.
+- Duraklatma yalnız **öge sınırında** uygulanır: yarıda kalan öge için «işlendi» denmez,
+  sonraki tura bırakılır.
+- Çok worker'lı kurulumda sonucu yalnız **kilidi tutan** worker yazar; kilidi kaybeden
+  turu durdurmaz ama o öge başarı sayılmaz.
+
 ### Resimli anlatım tam olarak nerede? (dört yer)
 
 Kullanıcılar en çok bunu soruyor; bu yüzden sayfa **dört ayrı yerden** açılıyor:
