@@ -7,6 +7,7 @@ import { consumeAssertion, pruneReplay, resolveSamlAccount } from "@/lib/server/
 import { createSession } from "@/lib/server/sessionStore";
 import { sessionTtlMs } from "@/lib/sessionPolicy";
 import { syncMembershipsFromGroups } from "@/lib/server/membershipRepo";
+import { returnPathOr } from "@/lib/returnPath";
 
 export const dynamic = "force-dynamic";
 
@@ -104,8 +105,9 @@ export async function POST(req: NextRequest) {
     /* denetim yazılamadı diye girişi engelleme */
   }
 
-  // `stored.x` imzalı çerezden gelir; yine de yalnız yerel yol kabul edilir.
-  const hedef = new URL(stored.x && stored.x.startsWith("/") && !stored.x.startsWith("//") ? stored.x : "/", origin);
+  // `stored.x` imzalı çerezden gelir; yine de **aynı kökende** kalmalı
+  // (`/\evil.example` imzalı olsa da dış kökene çözümlenir → açık yönlendirme).
+  const hedef = new URL(returnPathOr(stored.x), origin);
   const res = NextResponse.redirect(hedef, 303);
   res.cookies.set(SESSION_COOKIE, cookie, {
     httpOnly: true,

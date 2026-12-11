@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { apiFetch } from "@/lib/csrfClient";
+import { returnPathOr } from "@/lib/returnPath";
 
 export interface LoginMode {
   accessEnabled: boolean;
@@ -25,8 +26,10 @@ export interface LoginMode {
 export default function LoginForm({ mode }: { mode: LoginMode }) {
   const router = useRouter();
   const sp = useSearchParams();
-  const nextRaw = sp.get("next") ?? "/";
-  const next = nextRaw.startsWith("/") ? nextRaw : "/";
+  // Dönüş yolu **tek kuraldan** geçer (`src/lib/returnPath.ts`): `/\evil.example`
+  // gibi tek eğik çizgiyle başlayıp başka kökene çözümlenen yollar reddedilir
+  // (açık yönlendirme). Eski `startsWith("/")` kontrolü bunu kaçırıyordu.
+  const next = returnPathOr(sp.get("next"));
 
   const [token, setToken] = useState("");
   const [username, setUsername] = useState("");

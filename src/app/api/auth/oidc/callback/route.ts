@@ -13,7 +13,7 @@ import {
 } from "@/lib/server/oidcSso";
 import { claimGroups, ssoConfig } from "@/lib/ssoPolicy";
 import { syncMembershipsFromGroups } from "@/lib/server/membershipRepo";
-import { safeReturnPath } from "@/lib/integrationAdapters";
+import { returnPathOr } from "@/lib/returnPath";
 
 export const dynamic = "force-dynamic";
 
@@ -129,7 +129,7 @@ export async function GET(req: NextRequest) {
     await safeAudit("auth.sso_role_sync", acc.id, { provider: "oidc", to: "arator" });
   }
 
-  const next = safeReturnPath(req.cookies.get("av_sso_next")?.value) ?? "/";
+  const next = returnPathOr(req.cookies.get("av_sso_next")?.value);
   const res = NextResponse.redirect(new URL(next, origin));
   res.cookies.set(SESSION_COOKIE, cookie, {
     httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production",

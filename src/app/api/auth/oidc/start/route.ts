@@ -3,7 +3,7 @@ import {
   SSO_COOKIE_PATH, SSO_NONCE_COOKIE, SSO_STATE_COOKIE, SSO_TTL_SECONDS, SSO_VERIFIER_COOKIE,
   ssoBegin, ssoConfigured,
 } from "@/lib/server/oidcSso";
-import { safeReturnPath } from "@/lib/integrationAdapters";
+import { returnPathOr } from "@/lib/returnPath";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +27,7 @@ export async function GET(req: NextRequest) {
   if (!ssoConfigured()) {
     return NextResponse.redirect(new URL("/giris?sso=yapilandirilmadi", origin));
   }
-  const next = safeReturnPath(req.nextUrl.searchParams.get("next") ?? undefined) ?? "/";
+  const next = returnPathOr(req.nextUrl.searchParams.get("next"));
   const r = await ssoBegin({ redirectUri: redirectUriFor(req) });
   if (!r.ok) return NextResponse.redirect(new URL("/giris?sso=hata", origin));
 
