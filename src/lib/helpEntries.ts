@@ -867,6 +867,18 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
     anchors: ["pacs-gonder"],
   },
 
+  {
+    id: "fhir-seri",
+    title: "FHIR ImagingStudy → seri eşlemesi ve WADO kökü",
+    area: "export",
+    summary:
+      "`/api/his/fhir/series` bir ImagingStudy'nin serilerini (UID, modalite, örnek sayısı) ve görüntünün çekileceği WADO-RS kökünü çözer; kök ImagingStudy.endpoint'inden gelir ve güvenilmeyen adres reddedilir. UID'siz seri çekilemez olarak işaretlenir, sayı uydurulmaz. Görüntüyü indirmez, nereden çekileceğini söyler.",
+    when: "Çalışma PACS kökünde değil de FHIR'in bildirdiği adresten çekilecekse.",
+    target: { section: "rapor", step: "Dışa aktar / paylaş", menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş" },
+    source: "src/app/api/his/fhir/series/route.ts",
+    anchors: ["fhir-seri"],
+  },
+
   // ── Ayarlar & hesap ──
   {
     id: "tema",

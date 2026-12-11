@@ -241,6 +241,7 @@ import { formatHours } from "@/lib/workflowStats";
 import { apiFetch } from "@/lib/csrfClient";
 import IntegrationProviders from "./IntegrationProviders";
 import ResultPullSchedulePanel from "./ResultPullSchedulePanel";
+import FhirSeriesPanel from "./FhirSeriesPanel";
 import { riskDossierSummary } from "@/lib/mdrRisk";
 import { CONFERENCE_STATUS_LABELS, DECISION_LABELS, PEER_DECISIONS } from "@/lib/peerConference";
 import { RISK_REGISTER } from "@/lib/riskRegister";
@@ -3001,6 +3002,9 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
           <div className="mt-4 grid gap-4 md:grid-cols-2">
             <div className="md:col-span-2">
               <ResultPullSchedulePanel />
+            </div>
+            <div className="md:col-span-2">
+              <FhirSeriesPanel />
             </div>
             <div className={card}>
               <h2 className="text-sm font-bold text-[var(--sl100)]">PACS — DICOMweb (QIDO-RS / WADO-RS)</h2>
