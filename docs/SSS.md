@@ -280,3 +280,43 @@ başka bir alan adına çıkan yol **sessizce** ana sayfaya çevrilir (hata mesa
   değildir; adres çubuğundaki alan adını yine siz doğrulamalısınız. Test: `npm run test:return-path`.
 
 Test: `npm run test:return-path` (53 assert).
+
+## 30. Rapordaki e-imza kaydı nitelikli elektronik imza (NES) sayılır mı?
+
+**Kurumun kendi NES/mobil imza altyapısı bağlanmadıkça hayır.** Uygulama imza
+kaydını ve sağlayıcıdan gelen makbuzu **doğrular**, ama doğrulamak imza atmak
+değildir.
+
+Ne yapılıyor:
+
+- Rapor onaylandığında SHA-256 içerik mühürü, imza sahibi, kurum, zaman, sürüm ve
+  yöntem kanonik biçimde denetim zincirine (`report.esignature`) yazılır; kayıt
+  yeniden doğrulanabilir.
+- Sağlayıcı makbuzu (JWS) **çevrimdışı** doğrulanır: `alg:none`/HS\* reddedilir,
+  makbuzdaki özet raporun SHA-256'sıyla birebir eşleşmek zorundadır,
+  `iss`/`aud`/`exp`/`nbf` denetlenir, imzalayan anahtar yaprak sertifikayla aynı
+  olmalı, zincir `NES_TRUST_ANCHOR_PEM` köküne bağlanmalı ve sertifika **imza
+  anında** geçerli olmalıdır.
+- **Sertifika profili de denetlenir:** imzalayan yaprak sertifika `CA:TRUE`
+  olamaz, zincirdeki ara halkalar CA olmak zorundadır ve yaprakta genişletilmiş
+  anahtar kullanımı (EKU) tanımlıysa belge imzalamayla bağdaşmalıdır. Bunlar
+  tutmazsa neden (`imzalayan-sertifika-ca`, `zincir-arasi-ca-değil`,
+  `imzalayan-sertifika-amaci-uygun-değil`) denetime yazılır ve nitelikli kayıt
+  **açılmaz** (409).
+- Saklanan makbuz, «Makbuzları yeniden doğrula» ile bugünkü anahtarla yeniden
+  doğrulanır; sonuç `report.esignature_verify` olarak denetim zincirine yazılır,
+  orijinal imza satırı **değiştirilmez**.
+
+**Dürüst sınırlar:** iptal (OCSP/CRL) **çevrimiçi sorgulanmaz** — makbuzda iptal
+bilgisi yoksa sonuç «kontrol edilemedi» uyarısıyla döner, «geçerli» denmez.
+Zaman damgası (TST) saklanır ama **doğrulanmaz**. `keyUsage` bitleri (ör.
+`digitalSignature`) tarayıcı/sunucu API'sinde okunamadığı için denetlenmez;
+yalnız EKU denetlenir. Güvenilir kök tanımlı değilse zincir yalnız kendi içinde
+tutarlılık açısından denetlenir ve kayda `zincir-çapa-yok` uyarısı düşer.
+
+Kısacası: kayıt **delil** üretir ve delili doğrular; **nitelikli imza statüsü**
+kurumun akreditasyonlu sağlayıcısıyla sözleşmeye bağlıdır. Arayüzde ve her
+kayıtta bu sınır açıkça yazılır.
+
+Test: `npm run test:esign` + `npm run test:esign-receipt` (sertifika zinciri her
+koşuda `openssl` ile üretilir, depoda özel anahtar tutulmaz).

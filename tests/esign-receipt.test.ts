@@ -15,7 +15,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   MAX_CERTS, RECEIPT_ALGS, acceptableForQualified, canonicalJson, certValidAt, certificateFingerprint,
-  digestFromPayload, keyFingerprint, normalizeEvidence, receiptKeyConfig, shortFingerprint, splitJws,
+  chainProfileReasons, digestFromPayload, ekuAllowsDocumentSigning, keyFingerprint, normalizeEvidence,
+  receiptKeyConfig, shortFingerprint, splitJws,
   verificationConfigured, verificationSummary, verifyReceipt, verifyStoredEvidence,
   type NesReceipt, type ReceiptKeyConfig,
 } from "../src/lib/esignReceipt";
@@ -176,6 +177,28 @@ if (chain) {
   eq(normalizeEvidence({ receipt: leafSigned, certificates: ["bozuk-sertifika", leafPem] })?.certificates?.length, 1, "sertifika olmayan metin normalizasyonda atılır");
   eq(verify({ receipt: leafSigned, certificates: [leafPem, rootPem, leafPem] }, CONTENT, { trustAnchorPem: rootPem }).status, "dogrulanmadi", "kopuk zincir doğrulanmaz");
   ok(verify({ receipt: leafSigned, certificates: [leafPem, rootPem, leafPem] }, CONTENT, { trustAnchorPem: rootPem }).reasons.includes("sertifika-zinciri-kopuk"), "kopuk zincir nedeni yazılır");
+
+  // ── sertifika profili (CA bayrağı + EKU) ────────────────────────────────
+  // Saldırgan senaryosu: kendi CA sertifikasıyla makbuz imzalar. Kriptografi
+  // geçer (kendi imzası, kendi çapası), ama profil yanlış → nitelik yok.
+  const caSigned = makeJws(payloadOk(), chain.caKeyPem);
+  const caAsLeaf: NesReceipt = { receipt: caSigned, certificates: [chain.caPem] };
+  const caRes = verify(caAsLeaf, CONTENT, { trustAnchorPem: chain.caPem });
+  eq(caRes.status, "dogrulanmadi", "CA sertifikası imzalayan olarak kabul edilmez");
+  ok(caRes.reasons.includes("imzalayan-sertifika-ca"), "CA imzalayan nedeni yazılır");
+  eq(acceptableForQualified(caRes), false, "CA sertifikasıyla imzalanan makbuz nitelik iddia edemez");
+  eq(verify({ ...withChain }, CONTENT, { trustAnchorPem: rootPem }).reasons.includes("imzalayan-sertifika-ca"), false, "normal yaprakta CA nedeni yok");
+
+  // Kendinden imzalı yaprak ikinci halka gibi sunulursa: halka CA değil.
+  const fakeRoot = verify({ receipt: leafSigned, certificates: [leafPem, chain.yanlisAmacPem] }, CONTENT, {});
+  ok(fakeRoot.reasons.includes("zincir-arasi-ca-değil"), "CA olmayan ara halka reddedilir");
+
+  // Yanlış amaç: yalnız serverAuth EKU'lu sertifika belge imzalamaz.
+  const wrongPurpose = verify({ receipt: makeJws(payloadOk(), chain.yanlisAmacKeyPem), certificates: [chain.yanlisAmacPem] }, CONTENT, { trustAnchorPem: chain.caPem });
+  ok(wrongPurpose.reasons.includes("imzalayan-sertifika-amaci-uygun-değil"), "yanlış EKU'lu imzalayan reddedilir");
+  eq(ekuAllowsDocumentSigning(new X509Certificate(chain.yanlisAmacPem)), false, "serverAuth EKU belge imzalamaya yetmez");
+  eq(ekuAllowsDocumentSigning(new X509Certificate(leafPem)), true, "emailProtection EKU belge imzalamaya yeter");
+  eq(chainProfileReasons([new X509Certificate(rootPem), new X509Certificate(rootPem)]).includes("imzalayan-sertifika-ca"), true, "profil yardımcısı kökü imzalayan olarak reddeder");
 
   // ── iptal bilgisi ────────────────────────────────────────────────────────
   revoked = verify({ ...withChain, revocation: { status: "iptal", checkedAt: "2026-06-01T00:00:00Z", source: "ocsp" } }, CONTENT, { trustAnchorPem: rootPem });

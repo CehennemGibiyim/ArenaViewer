@@ -802,10 +802,25 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
 - **3B imleç:** İmleç aracı (araç çubuğu) ile tıklanan noktada aynı çalışmanın
   (Frame of Reference) diğer panellerinin kesidi o hasta koordinatına atlar;
   paralel olmayan serilerde de nokta bazlı en yakın kesit seçilir.
-- **Elektronik imza kaydı:** Rapor ekranında imza kaydı paneli; SHA-256 içerik
-  mühürü + imza sahibi + kurum + zaman + sürüm kanonik biçimde denetim zincirine
-  (`report.esignature`) yazılır ve yeniden doğrulanabilir. **Nitelikli elektronik
-  imza (NES) değildir** — bu, arayüzde ve her kayıtta açıkça belirtilir.
+- **Elektronik imza kaydı + NES makbuz doğrulaması:** Rapor ekranında imza kaydı
+  paneli; SHA-256 içerik mühürü + imza sahibi + kurum + zaman + sürüm kanonik
+  biçimde denetim zincirine (`report.esignature`) yazılır ve yeniden
+  doğrulanabilir. Sağlayıcı makbuzu (JWS) **çevrimdışı** doğrulanır: algoritma
+  beyaz listesi (`alg:none`/HS* reddi), makbuzdaki özetin rapor SHA-256'sıyla
+  birebir eşleşmesi, `iss`/`aud`/`exp`/`nbf`, imzalayan anahtarın yaprak
+  sertifikayla aynı olması, zincirin `NES_TRUST_ANCHOR_PEM` köküne bağlanması,
+  imza anındaki sertifika geçerliliği **ve sertifika profili** (imzalayan yaprak
+  `CA:TRUE` olamaz, ara halkalar CA olmalı, yaprakta EKU varsa belge imzalamayla
+  bağdaşmalı). Zincir/profil tutmazsa nitelikli kayıt açılmaz (409) ve
+  `POST /api/reports/[id]/signature/verify` saklanan delili yeniden doğrular.
+  **Dürüst sınır:** bu kayıt kurumun nitelikli imza altyapısına bağlanmadıkça
+  **NES sayılmaz**; arayüz ve her kayıt bunu açıkça yazar. İptal (OCSP/CRL)
+  çevrimiçi sorgulanmaz (bilgi yoksa «kontrol edilemedi»), zaman damgası (TST)
+  yalnız saklanır **doğrulanmaz**, `keyUsage` bitleri (digitalSignature) Node
+  API'sinde okunamadığı için denetlenmez ve güvenilir kök tanımlı değilse
+  "zincir-çapa-yok" uyarısı yazılır. Testler `npm run test:esign` +
+  `npm run test:esign-receipt` (sertifika zinciri her koşuda `openssl` ile
+  üretilir; depoda özel anahtar tutulmaz).
 - **MSK ölçüm yardımcısı:** El bileği (radiyal inklinasyon/ulnar varyans), ayak bileği
   (Böhler, tibiofibular mesafe), ayak lateral (Meary, kalkaneal pitch) ve kalça AP
   (CE/Wiberg, asetabular indeks) protokollerini adlandırılmış noktalarla çizer;
@@ -1847,7 +1862,7 @@ npm run test:privacy-erasure          # veri sahibi başvurusu: doğrulama, yaln
 npm run test:password-reset           # parola sıfırlama: tek kullanımlık özetli jeton, politika, oturum iptali
 npm run test:password-reset-email     # e-posta ile kendi kendine sıfırlama: numaralandırma, SMTP protokolü, hız sınırı
 npm run test:identity-leak            # kimlik sızıntısı taraması: Türkçe katlama, maskeleme, risk eşiği, yalnız-okuma
-npm run test:esign-receipt            # NES makbuz doğrulama: JWS imzası, içerik bağı, zincir/çapa, iptal, LTV özeti
+npm run test:esign-receipt            # NES makbuz doğrulama: JWS imzası, içerik bağı, zincir/çapa + sertifika profili (CA/EKU), iptal, LTV özeti
 npm run test:nuclear                # MTV/SUV örnekleme + TIC sınıflandırması
 npm run test:patient-letter         # hasta mektubu: TR/EN/DE, okuma düzeyi, taslak kilidi
 npm run test:fusion-rigid           # füzyon katı hizalaması: NCC kestirimi, dönme/ölçek, katman kaydırma

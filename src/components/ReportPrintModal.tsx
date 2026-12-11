@@ -951,7 +951,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                     className="cursor-pointer rounded border border-cyan-400/50 bg-cyan-500/10 px-2 py-1 text-[10.5px] font-bold text-[var(--ac-cyan200)] hover:bg-cyan-500/20 disabled:opacity-40">
                     ⟲ Makbuzları yeniden doğrula
                   </button>
-                  <span className="text-[10px] text-[var(--sl500)]">İptal (OCSP/CRL) çevrimiçi sorgulanmaz; delil yoksa «kontrol edilemedi» yazar.</span>
+                  <span className="text-[10px] text-[var(--sl500)]">İptal (OCSP/CRL) çevrimiçi sorgulanmaz; delil yoksa «kontrol edilemedi» yazar. Sertifika profili denetlenir (imzalayan CA olamaz, ara halka CA olmalı, EKU belge imzalamayla bağdaşmalı); zaman damgası saklanır ama doğrulanmaz.</span>
                 </div>
                 <ul className="space-y-1">
                   {sigRecords.slice(-5).map((r, i) => {
