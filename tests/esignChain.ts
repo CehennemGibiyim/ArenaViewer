@@ -18,6 +18,18 @@ export type TestChain = {
   leafKeyPem: string;
   /** Kendinden imzalı test kökü (PEM). */
   rootPem: string;
+  /**
+   * Kendinden imzalı **CA:TRUE** sertifika + anahtarı. Yaprak gibi sunulduğunda
+   * profil denetiminin reddetmesi gerekir (`imzalayan-sertifika-ca`).
+   */
+  caPem: string;
+  caKeyPem: string;
+  /**
+   * Yalnız `serverAuth` EKU'lu yaprak + anahtarı — belge imzalamak için
+   * üretilmemiş sertifika (`imzalayan-sertifika-amaci-uygun-değil`).
+   */
+  yanlisAmacPem: string;
+  yanlisAmacKeyPem: string;
 };
 
 function opensslAvailable(): boolean {
@@ -43,6 +55,12 @@ export function createTestChain(): TestChain | null {
     const leafCsr = join(dir, "leaf.csr");
     const leafPem = join(dir, "leaf.pem");
     const ext = join(dir, "leaf.ext");
+    const caKey = join(dir, "fakeca.key");
+    const caPem = join(dir, "fakeca.pem");
+    const amacKey = join(dir, "amac.key");
+    const amacCsr = join(dir, "amac.csr");
+    const amacPem = join(dir, "amac.pem");
+    const amacExt = join(dir, "amac.ext");
     writeFileSync(
       ext,
       ["basicConstraints=CA:FALSE", "keyUsage=digitalSignature,nonRepudiation", "extendedKeyUsage=emailProtection"].join("\n"),
@@ -57,10 +75,24 @@ export function createTestChain(): TestChain | null {
       "-subj", "/CN=Test NES Signer/O=ArenaViewer Test/C=TR"]);
     run(["x509", "-req", "-in", leafCsr, "-CA", rootPem, "-CAkey", rootKey, "-set_serial", "1001",
       "-days", "7300", "-sha256", "-extfile", ext, "-out", leafPem]);
+    // Kendinden imzalı CA:TRUE (saldırgan senaryosu: CA sertifikası yaprak gibi sunulur).
+    run(["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", caKey, "-out", caPem,
+      "-days", "7300", "-sha256", "-subj", "/CN=Saldirgan CA/O=ArenaViewer Test/C=TR",
+      "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign,cRLSign"]);
+    // Yanlış amaçlı yaprak: yalnız TLS sunucusu kimlik doğrulaması.
+    writeFileSync(amacExt, ["basicConstraints=CA:FALSE", "extendedKeyUsage=serverAuth"].join("\n"));
+    run(["req", "-new", "-newkey", "rsa:2048", "-nodes", "-keyout", amacKey, "-out", amacCsr,
+      "-subj", "/CN=Yanlis Amac/O=ArenaViewer Test/C=TR"]);
+    run(["x509", "-req", "-in", amacCsr, "-CA", caPem, "-CAkey", caKey, "-set_serial", "1002",
+      "-days", "7300", "-sha256", "-extfile", amacExt, "-out", amacPem]);
     return {
       leafPem: readFileSync(leafPem, "utf8"),
       leafKeyPem: readFileSync(leafKey, "utf8"),
       rootPem: readFileSync(rootPem, "utf8"),
+      caPem: readFileSync(caPem, "utf8"),
+      caKeyPem: readFileSync(caKey, "utf8"),
+      yanlisAmacPem: readFileSync(amacPem, "utf8"),
+      yanlisAmacKeyPem: readFileSync(amacKey, "utf8"),
     };
   } finally {
     rmSync(dir, { recursive: true, force: true });

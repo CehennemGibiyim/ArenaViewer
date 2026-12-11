@@ -13,7 +13,12 @@
  *     eşleşmeli,
  *  3. imzalayan anahtar, verilen sertifika zincirinin yaprak sertifikasıyla aynı
  *     olmalı ve zincir güvenilir köke (`NES_TRUST_ANCHOR_PEM`) bağlanmalı,
- *  4. sertifika imza anında geçerli olmalı,
+ *  4. sertifika imza anında geçerli olmalı **ve sertifika profili tutmalı**:
+ *     imzalayan yaprak **CA sertifikası olamaz** (`basicConstraints CA:TRUE`),
+ *     zincirdeki CA halkaları CA **olmalı** (yoksa kendinden imzalı bir yaprak
+ *     "kök" gibi gösterilebilirdi) ve yaprakta genişletilmiş anahtar kullanımı
+ *     (EKU) tanımlıysa belge imzalamayla bağdaşan bir amaç taşımalı — yalnız
+ *     `serverAuth` taşıyan sertifika belge imzalamak için üretilmemiştir;
  *  5. iptal (revocation) bilgisi verildiyse `iptal` durumu kaydı düşürmeli.
  *
  * ## Dürüst sınırlar (kayıtta ve arayüzde aynen yazar)
@@ -23,6 +28,8 @@
  * - Kök sertifika verilmezse zincir parmak izleri saklanır ama çapa doğrulanmaz
  *   (`zincir-çapa-yok` uyarısı).
  * - Zaman damgası (TST) sunucuda **doğrulanmaz**; yalnız delil olarak saklanır.
+ * - `keyUsage` **bitleri** (ör. `digitalSignature`) Node sertifika API'sinde
+ *   okunamaz; yalnız EKU amaçları denetlenir.
  * - Bu modül nitelikli imza **üretmez**; yalnız sağlayıcı makbuzunu doğrular.
  */
 import { X509Certificate, createHash, createPublicKey, verify as cryptoVerify, constants } from "node:crypto";
@@ -281,6 +288,53 @@ export function certValidAt(cert: X509Certificate, at: Date): boolean {
   return Number.isFinite(from) && Number.isFinite(to) && t >= from && t <= to;
 }
 
+/**
+ * Genişletilmiş anahtar kullanımı (EKU) belge imzalamaya izin veriyor mu?
+ *
+ * Node `x509.keyUsage` alanı EKU **OID'lerini** verir (keyUsage bitlerini
+ * değil — bit kümesi Node API'sinde okunamaz, bu yüzden `digitalSignature`
+ * biti denetlenmez ve bu sınır README'de yazılıdır). EKU uzantısı yoksa kısıt
+ * sayılmaz ve `true` döner; varsa belge imzalamayla bağdaşan bir OID aranır.
+ */
+const SIGNING_EKU = new Set([
+  "1.3.6.1.5.5.7.3.4", // e-posta koruması (NES imzalayan sertifikalarında yaygın)
+  "1.3.6.1.5.5.7.3.3", // kod imzalama
+  "1.3.6.1.5.5.7.3.2", // istemci kimlik doğrulama
+  "2.5.29.37.0",       // herhangi bir amaç (anyExtendedKeyUsage)
+]);
+
+export function ekuAllowsDocumentSigning(cert: X509Certificate): boolean {
+  const eku = (cert as unknown as { keyUsage?: unknown }).keyUsage;
+  if (!Array.isArray(eku) || eku.length === 0) return true; // uzantı yok → kısıt yok
+  return eku.some((oid) => SIGNING_EKU.has(String(oid).trim()));
+}
+
+/**
+ * Zincir profil denetimi — yaprak imzalayan olmalı, CA halkaları CA olmalı.
+ *
+ * Neden gerekli: zincir kriptografik olarak "bağlı" olsa bile **profil** yanlış
+ * olabilir. İki gerçek senaryo:
+ *  - Saldırgan kendi CA sertifikasını yaprak gibi sunar ve makbuzu onunla
+ *    imzalar; kriptografik doğrulama geçer, ama bir CA sertifikası belge
+ *    imzalamak için üretilmemiştir → nitelikli imza sayılmamalı.
+ *  - Kendinden imzalı bir **yaprak** ikinci halka olarak konur; kök gibi
+ *    görünür ama `CA:TRUE` taşımadığı için ondan sertifika türetilemez.
+ *
+ * Dönen nedenler kararlı kodlardır (denetim kaydında ve arayüzde aynen yazılır).
+ */
+export function chainProfileReasons(certs: readonly X509Certificate[]): string[] {
+  const reasons: string[] = [];
+  if (certs.length === 0) return reasons;
+  const leaf = certs[0];
+  if ((leaf as unknown as { ca?: boolean }).ca === true) reasons.push("imzalayan-sertifika-ca");
+  if (!ekuAllowsDocumentSigning(leaf)) reasons.push("imzalayan-sertifika-amaci-uygun-değil");
+  // Yalnız ilk ara halka ve üstü CA olmalı; kendinden imzalı yaprak burada yakalanır.
+  if (certs.slice(1).some((c) => (c as unknown as { ca?: boolean }).ca !== true)) {
+    reasons.push("zincir-arasi-ca-değil");
+  }
+  return reasons;
+}
+
 function pickKeys(cfg: ReceiptKeyConfig, kid: string): ParsedKey[] {
   const jwks = parseJwks(cfg.jwksJson);
   const fromPem = parsePemKey(cfg.publicKeyPem);
@@ -478,6 +532,8 @@ export function verifyReceipt(
     for (const [i, c] of certs.entries()) {
       if (!certValidAt(c, atValid)) reasons.push(i === 0 ? "sertifika-tarihi-geçersiz" : "zincir-sertifikası-tarihi-geçersiz");
     }
+    // Profil denetimi: yaprak imzalayan (CA değil), ara halkalar CA.
+    for (const r of chainProfileReasons(certs)) reasons.push(r);
     // Zincir bağlantıları: leaf ← ara ← kök.
     for (let i = 0; i < certs.length - 1; i++) {
       if (!certs[i].verify(certs[i + 1].publicKey)) reasons.push("sertifika-zinciri-kopuk");
@@ -496,8 +552,9 @@ export function verifyReceipt(
     } else {
       warnings.push("zincir-çapa-yok");
     }
-    // Kökün süresi yukarıdaki döngüde denetlendi; CA bayrağı Node tarafından
-    // zorlanmaz (zincir doğrulaması bu modülün sorumluluğunda, README'de yazılı).
+    // Kökün süresi yukarıdaki döngüde denetlendi. CA bayrağı (basicConstraints)
+    // ve EKU profili `chainProfileReasons` ile zorlanır; keyUsage **bitleri**
+    // Node API'sinde okunamaz — bu sınır README'de yazılı.
   } else {
     warnings.push("sertifika-zinciri-yok");
     if (typeof payload.signer === "string") result.signerSubject = payload.signer.slice(0, 200);
