@@ -97,6 +97,10 @@ async function runCloseLoopSweepInner(p: {
   for (const r of open) {
     // Takip görevleri kendi dalında işlenir (SLA'sı son tarihe bağlıdır).
     if ((r.kind ?? "") === "followup") continue;
+    // ADT uyarısı (e-hl7-mwl) bir bulgu değildir: kimlik düzeltmesi bir SLA'ya
+    // bağlanmaz, kimseye eskale edilmez. Süre taraması onu atlar; aksi hâlde
+    // "kritik bulgu" sayaçlarına ve eskalasyon zincirine karışırdı.
+    if ((r.kind ?? "") === "adt") continue;
 
     const row = {
       id: r.id, severity: r.severity, createdAt: r.createdAt, ackAt: r.ackAt,
@@ -249,6 +253,8 @@ export async function closureLedger(now = Date.now(), scope?: TenantScope): Prom
   let openCount = 0;
   let overdueUnacked = 0;
   for (const r of rows) {
+    // ADT uyarısı defterde ayrı listelenir, SLA sayacına girmez.
+    if ((r.kind ?? "") === "adt") { lines.push(`ADT · ${r.message}`); continue; }
     const row = {
       id: r.id, severity: r.severity, createdAt: r.createdAt, ackAt: r.ackAt,
       relayedAt: r.relayedAt, relayedTo: r.relayedTo, escalated: r.escalated, escalatedAt: r.escalatedAt,

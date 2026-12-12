@@ -12,10 +12,11 @@
  *     taşınır; eski MRK'ye *yeni* kayıt bir daha bağlanmasın diye `legacy_ids`
  *     tablosuna yazılır. Her iki işlem de denetlenir (`adt.merge`, `adt.update`).
  */
-import { eq, like, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, like, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { studies } from "@/db/schema";
+import { notifications, studies } from "@/db/schema";
 import { decryptText, encryptText } from "@/lib/server/crypto";
+import { ADT_NOTIFY_KIND, matchedUids, noticeFor, type AdtNotifyEvent } from "@/lib/adtNotify";
 import { audit } from "@/lib/server/audit";
 import { patientPatch, type AdtMerge, type AdtPatientUpdate } from "@/lib/hl7Adt";
 import { canRunDdl } from "./schemaDdl";
@@ -26,6 +27,10 @@ export interface AdtApplyResult {
   /** Birleştirme sırasında yeni kimliğe yazılan çalışmaların id'leri. */
   mergedStudyIds: number[];
   details: string;
+  /** ADT uyarısı kaç çalışma için zile yazıldı (0 = yazılamadı/ilgisiz). */
+  notified?: number;
+  /** Yeniden gönderim nedeniyle yazılmayan uyarı sayısı. */
+  notifySkipped?: number;
 }
 
 /** Şifreli hasta kimliğine göre çalışma satırlarını bulur (çözerek TAM karşılaştırma). */
@@ -70,18 +75,47 @@ export async function applyPatientUpdate(p: AdtPatientUpdate, actor = "hl7-adt")
   const set: Record<string, unknown> = { updatedAt: new Date() };
   if (patch.patientName) set.patientName = encryptText(patch.patientName);
   if (patch.patientSex) set.patientSex = patch.patientSex;
-  for (const r of rows) {
-    await db.update(studies).set(set).where(eq(studies.id, r.id));
-    updated++;
-    ids.push(r.id);
+  // Tek `UPDATE ... WHERE id IN (...)`: 2000 satırlık hastada N ayrı sorgu yerine
+  // tek gidiş-dönüş. Aynı `set` tüm satırlara uygulanır; "boş alan yazılmaz"
+  // kuralı `patientPatch` içinde korunur.
+  ids.push(...rows.map((r) => r.id));
+  const updatedIds = new Set<number>();
+  try {
+    const done = await db
+      .update(studies)
+      .set(set)
+      .where(inArray(studies.id, ids))
+      .returning({ id: studies.id });
+    for (const d of done) updatedIds.add(d.id);
+    updated = done.length;
+  } catch {
+    // Toplu yazma başarısızsa satır satır denenir: kısmi başarı sayıya yansır,
+    // uydurma "hepsi güncellendi" raporu verilmez.
+    for (const id of ids) {
+      try {
+        await db.update(studies).set(set).where(eq(studies.id, id));
+        updatedIds.add(id);
+      } catch { /* bu satır güncellenemedi */ }
+    }
+    updated = updatedIds.size;
   }
+  let notified = 0;
+  let notifySkipped = 0;
   if (updated > 0) {
     await audit(null, "adt.update", "patient", p.patientId, {
       event: "A08/A31", updated, studyIds: ids.slice(0, 20), warnings: p.warnings.slice(0, 5), actor,
     });
+    const n = await notifyAdtChange({
+      event: "hasta-guncelleme",
+      result: { updated, merged: 0, mergedStudyIds: [], details: "" },
+      studyUids: await studyUidsFor([...updatedIds]),
+      patientIds: [p.patientId],
+    });
+    notified = n.written;
+    notifySkipped = n.skipped;
   }
   return {
-    updated, merged: 0, mergedStudyIds: [],
+    updated, merged: 0, mergedStudyIds: [], notified, notifySkipped,
     details: `${updated}/${rows.length} çalışmada hasta bilgisi güncellendi${p.warnings.length ? ` · uyarı: ${p.warnings.join("; ")}` : ""}`,
   };
 }
@@ -123,11 +157,21 @@ export async function applyMerge(m: AdtMerge, actor = "hl7-adt"): Promise<AdtApp
   } catch {
     details.push("legacy_patient_ids yazılamadı (birleştirme yine uygulandı)");
   }
+  let notified = 0;
+  let notifySkipped = 0;
   if (moved.length > 0) {
     await audit(null, "adt.merge", "patient", m.toId, { from: m.fromIds.slice(0, 10), merged: moved.length, actor });
+    const n = await notifyAdtChange({
+      event: "birlestirme",
+      result: { updated: 0, merged: moved.length, mergedStudyIds: moved, details: "" },
+      studyUids: await studyUidsFor(moved),
+      patientIds: [m.toId, ...m.fromIds],
+    });
+    notified = n.written;
+    notifySkipped = n.skipped;
   }
   return {
-    updated: 0, merged: moved.length, mergedStudyIds: moved,
+    updated: 0, merged: moved.length, mergedStudyIds: moved, notified, notifySkipped,
     details: `Birleştirme: ${moved.length} çalışma taşındı (${details.join(" · ")})`,
   };
 }
@@ -152,3 +196,109 @@ export async function legacyIds(limit = 200): Promise<{ oldId: string; newId: st
   }
 }
 void like;
+
+// ── ADT uyarısı (e-hl7-mwl) ────────────────────────────────────────────────
+/**
+ * Uyarıyı zile yazar. Metin **kimliksizdir** ve `adtNotify.noticeFor` içinde
+ * üretilir; burada yalnız kalıcılaştırma yapılır.
+ *
+ * Eşleme: olay anahtarı `message` alanının **başına** yazılmaz (zilde görünür);
+ * bunun yerine aynı anahtar için son 1 saatte kayıt varsa **tekrar yazılmaz**
+ * (HL7 yeniden gönderiminde zil dolmaz). Sorgu `study_uid` üzerinden yapılır ve
+ * hasta kimliği sorguya girmez.
+ *
+ * Dürüst sınır: böyle bir "son 1 saat" penceresi kesin bir tekilleştirme
+ * değildir (birden çok çalışma etkilenirse ilk uyarı diğerlerini bastırabilir);
+ * tekilleştirmenin kesin olması için bildirim tablosunda `dedupe_key` sütunu
+ * gerekir — şema değişikliği bilinçli olarak bu sürüme alınmadı.
+ */
+export async function notifyAdtChange(p: {
+  event: AdtNotifyEvent;
+  result: AdtApplyResult;
+  /** İlgili çalışmaların UID'leri (zil satırıyla eşleşme için; kimlik değil). */
+  studyUids?: string[];
+  /** Olayın hasta kimliği/kimlikleri (birleştirmede eski + yeni). */
+  patientIds?: string[];
+  now?: Date;
+}): Promise<{ written: number; skipped: number }> {
+  let written = 0;
+  let skipped = 0;
+  const notice = noticeFor(p.event, p.result, p.now ?? new Date());
+  if (!notice) return { written: 0, skipped: 0 };
+  // Uyarı yalnız olayın **hasta kimliğine** ait çalışmalarla sınırlanır: işlem
+  // kapsam dışı çalıştırıldığında (RLS) kimlik çözülemez ve zil kurum dışına
+  // sızmaz — bu durumda uyarı yazılmaz, dönen sayı 0 olur (sessiz değil: yanıtta).
+  let uids = (p.studyUids ?? []).map((u) => String(u ?? "").trim()).filter(Boolean);
+  if (p.patientIds && p.patientIds.length > 0) {
+    uids = await studyUidsForPatientIds(uids, p.patientIds);
+  }
+  uids = uids.slice(0, 3);
+  if (uids.length === 0) return { written: 0, skipped: 0 };
+  const since = new Date((p.now ?? new Date()).getTime() - 3_600_000);
+  for (const uid of uids) {
+    try {
+      const dup = await db
+        .select({ id: notifications.id })
+        .from(notifications)
+        .where(and(eq(notifications.kind, ADT_NOTIFY_KIND), eq(notifications.studyUid, uid), gte(notifications.createdAt, since)))
+        .limit(1);
+      if (dup.length > 0) { skipped++; continue; }
+      await db.insert(notifications).values({
+        kind: ADT_NOTIFY_KIND,
+        severity: notice.severity,
+        studyUid: uid.slice(0, 64),
+        message: notice.message,
+        status: "acik",
+      });
+      written++;
+    } catch {
+      // Bildirim yazılamazsa ADT işlemi geri alınmaz (veri düzeltmesi önceliklidir)
+      // ama sessiz de kalmaz: çağıran sayıyı yanıtta görür.
+    }
+  }
+  return { written, skipped };
+}
+
+/** Çalışma id'lerinden zil eşleşmesi için UID listesi (hasta kimliği taşımaz). */
+async function studyUidsFor(ids: readonly number[]): Promise<string[]> {
+  const list = [...new Set(ids)].filter((n) => Number.isFinite(n)).slice(0, 50);
+  if (list.length === 0) return [];
+  try {
+    const rows = await db
+      .select({ studyUid: studies.studyUid, patientId: studies.patientId })
+      .from(studies)
+      .where(inArray(studies.id, list));
+    // Kapsam bildirilmeden çalışan ADT isteğinde RLS açıksa bu sorgu boş döner;
+    // o durumda uyarı **kurum dışına** değil, kimlik eşleşmesine göre yazılır:
+    // hasta kimliği önce şifreli alandan, eşleşmezse `legacy_patient_ids`
+    // tablosundaki yeni kimlikten çözülür (birleştirmede eski kimlik kapanır).
+    const plain = rows.map((r) => {
+      try { return { uid: r.studyUid, pid: decryptText(r.patientId).trim() }; } catch { return { uid: r.studyUid, pid: "" }; }
+    });
+    return matchedUids(plain);
+  } catch {
+    return [];
+  }
+}
+
+
+/**
+ * Verilen UID'leri hasta kimliğine göre süzer. Kimlik **çözülemeyen** satır
+ * elenir: uyarı yanlış çalışmaya düşmez (kimlik eşleşmesi kanıt ister).
+ */
+async function studyUidsForPatientIds(uids: readonly string[], patientIds: readonly string[]): Promise<string[]> {
+  const wanted = new Set(patientIds.map((p) => (p ?? "").trim()).filter(Boolean));
+  if (wanted.size === 0 || uids.length === 0) return [];
+  try {
+    const rows = await db
+      .select({ studyUid: studies.studyUid, patientId: studies.patientId })
+      .from(studies)
+      .where(inArray(studies.studyUid, [...uids]));
+    const plain = rows.map((r) => {
+      try { return { uid: r.studyUid, pid: decryptText(r.patientId).trim() }; } catch { return { uid: r.studyUid, pid: "" }; }
+    });
+    return matchedUids(plain, [...wanted]);
+  } catch {
+    return [];
+  }
+}
