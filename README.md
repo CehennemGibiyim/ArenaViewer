@@ -16,6 +16,25 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   uniform güncellemesi olur; shader CPU LUT'u ile **birebir** aynı gri seviyeyi verir
   (`tests/gpu-window.test.ts`). Bağlam kaybı, doku sınırı aşımı veya renkli seride
   sessizce CPU yoluna döner — davranış değişmez (`src/lib/gpuWindow.ts`).
+- **Pencereleme hızı — ölçülmüş (v-perf):** CPU yolu tek geçişli LUT kullanır;
+  kazanım **ölçülür**, varsayılmaz. `npm run bench:window` (bu sandbox, tek iş
+  parçacığı, 3–30 tur ortalaması, gerçekçi ±1000 HU verisi):
+
+  | Boyut | eski döngü | LUT (önbellek) | kazanç | gri fark |
+  |---|---|---|---|---|
+  | 512² (0,26 MP) | 3,20 ms | 1,51 ms | 2,1× | 1 |
+  | 2048² (4,19 MP) | 43,70 ms | 27,45 ms | 1,6× | 1 |
+  | 4096² (16,78 MP) | 210,19 ms | 127,06 ms | 1,7× | 1 |
+
+  Gri farkı 1 (yuvarlama) — hız iddiası doğruluk testiyle birlikte verilir.
+  `worker (tahmin)` satırı piksel→RGBA dönüşümünün ayrı iş parçacığına taşınmış
+  hâli **artı kopyalama** maliyetidir (1,4–1,8×): toplam süre her zaman kısalmez,
+  kazanç **ana iş parçacığının boşalması**dır (kare düşmesini önleyen şey bu).
+  **Dürüst sınır:** bu sayılar tek bir sandbox CPU'sunda ölçüldü; tarayıcı
+  worker'ı, GPU doku atlası ve gerçek PACS örnekleri bu ortamda ölçülemedi.
+  Ölçüm **bütçe testiyle** kilitli: LUT yolu 2 MP'de eski döngüden en az 1,25×
+  hızlı olmalı ve gri farkı ≤1 kalmalı (`tests/perf-budget.test.ts`) — donanım
+  değişip kazanım kaybolursa test kırmızıya döner.
 - **Gerçek codec desteği:** JPEG, JPEG Lossless, 12-bit JPEG Extended, JPEG 2000,
   HTJ2K, JPEG-LS, RLE, Deflated, Big Endian (WASM + JS çözücüler)
 - **Fotometrik yorumlar:** MONOCHROME1/2, RGB, YBR, PALETTE COLOR; DICOM Overlay
@@ -890,9 +909,12 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   Presentation State** (GSPS/PR: pencere, döndürme, çevirme, referanslar) olarak
   dışa aktarılabilir (araç çubuğundaki "Dışa aktar"). PR rapor belgesi değildir.
 - **Performans:** Pencere/seviye (WL/WW) dönüşümü tek geçişli tablo + renk
-  paletiyle yapılır (`src/lib/window.ts`); ölçülmüş kazanç 512×512'de ≈2×,
-  4096×4096'da ≈2.2× (`npm run bench:window`). Kaydırmada komşu kesitler boş
-  zamanda ön-işlenir (sınırlı önbellek; büyük grafiklerde bellek kapısı uygulanır).
+  paletiyle yapılır (`src/lib/window.ts`); bu sandbox'ta ölçülen kazanç 512²'de
+  **2,1×**, 2048²'de **1,6×**, 4096²'de **1,7×** (`npm run bench:window`; tam
+  tablo ve dürüst sınırlar **Özellikler → «Pencereleme hızı»** maddesinde).
+  Kazanç `tests/perf-budget.test.ts` bütçesiyle kilitli (≥1,25×, gri fark ≤1).
+  Kaydırmada komşu kesitler boş zamanda ön-işlenir (sınırlı önbellek; büyük
+  grafiklerde bellek kapısı uygulanır).
 - **3B imleç:** İmleç aracı (araç çubuğu) ile tıklanan noktada aynı çalışmanın
   (Frame of Reference) diğer panellerinin kesidi o hasta koordinatına atlar;
   paralel olmayan serilerde de nokta bazlı en yakın kesit seçilir.
