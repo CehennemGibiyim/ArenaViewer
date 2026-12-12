@@ -125,7 +125,11 @@ eq(summary.safetyClass, "C", "özet sınıf önerisi");
 eq(summary.residual, v.assessment.counts.residual, "özet kalan risk dağılımı");
 ok(summary.note.includes("kurumsal kabul"), "kabul edilemez kalan risk için kurumsal kabul notu");
 
-const d = buildDossier({ items: [], generatedAt: "2027-01-01T00:00:00.000Z" });
+// İzlenebilirlik denetimi gerçek ortamı ister (uç da öyle okur); dosya sistemi
+// erişimi burada sahte değil — bu test için "her yol var" yeterli, çünkü
+// kaynak/yol denetimi `tests/traceability.test.ts` içinde ayrıntılı sınanır.
+const traceEnv = { scripts: [] as string[], exists: () => true };
+const d = buildDossier({ items: [], generatedAt: "2027-01-01T00:00:00.000Z", traceEnv });
 eq(d.risk.total, 15, "uyum dosyası risk özetini taşır");
 ok(d.classification.iec62304.includes("Sınıf C"), "sınıflandırma metni sınıf önerisini yazar");
 ok(d.classification.iec62304.includes("atanmadı"), "sınıflandırmanın resmî olmadığı yazılır");
@@ -134,8 +138,8 @@ ok(md.includes("## 4. Risk yönetimi özeti (ISO 14971)"), "dosyada risk bölüm
 ok(md.includes("Sınıf C"), "dosya sınıf önerisini yazar");
 ok(md.includes("T1"), "dosya kabul edilemez kalan riski adıyla listeler");
 ok(md.includes("Kurumsal kabul gerekli"), "dosya kurumsal kabul gereğini yazar");
-ok(md.split("\n").filter((l) => l.startsWith("## ")).length >= 6, "dosyada altı ana bölüm var");
-ok(md.includes("## 5. Açık P0 kalemleri") && md.includes("## 6. Kurumun tamamlaması gerekenler"), "bölüm numaraları kaymaz");
+ok(md.split("\n").filter((l) => l.startsWith("## ")).length >= 7, "dosyada yedi ana bölüm var (izlenebilirlik dahil)");
+ok(md.includes("## 6. Açık P0 kalemleri") && md.includes("## 7. Kurumun tamamlaması gerekenler"), "bölüm numaraları kaymaz");
 
 // ── kaynak değişmezleri ────────────────────────────────────────────────────
 const lib = read("src/lib/mdrRisk.ts");

@@ -1875,6 +1875,7 @@ npm run test:maintenance-scope        # bakım işlemleri kurum kapsamı (karar 
 npm run test:integrations            # dış servis adaptörleri: mod seçimi, sahte servisler, fail-closed, sır sızdırmama
 npm run test:oidc-sso                 # SSO: PKCE vektörü, RS256/JWKS doğrulama, state/PKCE, sahte sağlayıcı oturum açmaz
 npm run test:compliance-dossier       # uyum dosyası: amaçlanan kullanım, kanıt izlenebilirliği, açık P0 kalemleri
+npm run test:traceability             # IEC 62304 SRS → risk → test → kaynak izlenebilirlik matrisi
 npm run mdr:check                     # ISO 14971 risk tabloları: aritmetik, kalan risk, kabul gerekçesi, belge kayması
 npm run test:mdr                      # risk motoru: ayrıştırma, kabul düzeyleri, IEC 62304 sınıf önerisi, uyum dosyası
 npm run test:field-access             # alan düzeyi rol matrisi: maskeleme biçimleri, sunucuda uygulanma değişmezleri
@@ -2189,6 +2190,22 @@ docs/             Yayınlama ve işletim kılavuzları (görsel + videolu: docs/
   resmî atama üreticidedir. Uyum dosyası (Yönetim → Uyum) artık §4'te risk özetini,
   kalan risk dağılımını ve kurumsal kabul gerektiren satırları (ör. **T1**) taşır.
   Denetim bir sertifika/beyan değildir; risk kabulü ve sınıflandırma kurumdadır.
+
+- **Yazılım gereksinimleri + izlenebilirlik matrisi (IEC 62304 §5.1–5.8):**
+  `src/lib/softwareRequirements.ts` 14 yazılım gereksinimini (SR-AI/IMG/SEC/AUD/
+  REP/PACS/OPS/QMS) **veri** olarak tutar: her satır bir IEC 62304 maddesine, ISO
+  14971 risk kimliğine, azaltıcı kontrole, **gerçek kaynak dosyaya** ve **gerçek test
+  betiğine** bağlıdır. `traceabilityAudit()` bunu mekanik olarak denetler: kimlik
+  biçimi/tekilliği, atıfsız satır, `package.json`'da olmayan betik, diskte olmayan
+  dosya, risk kaydında olmayan kimlik, boş kontrol ve «doğrulanmış» olup testi
+  olmayan satır. Uyum dosyası bu matrisi **§5** olarak taşır (özet satır + tablo +
+  `traceable olmayan riskler` listesi); Yönetim → Uyum sekmesindeki
+  `ComplianceTraceCard` aynı ucu (`?format=json`) okuyup sayıları/denetim
+  sorunlarını ekranda gösterir — artık indirmeden önce görülür. **Sınır:** satırlar
+  *yazılım davranışı* düzeyindedir; ürün/kullanıcı gereksinimleri, mimari dosya
+  (SDS), bağımsız doğrulama ve onay imzası kurumun kalite sürecindedir. Kart yüzde
+  iddiası üretmez ve sertifika göstergesi değildir. Test: `test:traceability`
+  (30 doğrulama) + `test:compliance-dossier` (izlenebilirlik bölümü ve kart bağı).
 
 ## Lisans
 

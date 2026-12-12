@@ -14,6 +14,9 @@
 import { INTENDED_USE, versionLine } from "./intendedUse";
 import { riskDossierSummary } from "./mdrRisk";
 import { RISK_REGISTER } from "./riskRegister";
+import {
+  REQUIREMENTS, traceabilityAudit, traceabilityLine, type TraceAudit,
+} from "./softwareRequirements";
 
 export const DOSSIER_SCHEMA = "atikviewer.compliance-dossier/1";
 
@@ -175,6 +178,12 @@ export interface Dossier {
   evidence: EvidenceRow[];
   /** ISO 14971 risk kaydının otomatik özeti (kabul/ALARP sayıları, sınıf önerisi). */
   risk: DossierRisk;
+  /**
+   * IEC 62304 §5.1–5.8 izlenebilirlik matrisi (SRS → risk → test → kaynak).
+   * Dosya üretilirken **her zaman** gerçek dosya sistemi ve `package.json`
+   * üzerinden denetlenir; atıfsız satır sessizce geçmez.
+   */
+  traceability: TraceAudit;
   openItems: OpenItem[];
   summary: { evidence: number; proven: number; partial: number; institutional: number; open: number };
   disclaimer: string;
@@ -184,6 +193,13 @@ export interface BuildInput {
   items: readonly { id: string; title: string; status: string; priority: string; action: string }[];
   /** ISO zaman damgası; verilmezse şimdi. Testlerde sabitlenir. */
   generatedAt?: string;
+  /**
+   * İzlenebilirlik denetiminin ortamı: `scripts` = `package.json` betik adları,
+   * `exists` = dosya sistemi sınaması. Verilmezse madde sayısı kadar boş bir
+   * denetim yapılmaz — çağıran taraf gerçek ortamı geçmek zorundadır; testler
+   * sabit ortam geçer.
+   */
+  traceEnv: { scripts: readonly string[]; exists: (p: string) => boolean };
 }
 
 export function buildDossier(input: BuildInput): Dossier {
@@ -198,6 +214,7 @@ export function buildDossier(input: BuildInput): Dossier {
     classification: CLASSIFICATION,
     evidence,
     risk: riskDossierSummary(RISK_REGISTER),
+    traceability: traceabilityAudit(input.traceEnv, REQUIREMENTS),
     openItems,
     summary: {
       evidence: evidence.length,
@@ -277,7 +294,30 @@ export function dossierMarkdown(d: Dossier): string {
   lines.push(`- ${d.risk.note}`);
   lines.push("- Risk kabulü, sınıflandırma ve teknik dosya üretici sorumluluğundadır; bu özet karar değildir.");
   lines.push("");
-  lines.push("## 5. Açık P0 kalemleri");
+  lines.push("## 5. Yazılım gereksinimleri ve izlenebilirlik (IEC 62304 §5.1–5.8)");
+  lines.push("");
+  lines.push(traceabilityLine(d.traceability));
+  lines.push("");
+  lines.push("| Gereksinim | Madde | Riskler | Azaltıcı kontrol | Kaynak | Test | Durum |");
+  lines.push("|---|---|---|---|---|---|---|");
+  const TRACE_TR: Record<string, string> = { verified: "doğrulanmış", partial: "kısmi", institutional: "kurumsal" };
+  for (const r of REQUIREMENTS) {
+    lines.push(
+      `| ${r.id} — ${mdCell(r.requirement)} | ${mdCell(r.clause)} | ${r.risks.join(", ") || "—"} | ${mdCell(r.control)} | ` +
+        `\`${mdCell(r.source)}\` | ${r.commands.length ? r.commands.map((c) => `\`npm run ${c}\``).join(" + ") : "—"} | ` +
+        `${TRACE_TR[r.status]} |`,
+    );
+  }
+  lines.push("");
+  if (d.traceability.unmitigatedRisks.length) {
+    lines.push(`- **Gereksinim bağı olmayan riskler:** ${d.traceability.unmitigatedRisks.join(", ")} — ISO 14971 §7.1 gereği her risk en az bir kontrole bağlanmalı; bağ kurulana kadar bu satırlar açık kalemdir.`);
+  }
+  if (!d.traceability.ok) {
+    lines.push(`- **İzlenebilirlik denetimi BAŞARISIZ:** ${d.traceability.problems.length} sorun (${d.traceability.problems.map((p) => `${p.requirement}/${p.issue}`).join(", ")}). Dosya bu hâliyle kalite dosyasına kanıt olarak konmamalıdır.`);
+  }
+  lines.push("- Not: satırlar **yazılım davranışı** düzeyindedir; ürün/kullanıcı gereksinimleri, mimari ayrıştırma (SDS) ve bağımsız doğrulama kurumun kalite sürecindedir.");
+  lines.push("");
+  lines.push("## 6. Açık P0 kalemleri");
   lines.push("");
   if (d.openItems.length === 0) lines.push("Açık P0 maddesi yok.");
   else {
@@ -286,7 +326,7 @@ export function dossierMarkdown(d: Dossier): string {
     for (const o of d.openItems) lines.push(`| ${o.id} | ${mdCell(o.title)} | ${o.status} | ${mdCell(o.action)} |`);
   }
   lines.push("");
-  lines.push("## 6. Kurumun tamamlaması gerekenler");
+  lines.push("## 7. Kurumun tamamlaması gerekenler");
   lines.push("");
   for (const s of [
     "Kalite yönetim sistemi (ISO 13485) kapsamına alma ve süreç sahipliği.",

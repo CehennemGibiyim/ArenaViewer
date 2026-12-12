@@ -6,7 +6,7 @@
  * türetilmesi, kanıt komutlarının gerçekten var olması, Markdown tablo kaçışı,
  * dosya adı biçimi, kişi verisi içermemesi ve uç/arayüz değişmezleri.
  */
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   DOSSIER_DISCLAIMER, DOSSIER_SCHEMA, EVIDENCE, buildDossier, dossierFileName,
@@ -24,7 +24,13 @@ const eq = (a: unknown, b: unknown, msg: string) =>
   ok(JSON.stringify(a) === JSON.stringify(b), `${msg} (beklenen ${JSON.stringify(b)}, gelen ${JSON.stringify(a)})`);
 
 const fixed = "2026-12-01T10:00:00.000Z";
-const d = buildDossier({ items: GAP_ITEMS, generatedAt: fixed });
+const root = join(__dirname, "..");
+/** Gerçek ortam: üretimdeki uç da aynı şeyi okur (package.json + dosya sistemi). */
+const traceEnv = {
+  scripts: Object.keys((JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts),
+  exists: (p: string) => existsSync(join(root, p)),
+};
+const d = buildDossier({ items: GAP_ITEMS, generatedAt: fixed, traceEnv });
 
 // ── amaçlanan kullanım / sınıflandırma ──
 eq(d.intendedUse, INTENDED_USE, "amaçlanan kullanım tek kaynaktan (intendedUse.ts) gelir");
@@ -49,7 +55,7 @@ ok(open.every((o) => o.status !== "var"), "tamamlanmış maddeler açık kalem s
 ok(open.some((o) => o.id === "t-mdr" || o.id === "r-esign"), "bilinen P0 boşlukları listede");
 eq(d.summary.open, open.length, "özet açık kalem sayısı listeyle aynı");
 eq(openComplianceItems([{ id: "x", title: "X", status: "var", priority: "P0", action: "a" }]), [], "tamamlanmış P0 açık sayılmaz");
-eq(buildDossier({ items: [], generatedAt: fixed }).openItems.length, 0, "madde yoksa açık kalem yok");
+eq(buildDossier({ items: [], generatedAt: fixed, traceEnv }).openItems.length, 0, "madde yoksa açık kalem yok");
 
 // ── Markdown ──
 const md = dossierMarkdown(d);
@@ -62,10 +68,11 @@ ok(md.includes("kanıtlı (otomatik test)") && md.includes("kurumsal süreç"), 
 ok(md.includes("Kurumun tamamlaması gerekenler"), "kurumsal kalanlar bölümü var");
 ok(md.includes("| r-esign |") || md.includes("Açık P0 maddesi yok"), "açık kalemler tabloya girer");
 ok(!/\b(hasta|Hasta)\s*(adı|ad|no)\b/.test(md) && !md.includes("Doğum tarihi"), "dosyada hasta alanı yok");
-eq(dossierMarkdown(buildDossier({ items: [], generatedAt: fixed })).includes("Açık P0 maddesi yok."), true, "açık kalem yoksa açıkça yazılır");
+eq(dossierMarkdown(buildDossier({ items: [], generatedAt: fixed, traceEnv })).includes("Açık P0 maddesi yok."), true, "açık kalem yoksa açıkça yazılır");
 
 // Tablo kaçışı: başlıkta boru karakteri olan madde markdown'ı bozmamalı.
 const messy = buildDossier({
+  traceEnv,
   items: [{ id: "p0|test", title: "A | B", status: "kismi", priority: "P0", action: "satır\nsonu" }],
   generatedAt: fixed,
 });
@@ -105,3 +112,26 @@ if (failed) {
   process.exit(1);
 }
 console.log("\nTüm uyum dosyası testleri geçti.");
+
+// ── IEC 62304 izlenebilirlik bölümü (§5) ──────────────────────────────────
+{
+  const md = dossierMarkdown(d);
+  ok(md.includes("## 5. Yazılım gereksinimleri ve izlenebilirlik (IEC 62304"), "§5 izlenebilirlik bölümü basılır");
+  ok(md.includes("| Gereksinim | Madde | Riskler | Azaltıcı kontrol | Kaynak | Test | Durum |"), "matris başlığı gerçek sütunlarla");
+  ok((md.match(/\| SR-[A-Z]{2,5}-\d{2} — /g) ?? []).length === d.traceability.coverage.total, "her gereksinim matriste bir satır");
+  ok(md.includes("## 6. Açık P0 kalemleri") && md.includes("## 7. Kurumun tamamlaması gerekenler"), "bölüm numaraları kaydı");
+  ok(d.traceability.ok, "gerçek ortamda izlenebilirlik denetimi geçer");
+  ok(!md.includes("İzlenebilirlik denetimi BAŞARISIZ"), "başarısız şerh basılmaz");
+  ok(md.includes("yazılım davranışı") && md.includes("SDS"), "SRS/SDS sınırı dosyada yazılı");
+
+  // Sekmede matris görünür: kart gerçek uçtan okur, yüzde iddiası kurmaz.
+  const card = readFileSync(join(root, "src/components/ComplianceTraceCard.tsx"), "utf8");
+  ok(card.includes("/api/admin/compliance/dossier?format=json"), "kart gerçek uçtan okur");
+  ok(card.includes("data-testid=\"compliance-trace\""), "kart işaretli (test/erişilebilirlik)");
+  ok(!card.includes("%"), "kart yüzde iddiası üretmez");
+  ok(card.includes("sertifika/beyan göstergesi değildir"), "kart sertifika olmadığını yazar");
+  const admin = readFileSync(join(root, "src/components/AdminPanel.tsx"), "utf8");
+  ok(admin.includes("<ComplianceTraceCard />"), "kart Uyum sekmesinde monte edilmiş");
+}
+
+console.log(`\nUyum dosyası: ${failed === 0 ? "başarılı" : "başarısız"}`);
