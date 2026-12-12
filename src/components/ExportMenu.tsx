@@ -19,6 +19,7 @@ import { apiFetch } from "@/lib/csrfClient";
 import { sendDerivedToPacs } from "@/lib/sendDerived";
 import { type CodeTable, parseCodeTable } from "@/lib/codeMapping";
 import { loadCodeTable, CODE_MAP_KEY } from "@/lib/codeTableClient";
+import { licenseGate, LICENSE_CLAIM_VERSION, LICENSE_KINDS, claimSummary, claimNote, type LicenseClaim, type LicenseKind } from "@/lib/codeLicense";
 import { buildCdeBundle, cdeCoverage, parseCdeBundle, type CdeBundle } from "@/lib/rsnaCde";
 import { COVERAGE_NOTE, buildCoverageReport, coverageCsv, coverageTemplate } from "@/lib/codeCoverage";
 import { writePreference } from "@/lib/browserPreferences";
@@ -133,6 +134,10 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
   const [stowFrom, setStowFrom] = useState(1);
   const [stowTo, setStowTo] = useState(1);
   const [codeMap, setCodeMap] = useState<CodeTable | null>(() => (typeof window === "undefined" ? null : loadCodeTable()?.table ?? null));
+  const [codeClaim, setCodeClaim] = useState<LicenseClaim | null>(() => (typeof window === "undefined" ? null : loadCodeTable()?.claim ?? null));
+  /** Lisans kapısına takılan dosya — beyan seçilince yüklenir. */
+  const [pendingCode, setPendingCode] = useState<{ text: string; name: string; table: CodeTable; needs: LicenseKind[]; reason: string } | null>(null);
+  const [claimKind, setClaimKind] = useState<LicenseKind | null>(null);
   const codeFileRef = useRef<HTMLInputElement | null>(null);
   // RSNA CDE paketi: kurum dosyası (varsa) çekirdek paketin üzerine biner.
   const [cdeFile, setCdeFile] = useState<CdeBundle | null>(null);
@@ -276,19 +281,34 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
         toast(`Eşleme dosyası kullanılamadı: ${table.errors.slice(0, 2).join("; ") || "geçerli satır yok"}.`, 9000);
         return;
       }
-      writePreference(CODE_MAP_KEY, { text, source: file.name });
-      setCodeMap(table);
-      const warn = table.errors.length ? ` ${table.errors.length} satır reddedildi` : "";
-      const dup = table.warnings.length ? `, ${table.warnings.length} uyarı` : "";
-      toast(`${file.name}: ${table.accepted} kod eşlemesi yüklendi${warn}${dup}. SR çıktısında yalnız özel kodlar bu tabloyla değiştirilir.`, 9000);
+      // Lisans kapısı: SCT/RID satırı varsa beyan şart (fail-closed).
+      const schemes = [...new Set([...table.entries.values()].map((e) => e.scheme))];
+      const gate = licenseGate(schemes, codeClaim);
+      if (!gate.ok) {
+        setPendingCode({ text, name: file.name, table, needs: gate.needs, reason: gate.reason });
+        toast("Lisans beyanı gerekli — açılan pencerede kapsamı seçin.", 8000);
+        return;
+      }
+      commitCodeMap(text, file.name, table, gate.kind, gate.claim);
     } catch (e) {
       toast(`Eşleme dosyası okunamadı: ${e instanceof Error ? e.message : "hata"}`, 8000);
     }
+  };
+  const commitCodeMap = (text: string, source: string, table: CodeTable, kind: LicenseKind, claim: LicenseClaim | null) => {
+    writePreference(CODE_MAP_KEY, { text, source, claim });
+    setCodeMap(table);
+    setCodeClaim(claim);
+    setPendingCode(null);
+    const warn = table.errors.length ? ` ${table.errors.length} satır reddedildi` : "";
+    const dup = table.warnings.length ? `, ${table.warnings.length} uyarı` : "";
+    const lic = claim ? ` Lisans: ${claimSummary(claim)}.` : kind === "lisans-gerekmez" ? " Lisanslı sözlük kodu yok." : "";
+    toast(`${source}: ${table.accepted} kod eşlemesi yüklendi${warn}${dup}.${lic} SR çıktısında yalnız özel kodlar bu tabloyla değiştirilir.`, 11000);
   };
   const clearCodeMap = () => {
     setOpen(false);
     writePreference(CODE_MAP_KEY, null);
     setCodeMap(null);
+    setCodeClaim(null);
     toast("Kurum kod eşlemesi kaldırıldı; SR belgesinde özel kodlar 99ATIKVIEWER olarak yazılır.", 7000);
   };
 
@@ -346,7 +366,9 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
     // CDE kapsamı: kaç bulgu/bölge teriminin ortak veri öğesi karşılığı var.
     const terms = [...new Set(measurements.flatMap((m) => [m.finding.meaning, m.site?.meaning, m.quantity.meaning].filter((x): x is string => !!x)))];
     const cdeNote = cdeFile ? `, CDE: ${cdeCoverage(terms, buildCdeBundle(cdeFile)).mapped}/${terms.length} terim` : "";
-    toast(`TID 1500 SR indirildi: ${measurements.length} sayısal ölçüm${cov.skipped.length ? ` (yazılmayan: ${cov.skipped.join(", ")})` : ""}${mappedNote}${cdeNote}.`, 7000);
+    // Lisans dipnotu: SCT/RID kodları kullanıldıysa beyanın türü SR notunda görünür.
+    const licNote = table ? ` Lisans: ${claimNote(codeClaim?.kind ?? "lisans-gerekmez")}` : "";
+    toast(`TID 1500 SR indirildi: ${measurements.length} sayısal ölçüm${cov.skipped.length ? ` (yazılmayan: ${cov.skipped.join(", ")})` : ""}${mappedNote}${cdeNote}.${licNote}`, 9000);
   };
 
   /**
@@ -511,6 +533,45 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
       )}
       {shareOpen && series && (
         <ShareImageDialog series={series} wl={wl} ww={ww} invert={invert} slice={slice} toast={toast} onClose={() => setShareOpen(false)} />
+      )}
+      {pendingCode && (
+        <div role="dialog" aria-modal="true" aria-label="Kod sözlüğü lisans beyanı" data-testid="code-license-dialog" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
+          <div className="max-h-[80vh] w-[32rem] overflow-auto rounded-xl border border-[var(--t39)] bg-[var(--t05)] p-4 text-xs text-[var(--sl200)] shadow-2xl">
+            <div className="mb-1 text-sm font-bold text-[var(--ac-cyan300)]">Lisans beyanı gerekli</div>
+            <p className="mb-2 leading-relaxed text-[var(--sl400)]">{pendingCode.reason}</p>
+            <p className="mb-2 text-[11px] leading-relaxed text-[var(--sl500)]">
+              Dosya: <b>{pendingCode.name}</b> · {pendingCode.table.accepted} satır. SNOMED CT ve RadLex ücretsiz kopyalanabilir
+              sözlükler değildir; yazılım sözlük dağıtmaz, kurumun kendi lisanslı kopyasını okur. Beyan reddedilirse dosya yüklenmez.
+            </p>
+            <div className="space-y-1">
+              {LICENSE_KINDS.filter((k) => pendingCode.needs.includes(k.id)).map((k) => (
+                <label key={k.id} className="flex cursor-pointer gap-2 rounded-md border border-[var(--t30)] bg-[var(--t05)] p-2 hover:bg-[var(--t10)]">
+                  <input type="radio" name="code-license-kind" value={k.id} checked={claimKind === k.id} onChange={() => setClaimKind(k.id)} className="mt-0.5" />
+                  <span>
+                    <b className="text-[var(--sl200)]">{k.label}</b>
+                    <span className="block text-[10.5px] leading-relaxed text-[var(--sl500)]">{k.text}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                className={`${item} border border-emerald-400/40 text-[var(--ac-emerald300)]`}
+                disabled={!claimKind}
+                onClick={() => {
+                  if (!claimKind) return;
+                  const claim: LicenseClaim = { kind: claimKind, by: "oturum kullanıcısı", at: new Date().toISOString(), version: LICENSE_CLAIM_VERSION };
+                  commitCodeMap(pendingCode.text, pendingCode.name, pendingCode.table, claimKind, claim);
+                }}
+              >
+                ✔ Beyan ediyorum ve yükle
+              </button>
+              <button className={`${item} border border-[var(--t39)]`} onClick={() => { setPendingCode(null); setClaimKind(null); toast("Yükleme iptal edildi; mevcut kod eşlemesi değişmedi.", 7000); }}>
+                Vazgeç
+              </button>
+            </div>
+          </div>
+        </div>
       )}
       {coverageOpen && series && (() => {
         // Kapsam, SR belgesine **gerçekten** giren ölçümler üzerinden hesaplanır

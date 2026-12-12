@@ -607,6 +607,12 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   Group içinde izleme kimliği, kodlu bulgu/bölge, NUM değer + UCUM birimi ve
   referans görüntü. Standart kodlar DCM/SCT/UCUM; eşleşmeyenler `99ATIKVIEWER`
   (uydurma kod yazılmaz). Dışa aktar ▾ → "Ölçümler → DICOM SR (TID 1500)".
+  **Kurum kod eşlemesi lisans kapısı:** dosyada SCT/RID satırı varsa lisans türü
+  (SNOMED CT ülke üyeliği · RadLex-RSNA · ikisi) **beyan edilmeden yüklenmez**;
+  «lisans gerekmez» beyanı SCT/RID içeren dosyada reddedilir, beyan metni sürümlenir
+  (`src/lib/codeLicense.ts`, `codemap:v2`) ve SR/rapor çıktısı atıf dipnotu taşır
+  (© SNOMED International / © RSNA). Yazılım sözlük dağıtmaz; sözleşme kurumdadır
+  (`test:code-license`).
 - **İnme / CTP:** ASPECTS 10 bölge skoru (`aspectsAssessment`: on bölgenin
   tamamı değerlendirilmedikçe skor **kesinleşmez** — eksik bölge normal sayılmaz)
   + `ctp.ts` ile cSVD (kesilmiş SVD) dekonvolüsyonu: rölatif CBF/CBV/MTT ve Tmax,
@@ -1940,6 +1946,7 @@ npm run test:window-worker          # pencereleme Web Worker'ı: kaynak ile wind
 npm run test:stream-load            # kademeli yükleme: dalga planı, eşzamanlılık tavanı, hata/iptal muhasebesi
 npm run test:gpu-atlas              # doku atlası: katman planı, LRU, sahte GL ile "gereksiz yükleme yok"
 npm run test:code-mapping           # kurum RadLex/SNOMED eşleme dosyası: okuma, doğrulama, SR'da lisanslı kod
+npm run test:code-license           # SNOMED CT/RadLex lisans kapısı: beyansız yükleme yok, çelişen beyan reddi
 npm run test:pixel-worker           # gri piksel çözme worker'ı: node:vm ile bit eşdeğerliği, yedek yol
 npm run test:color-worker           # renkli çerçeve worker'ı: saf çekirdek ≡ worker (bit eşdeğeri)
 npm run test:color-decode-e2e       # sentetik DICOM → RGBA/gri: YBR, 4:2:2, planar, 16-bit, çok kare
