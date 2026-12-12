@@ -615,3 +615,15 @@ Onayladığınızda her dikte alanının metni **SHA-256 özetiyle** (metnin ken
 3. Tanıma **kalitesi** (kelime hatası oranı) ölçülmez; sözlük yazı düzeltmesidir, konuşmayı yeniden tanımaz. Sunucu tarafı ASR motoru ve Türkçe tıbbi akustik model bu sürümde yoktur.
 
 Test: `npm run test:dictation-evidence`.
+
+## 42. Görüntü kaydırırken pencereleme neden hızlı, hız iddiası ölçülüyor mu?
+
+**Evet — hızın kendisi testte kilitli.** Pencere/seviye dönüşümü tek geçişli bir tablo (LUT) ile yapılır; tablo seri için bir kez kurulur ve her pikselde yalnız dizi araması olur. Eski yol her pikselde WL/WW formülünü yeniden hesaplıyordu.
+
+**Ölçüm (bu sandbox, tek iş parçacığı, gerçekçi ±1000 HU verisi, 3–30 tur ortalaması):** 512²'de 3,20 → 1,51 ms (**2,1×**), 2048²'de 43,70 → 27,45 ms (**1,6×**), 4096²'de 210,19 → 127,06 ms (**1,7×**). Her boyutta tablo yolunun gri değeri eski yolla en çok **1** fark eder (yuvarlama). Sayılar `npm run bench:window` ile üretilir.
+
+**Neden çürümez:** `tests/perf-budget.test.ts` her koşuda 2 MP'lik veride iki yolu karşılaştırır; LUT yolu eski döngüden **en az 1,25× hızlı** olmalı ve gri farkı **≤1** kalmalıdır. Donanım/tarayıcı değişip kazanç kaybolursa test kırmızıya döner — «hızlı» iddiası sessizce yanlışa dönmez.
+
+**Dürüst sınır:** Yukarıdaki sayılar tek bir sandbox CPU'sunda ölçüldü. Tarayıcı **Web Worker** yolunun gerçek süresi, GPU doku atlası ve sıkıştırılmış gerçek PACS örnekleri bu ortamda ölçülemedi (sandbox'ta WebGL/tarayıcı yok); worker satırı dönüşüm + kopyalama tahminidir (1,4–1,8×) ve kazancı toplam süre değil **ana iş parçacığının boşalmasıdır** — kaydırmada kare düşmesini önleyen şey budur. Kendi kurumunuzda gerçek sayı için: `npm run bench:window`.
+
+Test: `npm run test:perf-budget` + `npm run bench:window`.
