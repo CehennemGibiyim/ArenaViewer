@@ -536,3 +536,28 @@ anında DDL üretmez. Betiği çalıştırma, bakım penceresi, `DROP` kararı v
 kurumun DBA'sındadır; yedeklerin fiziksel imhası ayrı prosedürdür (`docs/VERI_SAHIBI_BASVURUSU.md`).
 
 Test: `npm run test:audit-purge-plan` (47 doğrulama).
+
+## 38. Kurum kod eşlemesini yüklerken lisans beyanı neden zorunlu?
+
+**Çünkü SNOMED CT ve RadLex ücretsiz kopyalanabilir sözlükler değildir.** Ölçüm kodu eşlemesi
+kurumun **kendi lisanslı kopyasından** gelir; yazılım sözlük dağıtmaz ama dosyanın lisanssız bir
+kopyadan üretilip üretilmediğini de ayırt edemez. Bu yüzden yükleme bir **lisans kapısından** geçer
+(`src/lib/codeLicense.ts`):
+
+1. Dosyada **SCT** veya **RID** satırı varsa **beyan şarttır** — beyan olmadan dosya yüklenmez.
+   Yalnız `99ATIKVIEWER`/DCM/LN/UCUM satırı taşıyan dosya beyansız yüklenebilir.
+2. Beyan **seçilir**, yazılmaz: «SNOMED CT ülke üye lisansı», «RadLex / RSNA kullanım koşulları» ya
+   da «her ikisi». Serbest metin kutusu yoktur — kullanıcı lisans uyduramaz.
+3. **Beyan dosyayla çelişemez:** «lisans gerekmez» seçilip SCT/RID içeren dosya yüklenmek istenirse
+   yükleme reddedilir.
+4. Beyan metni **sürümlenir**; metin değişirse eski onay geçersiz olur ve yeniden onay istenir.
+   Beyan, tabloyla birlikte saklanır (`codemap:v2`); **beyansız eski kayıt yüklenmez**.
+5. Rapor tarafı atıf taşır: TID 1500 çıktısı ve kapsam raporu «© SNOMED International / © RSNA»
+   dipnotunu beyanın türüne göre yazar.
+
+**Dürüst sınır:** beyan «lisansım var» demektir; **sözleşmenin kendisi kurumdadır** ve yazılım onu
+doğrulamaz. Beyan bir kullanıcı oturumunda verilir ve o tarayıcıda saklanır (istemci tarafı) — merkezi
+lisans kaydı, lisans bitiş tarihi takibi ve kurum SSO'suna bağlı değiştirilemez denetim kaydı yoktur.
+Eşlenen kodun **klinik olarak doğru kavramı** gösterdiğinin kanıtı da değildir; hekim onayı gerekir.
+
+Test: `npm run test:code-license` (33 doğrulama) + `npm run test:code-mapping`.
