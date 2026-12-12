@@ -584,7 +584,8 @@ export interface StudyRow {
   updatedAt: string;
 }
 
-export type NotificationKind = "finding" | "followup";
+/** `adt`: HBYS hasta kimliği düzeltmesi/birleştirme uyarısı (e-hl7-mwl). */
+export type NotificationKind = "finding" | "followup" | "adt";
 export type FollowupStatus = "acik" | "tamamlandi" | "iptal";
 
 export interface NotificationRow {

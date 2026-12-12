@@ -23,7 +23,7 @@ interface DrlQueue {
 export default function NotificationsBell() {
   const [items, setItems] = useState<NotificationRow[]>([]);
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<"bildirim" | "takip" | "drl">("bildirim");
+  const [tab, setTab] = useState<"bildirim" | "takip" | "drl" | "adt">("bildirim");
   const [sweepMsg, setSweepMsg] = useState("");
   /** Onay kuyruğu: rol yetmiyorsa (403) null kalır ve sekme görünmez. */
   const [queue, setQueue] = useState<DrlQueue | null>(null);
@@ -92,13 +92,17 @@ export default function NotificationsBell() {
 
   // `peer` = ikinci okuma ataması; zil listesinde bulgu gibi görünür ve
   // onaylanabilir (ack = "gördüm"). Takip görevlerinden ayrı tutulur.
-  const findings = items.filter((n) => n.kind !== "followup");
+  // ADT uyarıları (HBYS kimlik düzeltmesi/birleştirme) ayrı sekmede toplanır:
+  // bulgu bildirimleriyle karışırsa "kritik bulgu" rozetini yanlış şişirir.
+  const adtItems = items.filter((n) => n.kind === "adt");
+  const findings = items.filter((n) => n.kind !== "followup" && n.kind !== "adt");
   const followups = items.filter((n) => n.kind === "followup");
+  const openAdt = adtItems.filter((n) => !n.ackAt).length;
   const unacked = findings.filter((n) => !n.ackAt).length;
   const openFollowups = followups.filter((n) => n.status === "acik").length;
-  /** Rozet: okunmamış bulgular + onaylayabileceğim DRL sürümleri. */
+  /** Rozet: okunmamış bulgular + ADT uyarıları + onaylayabileceğim DRL sürümleri. */
   const drlMine = queue?.mine ?? 0;
-  const rozet = unacked + drlMine;
+  const rozet = unacked + openAdt + drlMine;
 
   const patch = async (id: number, body: Record<string, unknown>) => {
     await apiFetch("/api/notifications", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, ...body }) });
@@ -173,7 +177,7 @@ export default function NotificationsBell() {
 
   return (
     <div className="relative">
-      <button onClick={() => setOpen((v) => !v)} title="Kritik bulgu bildirimleri, takip görevleri ve onay bekleyen DRL sürümleri" className={`relative cursor-pointer rounded-md px-2 py-1.5 text-sm ${(unacked || openFollowups || drlMine) ? "text-[var(--ac-rose300)]" : "text-[var(--sl400)] hover:text-[var(--sl200)]"}`}>
+      <button onClick={() => setOpen((v) => !v)} title="Kritik bulgu bildirimleri, takip görevleri, HBYS kimlik değişikliği uyarıları ve onay bekleyen DRL sürümleri" className={`relative cursor-pointer rounded-md px-2 py-1.5 text-sm ${(unacked || openAdt || openFollowups || drlMine) ? "text-[var(--ac-rose300)]" : "text-[var(--sl400)] hover:text-[var(--sl200)]"}`}>
         🔔
         {rozet > 0 && <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-rose-500 px-1 text-center text-[9px] font-black text-white">{rozet}</span>}
       </button>
@@ -181,6 +185,9 @@ export default function NotificationsBell() {
         <div className="absolute right-0 top-9 z-40 w-[26rem] overflow-hidden rounded-xl border border-[var(--t34)] bg-[var(--t05)] shadow-2xl">
           <div className="flex items-center gap-1 border-b border-[var(--t25)] px-3 py-2">
             <button onClick={() => setTab("bildirim")} className={`rounded px-2 py-1 text-[10px] font-bold ${tab === "bildirim" ? "bg-cyan-400/15 text-[var(--ac-cyan300)]" : "text-[var(--sl400)]"}`}>Bildirimler {unacked > 0 ? `(${unacked})` : ""}</button>
+            {adtItems.length > 0 && (
+              <button onClick={() => setTab("adt")} title="HBYS hasta kimliği düzeltmesi / birleştirme uyarıları" className={`rounded px-2 py-1 text-[10px] font-bold ${tab === "adt" ? "bg-orange-400/15 text-[var(--ac-orange300)]" : "text-[var(--sl400)]"}`}>HBYS kimlik {openAdt > 0 ? `(${openAdt})` : ""}</button>
+            )}
             <button onClick={() => setTab("takip")} className={`rounded px-2 py-1 text-[10px] font-bold ${tab === "takip" ? "bg-emerald-400/15 text-[var(--ac-emerald300)]" : "text-[var(--sl400)]"}`}>Takip önerileri {openFollowups > 0 ? `(${openFollowups})` : ""}</button>
             {queue && (
               <button onClick={() => setTab("drl")} title="Onay bekleyen DRL sürümleri («onay zorunlu» modda canlı DRL onayla yazılır)" className={`rounded px-2 py-1 text-[10px] font-bold ${tab === "drl" ? "bg-amber-400/15 text-[var(--ac-amber300)]" : "text-[var(--sl400)]"}`}>DRL onayı {queue.pending > 0 ? `(${drlMine}/${queue.pending})` : ""}</button>
@@ -231,6 +238,31 @@ export default function NotificationsBell() {
                       {n.escalated ? "⚑ Eskalasyonlu" : "kapanış:"}
                     </span>
                     <span className="w-20 truncate text-right text-[9.5px] text-[var(--sl400)]" title={kapanisMetni(n)}>{n.escalated ? "" : kapanisMetni(n)}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {tab === "adt" && (
+            <div className="max-h-80 overflow-y-auto">
+              <p className="border-b border-[var(--t18)] bg-[var(--t06)] px-3 py-2 text-[10px] leading-snug text-[var(--sl400)]">
+                HBYS’de hasta kimliği düzeltildiğinde veya iki hasta birleştirildiğinde açık çalışma <b>kendiliğinden yeniden yüklenmez</b> (okunan görüntünün altından seri değişmez). Aşağıdaki uyarıyı görünce çalışmayı listeden yeniden açıp hasta bilgisini doğrulayın.
+              </p>
+              {adtItems.length === 0 && <p className="p-4 text-center text-xs text-[var(--sl500)]">Uyarı yok.</p>}
+              {adtItems.map((n) => (
+                <div key={n.id} className="border-b border-[var(--t18)] p-3 text-[11px]">
+                  <div className="flex items-center justify-between">
+                    <span className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-black ${n.severity === "orta" ? "bg-orange-500/20 text-[var(--ac-orange300)]" : "bg-cyan-500/15 text-[var(--ac-cyan300)]"}`}>{n.severity.toUpperCase()}</span>
+                    <span className="font-mono text-[9.5px] text-[var(--sl500)]">{new Date(n.createdAt).toLocaleString("tr-TR")}</span>
+                  </div>
+                  <p className="mt-1 text-[var(--sl200)]">{n.message}</p>
+                  {n.studyUid && <p className="mt-0.5 break-all font-mono text-[9.5px] text-[var(--sl500)]">{n.studyUid}</p>}
+                  <div className="mt-1.5 flex items-center gap-1.5">
+                    {!n.ackAt
+                      ? <button onClick={() => void ack(n.id)} className="cursor-pointer rounded bg-cyan-500 px-2.5 py-1 text-[10.5px] font-bold text-[var(--sl950)] hover:bg-cyan-400">Gördüm</button>
+                      : <span className="text-[10px] text-[var(--ac-emerald300)]">✓ {n.ackByName} · {new Date(n.ackAt).toLocaleTimeString("tr-TR")}</span>}
+                    <span className="ml-auto text-[9.5px] text-[var(--sl500)]">ayrıntı: denetim izi (adt.update / adt.merge)</span>
                   </div>
                 </div>
               ))}

@@ -19,7 +19,7 @@ const SEVERITIES = ["kritik", "yuksek", "orta", "dusuk", "bilgi"];
 const map = (r: typeof notifications.$inferSelect) => ({
   id: r.id,
   createdAt: r.createdAt,
-  kind: (r.kind ?? "finding") as "finding" | "followup" | "peer",
+  kind: (r.kind ?? "finding") as "finding" | "followup" | "peer" | "adt",
   severity: r.severity,
   studyUid: r.studyUid,
   message: r.message,
@@ -45,6 +45,8 @@ const map = (r: typeof notifications.$inferSelect) => ({
   confirmedAt: r.confirmedAt,
   reportId: r.reportId,
   ...(() => {
+    // ADT uyarısı bilgilendirmedir: süre/eskalasyon durumu hesaplanmaz.
+    if (r.kind === "adt") return {};
     const st = loopStatus({ id: r.id, severity: r.severity, createdAt: r.createdAt, ackAt: r.ackAt, relayedAt: r.relayedAt, escalated: r.escalated, escalatedAt: r.escalatedAt });
     return { loopState: st.state, loopLabel: st.label, ageMinutes: st.ageMinutes, dueInMinutes: st.dueInMinutes };
   })(),
@@ -105,7 +107,14 @@ export async function GET(req: NextRequest) {
   }
   const limit = Math.min(Number(sp.get("limit") ?? "50") || 50, 200);
   const rows = await db.select().from(notifications).where(scoped()).orderBy(desc(notifications.id)).limit(limit);
-  const out = sp.get("kind") === "followup" ? rows.filter((r) => r.kind === "followup") : rows;
+  // ADT uyarıları (HBYS kimlik düzeltmesi/birleştirme) kapanış döngüsü kurallarına
+  // **girmez**: bunlar bulgu değil bilgilendirmedir. Hatırlatma/eskalasyon sayacı
+  // onları sürükleyip "kritik bulgu" rozetini şişirmesin diye `loopState`/`age`
+  // alanları boş bırakılır. `kind=adt` ile ayrıca süzülebilir.
+  const out =
+    sp.get("kind") === "followup" ? rows.filter((r) => r.kind === "followup")
+      : sp.get("kind") === "adt" ? rows.filter((r) => r.kind === "adt")
+        : rows;
   return NextResponse.json(out.map(map));
 }
 

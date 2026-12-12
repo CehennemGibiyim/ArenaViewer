@@ -102,6 +102,8 @@ export async function sweepCloseLoop(p: {
   let escalated = 0;
   for (const r of rows) {
     if (r.status !== "acik") continue;
+    // ADT uyarısı bulgu değildir (e-hl7-mwl): SLA/eskalasyon kapsamı dışı.
+    if ((r.kind ?? "") === "adt") continue;
     const st = loopStatus(
       { id: r.id, severity: r.severity, createdAt: r.createdAt, ackAt: r.ackAt, relayedAt: r.relayedAt, escalated: r.escalated, escalatedAt: r.escalatedAt },
       now,

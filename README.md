@@ -1334,6 +1334,16 @@ cat olay.json | HIS_API_KEY=<anahtar> npm run mpps:bridge
   yazılmaz → ad silinmez), `A40/A41` birleştirme (MRG-1 eski kimlikler → PID-3 hedef,
   eski kimlikler `legacy_patient_ids`'te emekli). Şifreli `patient_id` alanında SQL eşitliği
   çalışmadığı için arama **çözerek** yapılır.
+- **ADT sonrası açık çalışma uyarısı:** kaydı gerçekten etkileyen `A08/A31` güncellemesi
+  (`updated > 0`) ya da `A40/A41` birleştirmesi (`merged > 0`) bildirim ziline **kimliksiz**
+  `adt` satırı yazar (`src/lib/adtNotify.ts`, `notifyAdtChange` in `src/lib/server/adtRepo.ts`):
+  hasta adı/numarası/tarihi metne girmez, birleştirme güncellemeden yüksek önemdedir
+  (`orta` / `bilgi`), olay anahtarı HL7 yeniden gönderiminde sabittir → aynı uyarı yinelenmez.
+  **Kurum sınırı:** yazma yalnız hasta kimliği kanıtlanabildiğinde yapılır (`matchedUids`);
+  kurum kapsamı dışında çalışan işlem uyarı **yazmaz** (kurum dışına hasta hareketi sızmaz).
+  Zilde ayrı **«HBYS kimlik»** sekmesi vardır; bu satırlar kapanış döngüsüne (SLA/eskalasyon)
+  **girmez** (`GET /api/notifications?kind=adt`). **Açık görüntüleyici kendiliğinden
+  yenilenmez** — kullanıcı uyarıyı görüp çalışmayı listeden yeniden açar.
 - **Çoklu AET:** `PACS_AET_ROUTES="CT1=https://pacs-a/api,CT;MR1=https://pacs-b/api;*=https://pacs/api,US"`
   — sıra: AE+modality → AE → joker; eşleşme yoksa varsayılan PACS ve gerekçe görünür.
 - Testler: `npm run test:hl7-adt`, `npm run test:mpps` (MPPS yükü Implicit VR LE baytlara
@@ -1949,6 +1959,7 @@ npm run test:wadoframe              # kare düzeyinde getirme + istemci önbelle
 npm run test:wado-frame-fallback    # /frames/ olmayan PACS geri dönüşü + kare sayısı güvenliği
 npm run test:mwl                    # Modality Worklist (DICOMweb + DIMSE köprüsü)
 npm run test:hl7-adt                # ADT A08/A31 güncelleme, A40/A41 birleştirme, çoklu AET
+npm run test:adt-notify             # ADT sonrası kimliksiz uyarı (önem, dedupe, kimlik süzgeci)
 npm run test:mpps                   # MPPS N-CREATE/N-SET sözleşmesi (Implicit VR gidiş-dönüş)
 npm run test:fhir-in                # FHIR girişi (ServiceRequest/ImagingStudy, çekim köprüsü)
 npm run test:batch-import           # Toplu içe aktarma kuyruğu (hata sınıflandırma, backoff, gerçek DICOM)

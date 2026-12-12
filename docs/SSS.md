@@ -477,3 +477,32 @@ Talep numarası veritabanı dizisi değildir; eşzamanlı iki talep aynı numara
 numarayı zaman ve farkla birlikte gösterir).
 
 Test: `npm run test:catalog-approval` (45 doğrulama) + `npm run test:indication-catalog` (66 assert).
+
+## 36. HBYS'den hasta güncellemesi (ADT) gelince açık çalışmayı yenilemiyor mu, uyarı alıyor muyum?
+
+**Uyarı alırsınız; görüntü kendiliğinden yenilenmez.** HBYS köprüsü `A08/A31` hasta güncellemesi
+ya da `A40/A41` birleştirme gönderdiğinde ve olay kaydı **gerçekten etkilediyse** (`updated`/`merged`
+sayısı > 0) bildirim ziline `adt` türünde bir satır düşer:
+
+1. Zilde (🔔) ayrı **«HBYS kimlik»** sekmesi vardır; satır neyin değiştiğini **kimliksiz** söyler
+   (hasta adı, numarası, doğum tarihi yazılmaz — ör. «Hasta bilgileri güncellendi · 3 çalışma»).
+   Birleştirme güncellemeden **yüksek** önemdedir (`orta` / `bilgi`).
+2. Çalışmayı listeden **yeniden açarsınız**; açık görüntüleyicinin serisi altından içerik
+   değiştirilmez (otomatik yeniden yükleme bilinçli olarak yoktur — hekimin gördüğü seri habersiz
+   değişmemeli).
+
+Kurallar:
+
+- Kaydı etkilemeyen olay (0 güncelleme) **sessizdir**; HL7 yeniden gönderimi aynı olay anahtarını
+  taşıdığı için aynı uyarı **yinelenmez**.
+- **Kurum sınırı:** uyarı yalnız hasta kimliği **kanıtlanabildiğinde** yazılır. İşlem kurum kapsamı
+  dışında çalışıyorsa kimlik çözülemez ve uyarı **hiç yazılmaz** — başka kurumun kullanıcısına
+  hasta hareketi sızdırılmaz.
+- Bu satırlar **kapanış döngüsüne girmez**: SLA/eskalasyon sayılmaz, açık/gecikmiş sayacına eklenmez
+  (`GET /api/notifications?kind=adt`), zil sayacında görünür ama «kapatılmadı» diye kimseye iş
+  çıkarmaz.
+
+**Dürüst sınır:** ağ geçidi (AET/port/TS) ve RIS'ten otomatik sipariş çekme kurumdadır; uyarı
+sunucuya yazılan ADT olayına dayanır — köprü kapalıysa uyarı da gelmez, e-posta/SMS gönderilmez.
+
+Test: `npm run test:adt-notify` (33 doğrulama) + `npm run test:hl7-adt`.
