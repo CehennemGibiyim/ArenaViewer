@@ -446,3 +446,34 @@ metinleridir; RSNA RadReport/ACR şablon paketleri ve standart endikasyon sözl�
 gerektirir.
 
 Test: `npm run test:catalog-history` (34 doğrulama) + `npm run test:indication-catalog` (56 assert).
+
+## 35. Katalog değişikliğini ikinci bir kişi onaylamadan yayına alabilir miyim?
+
+**Kurum politikası `zorunlu` iken hayır.** Yönetim → **Şablon endikasyonları** ekranındaki
+*Değişiklik onayı (dört göz)* bölümünde:
+
+1. Listeyi düzenlersiniz, en az 10 karakter gerekçe yazıp **«Onaya sun»** dersiniz. Talep açılır,
+   **katalog değişmez**.
+2. **Başka bir hesap** talebi **onaylar** ya da **reddeder**. **Talep sahibi kendi talebini
+   onaylayamaz**; süresi geçen talep (varsayılan 72 saat) otomatik onaylanmaz.
+3. Onaylanan talep **«Uygula»** ile yazılır. Önceki hâl sürüm geçmişine düşer, yani geri dönülebilir.
+
+Kurallar:
+
+- Aynı hedef liste için **bekleyen** talep varsa ikincisi açılmaz (**409**) — iki yönetici aynı işi iki
+  kez onaylamasın.
+- Katalog talep açıldıktan sonra değiştiyse uygulama **reddedilir**: onaylanan liste eski bir taban
+  üzerine kuruluydu, körü körüne yazmak başkasının değişikliğini silmek olurdu.
+- Kurum politikasını **yönetici** `PATCH /api/templates/indications { policy }` ile değiştirir
+  (`serbest` → değişiklikler doğrudan uygulanır). Politika ayarı okunamazsa **zorunlu** kabul edilir.
+- Denetime `template.indications_request` / `_decide` / `_apply` / `_approval_policy` olarak
+  **talep no, eklenen/çıkarılan satır sayısı ve karar** yazılır; endikasyon metinleri denetime
+  kopyalanmaz.
+
+**Dürüst sınırlar:** dört göz kuralı **iki ayrı hesabı** ayırır — kimlik doğrulamanın gücü kurumun
+SSO/MFA kurulumuna bağlıdır (iki tarayıcı sekmesi iki kişi değildir, ama yazılım bunu ayırt etmez).
+E-posta/bildirim **gönderilmez** (talep panelde bekler), atanmış onaylayıcı ve iş akışı motoru yoktur.
+Talep numarası veritabanı dizisi değildir; eşzamanlı iki talep aynı numarayı alabilir (bu yüzden panel
+numarayı zaman ve farkla birlikte gösterir).
+
+Test: `npm run test:catalog-approval` (45 doğrulama) + `npm run test:indication-catalog` (66 assert).

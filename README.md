@@ -523,6 +523,23 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   (34 doğrulama). **Sınır:** bu bir sürüm kontrol sistemi değildir — kim/zaman
   bilgisi yalnız denetim kaydında; geçmiş ayrı bir arşiv/immutable kayıt değil,
   DB yedeğiyle gider; içerik özeti (8 hex) kripto kanıt değildir.
+  **Yeni — dört göz onay akışı (`src/lib/catalogApproval.ts`):** kurum politikası
+  `zorunlu` iken katalog değişikliği **talep** olarak açılır (`POST {action:"talep"}`,
+  hedef liste + ≥10 karakter gerekçe; aynı hedefe bekleyen talep varsa 409) ve katalog
+  **değişmez**; ikinci kişi `POST {action:"karar"}` ile onaylar/reddeder — **talep
+  sahibi kendi talebini onaylayamaz**, süresi geçen talep otomatik onaylanmaz
+  (varsayılan 72 saat, 1–720 ayar). Onaylı talep `PATCH {apply:"talep", id}` ile
+  yazılır; **taban kaydıysa uygulanmaz** (talep açıldıktan sonra katalog değiştiyse
+  başkasının değişikliği ezilmez) ve önceki hâl sürüm geçmişine düşer. Politika
+  `PATCH {policy}` ile değişir (`app_settings` `template.indications.approval[.<org>]`);
+  okunamazsa **zorunlu** kabul edilir (fail-closed). Denetime
+  `template.indications_approval_policy` / `_request` / `_decide` / `_apply` yazılır
+  (metin değil; talep no, fark sayısı, karar). Panelde «Değişiklik onayı (dört göz)»
+  bölümü: talep aç, onayla/reddet, uygula, politika. Test: `test:catalog-approval`
+  (45 doğrulama). **Sınır:** kural iki ayrı *hesabı* ayırır — kimlik doğrulama gücü
+  kurumun SSO/MFA kurulumuna bağlıdır; e-posta/bildirim gönderilmez, atanmış
+  onaylayıcı/iş akışı motoru yoktur; talep no'su veritabanı dizisi değildir
+  (eşzamanlı iki talep aynı no'yu alabilir).
   **Sınır:** liste projenin/kurumun kendi yerel etiketleridir; RSNA RadReport/ACR
   şablon paketleri ve standart endikasyon sözlükleri lisans/kurum onayı
   gerektirir — katalog klinik sınıflama üretmez.
@@ -1857,6 +1874,7 @@ npm run test:uncert                 # belirsizlik bandı + CXR bulgu notu
 npm run test:template               # şablon yer tutucuları + onay öncesi uyarı
 npm run test:indication-catalog     # kurum endikasyon kataloğu: doğrulama, tekilleştirme, birleştirme sırası
 npm run test:catalog-history        # katalog sürüm geçmişi: itme, sınır, geri yükleme planı
+npm run test:catalog-approval       # dört göz onay akışı: politika, karar, taban kayması
 npm run test:style                  # üslup örneği seçimi + LLM prompt entegrasyonu
 npm run test:pacssend               # KO/PR → PACS gönderim planı ve uç sözleşmesi
 npm run test:siem                   # SIEM kuyruğu, yeniden deneme, HMAC imza
