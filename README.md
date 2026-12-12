@@ -1911,6 +1911,7 @@ npm run test:lungquant              # LAA-950, PD15, kesit profili, örnekleme
 npm run test:calcium-detect         # piksel tabanlı kalsiyum: eşik, komşuluk, ROI, kenar, rapor satırı
 npm run test:model-registry         # model kayıt defteri + A/B ataması
 npm run test:model-evaluate      # toplu model değerlendirme (AUC/eşik tablosu/Brier/ECE)
+npm run test:model-thresholds     # sürüm bazlı eşik izleme: eşiksiz hüküm yok, n<30 belirsiz, regresyon
 npm run test:access-anomaly      # erişim anomalisi tespiti (KVKK, heuristik kurallar)
 npm run test:privacy               # satır düzeyi rol matrisi + saklama politikası
 npm run test:report-hash             # rapor snapshot ölçüm/SR hash'leri (r-version)
@@ -2169,6 +2170,15 @@ docs/             Yayınlama ve işletim kılavuzları (görsel + videolu: docs/
   (`test:model-eval`) ayrı adım olarak koşar. **Sınır:** fixture sentetiktir;
   gerçek klinik performans veya dış kohort doğrulaması **değildir**; çıkarım bu
   uçta/CLI'da çalışmaz, skorlar çağıran tarafından üretilir.
+- **Sürüm bazlı performans eşiği izleme (t-validation):** her değerlendirme
+  metrikleriyle geçmişe yazılır (`ai_model_evals`: model, sürüm, n, AUC /
+  duyarlılık / özgüllük / ECE / Brier, zaman, yapan — hasta kimliği yok).
+  `GET/PUT/DELETE /api/ai/thresholds` sürüm eşiğini yönetir; `modelThresholds.ts`
+  karar verir: **eşik tanımsızsa hüküm yok** (`esik-yok`, «geçti» denmez), n<30
+  ise `belirsiz` (gürültüyle alarm çalmaz), eksik metrik 0 sayılmaz, AUC/duyarlılık
+  yönü ile ECE/Brier yönü ayrı tutulur ve **önceki sürüme göre kötüleşme** anlamlı
+  farkta uyarı üretir. Panel: Yönetim → AI performans. **Eşik sürümü otomatik
+  durdurmaz** — uyarıdır, kapatma kararı klinik/kurumsaldır.
 - **Klinik soru ile taslak izlenim (a-vlm):** Rapor penceresindeki «Klinik
   soruyu LLM taslağına ekle» işaretlenirse ≤300 karakterlik soru, hekimin
   doğruladığı bulgu metniyle birlikte isteğe bağlı LLM istemine eklenir
