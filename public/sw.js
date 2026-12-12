@@ -9,7 +9,7 @@
  * `/icons/...`) orada 404 verir — bu yüzden kabuk kurulumu sessizce
  * başarısız olurdu (kayıt olur, çevrimdışı destek hiç kurulmazdı).
  */
-const VERSION = "atikviewer-v2";
+const VERSION = "atikviewer-v3";
 const STATIC_CACHE = `${VERSION}-static`;
 const RUNTIME_CACHE = `${VERSION}-runtime`;
 /** Kapsam: "/" veya "/ArenaViewer/" → sondaki eğik çizgi atılır ("", "/ArenaViewer"). */
@@ -92,3 +92,98 @@ function offlinePage() {
     return new Response(html, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
   });
 }
+
+/* ───────────────────────── Web Push (a-notify) ─────────────────────────
+ * Sunucu `aes128gcm` ile şifreli, **kimliksiz** yük gönderir (başlık, kısa
+ * cümle, çalışma UID'si). Hasta adı/TCKN/görüntü hiçbir zaman yükte değildir;
+ * kilit ekranında görünen metin bu yüzden klinik ayrıntı taşımaz.
+ *
+ * Yük çözülemezse (eski tarayıcı, bozuk gövde) yine de bildirim gösterilir:
+ * kullanıcı sessizce hiçbir şey görmemektense "yeni bir kritik uyarı var,
+ * uygulamayı aç" mesajını görsün.
+ */
+self.addEventListener("push", (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = {};
+  }
+  const severity = typeof data.severity === "string" ? data.severity : "";
+  const title = typeof data.title === "string" && data.title ? data.title
+    : severity === "kritik" ? "Kritik bulgu" : "AtikViewer bildirimi";
+  const body = typeof data.body === "string" && data.body ? data.body
+    : "Yeni bir uyarı var. Ayrıntı için uygulamayı açın.";
+  const url = typeof data.url === "string" && data.url.startsWith("/") ? BASE + data.url : BASE + "/";
+
+  event.waitUntil(
+    self.registration.showNotification(title.slice(0, 120), {
+      body: body.slice(0, 240),
+      icon: BASE + "/icons/icon-192.png",
+      badge: BASE + "/icons/icon-192.png",
+      // Aynı konu üst üste yığılmasın (Topic başlığıyla eşleşir).
+      tag: typeof data.tag === "string" ? data.tag.slice(0, 32) : "atikviewer",
+      renotify: severity === "kritik",
+      requireInteraction: severity === "kritik",
+      // Klinik veri kilit ekranında görünmesin: kritik değilse içerik gizlenir.
+      silent: false,
+      data: { url, severity, at: typeof data.at === "string" ? data.at : "" },
+    }).catch(() => undefined),
+  );
+});
+
+/* Bildirime tıklama: açık bir sekme varsa ona odaklan, yoksa yeni sekme aç. */
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = (event.notification.data && event.notification.data.url) || BASE + "/";
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      for (const c of list) {
+        if (c.url.startsWith(self.registration.scope) && "focus" in c) {
+          // Uygulama açıksa URL'yi güncelle (çalışma araması uygulanır) ve odakla.
+          if ("navigate" in c) c.navigate(target).catch(() => undefined);
+          return c.focus().catch(() => undefined);
+        }
+      }
+      return self.clients.openWindow(target);
+    }).catch(() => undefined),
+  );
+});
+
+/* Abonelik tarayıcı tarafından yenilenirse sunucuya haber ver (sessiz). */
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        const oldSub = event.oldSubscription;
+        const res = await fetch(BASE + "/api/notifications/push/public-key", { credentials: "include" });
+        if (!res.ok) return;
+        const { publicKey } = await res.json();
+        if (!publicKey) return;
+        const sub = await self.registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: Uint8Array.from(
+            atob(publicKey.replace(/-/g, "+").replace(/_/g, "/")),
+            (ch) => ch.charCodeAt(0),
+          ),
+        });
+        await fetch(BASE + "/api/notifications/push/subscribe", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify(sub.toJSON()),
+        });
+        if (oldSub) {
+          await fetch(BASE + "/api/notifications/push/unsubscribe", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "include",
+            body: JSON.stringify({ endpoint: oldSub.endpoint }),
+          }).catch(() => undefined);
+        }
+      } catch {
+        /* yenileme başarısızsa kullanıcı panelden yeniden abone olur */
+      }
+    })(),
+  );
+});

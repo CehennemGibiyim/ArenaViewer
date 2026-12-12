@@ -168,6 +168,10 @@ export const PUBLIC_ROUTES: readonly { path: string; note: string }[] = [
   { path: "/api/share/[token]", note: "paylaşım bağlantısı: jeton + süre + erişim kodu" },
   { path: "/api/share/[token]/image/[n]", note: "paylaşım görüntüsü: aynı jeton kapısı" },
   { path: "/api/shares/[token]/unlock", note: "erişim kodu doğrulama (jetonlu)" },
+  {
+    path: "/api/notifications/push/public-key",
+    note: "VAPID açık anahtarı (sır değil, PHI yok); abonelik öncesi tarayıcı ister",
+  },
 ];
 
 /** Makine→makine uçlar: API anahtarı / cron jetonu ile korunur. */

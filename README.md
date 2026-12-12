@@ -652,6 +652,27 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   metnindeki adresler maskelenir, denetime sayaç + kanal kimlikleri yazılır.
   En fazla 100 satır; 7 günü geçen teslim kayıtları düşer (düşen sayısı yazılır).
   Test: `test:notify-outbox` (70 assert).
+- **Mobil / web push (bu tur):** push artık **sağlayıcı SDK'sı olmadan** standartla
+  gönderilir: gövde **RFC 8291 `aes128gcm`** ile `node:crypto` kullanılarak şifrelenir
+  (P-256 ECDH → HKDF zinciri → AES-128-GCM; AAD boş — RFC 8188 §2), başlık
+  `salt(16)‖rs(4096)‖idlen(65)‖keyid`, imza **RFC 8292 VAPID** ES256 JWT
+  (`Authorization: vapid t=…, k=…`), taşıma **RFC 8030** (`TTL` varsayılan 1 saat,
+  `Urgency: high`, `Topic`). RFC 8291 §5 test vektörü **bayt-bayt** doğrulanır
+  (`test:web-push`, 72 assert) — kendi şifrelemesini yalnız "çalışıyor" diye test
+  eden bir uygulama sessizce çözülemeyen push gönderebilir; vektör bunu yakalar.
+  Abonelikler `push_subscriptions` tablosunda tutulur; `endpoint`/`p256dh`/`auth`
+  **AES-GCM ile şifreli** saklanır, API yanıtında uç adresi dönmez (kimlik 12 hex
+  `tag`), kullanıcı başına 5 cihaz. Uçlar: `POST /api/notifications/push/subscribe`,
+  `POST …/unsubscribe`, `GET …/status`, `GET …/public-key`; panel Yönetim →
+  Entegrasyon «Mobil / web push» kartında VAPID durumu, etkin/ölü/hatalı abone
+  sayıları ve hazırlık gerekçesi görünür. Gönderim `sendToChannels` içinde paralel
+  kanaldır (varsayılan eşik `yüksek`, kritik her zaman geçer); `404/410` aboneliği
+  öldürür, `429/5xx` teslim kuyruğuna düşer, `413` yapılandırma hatasıdır (tekrar
+  anlamsız). `public/sw.js` `push`/`notificationclick`/`pushsubscriptionchange`
+  işleyicileri taşır. **Dürüst sınır:** iOS/iPadOS'ta push **yalnız Ana Ekran'a
+  eklenmiş PWA'da** çalışır, izin **teslim garantisi değildir** (OS geciktirebilir/
+  susturabilir) ve kilit ekranında görünen yük **kimliksizdir**. Test:
+  `test:web-push` + `test:push-alerts`.
 - **Denetim → SIEM:** Her denetim olayı aynı işlemde `audit_delivery` kuyruğuna
   CEF olarak yazılır. `AUDIT_SIEM_URL` (+ isteğe bağlı `AUDIT_SIEM_SECRET`) tanımlıysa
   HMAC-SHA256 imzalı POST ile gönderilir; hata olursa üstel geri çekilmeyle
