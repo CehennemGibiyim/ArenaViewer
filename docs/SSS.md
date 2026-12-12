@@ -388,3 +388,34 @@ geçmişi tutmaz — eski hâle dönüş yalnız elde tutulan CSV yedeğiyle olu
 
 Test: `npm run test:dictate-dictionary-file` (40 doğrulama) +
 `npm run test:dictate-dictionary` (43 assert, yönetim sekmesi/API bağları dahil).
+
+## 33. Hangi test hangi IEC 62304 gereksinimini kanıtlıyor — bunu nerede görürüm?
+
+**Yönetim → Uyum** sekmesindeki *Yazılım gereksinimleri · izlenebilirlik* kartında ve
+indirilen **uyum dosyasının §5**'inde. Kart uydurma tablo göstermez: satırlar
+`src/lib/softwareRequirements.ts` içindeki tipli kayıttan gelir ve her satır
+**gerçekten** var olan bir test betiğine, var olan bir kaynak dosyaya ve ISO 14971
+risk kaydındaki bir kimliğe bağlıdır.
+
+Her satır şunları taşır: gereksinim kimliği (ör. `SR-SEC-01`), IEC 62304 maddesi,
+tek cümlelik yazılım gereksinimi, risk kimlikleri (ör. `G5`), azaltıcı kontrolün
+adı, kaynak dosya, `npm run …` testleri ve durum (doğrulanmış / kısmi / kurumsal).
+
+Denetim mekaniktir ve dosya üretilirken **çalışır**:
+
+- kimlik biçimi ve tekilliği (`SR-<alan>-<sıra>`),
+- **atıfsız** gereksinim yok (test komutu olmayan satır yalnız «kurumsal» olabilir),
+- her betik `package.json`'da gerçekten var, her kaynak yol diskte gerçekten var,
+- her risk kimliği risk kaydında var, azaltıcı kontrol adı boş değil,
+- hiçbir gereksinime bağlanmayan riskler **adıyla** listelenir (ISO 14971 §7.1 boşluğu).
+
+Denetim başarısızsa uyum dosyası bunu «İzlenebilirlik denetimi BAŞARISIZ» şerhiyle
+yazar ve o hâliyle kalite dosyasına kanıt olarak konmaması gerektiğini söyler.
+
+**Dürüst sınırlar:** bu bir SRS onayı, mimari dosya (SDS) veya sertifika değildir;
+gereksinimler **yazılım davranışı** düzeyinde tutulur. Ürün/kullanıcı gereksinimleri,
+mimari ayrıştırma, bağımsız doğrulama ve onay imzası kurumun kalite sürecindedir.
+Testin geçmesi «gereksinim karşılandı» kanıtıdır, «klinik olarak yeterli» kanıtı
+değildir. Kart yüzde iddiası üretmez.
+
+Test: `npm run test:traceability` (30 doğrulama) + `npm run test:compliance-dossier`.

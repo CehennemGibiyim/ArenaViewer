@@ -19,6 +19,7 @@ import ErasurePanel from "@/components/ErasurePanel";
 import IndicationCatalogPanel from "@/components/IndicationCatalogPanel";
 import IcdCodingPanel from "@/components/IcdCodingPanel";
 import DictateDictionaryPanel from "@/components/DictateDictionaryPanel";
+import ComplianceTraceCard from "@/components/ComplianceTraceCard";
 import RestoreWizardPanel from "@/components/RestoreWizardPanel";
 
 type Tab = "profile" | "sessions" | "users" | "audit" | "ai" | "stats" | "security" | "integration" | "providers" | "compliance" | "health" | "backup" | "sharing" | "policy" | "indications" | "icd" | "dictate";
@@ -3215,6 +3216,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                 Tablolar <code>npm run mdr:check</code> ile denetlenir (ÖKP = O × Ş, RR ≤ başlangıç, kabul gerekçesi, belge kayması). Bu kart sertifika/beyan değildir.
               </p>
             </div>
+            <ComplianceTraceCard />
             <div className="flex flex-wrap items-center gap-3 rounded-lg border border-cyan-400/40 bg-cyan-400/5 p-3 text-xs text-[var(--sl200)]">
               <div className="min-w-0 flex-1">
                 <b className="text-[var(--sl100)]">Uyum dosyası (kanıt özeti)</b>
