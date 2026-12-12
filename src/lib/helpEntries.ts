@@ -419,6 +419,42 @@ export const PAGE_HELP_ENTRIES: HelpEntry[] = [
     anchors: ["yardim-dock"],
   },
   {
+    id: "giris-sayfasi",
+    title: "Giriş ve ilk kurulum sayfası",
+    area: "settings",
+    summary:
+      "Kimlik katmanına göre önce **kurulum** ya da **giriş** formunu çizer. Hiç etkin hesap yoksa ilk yönetici hesabı burada oluşturulur; ACCESS_TOKEN kapısı ya da hesap modu (LDAP/SSO) etkinse ilgili seçenek görünür. Parolamı unuttum bağlantısı sıfırlama akışına gider, döngüye sokmaz.",
+    when: "İlk kurulumda, parola sıfırlarken ya da hangi kimlik yönteminin açık olduğunu anlamak istediğinizde.",
+    target: { section: "ilk-acilis", menu: "14. Sayfalar" },
+    source: "src/app/giris/page.tsx",
+    match: ["Giriş / kurulum"],
+    anchors: ["giris", "yardim-dock"],
+  },
+  {
+    id: "paylas-sayfasi",
+    title: "Süreli paylaşım sayfası (alıcı görünümü)",
+    area: "export",
+    summary:
+      "Bağlantı sahibinin ürettiği süreli paylaşımın **alıcı** görünümü: filigranlı ve salt okunur, indirme yok. Kodlu bağlantıda önce kod sorulur; süresi dolmuş, iptal edilmiş ya da kod yanlışsa içerik hiç üretilmez (sessiz gösterim yok) ve her açılış denetime yazılır. Alıcı kurum kullanıcısı olmak zorunda değildir.",
+    when: "Paylaşım bağlantısı açmadığında ya da alıcının ne gördüğünü anlamak istediğinizde.",
+    target: { section: "sorun", menu: "14. Sayfalar" },
+    source: "src/app/paylas/[token]/page.tsx",
+    match: ["Süreli paylaşım"],
+    anchors: ["paylas", "yardim-dock"],
+  },
+  {
+    id: "ayna-sayfasi",
+    title: "İkinci ekran (ayna) sayfası",
+    area: "view",
+    summary:
+      "Aynı oturumdaki ikinci cihaza görüntüyü yayınlar; oturum kapısı ana sayfayla aynıdır (yetkisiz istemci yayını dinleyemez). Yalnız görüntü aktarılır — ölçüm, rapor ve hasta listesi bu ekranda düzenlenmez.",
+    when: "Sunum/ikinci monitör kurarken ya da ayna açılmadığında.",
+    target: { section: "calisma-acma", menu: "14. Sayfalar" },
+    source: "src/app/ayna/page.tsx",
+    match: ["İkinci ekran"],
+    anchors: ["ayna", "yardim-dock"],
+  },
+  {
     id: "resimli-anlatim",
     title: "Resimli anlatım (sayfa)",
     area: "system",

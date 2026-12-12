@@ -19,7 +19,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import {
   ADMIN_TABS, DOCK_HINT, DOCK_TOGGLE_TESTID, PAGE_HELP_ENTRY, adminTabEntryId,
-  adminTabLabel, dockSelection, normalizePath, pageHelpEntry, pagePath,
+  adminTabLabel, dockSelection, normalizePath, pageHelpEntry, pagePath, routeFamily,
 } from "../src/lib/helpDock";
 import { HELP_ENTRIES, helpEntry } from "../src/lib/helpEntries";
 
@@ -62,6 +62,10 @@ const pageFile: Record<string, string> = {
   "/tercihler": "src/app/tercihler/page.tsx",
   "/yardim": "src/app/yardim/page.tsx",
   "/resimlianlatim": "src/app/resimlianlatim/page.tsx",
+  // Panelsiz sayfalar (a5 kalanı): değişken yollu paylaşım aile olarak eşlenir.
+  "/giris": "src/app/giris/page.tsx",
+  "/paylas": "src/app/paylas/[token]/page.tsx",
+  "/ayna": "src/app/ayna/page.tsx",
 };
 for (const [route, entryId] of Object.entries(PAGE_HELP_ENTRY)) {
   ok(!!pageFile[route], `kayıtlı yol bir sayfaya karşılık gelir (${route})`);
@@ -75,12 +79,23 @@ const dockHost: Record<string, string> = {
   "/tercihler": "src/components/PreferencesPanel.tsx",
   "/yardim": "src/app/yardim/page.tsx",
   "/resimlianlatim": "src/app/resimlianlatim/page.tsx",
+  "/giris": "src/app/giris/page.tsx",
+  "/paylas": "src/app/paylas/[token]/page.tsx",
+  "/ayna": "src/app/ayna/page.tsx",
 };
 for (const [route, file] of Object.entries(pageFile)) {
   ok(existsSync(path.join(root, file)), `sayfa dosyası diskte (${route})`);
   ok(pageHelpEntry(route) !== null, `"${route}" için kayıt eşleşiyor`);
   ok(read(dockHost[route]).includes("HelpDock"), `"${route}" sayfasında yardım paneli monte edilir`);
 }
+// Değişken yollu aile (`/paylas/<token>`) tek kayda indirgenir; uydurma eşleşme yok.
+ok(routeFamily("/paylas/abc123") === "/paylas", "paylaşım jetonu aile köküne indirgenir");
+ok(routeFamily("/paylas") === "/paylas" && routeFamily("/giris") === "/giris", "aile dışı yollar değişmez");
+ok(pageHelpEntry("/paylas/abc123") === "paylas-sayfasi", "jeton yolu aile kaydını bulur");
+ok(pageHelpEntry("/bilinmeyen/abc") === null, "tanınmayan değişken yol null (uydurma yok)");
+ok(dockSelection("/paylas/abc123").label === "Süreli paylaşım", "aile yolunda panel etiketi aile adından gelir");
+ok(dockSelection("/giris").entryId === "giris-sayfasi" && dockSelection("/ayna").entryId === "ayna-sayfasi", "giriş ve ayna sayfaları kendi kayıtlarına bağlı");
+
 // Panel gerçekten `HelpCenter`'ı kullanır (ikinci bir kopya panel yok).
 const dock = read("src/components/HelpDock.tsx");
 ok(dock.includes("<HelpCenter"), "dock panelin kendisini (HelpCenter) kullanır — ikinci kopya yok");
