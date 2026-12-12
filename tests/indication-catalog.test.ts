@@ -170,4 +170,24 @@ const entry = (modality: string, bodyPart: string, label: string): InstitutionIn
   ok(groups[0].items.map((e) => e.label).join(",") === "C,A", "grup içi sıra korunur (genel önce)");
 }
 
+// 12) Sürüm geçmişi bağı (r-template kalanı).
+{
+  const { readFileSync } = require("node:fs") as typeof import("node:fs");
+  const path = require("node:path") as typeof import("node:path");
+  const root = path.resolve(__dirname, "..");
+  const read = (f: string) => readFileSync(path.join(root, f), "utf8");
+  const route = read("src/app/api/templates/indications/route.ts");
+  ok(route.includes("loadHistory"), "GET sürüm geçmişini de döndürür");
+  ok(route.includes("restoreCatalogVersion"), "geri yükleme ucu var");
+  ok(route.includes("export async function PATCH"), "PATCH geri yükleme dışa açık");
+  ok(route.includes("WRITE_ROLES"), "geri yükleme yazma rolleriyle sınırlı");
+  const repo = read("src/lib/server/indicationCatalogRepo.ts");
+  ok(repo.includes("template.indications_restore"), "geri yükleme denetime yazılır");
+  ok(repo.includes("pushVersion"), "yazmadan önce sürüm itilir");
+  ok(/writeHistory\(pushed\.versions/.test(repo), "geçmiş önce yazılır (aksi hâlde geri dönüş yok)");
+  const panel = read("src/components/IndicationCatalogPanel.tsx");
+  ok(panel.includes('data-testid="indication-history"'), "panelde sürüm geçmişi bölümü var");
+  ok(panel.includes("↩ Geri dön"), "geri dönme düğmesi var");
+}
+
 console.log(`indication-catalog: ${n} assert OK`);
