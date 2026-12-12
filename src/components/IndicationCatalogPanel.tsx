@@ -19,6 +19,7 @@ import {
 } from "@/lib/indicationCatalog";
 import { INDICATION_MAX, indicationPicks } from "@/lib/templateIndications";
 import { historySummary, type CatalogVersion } from "@/lib/catalogHistory";
+import type { CatalogApprovalPolicy, CatalogChangeRequest } from "@/lib/catalogApproval";
 
 interface Props {
   onFlash: (message: string) => void;
@@ -40,6 +41,13 @@ export default function IndicationCatalogPanel({ onFlash }: Props) {
   const [historyNote, setHistoryNote] = useState("");
   const [historyDropped, setHistoryDropped] = useState(0);
   const [openVersion, setOpenVersion] = useState<number | null>(null);
+  // Onay akışı
+  const [policy, setPolicy] = useState<CatalogApprovalPolicy>("zorunlu");
+  const [envPolicy, setEnvPolicy] = useState<CatalogApprovalPolicy>("zorunlu");
+  const [requests, setRequests] = useState<Array<CatalogChangeRequest & { summary: string }>>([]);
+  const [reqDropped, setReqDropped] = useState(0);
+  const [reqReason, setReqReason] = useState("");
+  const [reqErr, setReqErr] = useState("");
 
   const apply = (data: {
     entries?: InstitutionIndication[]; dropped?: number; error?: string;
@@ -54,13 +62,27 @@ export default function IndicationCatalogPanel({ onFlash }: Props) {
     }
   };
 
+  const loadApproval = useCallback(async () => {
+    const r = await apiFetch("/api/templates/indications?view=onay");
+    const d = (await r.json().catch(() => ({}))) as {
+      policy?: CatalogApprovalPolicy; envPolicy?: CatalogApprovalPolicy;
+      requests?: Array<CatalogChangeRequest & { summary: string }>; dropped?: number;
+    };
+    if (!r.ok) return;
+    if (d.policy) setPolicy(d.policy);
+    if (d.envPolicy) setEnvPolicy(d.envPolicy);
+    if (Array.isArray(d.requests)) setRequests(d.requests);
+    setReqDropped(Number(d.dropped ?? 0));
+  }, []);
+
   const load = useCallback(async () => {
     setErr("");
     const r = await apiFetch("/api/templates/indications");
     const data = (await r.json().catch(() => ({}))) as Parameters<typeof apply>[0];
     if (!r.ok) { setErr(data.error ?? "Katalog okunamadı."); return; }
     apply(data);
-  }, []);
+    await loadApproval();
+  }, [loadApproval]);
 
   // Yükleme mikro-görevde başlar: efekt içinde senkron setState yok.
   useEffect(() => { void Promise.resolve().then(load); }, [load]);
@@ -105,6 +127,73 @@ export default function IndicationCatalogPanel({ onFlash }: Props) {
     apply(data);
     void load();
     onFlash("Endikasyon katalogdan çıkarıldı.");
+  };
+
+  const raiseRequest = async () => {
+    setReqErr("");
+    setBusy(true);
+    const r = await apiFetch("/api/templates/indications", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "talep", entries, reason: reqReason }),
+    });
+    const d = (await r.json().catch(() => ({}))) as { error?: string; code?: string; duplicate?: { id: number } };
+    setBusy(false);
+    if (!r.ok) {
+      setReqErr(d.code === "yinelenen"
+        ? `${d.error ?? "Yinelenen talep."} Mevcut talebi panelden karara bağlayın.`
+        : d.error ?? "Talep açılamadı.");
+      return;
+    }
+    setReqReason("");
+    onFlash("Değişiklik talebi açıldı; ikinci bir kişinin onayı bekleniyor. Katalog henüz değişmedi.");
+    await loadApproval();
+  };
+
+  const decideRequest = async (id: number, decision: "onay" | "ret") => {
+    setReqErr("");
+    setBusy(true);
+    const r = await apiFetch("/api/templates/indications", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "karar", id, decision }),
+    });
+    const d = (await r.json().catch(() => ({}))) as { error?: string };
+    setBusy(false);
+    if (!r.ok) { setReqErr(d.error ?? "Karar kaydedilemedi."); return; }
+    onFlash(decision === "onay" ? `Talep #${id} onaylandı (uygulamak için «Uygula»).` : `Talep #${id} reddedildi.`);
+    await loadApproval();
+  };
+
+  const applyRequest = async (id: number) => {
+    setReqErr("");
+    setBusy(true);
+    const r = await apiFetch("/api/templates/indications", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ apply: "talep", id }),
+    });
+    const d = (await r.json().catch(() => ({}))) as Parameters<typeof apply>[0] & { error?: string };
+    setBusy(false);
+    if (!r.ok) { setReqErr(d.error ?? "Talep uygulanamadı."); return; }
+    apply(d);
+    onFlash(`Talep #${id} uygulandı; önceki katalog sürüm geçmişinde.`);
+    await loadApproval();
+  };
+
+  const changePolicy = async (next: CatalogApprovalPolicy) => {
+    setBusy(true);
+    const r = await apiFetch("/api/templates/indications", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ policy: next }),
+    });
+    const d = (await r.json().catch(() => ({}))) as { error?: string };
+    setBusy(false);
+    if (!r.ok) { setReqErr(d.error ?? "Politika kaydedilemedi."); return; }
+    setPolicy(next);
+    onFlash(next === "zorunlu" ? "Kurum politikası: değişiklikler ikinci kişi onayına gider." : "Kurum politikası serbest: değişiklikler doğrudan uygulanır (denetime yazılır).");
+    await loadApproval();
   };
 
   const restore = async (index: number) => {
@@ -195,6 +284,89 @@ export default function IndicationCatalogPanel({ onFlash }: Props) {
             </ul>
           </div>
         ))}
+      </div>
+
+      <div className={`${card} space-y-2`} data-testid="indication-approval">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <b className="text-xs text-[var(--sl200)]">Değişiklik onayı (dört göz)</b>
+          <span className="text-[10.5px] text-[var(--sl500)]">
+            kurum politikası: <b>{policy === "zorunlu" ? "ikinci kişi onayı zorunlu" : "serbest (doğrudan)"}</b>
+            {policy !== envPolicy && <span className="ml-1">· ortam değişkeni {envPolicy} (kurum ayarı öncelikli)</span>}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-end gap-2 text-[10.5px] text-[var(--sl500)]">
+          <label className="flex-1 min-w-[240px]">Talep gerekçesi (en az 10 karakter)
+            <input
+              className={`${input} mt-0.5 block w-full`}
+              value={reqReason}
+              maxLength={500}
+              placeholder="Örn. Kurul kararı 2026-12: travma endikasyonu eklendi"
+              onChange={(e) => setReqReason(e.target.value)}
+            />
+          </label>
+          <button
+            className={`${btn} border border-cyan-400/50 text-[var(--ac-cyan200)] hover:bg-cyan-400/10 disabled:opacity-50`}
+            disabled={busy || reqReason.trim().length < 10}
+            onClick={() => void raiseRequest()}
+          >Onaya sun</button>
+          <select
+            aria-label="Kurum onay politikası"
+            className={input}
+            value={policy}
+            onChange={(e) => void changePolicy(e.target.value === "serbest" ? "serbest" : "zorunlu")}
+          >
+            <option value="zorunlu">Politika: zorunlu</option>
+            <option value="serbest">Politika: serbest</option>
+          </select>
+        </div>
+        {reqErr && <div className="rounded border border-rose-400/40 bg-rose-400/10 px-2 py-1 text-[10.5px] text-[var(--ac-rose300)]" data-testid="indication-approval-error">{reqErr}</div>}
+        {reqDropped > 0 && (
+          <div className="rounded border border-amber-400/40 bg-amber-400/10 px-2 py-1 text-[10.5px] text-[var(--ac-amber200)]">
+            {reqDropped} bozuk talep kaydı okunurken atlandı.
+          </div>
+        )}
+        {requests.length === 0 ? (
+          <div className="text-[10.5px] text-[var(--sl500)]">Açık talep yok. Katalogu değiştirdikten sonra «Onaya sun» ile ikinci kişinin onayına gönderin.</div>
+        ) : (
+          <ul className="space-y-1">
+            {requests.slice(0, 10).map((r) => {
+              const state = r.status;
+              const tone = state === "bekliyor" ? "text-[var(--ac-amber200)]"
+                : state === "onaylandi" ? "text-[var(--ac-cyan200)]"
+                : state === "uygulandi" ? "text-[var(--ac-emerald300)]" : "text-[var(--sl500)]";
+              return (
+                <li key={r.id} className="rounded border border-[var(--t25)] px-2 py-1 text-[10.5px]">
+                  <div className="flex flex-wrap items-center gap-2 text-[var(--sl300)]">
+                    <span className="font-mono text-[9.5px] text-[var(--sl500)]">#{r.id}</span>
+                    <span className={`font-bold ${tone}`}>{state}</span>
+                    <span className="text-[var(--sl500)]">+{r.added}/−{r.removed}</span>
+                    <span className="text-[var(--sl400)]">{r.requestedByName}</span>
+                    <span className="text-[9.5px] text-[var(--sl500)]">{new Date(r.createdAt).toLocaleString("tr-TR")}</span>
+                    <span className="ml-auto flex items-center gap-1.5">
+                      {state === "bekliyor" && (
+                        <>
+                          <button className="cursor-pointer rounded border border-emerald-400/50 px-1.5 text-[9.5px] text-[var(--ac-emerald300)] hover:bg-emerald-400/10 disabled:opacity-50" disabled={busy} aria-label={`${r.id} numaralı talebi onayla`} onClick={() => void decideRequest(r.id, "onay")}>✓ Onayla</button>
+                          <button className="cursor-pointer rounded border border-rose-400/50 px-1.5 text-[9.5px] text-[var(--ac-rose300)] hover:bg-rose-400/10 disabled:opacity-50" disabled={busy} aria-label={`${r.id} numaralı talebi reddet`} onClick={() => void decideRequest(r.id, "ret")}>✕ Reddet</button>
+                        </>
+                      )}
+                      {state === "onaylandi" && (
+                        <button className="cursor-pointer rounded border border-cyan-400/50 px-1.5 text-[9.5px] text-[var(--ac-cyan200)] hover:bg-cyan-400/10 disabled:opacity-50" disabled={busy} aria-label={`${r.id} numaralı talebi uygula`} onClick={() => void applyRequest(r.id)}>⇩ Uygula</button>
+                      )}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 truncate text-[10px] text-[var(--sl500)]" title={r.reason}>{r.reason}</div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <p className="text-[10px] leading-relaxed text-[var(--sl500)]">
+          Talep açmak katalogu <b>değiştirmez</b>; yalnız ikinci kişinin kararına sunar. <b>Talep sahibi kendi talebini
+          onaylayamaz.</b> Onaylanan talep «Uygula» ile yazılır ve önceki hâl sürüm geçmişine düşer. Katalog talep
+          açıldıktan sonra değiştiyse uygulama reddedilir (başkasının değişikliği ezilmez). Süresi geçen talep
+          otomatik onaylanmaz. <b>Dürüst sınır:</b> dört göz kuralı iki ayrı hesabı ayırır; kimlik doğrulama gücü
+          kurumun SSO/MFA kurulumuna bağlıdır ve bildirim/e-posta gönderilmez (talep panelde bekler).
+        </p>
       </div>
 
       <div className={`${card} space-y-2`} data-testid="indication-history">

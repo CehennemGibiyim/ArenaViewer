@@ -190,4 +190,24 @@ const entry = (modality: string, bodyPart: string, label: string): InstitutionIn
   ok(panel.includes("↩ Geri dön"), "geri dönme düğmesi var");
 }
 
+// 13) Onay akışı bağı (r-template kalanı: dört göz).
+{
+  const { readFileSync } = require("node:fs") as typeof import("node:fs");
+  const path = require("node:path") as typeof import("node:path");
+  const read = (f: string) => readFileSync(path.join(path.resolve(__dirname, ".."), f), "utf8");
+  const route = read("src/app/api/templates/indications/route.ts");
+  ok(route.includes('view') && route.includes('"onay"'), "GET onay görünümü var");
+  ok(route.includes("createChangeRequest"), "talep açma uca bağlı");
+  ok(route.includes("decideChangeRequest"), "karar uca bağlı");
+  ok(route.includes("applyChangeRequest"), "uygulama uca bağlı");
+  ok(route.includes("saveApprovalPolicy"), "kurum politikası yazılabilir");
+  const repo = read("src/lib/server/indicationCatalogRepo.ts");
+  ok(repo.includes("template.indications_approval_policy"), "politika değişikliği denetime yazılır");
+  ok(repo.includes("template.indications_decide") && repo.includes("template.indications_apply"), "karar ve uygulama denetime yazılır");
+  ok(repo.includes("güvenli taraf") || repo.includes('return "zorunlu";'), "politika okunamazsa zorunlu (fail-closed)");
+  const panel = read("src/components/IndicationCatalogPanel.tsx");
+  ok(panel.includes('data-testid="indication-approval"'), "panelde onay bölümü var");
+  ok(panel.includes("Talep sahibi kendi talebini") || panel.includes("kendi talebini"), "dört göz kuralı arayüzde yazılı");
+}
+
 console.log(`indication-catalog: ${n} assert OK`);

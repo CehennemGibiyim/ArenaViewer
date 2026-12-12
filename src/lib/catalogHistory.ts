@@ -38,8 +38,11 @@ export interface CatalogVersion {
   at: string;
   /** Yazımı yapan kullanıcı adı (denetimle aynı bilgi; metin değil). */
   by: string;
-  /** `kaydet` = tam liste yazımı, `ekle` / `sil` = tek satır işlemi. */
-  reason: "kaydet" | "ekle" | "sil" | "geri-yukle";
+  /**
+   * `kaydet` = tam liste yazımı, `ekle` / `sil` = tek satır işlemi,
+   * `talep` = onay akışına talep düştü (liste değişmedi, bkz. `catalogApproval`).
+   */
+  reason: "kaydet" | "ekle" | "sil" | "geri-yukle" | "talep";
   /** O andaki giriş sayısı (özet; tam liste `entries`). */
   count: number;
   /** İçerik özeti — 8 haneli, yalnız "aynı mı" sorusu için (kripto kanıt değil). */
@@ -84,7 +87,7 @@ export function parseHistory(raw: unknown): { versions: CatalogVersion[]; droppe
     out.push({
       at: o.at,
       by: String(o.by ?? "").trim() || "—",
-      reason: (["kaydet", "ekle", "sil", "geri-yukle"] as const).includes(o.reason as never)
+      reason: (["kaydet", "ekle", "sil", "geri-yukle", "talep"] as const).includes(o.reason as never)
         ? (o.reason as CatalogVersion["reason"])
         : "kaydet",
       count: typeof o.count === "number" && Number.isFinite(o.count) ? o.count : norm.entries.length,
