@@ -199,7 +199,21 @@ export const PAGE_HELP_ENTRY: Readonly<Record<string, string>> = {
   "/tercihler": "tercihler-sayfasi",
   "/yardim": "yardim-sayfasi",
   "/resimlianlatim": "resimli-anlatim",
+  /* Panelsiz sayfalar (a5 kalanı): giriş, süreli paylaşım, ikinci ekran. */
+  "/giris": "giris-sayfasi",
+  "/paylas": "paylas-sayfasi",
+  "/ayna": "ayna-sayfasi",
 };
+
+/**
+ * Paylaşım ve benzeri **değişken yollu** sayfaları kayda indirger
+ * (`/paylas/<token>` → `/paylas`). Yalnız birinci bölüm eşlenir; bilinmeyen
+ * yol olduğu gibi kalır (uydurma eşleşme yok).
+ */
+export function routeFamily(page: string): string {
+  if (page.startsWith("/paylas/") || page === "/paylas") return "/paylas";
+  return page;
+}
 
 /** Sondaki eğik çizgileri atar (`/yonetim/` → `/yonetim`). */
 export function normalizePath(pathname: string | null | undefined): string {
@@ -227,7 +241,7 @@ export function pageHelpEntry(
   pathname: string | null | undefined,
   basePath = "",
 ): string | null {
-  const p = pagePath(pathname, basePath);
+  const p = routeFamily(pagePath(pathname, basePath));
   return PAGE_HELP_ENTRY[p] ?? null;
 }
 
@@ -250,7 +264,8 @@ export function dockSelection(
   }
   const pageEntry = pageHelpEntry(pathname, basePath);
   if (pageEntry) {
-    return { kind: "panel-sekmesi", label: pageTitle(p), entryId: pageEntry };
+    // Değişken yollu ailelerde (`/paylas/<token>`) etiket aile adından gelir.
+    return { kind: "panel-sekmesi", label: pageTitle(routeFamily(p)), entryId: pageEntry };
   }
   return { kind: "yok", label: "", entryId: null };
 }
@@ -262,6 +277,9 @@ export function pageTitle(pathname: string): string {
     case "/tercihler": return "Kullanıcı tercihleri";
     case "/yardim": return "Yardım / S.S.S.";
     case "/resimlianlatim": return "Resimli anlatım";
+    case "/giris": return "Giriş / kurulum";
+    case "/paylas": return "Süreli paylaşım";
+    case "/ayna": return "İkinci ekran";
     default: return "";
   }
 }

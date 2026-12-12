@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
+import HelpDock from "@/components/HelpDock";
 import LoginForm from "@/components/LoginForm";
 import SetupForm from "@/components/SetupForm";
 import { accessEnabled } from "@/lib/server/access";
@@ -27,8 +28,12 @@ export default async function GirisPage() {
     needsSetup = true;
   }
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-[var(--t02)] px-4 py-8 text-[var(--sl200)]">
-      <div className="w-full max-w-sm rounded-2xl border border-[var(--t25)] bg-[var(--t05)] p-6 shadow-2xl">
+    <main className="relative flex min-h-dvh items-center justify-center bg-[var(--t02)] px-4 py-8 text-[var(--sl200)]">
+      {/* Yardım paneli girişte de açılır: kullanıcı henüz oturum açmadan "hangi
+          kimlik yöntemi açık, parolamı nasıl sıfırlarım" sorusunu panelden
+          arayabilir. Panel istemci taraflıdır, kimlik/veri çağrısı yapmaz. */}
+      <div className="absolute right-4 top-4"><HelpDock /></div>
+      <div data-help-id="giris" className="w-full max-w-sm rounded-2xl border border-[var(--t25)] bg-[var(--t05)] p-6 shadow-2xl">
         <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-400 to-emerald-500 text-lg font-black text-[#06131a]">
           A
         </div>
