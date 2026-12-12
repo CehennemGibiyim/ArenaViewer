@@ -3,6 +3,10 @@
 import { buildReportSr, type EvidenceRef } from "@/lib/dicomSr";
 import { processDictation } from "@/lib/dictate";
 import { applyDictionary, type DictEntry } from "@/lib/dictateDictionary";
+import {
+  DICTATED_FIELDS, addDictationUse, buildDictationEvidence, dictatedFields, evidenceSummary,
+  reviewGate, textHashHex, type DictationLog, type ReviewedAnswer,
+} from "@/lib/dictationEvidence";
 import { appropriatenessFor, isValidIcd10 } from "@/lib/icd10";
 import {
   ICD_APPROX_LABEL, emptyIcdCatalog, icdDisplayLine, rulesForScoring, suggestIcdWithInstitution,
@@ -97,7 +101,11 @@ interface Props {
   onClose: () => void;
   report: ReportData;
   user: UserInfo;
-  onSave: (r: ReportData, action: "save" | "approve", opts?: { sendMeasurementSr?: boolean }) => Promise<SaveResult>;
+  onSave: (r: ReportData, action: "save" | "approve", opts?: {
+    sendMeasurementSr?: boolean;
+    /** r-dictate: dikte delili (yalnız onayda gönderilir). */
+    dictation?: unknown;
+  }) => Promise<SaveResult>;
   onGotoSlice?: (sliceNumber: number) => void;
   /** Cümleye tıklandığında ilgili bulguyu vurgular (r-link). */
   onGotoFinding?: (findingId: string, sliceNumber: number) => void;
@@ -133,7 +141,12 @@ type SpeechCtor = new () => SpeechRec;
 /** Kurum dikte sözlüğü oturum içinde bir kez çekilir (r-dictate). */
 let dictateDictCache: DictEntry[] | null = null;
 
-function MicButton({ onText, onClear }: { onText: (t: string) => void; onClear?: () => void }) {
+function MicButton({ onText, onClear, onDictated }: {
+  onText: (t: string) => void;
+  onClear?: () => void;
+  /** r-dictate: kullanım kaydı (karakter + düzeltme sayısı) — delilin girdisi. */
+  onDictated?: (chars: number, corrections: number) => void;
+}) {
   const [on, setOn] = useState(false);
   const [hint, setHint] = useState("");
   const dict = useRef<DictEntry[] | null>(dictateDictCache);
@@ -166,6 +179,8 @@ function MicButton({ onText, onClear }: { onText: (t: string) => void; onClear?:
         setHint(" alan temizlendi");
       } else {
         const corrected = applyDictionary(d.text, dict.current ?? []);
+        // Düzeltme sayısı: sözlük/normalizasyon metni gerçekten değiştirdiyse 1.
+        onDictated?.(corrected.length, corrected !== d.text ? 1 : 0);
         onText(corrected + " ");
         setHint(d.commands.length > 0 ? ` komut: ${d.commands.join(", ")}` : "");
       }
@@ -187,7 +202,7 @@ function MicButton({ onText, onClear }: { onText: (t: string) => void; onClear?:
 }
 
 /** Rapor metin alanı. Modül seviyesinde tanımlıdır; render sırasında bileşen oluşturulmaz. */
-function ReportField({ name, rows, value, editing, onChange, onMic, onClear, onGotoSlice, onClose }: {
+function ReportField({ name, rows, value, editing, onChange, onMic, onClear, onGotoSlice, onClose, field, onDictated }: {
   name: string;
   rows: number;
   value: string;
@@ -198,6 +213,10 @@ function ReportField({ name, rows, value, editing, onChange, onMic, onClear, onG
   onClear?: () => void;
   onGotoSlice?: (sliceNumber: number) => void;
   onClose: () => void;
+  /** r-dictate: dikte kaydının anahtarı (alan başına delil). */
+  field?: "technique" | "findingsText" | "impression" | "recommendation";
+  /** r-dictate: dikte kullanımını kaydeder (alan + karakter + düzeltme). */
+  onDictated?: (field: "technique" | "findingsText" | "impression" | "recommendation", chars: number, corrections: number) => void;
 }) {
   const linkify = (text: string) =>
     text.split(/(Kesit \d+)/g).map((part, i) => {
@@ -208,7 +227,13 @@ function ReportField({ name, rows, value, editing, onChange, onMic, onClear, onG
     });
   return (
     <div>
-      <div className="flex items-center font-bold uppercase text-[var(--sl900)]">{name}{editing && <MicButton onText={onMic} onClear={onClear} />}</div>
+      <div className="flex items-center font-bold uppercase text-[var(--sl900)]">{name}{editing && (
+        <MicButton
+          onText={onMic}
+          onClear={onClear}
+          onDictated={field ? (chars, corrections) => onDictated?.(field, chars, corrections) : undefined}
+        />
+      )}</div>
       {editing ? <textarea aria-label={`${name} bölümü metni`} value={value} onChange={(e) => onChange(e.target.value)} rows={rows} className="mt-1 w-full rounded border border-[var(--sl300)] p-2 text-xs" /> : <p className="mt-0.5 whitespace-pre-wrap">{linkify(value)}</p>}
     </div>
   );
@@ -220,6 +245,12 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
   const dialogRef = useRef<HTMLDivElement>(null);
   const confirmRef = useRef<HTMLDivElement>(null);
   const [report, setReport] = useState<ReportData>(initial);
+  // r-dictate: oturum süresince dikte kullanımı; onayda delile dönüşür.
+  const [dictLog, setDictLog] = useState<DictationLog>({});
+  const [reviewed, setReviewed] = useState<ReviewedAnswer>("bos");
+  const noteDictation = useCallback((field: "technique" | "findingsText" | "impression" | "recommendation", chars: number, corrections: number) => {
+    setDictLog((log) => addDictationUse(log, field, chars, { corrections }));
+  }, []);
   // r-link: bağlar metinden otomatik hesaplanır, kayıtlı **elle** düzeltmeler
   // yeniden uygulanır. Kaydetmede tam anlık görüntü rapora yazılır.
   const linkTargets = useMemo(
@@ -604,7 +635,21 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
 
   const save = async (action: "save" | "approve") => {
     setBusy(true); setError("");
-    const res = await onSave(report, action, action === "approve" ? { sendMeasurementSr: srAutoSend } : undefined);
+    // r-dictate: dikte kullanıldıysa onaydan önce gözden geçirme sorusu yanıtlanmalı.
+    if (action === "approve") {
+      const gate = reviewGate(dictLog, reviewed);
+      if (gate) { setBusy(false); setError(gate); return; }
+    }
+    // Delil: alan özetleri (SHA-256) + gözden geçirme cevabı. Dikte yoksa undefined.
+    let dictation: unknown;
+    if (action === "approve" && dictatedFields(dictLog).length > 0) {
+      const hashes: Partial<Record<(typeof DICTATED_FIELDS)[number], string>> = {};
+      for (const f of dictatedFields(dictLog)) hashes[f] = await textHashHex(report[f]);
+      dictation = buildDictationEvidence({ log: dictLog, hashes, reviewed, reviewedAt: reviewed === "bos" ? null : new Date() });
+    }
+    const res = await onSave(report, action, action === "approve"
+      ? { sendMeasurementSr: srAutoSend, ...(dictation ? { dictation } : {}) }
+      : undefined);
     setBusy(false);
     if (!res.ok) { setError(res.error ?? "İşlem başarısız"); return; }
     if (res.data) setReport((r) => ({ ...r, ...res.data }));
@@ -1174,8 +1219,8 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                   <div className="mt-3 grid grid-cols-1 items-start gap-5 md:grid-cols-12">
                     <div className="flex flex-col gap-3 text-[11.5px] leading-relaxed text-[var(--sl800)] md:col-span-8">
                       {report.clinicalInfo && <div><div className="font-bold uppercase text-[var(--sl900)]">Klinik bilgi</div><p className="mt-0.5 whitespace-pre-wrap">{report.clinicalInfo}</p></div>}
-                      <ReportField name="Teknik" rows={3} value={report.technique} editing={editing} onChange={(v) => set("technique", v)} onMic={append("technique")} onClear={() => set("technique", "")} onGotoSlice={onGotoSlice} onClose={onClose} />
-                      <ReportField name="Kesit bazlı bulgular" rows={8} value={report.findingsText} editing={editing} onChange={(v) => set("findingsText", v)} onMic={append("findingsText")} onClear={() => set("findingsText", "")} onGotoSlice={onGotoSlice} onClose={onClose} />
+                      <ReportField name="Teknik" field="technique" onDictated={noteDictation} rows={3} value={report.technique} editing={editing} onChange={(v) => set("technique", v)} onMic={append("technique")} onClear={() => set("technique", "")} onGotoSlice={onGotoSlice} onClose={onClose} />
+                      <ReportField name="Kesit bazlı bulgular" field="findingsText" onDictated={noteDictation} rows={8} value={report.findingsText} editing={editing} onChange={(v) => set("findingsText", v)} onMic={append("findingsText")} onClear={() => set("findingsText", "")} onGotoSlice={onGotoSlice} onClose={onClose} />
                       {onGotoFinding && (
                         <LinkedFindingsText
                           text={report.findingsText}
@@ -1191,8 +1236,8 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                           ({links.filter((l) => l.manual).length} elle düzeltme).
                         </p>
                       )}
-                      <ReportField name="Sonuç/İzlenim" rows={3} value={report.impression} editing={editing} onChange={(v) => set("impression", v)} onMic={append("impression")} onClear={() => set("impression", "")} onGotoSlice={onGotoSlice} onClose={onClose} />
-                      <ReportField name="Öneri" rows={2} value={report.recommendation} editing={editing} onChange={(v) => set("recommendation", v)} onMic={append("recommendation")} onClear={() => set("recommendation", "")} onGotoSlice={onGotoSlice} onClose={onClose} />
+                      <ReportField name="Sonuç/İzlenim" field="impression" onDictated={noteDictation} rows={3} value={report.impression} editing={editing} onChange={(v) => set("impression", v)} onMic={append("impression")} onClear={() => set("impression", "")} onGotoSlice={onGotoSlice} onClose={onClose} />
+                      <ReportField name="Öneri" field="recommendation" onDictated={noteDictation} rows={2} value={report.recommendation} editing={editing} onChange={(v) => set("recommendation", v)} onMic={append("recommendation")} onClear={() => set("recommendation", "")} onGotoSlice={onGotoSlice} onClose={onClose} />
 
                       {editing && (
                         <div className="rounded border border-[var(--sl300)] bg-[var(--sl50)] p-2">
@@ -1568,6 +1613,34 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                 ? <>Onay sahibi <b>{user.fullName}</b> olarak oturumla doğrulanmıştır; rapora bu ad yazılır ve içerik SHA-256 ile mühürlenir. Bu, nitelikli elektronik imza (NES) değildir.</>
                 : <>⚠ Uygulamada oturumsuz demo modundayız: bu onay kimlik doğrulaması yapmaz. Rapora yukarıdaki ad yazılır ve içerik SHA-256 ile mühürlenir; NES değildir.</>}
             </p>
+            {dictatedFields(dictLog).length > 0 && (
+              <div className="mt-3 rounded-md border border-cyan-400/40 bg-cyan-400/10 p-2.5 text-[11px] leading-relaxed text-[var(--ac-cyan100)]" data-testid="dictation-review">
+                <b>🎤 Dikte kullanıldı:</b>{" "}
+                {evidenceSummary(buildDictationEvidence({
+                  log: dictLog,
+                  hashes: {},
+                  reviewed,
+                  reviewedAt: reviewed === "bos" ? null : new Date(),
+                }))}
+                <div className="mt-1.5 flex flex-wrap gap-3">
+                  {([["evet", "Okudum, sorumluluğu bende"], ["hayir", "Okumadım"]] as const).map(([val, label]) => (
+                    <label key={val} className="flex cursor-pointer items-center gap-1.5">
+                      <input
+                        type="radio"
+                        name="dictation-review"
+                        checked={reviewed === val}
+                        onChange={() => setReviewed(val)}
+                      />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+                <div className="mt-1 text-[10px] text-[var(--ac-cyan200)]/80">
+                  Bu işaret bir e-imza değildir; delile (imza bloğu) yazılır. Metin sunucuya özetiyle bağlanır
+                  (SHA-256); konuşmayı tanıyan motor sunucuda değil, bu tarayıcıda çalışır.
+                </div>
+              </div>
+            )}
             {report.measurementsText?.trim() && (
               <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-md border border-[var(--t34)] bg-[var(--t17)] p-2.5 text-[11px] leading-snug text-[var(--sl200)] hover:border-cyan-500/50">
                 <input type="checkbox" className="mt-0.5" checked={srAutoSend} onChange={(e) => setSrAutoSend(e.target.checked)} />

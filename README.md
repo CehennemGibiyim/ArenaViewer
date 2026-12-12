@@ -422,6 +422,24 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   dosya serbest metindir, hasta kimliği yazılırsa yazılım bunu tespit edemez;
   sözlük girdileri sürüm geçmişi tutmaz (eski hâle dönme yalnız elde tutulan
   CSV yedeğiyle olur).
+- **Dikte delili ve gözden geçirme kapısı (bu tur):** dikte ile doldurulan
+  alanlar (teknik, kesit bazlı bulgular, izlenim, öneri) oturumda **karakter +
+  düzeltme sayısıyla** izlenir. Onay penceresi dikte kullanıldıysa
+  «dikte metnini okudum / okumadım» sorusunu **zorunlu** kılar; cevapsız onay
+  ilerlemez, «okumadım» onayı engellemez ama delile yazılır. Delil
+  `signatureMeta.dictation` bloğunda saklanır: alan başına SHA-256 **özeti**,
+  karakter/düzeltme sayıları, motor (`browser-webspeech`, `tr-TR`) ve
+  gözden geçirme cevabı — **metin taşınmaz**. Sunucu gövdeyi `sanitizeEvidence`
+  ile doğrular (bilinmeyen alan/motor/şema düşürülür, hash 64 hex değilse
+  boşaltılır, toplamlar istemciden değil yeniden hesaplanır); denetime yalnız
+  sayılar + `reviewed` yazılır, hash ve metin kopyalanmaz. Taslakta delil
+  saklanmaz; hiç dikte kullanılmadıysa alan üretilmez. Böylece onaylı raporda
+  «bu metin makine tanımasından geldi, hekim gözden geçirdi» iddiası içerik
+  mührüyle (`contentHash`) aynı blokta durur. **Dürüst sınır:** delil
+  **istemci beyanıdır** — metnin mikrofondan geldiğini sunucu kanıtlayamaz
+  (tanıma tarayıcı motorundadır); gözden geçirme işareti hekimin fiilen
+  okuduğunun kanıtı değil, süreci atlamadığının kaydıdır. Test:
+  `test:dictation-evidence` (52 assert).
 - **Hasta kimlik eşleştirmesi (r-dose):** kümülatif doz toplamı çalışma
   kaydındaki hasta numarasına göre gruplanır; aynı hasta farklı numaralarla
   girilmişse toplam bölünür. Doz panelindeki «Kimlik eşleştirme» bloğuyla

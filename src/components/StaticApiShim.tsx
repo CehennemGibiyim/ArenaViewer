@@ -18,6 +18,7 @@ import type { Finding, FindingApprovalStatus, SavedReport } from "@/lib/types";
 import { sanitizeReportLinks } from "@/lib/reportLinks";
 import { parseReportSnapshot } from "@/lib/reportDiff";
 import { evaluateAddendum } from "@/lib/reportAddendum";
+import { sanitizeEvidence } from "@/lib/dictationEvidence";
 import { DEFAULT_PREFS, mergePrefs, sanitizePrefs, type UserPrefs } from "@/lib/prefs";
 import { loadStoredPrefs, saveStoredPrefs, clearStoredPrefs } from "@/lib/prefsStore";
 import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, loadShortcuts, saveShortcuts } from "@/lib/shortcuts";
@@ -72,6 +73,8 @@ interface SaveBody {
     /** Cümle → bulgu bağları (r-link); demo da sunucu gibi doğrular. */
     findingLinks?: unknown;
     triageLevel: string; triageScore: number; aiModel: string; engine: string; modelCard: string; keyImageDataUrl: string; institution?: string;
+    /** r-dictate: dikte delili (yalnız onayda; şema dışı gövde düşürülür). */
+    dictation?: unknown;
   };
 }
 
@@ -101,7 +104,12 @@ async function handleReportSave(body: SaveBody): Promise<Response> {
   let signatureMeta = "";
   if (approve && approvedAt) {
     contentHash = await sha256(JSON.stringify({ studyUid: body.study.studyUid, technique: r.technique, findingsText: r.findingsText, impression: r.impression, recommendation: r.recommendation, approvals, version, approvedAt }));
-    signatureMeta = JSON.stringify({ algo: "SHA-256", method: "Statik demo — tarayıcıda yerel onay", signer: OPERATOR, signedAt: approvedAt, note: "Bu onay kimlik doğrulamaz ve nitelikli elektronik imza değildir." });
+    signatureMeta = JSON.stringify({
+      algo: "SHA-256", method: "Statik demo — tarayıcıda yerel onay", signer: OPERATOR, signedAt: approvedAt,
+      note: "Bu onay kimlik doğrulamaz ve nitelikli elektronik imza değildir.",
+      // r-dictate: delil sunucudaki şemayla aynı biçimde saklanır (demo da gösterir).
+      ...(approve ? { dictation: sanitizeEvidence(r.dictation) } : {}),
+    });
   }
   const now = new Date().toISOString();
   const id = current?.id ?? (all.reduce((m, x) => Math.max(m, x.id), 0) + 1);

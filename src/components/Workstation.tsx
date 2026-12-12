@@ -1882,7 +1882,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
     setReportOpen(true);
   };
 
-  const saveReport = async (r: ReportData, action: "save" | "approve", opts?: { sendMeasurementSr?: boolean }): Promise<SaveResult> => {
+  const saveReport = async (r: ReportData, action: "save" | "approve", opts?: { sendMeasurementSr?: boolean; dictation?: unknown }): Promise<SaveResult> => {
     let findingsText = r.findingsText;
     if (r.measurementsText.trim() && !findingsText.includes("ÖLÇÜMLER")) findingsText += `\n\nÖLÇÜMLER\n${r.measurementsText}`;
     // Kayıtta ilk 4 anahtar kesit saklanır; bulgu kesitleri öne alınır ki raporu
@@ -1897,7 +1897,9 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
         body: JSON.stringify({
           reportId: r.id, action,
           study: { studyUid: r.studyUid, patientName: r.patientName, patientId: r.patientId, patientAge: r.patientAge, patientSex: r.patientSex, studyDate: r.studyDate, institution: r.institution, modality: r.modality, bodyPart: r.bodyPart, seriesDescription: r.seriesDescription, sliceCount: r.sliceCount || 1 },
-          report: { mode, clinicalInfo: r.clinicalInfo, technique: r.technique, findingsText, impression: r.impression, recommendation: r.recommendation, findingsJson: r.findings, findingsApproval: r.findingsApproval, findingsReason: r.findingsReason, findingLinks: r.findingLinks ?? [], triageLevel: r.triageLevel, triageScore: r.triageScore, aiModel: r.aiModel, engine: r.engine, modelCard: r.modelCard, keyImageDataUrl: kiPayload, institution: r.institution, measurementsText },
+          report: { mode, clinicalInfo: r.clinicalInfo, technique: r.technique, findingsText, impression: r.impression, recommendation: r.recommendation, findingsJson: r.findings, findingsApproval: r.findingsApproval, findingsReason: r.findingsReason, findingLinks: r.findingLinks ?? [], triageLevel: r.triageLevel, triageScore: r.triageScore, aiModel: r.aiModel, engine: r.engine, modelCard: r.modelCard, keyImageDataUrl: kiPayload, institution: r.institution, measurementsText,
+            // r-dictate: dikte delili (yalnız onayda; sunucu şema dışı gövdeyi düşürür).
+            ...(action === "approve" && opts?.dictation ? { dictation: opts.dictation } : {}) },
         }),
       });
     } catch { return { ok: false, error: "Sunucuya ulaşılamadı" }; }

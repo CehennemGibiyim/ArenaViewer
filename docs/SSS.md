@@ -602,3 +602,16 @@ Test: `npm run test:model-thresholds` (49 doğrulama).
 Varsayılan önem eşiği `yüksek`'tir; `kritik` olaylar eşik yanlış ayarlansa bile gönderilir. Bir cihazın aboneliği artık geçersizse (tarayıcı aboneliği silmiş → push servisi `404/410` döner) kayıt **ölü** işaretlenir ve bir daha denenmez; panelde «ölü» sayısı görünür. Geçici hatalar (`429/5xx/ağ`) teslim kuyruğuna düşer ve geri çekilmeyle yeniden denenir.
 
 Ayrıntı: `docs/SSS.md` → 40. Test: `npm run test:web-push` + `npm run test:push-alerts`.
+
+## 41. Dikte ile yazdığım rapor metni makine üretimi mi, onayladığımda bu kayıt altına alınıyor mu?
+
+**Evet — dikte kullandıysanız onay anında bunun kanıtı rapora bağlanır.** Rapor alanlarına mikrofonla metin eklediğinizde uygulama hangi alanların dikte ile dolduğunu, kaç karakter tanındığını ve sözlük/normalizasyonun kaç kez düzeltme yaptığını oturum boyunca sayar. **Onay penceresinde** «dikte metnini okudum / okumadım» sorusu çıkar; cevap vermeden onay düğmesi ilerlemez. «Okumadım» demek onayı engellemez ama bu cevap da kayda geçer.
+
+Onayladığınızda her dikte alanının metni **SHA-256 özetiyle** (metnin kendisi değil, parmak izi) imza bloğuna (`signatureMeta.dictation`) yazılır: motor (`browser-webspeech`, `tr-TR`), alan bazında karakter/düzeltme sayısı ve gözden geçirme cevabı. Böylece rapordaki içerik mührü (`contentHash`) ile «bu metin makine tanımasından geldi, hekim şu tarihte gözden geçirdi» bilgisi **aynı yerde** durur. Denetim kaydına yalnız sayılar (kaç alan, kaç karakter, kaç düzeltme, cevap) yazılır; dikte metni ve özeti denetime **kopyalanmaz**. Taslak kayıtta delil tutulmaz; hiç dikte kullanmadıysanız delil alanı hiç oluşmaz.
+
+**Dürüst sınır (üç nokta):**
+1. Delil bir **istemci beyanıdır**: konuşmayı tanıyan motor sunucuda değil **tarayıcınızda** çalışır; sunucu metnin gerçekten mikrofondan geldiğini kanıtlayamaz. Kanıtlanan şey beyan + onay + metin özetidir.
+2. «Okudum» işareti hekimin metni fiilen okuduğunun kanıtı değildir; yalnızca sürecin atlanmadığını belgelendirir.
+3. Tanıma **kalitesi** (kelime hatası oranı) ölçülmez; sözlük yazı düzeltmesidir, konuşmayı yeniden tanımaz. Sunucu tarafı ASR motoru ve Türkçe tıbbi akustik model bu sürümde yoktur.
+
+Test: `npm run test:dictation-evidence`.

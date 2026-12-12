@@ -12,6 +12,7 @@ import { missingReviewReasons, sanitizeReviewReasons } from "@/lib/findingReview
 import { mapReport, StudyUidTakenError, upsertStudy, type StudyMeta } from "@/lib/server/studyRepo";
 import { reportHistoryQueryLimit, selectReportHistory } from "@/lib/reportHistory";
 import { measurementHash, srHashOf, type ReportHashInput } from "@/lib/reportHash";
+import { evidenceAuditDetails, sanitizeEvidence } from "@/lib/dictationEvidence";
 import { sanitizeReportLinks } from "@/lib/reportLinks";
 import { ensureReportLinksColumn } from "@/lib/server/reportLinksRepo";
 import type { Finding, FindingApprovalStatus } from "@/lib/types";
@@ -56,6 +57,12 @@ interface SaveBody {
     findingLinks?: unknown;
     /** Ekran ölçümleri metni (snapshot'ta ölçüm hash'i için ayrı gönderilir) */
     measurementsText?: string;
+    /**
+     * r-dictate: dikte delili (istemci beyanı). Yalnız onayda kabul edilir;
+     * metin/hash taşımaz — alan ölçüleri, düzeltme sayısı ve gözden geçirme
+     * cevabı denetime yazılır. Şema dışı gövde sessizce düşürülür.
+     */
+    dictation?: unknown;
   };
 }
 
@@ -119,6 +126,9 @@ export async function POST(req: NextRequest) {
     approvedAt = new Date();
   }
 
+  // r-dictate: delil yalnız onayda anlamlıdır; taslak kaydında saklanmaz.
+  const dictation = approve ? sanitizeEvidence(r.dictation) : null;
+
   const version = (current?.version ?? 0) + 1;
   let contentHash = "";
   let signatureMeta = "";
@@ -135,6 +145,9 @@ export async function POST(req: NextRequest) {
       method: authRequired() ? "Oturum açma ile doğrulanmış kullanıcı onayı" : "Yerel onay — demo modu (oturum tanımlı değil)",
       signer: { fullName: user.fullName, title: user.title, regNo: user.regNo }, signedAt: approvedAt.toISOString(),
       note: "Bu onay, imza sahibinin kimliğini doğrulamaz ve 5070 sayılı Kanun kapsamındaki nitelikli elektronik imza (NES) değildir. Hash yalnızca içerik değişikliğini saptar.",
+      // r-dictate: dikte delili imza bloğuna bağlanır — sonradan «dikte yoktu»
+      // ya da «okumadan onayladım» iddiası bu kayıtla karşılaştırılır.
+      ...(dictation ? { dictation } : {}),
     });
   }
 
@@ -179,6 +192,8 @@ export async function POST(req: NextRequest) {
   }).where(eq(studies.id, studyId));
   await audit(user, approve ? "report.approve" : "report.save", "report", reportId, {
     version, studyId, links: linkSummary, ...(approve ? { contentHash } : {}),
+    // Dikte kullanıldıysa yalnız sayılar (metin/hash denetime kopyalanmaz).
+    ...evidenceAuditDetails(dictation),
   });
 
   // D2: onaylı rapordaki takip önerisi çalışma listesine yapılan bir görev olarak düşer.
