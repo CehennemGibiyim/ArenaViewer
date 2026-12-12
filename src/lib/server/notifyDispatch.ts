@@ -1,6 +1,7 @@
 import { parseChannels, planDispatch, type NotifyChannel, type NotifyEvent } from "@/lib/notifyChannels";
 import { getSetting } from "@/lib/server/settings";
 import { recordFailures } from "@/lib/server/notifyOutboxRepo";
+import { sendPush } from "@/lib/server/webPushSender";
 
 export interface SendResult {
   id: string;
@@ -60,6 +61,35 @@ export async function sendToChannels(
   // Başarısız gönderimler **kaybolmasın**: sonlu geri çekilmeli kuyruğa alınır
   // (30 sn → 2 dk → 10 dk, 4. hatada ölü mektup). Kuyruk yazımı gönderim
   // sonucunu değiştirmez; hata yutulur ama denetim özetinde görünür.
+  // ── Mobil/web push (a-notify) ───────────────────────────────────────────
+  // Kanal listesi boş olsa da push çalışır: kullanıcı abonelikleri kanal
+  // ayarından bağımsızdır. Push hatası diğer kanalları ve analiz yanıtını
+  // etkilemez; VAPID yoksa sessizce atlanır (panelde görünür).
+  let pushSkipped: string | undefined;
+  try {
+    const push = await sendPush(ev, { timeoutMs });
+    for (const r of push.results) {
+      results.push({
+        id: `push:${r.tag}`,
+        kind: "push",
+        ok: r.ok,
+        status: r.status,
+        ms: r.ms,
+        ...(r.error ? { error: r.error } : {}),
+        // Yeniden denenebilir hata (429/5xx/ağ) kuyruğa da yazılır.
+        ...(r.outcome === "yeniden-dene" ? { queued: true } : {}),
+      });
+    }
+    if (push.results.length > 0) {
+      failures.push(...push.results.filter((r) => !r.ok && r.outcome === "yeniden-dene").map((r) => ({
+        channelId: `push:${r.tag}`, kind: "push" as const, url: "", body: {}, error: r.error ?? `HTTP ${r.status ?? "-"}`,
+      })));
+    }
+    if (!push.attempted) pushSkipped = push.skipped;
+  } catch {
+    pushSkipped = "push hatası";
+  }
+
   if (failures.length > 0) {
     try {
       const q = await recordFailures(ev, failures);
@@ -70,15 +100,22 @@ export async function sendToChannels(
       for (const r of results) if (!r.ok) (r as SendResult & { queued?: boolean }).queued = false;
     }
   }
+  // Atlama gerekçesi sonuçla birlikte taşınır (denetim özetinde görünür).
+  if (pushSkipped) (results as SendResult[] & { pushSkipped?: string }).pushSkipped = pushSkipped;
   return results;
 }
 
 /** Denetim kaydı için kısa özet (URL/adres yazılmaz, hasta verisi yok). */
 export function summarizeSend(results: SendResult[]): Record<string, unknown> {
+  const push = results.filter((r) => r.kind === "push");
+  const pushSkipReason = (results as SendResult[] & { pushSkipped?: string }).pushSkipped;
   return {
     channels: results.length,
     ok: results.filter((r) => r.ok).length,
     failed: results.filter((r) => !r.ok).map((r) => r.id),
     queued: results.filter((r) => !r.ok && r.queued).length,
+    // Push ayrı sayılır: "kanal" (webhook/e-posta) ile abonelik karışmasın.
+    ...(push.length ? { push: { count: push.length, ok: push.filter((r) => r.ok).length } } : {}),
+    ...(pushSkipReason ? { pushSkipped: pushSkipReason } : {}),
   };
 }

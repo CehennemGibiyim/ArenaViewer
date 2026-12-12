@@ -330,6 +330,24 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
     if (r.ok) setOutbox(r.data);
   }, []);
   const [notifyTest, setNotifyTest] = useState<{ results: { id: string; kind: string; ok: boolean; status: number | null; ms: number; error?: string }[] } | null>(null);
+  // Mobil/web push (a-notify): gerçek Web Push abonelikleri. Abone olma
+  // tarayıcı izni ister; panel yalnız durumu gösterir ve dürüst sınırları yazar.
+  const [pushState, setPushState] = useState<{
+    vapidConfigured: boolean; publicKey: string; vapidErrors: string[];
+    settings: { enabled: boolean; minSeverity: string; ttl: number };
+    subscriptions: { tag: string; createdAt: string; lastOkAt: string | null; failCount: number; label: string }[];
+    summary: { total: number; active: number; dead: number; failing: number };
+    readiness: { ready: boolean; reason: string }; limits: string[];
+  } | null>(null);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushMsg, setPushMsg] = useState("");
+  const [pushThisDevice, setPushThisDevice] = useState(false);
+  const loadPush = useCallback(async () => {
+    const r = await api<NonNullable<typeof pushState>>("/api/notifications/push/status");
+    if (r.ok) setPushState(r.data);
+    const { currentSubscription } = await import("@/lib/pushClient");
+    setPushThisDevice(Boolean(await currentSubscription().catch(() => null)));
+  }, []);
   const flash = (m: string) => { setMsg(m); setTimeout(() => setMsg(""), 4000); };
   const loadRegistry = useCallback(async () => {
     const r = await api<RegistryState>("/api/ai/registry?runs=1&limit=10");
@@ -877,10 +895,10 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
       if (tab === "sharing") { await loadShares(); await loadSettings(); }
       if (tab === "stats") { await loadStats(targetHoursRef.current, trendModalityRef.current); await loadPeer(); await loadPeerAssign(); await loadPeerConf(); await loadLabelVocab(); }
       if (["security", "integration", "compliance"].includes(tab)) await loadSettings();
-      if (tab === "integration") await loadOutbox();
+      if (tab === "integration") { await loadOutbox(); await loadPush(); }
       if (tab === "security") { await loadKeyring(); await loadAnomalies(); await loadKms(); }
     })();
-  }, [tab, loadProfile, loadAudit, loadSiem, loadStats, loadSettings, loadUsers, loadMfa, loadMembership, loadKeyring, loadSessions, loadRegistry, loadPeer, loadPeerAssign, loadPeerConf, loadLabelVocab, loadAnomalies, loadHealth, loadDrill, loadShares, loadShadow, loadOutbox, loadPosture, loadLedger, loadKms, loadApprovals]);
+  }, [tab, loadProfile, loadAudit, loadSiem, loadStats, loadSettings, loadUsers, loadMfa, loadMembership, loadKeyring, loadSessions, loadRegistry, loadPeer, loadPeerAssign, loadPeerConf, loadLabelVocab, loadAnomalies, loadHealth, loadDrill, loadShares, loadShadow, loadOutbox, loadPush, loadPosture, loadLedger, loadKms, loadApprovals]);
 
   const saveSettings = async (patch: Record<string, unknown>) => {
     const r = await api<{ error?: string }>("/api/settings", json("PUT", patch));
@@ -3277,6 +3295,83 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                   </ul>
                 )}
                 <p className="mt-1 text-[10px] text-[var(--sl500)]">Kuyruk yalnız kimliksiz olay gövdesini saklar; hedef adres maskeli gösterilir, denetime sayaç yazılır.</p>
+              </div>
+              {/* ── Mobil/web push (a-notify) ─────────────────────────────── */}
+              <div className="mt-3 rounded border border-[var(--t25)] p-2" data-testid="push-subscriptions">
+                <div className="flex flex-wrap items-center gap-2">
+                  <b className="text-[11px] text-[var(--sl200)]">Mobil / web push</b>
+                  <span className="text-[10px] text-[var(--sl500)]">VAPID · RFC 8291 aes128gcm · sağlayıcı SDK&apos;sı yok</span>
+                  <button className={`${btn} ml-auto border border-[var(--sl500)]/40 text-[var(--sl300)]`} onClick={() => void loadPush()} aria-label="Push durumunu yenile" title="Push durumunu yenile">↻</button>
+                </div>
+                {!pushState ? (
+                  <p className="mt-1 text-[10.5px] text-[var(--sl500)]">Durum yükleniyor…</p>
+                ) : (
+                  <>
+                    <p className="mt-1 text-[10.5px] text-[var(--sl400)]">
+                      {pushState.vapidConfigured
+                        ? <b className="text-[var(--ac-emerald300)]">VAPID tanımlı</b>
+                        : <b className="text-[var(--ac-amber300)]">VAPID tanımlı değil — push gönderilmez</b>}
+                      {" · "}{pushState.settings.enabled ? "push açık" : "push kapalı"}
+                      {" · eşik "}<b>{pushState.settings.minSeverity}</b>
+                      {" · TTL "}{Math.round(pushState.settings.ttl / 60)} dk
+                      {" · "}{pushState.summary.active} etkin abone
+                      {pushState.summary.dead > 0 ? ` · ${pushState.summary.dead} ölü (temizlenir)` : ""}
+                      {pushState.summary.failing > 0 ? ` · ${pushState.summary.failing} hatalı` : ""}
+                      {" · hazırlık: "}{pushState.readiness.ready ? "✓" : `✗ ${pushState.readiness.reason}`}
+                    </p>
+                    {!pushState.vapidConfigured && (
+                      <p className="mt-1 text-[10px] text-[var(--ac-amber300)]">
+                        Kurulum: <code>VAPID_PUBLIC_KEY</code>, <code>VAPID_PRIVATE_KEY</code>, <code>VAPID_SUBJECT</code> ortam değişkenlerini tanımlayın.
+                        Anahtar üretmek için <code>npm run vapid:keys</code>.
+                      </p>
+                    )}
+                    {pushState.subscriptions.length > 0 && (
+                      <ul className="mt-1 space-y-0.5 text-[10px]">
+                        {pushState.subscriptions.map((sub) => (
+                          <li key={sub.tag} className={sub.failCount > 0 ? "text-[var(--ac-amber300)]" : "text-[var(--sl400)]"}>
+                            📱 {sub.label || "Cihaz"} · <code>{sub.tag}</code>
+                            {" · "}{sub.lastOkAt ? `son teslim ${new Date(sub.lastOkAt).toLocaleString("tr-TR")}` : "henüz teslim yok"}
+                            {sub.failCount > 0 ? ` · ${sub.failCount} hata` : ""}
+                            <button className="ml-2 underline decoration-dotted" onClick={async () => {
+                              setPushBusy(true);
+                              const r = await api<{ removed?: boolean; error?: string }>("/api/notifications/push/unsubscribe", { method: "POST", body: JSON.stringify({ tag: sub.tag }) });
+                              setPushBusy(false);
+                              flash(r.ok ? "Abonelik silindi" : (r.data.error ?? "Silinemedi"));
+                              await loadPush();
+                            }} disabled={pushBusy}>sil</button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <button className={`${btn} border border-cyan-400/40 text-[var(--ac-cyan200)] hover:bg-cyan-400/10`} disabled={pushBusy}
+                        onClick={async () => {
+                          setPushBusy(true); setPushMsg("");
+                          const { subscribeToPush } = await import("@/lib/pushClient");
+                          const r = await subscribeToPush();
+                          setPushBusy(false);
+                          setPushMsg(r.ok ? `Bu cihaz abone edildi (${r.tag ?? "kayıt"})` : (r.error ?? "Abone olunamadı"));
+                          await loadPush();
+                        }}>{pushBusy ? "İşleniyor…" : pushThisDevice ? "Bu cihazı yenile" : "Bu cihazı abone et"}</button>
+                      {pushThisDevice && (
+                        <button className={`${btn} border border-[var(--sl500)]/40 text-[var(--sl300)]`} disabled={pushBusy}
+                          onClick={async () => {
+                            setPushBusy(true); setPushMsg("");
+                            const { unsubscribeFromPush } = await import("@/lib/pushClient");
+                            const r = await unsubscribeFromPush();
+                            setPushBusy(false);
+                            setPushMsg(r.ok ? "Bu cihazın aboneliği kaldırıldı" : (r.error ?? "Kaldırılamadı"));
+                            await loadPush();
+                          }}>Bu cihazı çıkar</button>
+                      )}
+                      <span className="text-[10px] text-[var(--sl500)]">abone olmak tarayıcı bildirim izni ister</span>
+                    </div>
+                    {pushMsg && <p className="mt-1 text-[10.5px] text-[var(--ac-cyan300)]">{pushMsg}</p>}
+                    <ul className="mt-1.5 space-y-0.5 text-[10px] text-[var(--sl500)]">
+                      {pushState.limits.map((l, i) => <li key={i}>SINIR: {l}</li>)}
+                    </ul>
+                  </>
+                )}
               </div>
             </div>
             <div className={card}>

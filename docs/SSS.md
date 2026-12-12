@@ -587,3 +587,18 @@ doğrulaması, çoklu karşılaştırma düzeltmesi ve vaka karışımı düzelt
 metrikler yanıltıcı olabilir; alt grup analizi kart notuna yazılmaz.
 
 Test: `npm run test:model-thresholds` (49 doğrulama).
+
+## 40. Telefona kritik bulgu bildirimi (mobil push) geliyor mu, hangi sınırlarla?
+
+**Evet — kurum VAPID anahtarını tanımladıysa gerçek Web Push gelir.** Kritik/yüksek bir aday bulgu, kapanış döngüsü hatırlatması ya da erişim anomalisi, Yönetim → **Entegrasyon** → «Mobil / web push» kartında «Bu cihazı abone et» ile kaydettiğiniz cihazlara bildirim olarak düşer. Gönderim standartla yapılır (RFC 8291 `aes128gcm` şifreleme + RFC 8292 VAPID imza); sağlayıcı SDK'sı yoktur, cihazın tarayıcısının ürettiği abonelik ucu doğrudan kullanılır. Bildirime dokunduğunuzda uygulama açılır ve ilgili çalışma aranır.
+
+**Ne gönderilmez:** yük **kimliksizdir** — önem, çalışma UID'si (hasta kimliği değil), modalite ve kısa cümle. Hasta adı, TCKN veya görüntü **hiçbir zaman** push gövdesinde olmaz; çünkü bildirim kilit ekranında görünebilir. Abonelik ucunuz sunucuda **şifreli** saklanır ve panelde geri gösterilmez (yalnız kısa kimlik ve son teslim zamanı).
+
+**Dürüst sınır (üçü birlikte okunmalı):**
+1. **iPhone/iPad'de** web push yalnız Safari'de **Paylaş → «Ana Ekran'a Ekle»** ile kurulan uygulamada çalışır; sekme açıkken bildirim gelmez, kilitli ekranınızda ancak kurulu uygulama uyarır.
+2. **İzin vermek teslim garantisi değildir:** iOS/Android pil ve «rahatsız etme» kurallarına göre bildirimi geciktirebilir ya da susturabilir. Push «sunucu kabul etti» demek cihaza ulaştı demek değildir.
+3. Sunucuda `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY` tanımlı değilse push **sessizce atlanır** — e-posta/SMS/webhook kanalları çalışmaya devam eder. Bu durum kartta ve durum ucunda açıkça yazar.
+
+Varsayılan önem eşiği `yüksek`'tir; `kritik` olaylar eşik yanlış ayarlansa bile gönderilir. Bir cihazın aboneliği artık geçersizse (tarayıcı aboneliği silmiş → push servisi `404/410` döner) kayıt **ölü** işaretlenir ve bir daha denenmez; panelde «ölü» sayısı görünür. Geçici hatalar (`429/5xx/ağ`) teslim kuyruğuna düşer ve geri çekilmeyle yeniden denenir.
+
+Ayrıntı: `docs/SSS.md` → 40. Test: `npm run test:web-push` + `npm run test:push-alerts`.
