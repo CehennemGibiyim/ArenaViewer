@@ -18,9 +18,10 @@ import { drReadiness, type DrillReport } from "@/lib/backupDrill";
 import ErasurePanel from "@/components/ErasurePanel";
 import IndicationCatalogPanel from "@/components/IndicationCatalogPanel";
 import IcdCodingPanel from "@/components/IcdCodingPanel";
+import DictateDictionaryPanel from "@/components/DictateDictionaryPanel";
 import RestoreWizardPanel from "@/components/RestoreWizardPanel";
 
-type Tab = "profile" | "sessions" | "users" | "audit" | "ai" | "stats" | "security" | "integration" | "providers" | "compliance" | "health" | "backup" | "sharing" | "policy" | "indications" | "icd";
+type Tab = "profile" | "sessions" | "users" | "audit" | "ai" | "stats" | "security" | "integration" | "providers" | "compliance" | "health" | "backup" | "sharing" | "policy" | "indications" | "icd" | "dictate";
 interface AuditRow { id: number; ts: string; username: string; action: string; entityType: string; entityId: string; details: string; hash: string }
 interface UserRow { id: number; username: string; fullName: string; title: string; regNo: string; role: string; active: boolean; twoFactorEnabled: boolean; lastLoginAt: string | null; ldap?: boolean; ldapDn?: string; emailMasked?: string }
 interface SessionRow { id: string; userId: number; username: string; fullName: string; role: string; createdAt: string; lastSeenAt: string; expiresAt: string; revokedAt: string | null; ip: string; client: string; state: "aktif" | "suresi-dolmus" | "iptal-edilmis"; current: boolean }
@@ -2890,6 +2891,11 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
         {tab === "icd" && (
           <div className="mt-4">
             <IcdCodingPanel onFlash={flash} />
+          </div>
+        )}
+        {tab === "dictate" && (
+          <div className="mt-4">
+            <DictateDictionaryPanel onFlash={flash} />
           </div>
         )}
         {tab === "sharing" && (

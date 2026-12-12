@@ -405,9 +405,23 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   önce uygulanır, Türkçe harf sınırına saygı duyar, İ/I/ı katlanır. Tarayıcı
   dikte katmanı sözlüğü oturumda bir kez çeker; `/api/reports/normalize` temel
   normalizasyondan sonra uygular. Denetime yalnız giriş sayısı yazılır. Test:
-  `test:dictate-dictionary` (29 assert). **Sınır:** sunucu ASR motoru/Türkçe
-  tıbbi akustik model yok (tanıma tarayıcı motorunda); sözlük yazı düzeltmesidir,
-  yönetim ekranı yoktur (API ile).
+  `test:dictate-dictionary` (43 assert). **Yeni — yönetim ekranı + dosya
+  aktarımı:** Yönetim → «Dikte sözlüğü» (`DictateDictionaryPanel`) satır satır
+  ekleme/silme, süzme ve «CSV indir» ile yedek verir. İçe aktarma **CSV/TSV**
+  (`yanlis,dogru` ya da `from,to`; `,`/`;`/sekme sezilir, tırnak ve `""` kaçışı)
+  ve **JSON** (`[{from,to}]` / `{entries:[…]}`) biçimlerini okur; biçim
+  uzantıdan değil **içerikten** sezilir. Doğrulama istemcide yeniden
+  yazılmaz — aynı çekirdek (`normalizeEntry`/`normalizeDictionary`) kullanılır;
+  hatalar **dosyadaki satır numarasıyla** birlikte listelenir (sessiz kırpma
+  yok) ve dosya reddedilirse sözlük **değişmez**. Dışa aktarım UTF-8 BOM'lu
+  CRLF CSV'dir (Excel uyumu), dosya adı tarih taşır. Test:
+  `test:dictate-dictionary-file` (40 doğrulama) + yönetim sekmesi/API bağları
+  `test:dictate-dictionary` içinde. **Sınır:** sunucu ASR motoru/Türkçe tıbbi
+  akustik model yok (tanıma tarayıcı motorunda); sözlük yazı düzeltmesidir,
+  konuşmayı tanımaz. İçe aktarma **birleştirmez** (dosya sözlüğün tamamıdır);
+  dosya serbest metindir, hasta kimliği yazılırsa yazılım bunu tespit edemez;
+  sözlük girdileri sürüm geçmişi tutmaz (eski hâle dönme yalnız elde tutulan
+  CSV yedeğiyle olur).
 - **Hasta kimlik eşleştirmesi (r-dose):** kümülatif doz toplamı çalışma
   kaydındaki hasta numarasına göre gruplanır; aynı hasta farklı numaralarla
   girilmişse toplam bölünür. Doz panelindeki «Kimlik eşleştirme» bloğuyla
@@ -1796,6 +1810,8 @@ npm run test:pacs
 npm run test:recist
 npm run test:mpr                    # MPR geometrisi + trilinear yeniden kesit
 npm run test:dictate                 # sesle dikte: sayılar, komutlar, tıbbi sözlük
+npm run test:dictate-dictionary      # kurum dikte sözlüğü kuralları + yönetim sekmesi bağı
+npm run test:dictate-dictionary-file # sözlük CSV/TSV/JSON içe-dışa aktarma
 npm run test:pwa                     # manifest + hizmet işçisi kapsamı
 npm run test:icd10                   # ICD-10 öneri + istem uygunluğu
 npm run test:icd-catalog             # kurum kodlama DB + istem endikasyonu + puan önceliği

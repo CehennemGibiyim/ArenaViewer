@@ -419,6 +419,37 @@ onları kopyalamaz, kurumun kendi kısa listesini tutar. Öneriler **kesin kodla
 hekim onayı zorunludur ve basıda «yaklaşık eşleme» olarak etiketlenir. Faturalama/denetim
 entegrasyonu yoktur.
 
+### Dikte sözlüğü (yönetici, r-dictate)
+
+**Yönetim → Dikte sözlüğü** sekmesi kurumun dikte düzeltme listesini yönetir
+(`GET/PUT /api/dictate/dictionary`, ayar anahtarı `dictate.dict[.<org>]`; okuma her oturuma açık,
+yazma yalnız radyolog/yönetici).
+
+- **Neden:** tarayıcı konuşma tanıma motoru kuruma özgü kısaltmaları (hekim adları, protokol
+  kısaltmaları, cihaz adları) tanımıyor; her hekim aynı düzeltmeyi elle yapıyordu.
+- **Kurallar:** anahtar 2–40 karakter, karşılık ≤60, en çok 200 giriş. Yinelenen anahtar, aynı
+  metin ve özel karakter **400** ile reddedilir; sessiz kırpma yoktur. Uzun anahtar önce uygulanır,
+  Türkçe harf sınırına saygı duyar («BT» → «BTX» içinde yakalanmaz), İ/I/ı katlanır.
+- **Satır işlemleri:** ekle, sil, süz. Uygulanma yeri dikteliğin **metin** katmanıdır: tarayıcıda
+  dikte çıktısına, sunucuda `/api/reports/normalize` akışında temel normalizasyondan **sonra**.
+- **Dışa aktarma:** «CSV indir» sözlüğün tamamını UTF-8 (BOM'lu, CRLF) CSV olarak indirir; dosya adı
+  tarih taşır (`dikte-sozlugu-YYYY-AA-GG.csv`). Excel'de Türkçe karakterler bozulmaz.
+- **İçe aktarma:** CSV/TSV (`yanlis,dogru` ya da `from,to`; ayırıcı `,`/`;`/sekme ilk satırdan
+  sezilir, tırnak ve `""` kaçışı desteklenir) ve JSON (`[{from,to}]` ya da `{entries:[…]}`).
+  Biçim dosya uzantısından değil **içerikten** sezilir. Doğrulama istemcide yeniden yazılmaz; aynı
+  çekirdek kural hem ekranda hem uçta çalışır. Hatalı satırlar **dosyadaki satır numarasıyla**
+  listelenir ve dosya reddedilirse sözlük **değişmez**. Bozuk kayıtlar okunurken atlanırsa panelde
+  sayısı yazılır.
+- **Denetim:** her yazma `dictate.dict_save` olarak yalnız **kapsam + giriş sayısı** ile düşer;
+  girdi metinleri (kimlik taşıyabilir) denetim kaydına kopyalanmaz.
+
+**Dürüst sınır:** bu bir **konuşma tanıma motoru değildir** — yalnız yazı düzeltmesidir; tanıma
+hâlâ tarayıcı motoruna bağlıdır (sunucu ASR/Türkçe tıbbi akustik model yok). İçe aktarma
+**birleştirmez**: dosya sözlüğün tamamı sayılır, dosyada olmayan mevcut girişler düşer — önce
+«CSV indir» ile yedek alın. Dosya serbest metindir; içine hasta adı/numarası yazılırsa yazılım bunu
+**tespit etmez**. Girdiler sürüm geçmişi tutmaz; eski hâle dönüş yalnız elde tutulan CSV yedeğiyle
+olur.
+
 ### Kurum kısayol politikası (yönetici)
 
 **Yönetim → Kurum politikası** sekmesinde, etkin kurumun **varsayılan** görüntüleyici kısayolları

@@ -358,3 +358,33 @@ bu kuralı atlar.
 
 Test: `npm run test:privacy-tenant-measure` (54 assert) + `npm run
 test:privacy-tenant-measure-integration` (gerçek PostgreSQL + gerçek rota).
+
+## 32. Kurum dikte sözlüğünü yönetim ekranından kurabilir miyim — dosyadan yükleyebilir miyim?
+
+**Evet.** Yönetim → **«Dikte sözlüğü»** sekmesinde kurumun «yanlış → doğru» çiftleri
+satır satır eklenir/silinir ve süzülür. Ekran yalnız dikte çıktısını **düzeltir**;
+konuşmayı tanımaz.
+
+- **Dışa aktarma:** «CSV indir» sözlüğün tamamını UTF-8 (BOM'lu, CRLF) CSV olarak
+  indirir, dosya adı tarih taşır. Yedek/taşıma içindir; Excel'de Türkçe karakterler
+  bozulmaz.
+- **İçe aktarma:** CSV/TSV (`yanlis,dogru` ya da `from,to`; ayırıcı `,`/`;`/sekme
+  ilk satırdan sezilir, tırnak ve `""` kaçışı desteklenir) ve JSON
+  (`[{from,to}]` ya da `{entries:[…]}`) kabul edilir. Biçim dosya uzantısından
+  değil **içerikten** sezilir.
+- **Hata davranışı:** satır sınırı (anahtar 2–40, karşılık ≤60, en çok 200 giriş,
+  yinelenen anahtar yok) ihlal edilirse dosya **reddedilir**, sözlük **değişmez**
+  ve hatalar **dosyadaki satır numarasıyla** listelenir. Sessiz kırpma yoktur.
+- Doğrulama istemcide yeniden yazılmaz: aynı çekirdek kural hem ekranda hem
+  `PUT /api/dictate/dictionary` ucunda çalışır. Okuma her oturuma açık, yazma
+  **radyolog/yönetici** yetkisindedir; denetime yalnız **giriş sayısı** yazılır.
+
+**Dürüst sınırlar:** sözlük bir konuşma tanıma motoru değildir — tanıma hâlâ
+tarayıcı motoruna bağlıdır (sunucu ASR/Türkçe tıbbi akustik model yok). İçe
+aktarma **birleştirmez**, sözlüğün tamamını değiştirir; önce dışa aktarıp yedek
+alın. Dosya serbest metindir: içine hasta adı/numarası yazılırsa yazılım bunu
+**tespit etmez** (yalnız uzunluk ve karakter kümesi denetlenir). Girdiler sürüm
+geçmişi tutmaz — eski hâle dönüş yalnız elde tutulan CSV yedeğiyle olur.
+
+Test: `npm run test:dictate-dictionary-file` (40 doğrulama) +
+`npm run test:dictate-dictionary` (43 assert, yönetim sekmesi/API bağları dahil).
