@@ -514,7 +514,7 @@ export const BASE_ITEMS: GapItem[] = [
     status: "kismi", priority: "P1", effort: "L",
     market: ["Aidoc", "Viz.ai", "Lunit"],
     ours: "**Kısmen:** Üç model için doğrulama kaydı var (`Dogrulama_Raporu.md` sentetik fantom, `Klinik_Dogrulama_ICH.md` 100 gerçek vaka, `Klinik_Dogrulama_LUNA16.md`); performans izleme `/yonetim → AI performans` (PPV, kalibrasyon bölmeleri, ECE — `modelOps.ts`) ve **gölge mod** uygulanmıştır: `NEXT_PUBLIC_AI_SHADOW_MODE=true` ile AI adayları rapora girmez, `/api/shadow` kaydı tutulur, özet `/api/shadow/summary`'den izlenir. Açıkta: CXR modelinin kendi cohort doğrulaması, demografik/alt grup izlemesi ve sürüm bazlı karşılaştırma.",
-    action: "CXR için kurum verisiyle doğrulama (adımlar: docs/KLINIK_DOGRULAMA_PLANI.md §1) ve sürüm bazlı performans eşik izleme.",
+    action: "CXR için kurum verisiyle doğrulama (adımlar: docs/KLINIK_DOGRULAMA_PLANI.md §1) kurumda sürüyor. **Sürüm bazlı performans eşiği izleme bu sürümde tamamlandı:** her `/api/ai/evaluate` çağrısı metrikleriyle geçmişe yazılır (`ai_model_evals`), `GET/PUT/DELETE /api/ai/thresholds` sürüm eşiklerini yönetir ve `src/lib/modelThresholds.ts` değerlendirir — eşik tanımsızsa **hüküm verilmez** (`esik-yok`, «geçti» denmez), n<30 ise `belirsiz` (gürültüyle alarm yok), eksik metrik 0 sayılmaz ve **önceki sürüme göre kötüleşme** anlamlı farkta uyarı üretir (AUC/duyarlılık yönü ile ECE/Brier yönü ayrı). Panel: Yönetim → AI performans → «Sürüm bazlı performans eşiği izleme». Eşik **otomatik devre dışı bırakma yapmaz** (uyarıdır). Kanıt: `npm run test:model-thresholds` (49 doğrulama).",
   },
   {
     id: "t-automation", category: "trust", title: "Otomasyon yanlılığına karşı tasarım (AI bulgusu ön onaylı gösterilmez)",

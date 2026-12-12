@@ -703,6 +703,32 @@ export const aiModelRuns = pgTable(
 );
 
 /**
+ * Model değerlendirme geçmişi (t-validation) — sürüm bazlı eşik izleme.
+ *
+ * `ai_model_registry` yalnız **son** `[EVAL …]` satırını notta tutar; zaman içindeki
+ * düşüş görünmez. Bu tablo her değerlendirmenin metriklerini saklar; kimlik/hasta
+ * verisi yoktur (model adı, sürüm, metrikler, n, zaman, yapan).
+ * Tablo çalışma anında `CREATE TABLE IF NOT EXISTS` ile de hazırlanır
+ * (`src/lib/server/modelEvalRepo.ts`) — DDL yetkisi yoksa migration işidir.
+ */
+export const aiModelEvals = pgTable(
+  "ai_model_evals",
+  {
+    id: serial("id").primaryKey(),
+    modelName: text("model_name").notNull(),
+    modelVersion: text("model_version").notNull(),
+    /** Örneklem büyüklüğü. */
+    n: integer("n").notNull().default(0),
+    /** Metrikler (JSON): auc, sensitivity, specificity, ece, brier. */
+    metrics: text("metrics").notNull().default("{}"),
+    /** Değerlendirmeyi yapan (görünen ad); kişi kimliği değil. */
+    byName: text("by_name").notNull().default(""),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("ai_model_evals_model_idx").on(t.modelName, t.modelVersion, t.createdAt)],
+);
+
+/**
  * Ölçüm geçmişi (c-measure-history): hasta + tarih + lezyon başına tek ölçüm.
  * Nodül takibi panelinin tarayıcı kaydına ek olarak sunucuda kalıcı ve paylaşımlı
  * geçmiş tutulur; aynı üçlü yeniden gönderilirse satır güncellenir.

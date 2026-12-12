@@ -561,3 +561,29 @@ lisans kaydı, lisans bitiş tarihi takibi ve kurum SSO'suna bağlı değiştiri
 Eşlenen kodun **klinik olarak doğru kavramı** gösterdiğinin kanıtı da değildir; hekim onayı gerekir.
 
 Test: `npm run test:code-license` (33 doğrulama) + `npm run test:code-mapping`.
+
+## 39. Modelin yeni sürümü eskisinden kötü çıkarsa bunu nasıl fark ederim?
+
+**Sürüm bazlı performans eşiği izleme** ile. Her `/api/ai/evaluate` çağrısı metrikleriyle
+birlikte **geçmişe yazılır** (`ai_model_evals`: model, sürüm, n, AUC/duyarlılık/özgüllük/ECE/Brier,
+zaman, yapan) ve Yönetim → **AI performans** → «Sürüm bazlı performans eşiği izleme» tablosunda
+sürüm sürüm görünür.
+
+1. **Kurum eşiği tanımlar** (`PUT /api/ai/thresholds`): ör. `{"auc": 0.85, "sensitivity": 80}`.
+2. Değer eşiğin **iyi tarafındaysa** `gecerli`, kötü tarafındaysa `altinda` olur ve uyarı metni
+   hangi metriğin kaç olduğunu yazar. Eşik **tanımlı değilse** durum `esik-yok` olur — yazılım
+   «geçti» demez, yalnız değerleri ve sürümler arası farkı raporlar.
+3. **Örneklem n<30 ise** eşik altında olsa bile hüküm `belirsiz` kalır; küçük örneklemle alarm
+   çalınmaz.
+4. **Önceki sürüme göre kötüleşme** anlamlı farkta ayrıca uyarı üretir (AUC −0,03 · duyarlılık
+   −5 puan · ECE +0,03 gibi). AUC/duyarlılıkta **yüksek**, ECE/Brier'de **düşük** iyi olduğu için
+   işaret yönü metrik başına ayrıdır.
+5. Eksik metrik **0 sayılmaz** (`hesaplanamadi`); tek sınıflı örneklemde AUC gibi değerler yoksa
+   karşılaştırmaya girmez.
+
+**Dürüst sınır:** eşik bir **uyarıdır**, sürümü otomatik durdurmaz (devre dışı bırakma kurumsal ve
+klinik bir karardır). Karşılaştırma **kayıtlı değerlendirmeler** üzerindendir; dış kohort
+doğrulaması, çoklu karşılaştırma düzeltmesi ve vaka karışımı düzeltmesi **yoktur**. Örneklem-içi
+metrikler yanıltıcı olabilir; alt grup analizi kart notuna yazılmaz.
+
+Test: `npm run test:model-thresholds` (49 doğrulama).

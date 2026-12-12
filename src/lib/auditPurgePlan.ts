@@ -234,7 +234,7 @@ export function planPurge(
 
   const droppable = months.filter((m) => m.state === "silinebilir");
   const locked = months.filter((m) => m.state !== "silinebilir");
-  const script = droppable.length ? renderScript(cfg, droppable, cutoff) : "";
+  const script = droppable.length ? renderScript(cfg, droppable, cutoff, now) : "";
   return {
     enabled: true,
     days: cfg.days,
@@ -261,10 +261,10 @@ function detachSql(cfg: PurgeConfig, month: string, partition: string): string {
   ].join("\n");
 }
 
-function renderScript(cfg: PurgeConfig, months: MonthPlan[], cutoff: Date): string {
+function renderScript(cfg: PurgeConfig, months: MonthPlan[], cutoff: Date, now: Date): string {
   const header = [
     "-- ATIKVIEWER — denetim saklama: ay bazlı partisyon ayrımı",
-    `-- Üretim zamanı: ${new Date().toISOString()}   Eşik: ${cutoff.toISOString()} (${cfg.days} gün)`,
+    `-- Üretim zamanı: ${now.toISOString()}   Eşik: ${cutoff.toISOString()} (${cfg.days} gün)`,
     "-- Uygulama bu betiği ÇALIŞTIRMAZ. Kurumun DBA'sı bakım penceresinde çalıştırır.",
     "-- Ön koşullar: (1) partisyonlu tablo + aylık partisyonlar mevcut,",
     "--               (2) her ay için şifreli arşiv ve imzalı manifesto doğrulanmış.",

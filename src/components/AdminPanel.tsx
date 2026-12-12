@@ -283,6 +283,10 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
   const [msg, setMsg] = useState("");
   // Model kayıt defteri (a-modelops)
   const [registry, setRegistry] = useState<RegistryState | null>(null);
+  /** t-validation: sürüm bazlı eşik izleme (değerlendirme geçmişi üzerinden). */
+  const [thresholds, setThresholds] = useState<{ rows: { modelVersion: string; latestAt: string; n: number; overall: string; warnings: string[]; metrics: { key: string; label: string; value: number | null; threshold: number | null; status: string }[] }[]; summary: string; honest: string; error?: string } | null>(null);
+  const [thrBusy, setThrBusy] = useState(false);
+  const [thrMsg, setThrMsg] = useState("");
   const [regForm, setRegForm] = useState({ name: "", version: "", modality: "CT", task: "cv-heuristic", stage: "aday" as RegistryRow["stage"], trafficPercent: "0", notes: "", reason: "" });
   const [regBusy, setRegBusy] = useState(false);
   // Dört göz onayı (a-modelops): aşama/trafik değişikliği ikinci yönetici ister.
@@ -471,6 +475,19 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
     setHealthBusy(false);
   }, []);
   // Yedekleme / DR tatbikatı — Yönetim → Yedekleme
+  /**
+   * Sürüm izleme: hangi kayıtlı model için bakılacağını **kayıt defterinden** seçer
+   * (uydurma model adı yok). Hiç model yoksa istek atılmaz.
+   */
+  const loadThresholds = async (model?: string) => {
+    const target = model ?? registry?.entries?.[0]?.name ?? "";
+    if (!target) { setThrMsg("Kayıt defterinde model yok — önce aday kaydedin."); return; }
+    setThrBusy(true); setThrMsg("");
+    const r = await api<{ rows: never[]; summary: string; honest: string; error?: string }>(`/api/ai/thresholds?model=${encodeURIComponent(target)}`);
+    setThrBusy(false);
+    if (!r.ok) { setThrMsg(r.data?.error ?? "Sürüm izleme okunamadı."); return; }
+    setThresholds(r.data);
+  };
   const [drill, setDrill] = useState<{ last: (DrillReport & { at: string; summary: string }) | null; readiness: { level: CheckLevel; text: string }; store: string } | null>(null);
   const [drillBusy, setDrillBusy] = useState(false);
   const [drillOut, setDrillOut] = useState<DrillReport | null>(null);
@@ -1824,6 +1841,60 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
 
         {tab === "ai" && (
           <div className="mt-4 space-y-3">
+            {/* t-validation: sürüm bazlı eşik izleme — değerlendirme geçmişi üzerinden. */}
+            <div className={`${card} space-y-1.5`} data-testid="model-thresholds">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <b className="text-xs text-[var(--sl200)]">Sürüm bazlı performans eşiği izleme</b>
+                <span className="text-[10.5px] text-[var(--sl500)]">
+                  {thresholds ? `${thresholds.rows.length} sürüm` : "yüklenmedi"}
+                </span>
+              </div>
+              <p className="text-[10.5px] leading-relaxed text-[var(--sl500)]">
+                Değerlendirme geçmişi (`/api/ai/evaluate`) her sürüm için saklanır; kurum eşiği tanımlıysa değerler eşiğe
+                göre işaretlenir ve <b>önceki sürüme göre kötüleşme</b> uyarı üretir. Eşik yoksa yalnız değerler yazılır —
+                «geçti» denmez. n&lt;30 ise hüküm verilmez.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button className={`${btn} border border-cyan-400/40 text-[var(--ac-cyan300)] hover:bg-cyan-400/10 disabled:opacity-40`} disabled={thrBusy || !(registry?.entries?.length)} onClick={() => void loadThresholds()} title="Kayıt defterindeki ilk model için sürüm tablosunu okur">
+                  📈 Sürüm izlemeyi yükle
+                </button>
+                <span className="text-[10px] text-[var(--sl500)]">eşik bir uyarıdır; sürümü otomatik durdurmaz</span>
+              </div>
+              {thrMsg && <p className="text-[10.5px] leading-relaxed text-[var(--ac-amber300)]">{thrMsg}</p>}
+              {thresholds && (
+                <>
+                  <p className="text-[10.5px] leading-relaxed text-[var(--sl300)]">{thresholds.summary}</p>
+                  {thresholds.rows.length > 0 && (
+                    <div className="max-h-40 overflow-auto rounded border border-[var(--t25)]">
+                      <table className="w-full text-[10.5px]">
+                        <thead className="bg-[var(--t06)] text-left text-[var(--sl500)]">
+                          <tr>{["Sürüm", "Zaman", "n", "Durum", "Metrikler"].map((h) => <th key={h} className="border-b border-[var(--t25)] px-2 py-1 font-semibold">{h}</th>)}</tr>
+                        </thead>
+                        <tbody>
+                          {thresholds.rows.map((r) => (
+                            <tr key={r.modelVersion} className="hover:bg-[var(--t14)]">
+                              <td className="border-b border-[var(--t18)] px-2 py-1 font-mono">{r.modelVersion}</td>
+                              <td className="border-b border-[var(--t18)] px-2 py-1">{r.latestAt.slice(0, 10)}</td>
+                              <td className="border-b border-[var(--t18)] px-2 py-1">{r.n}</td>
+                              <td className={`border-b border-[var(--t18)] px-2 py-1 font-semibold ${r.overall === "altinda" ? "text-[var(--ac-rose300)]" : r.overall === "gecerli" ? "text-[var(--ac-emerald300)]" : "text-[var(--ac-amber300)]"}`}>{r.overall}</td>
+                              <td className="border-b border-[var(--t18)] px-2 py-1 text-[10px] text-[var(--sl400)]">
+                                {r.metrics.map((m) => `${m.label}: ${m.value === null ? "—" : m.value}${m.threshold !== null ? ` (eşik ${m.threshold})` : ""} · ${m.status}`).join(" · ") || "metrik yok"}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                  {thresholds.rows.some((r) => r.warnings.length > 0) && (
+                    <ul className="rounded border border-amber-400/40 bg-amber-400/10 px-2 py-1 text-[10.5px] text-[var(--ac-amber200)]">
+                      {thresholds.rows.flatMap((r) => r.warnings.map((w) => <li key={`${r.modelVersion}:${w}`}>• [{r.modelVersion}] {w}</li>)).slice(0, 6)}
+                    </ul>
+                  )}
+                  <p className="text-[10px] leading-snug text-[var(--sl500)]">{thresholds.honest}</p>
+                </>
+              )}
+            </div>
             <div className={`${card} space-y-2`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <b className="text-xs text-[var(--sl200)]">Model kayıt defteri</b>

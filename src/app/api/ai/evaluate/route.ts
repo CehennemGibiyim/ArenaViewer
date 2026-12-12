@@ -26,6 +26,7 @@ import { db } from "@/db";
 import { aiModelRegistry } from "@/db/schema";
 import { authorize } from "@/lib/server/auth";
 import { audit } from "@/lib/server/audit";
+import { recordEval } from "@/lib/server/modelEvalRepo";
 import {
   appendEvalToNotes,
   evaluateBatch,
@@ -73,6 +74,23 @@ export async function POST(req: NextRequest) {
   const subgroups = evaluateSubgroups(parsed.cases);
   const summary = formatMetricSummary(report);
 
+  // Geçmişe yaz (t-validation): sürüm bazlı eşik izleme bu kayıtlarla çalışır.
+  // DB yoksa `yok` döner ve yanıtta **söylenir** — sessizce "kaydedildi" denmez.
+  const at05 = report.at.find((m) => m.threshold === 0.5) ?? null;
+  const history = await recordEval({
+    modelName: name,
+    modelVersion: version,
+    n: report.n,
+    metrics: {
+      auc: report.auc,
+      sensitivity: at05?.sensitivity ?? null,
+      specificity: at05?.specificity ?? null,
+      ece: report.ece,
+      brier: report.brier,
+    },
+    by: a.user.fullName || a.user.username || "",
+  });
+
   let appliedToCard = false;
   if (b.applyToCard === true && report.n >= EVAL_MIN_CASES) {
     const dateISO = new Date().toISOString().slice(0, 10);
@@ -110,6 +128,7 @@ export async function POST(req: NextRequest) {
     ok: true,
     model: { name, version },
     summary,
+    history,
     report,
     subgroups,
     appliedToCard,
