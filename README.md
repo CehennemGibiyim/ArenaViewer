@@ -1888,6 +1888,7 @@ npm run test:catalog-approval       # dört göz onay akışı: politika, karar,
 npm run test:style                  # üslup örneği seçimi + LLM prompt entegrasyonu
 npm run test:pacssend               # KO/PR → PACS gönderim planı ve uç sözleşmesi
 npm run test:siem                   # SIEM kuyruğu, yeniden deneme, HMAC imza
+npm run test:audit-purge-plan       # saklama silme planı: ay kararı, eşik, imza, fail-closed
 npm run test:ctp                    # CTP cSVD dekonvolüsyonu + otomatik AIF
 npm run test:sr1500                 # TID 1500 yapılandırılmış ölçüm SR (+köprü)
 npm run test:seg                    # segmentasyon maskesi + DICOM SEG/RTSTRUCT
@@ -2083,6 +2084,15 @@ docs/             Yayınlama ve işletim kılavuzları (görsel + videolu: docs/
   arşiv satır zincirinin şifre çözülerek doğrulanması uygulama anahtarı ister
   (`/api/audit/archive/verify`), SIEM tarafındaki imza doğrulama sözleşmesi kurumdadır.
   Test: `npm run test:audit-verify`.
+- **Saklama: fiziksel silme planı (DDL çalıştırılmaz).** `GET /api/audit/archive/purge`
+  (yalnız yönetici) aylık karar üretir: bir ay `silinebilir` olmak için (a) politika eşiğinin
+  **tamamen** dışında, (b) arşivi **doğrulanmış** (imza + zincir), (c) o aydan canlı tabloda
+  **0 satır** kalmış olmalı. Eksik/fazla her durum kilitlidir (`kismi-arsiv`, `arsiv-gecersiz`,
+  `kismi-ay`) ve sayım okunamazsa `0` sayılmaz. Betik yalnız `DETACH PARTITION` + `audit_cold`
+  şemasına taşır — **`DROP` üretmez** — ve HMAC ile imzalanır (`AUDIT_PURGE_KEY`); başlığı
+  «Uygulama bu betiği ÇALIŞTIRMAZ» der. Panel: Yönetim → Denetim → «🧾 Silme planı (DBA betiği)».
+  Ön koşul: `audit_logs` aylık aralıklı partisyonlu olmalı (`PARTITION BY RANGE (ts)`) — geçiş
+  kurumun migration'ındadır. Ayrıntı: `docs/YEDEK_VE_DR.md` §3.2. Test: `npm run test:audit-purge-plan`.
 - **CSP raporları:** CSP hem `report-uri` (eski) hem `report-to` taşır; yanıtlarda
   `Reporting-Endpoints: csp-endpoint="/api/csp-report"` + `Report-To` grubu verilir. Rapor ucu
   klasik `csp-report` gövdesini, Reporting API'nin `application/reports+json` dizisini ve tekil

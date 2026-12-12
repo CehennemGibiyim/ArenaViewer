@@ -506,3 +506,33 @@ Kurallar:
 sunucuya yazılan ADT olayına dayanır — köprü kapalıysa uyarı da gelmez, e-posta/SMS gönderilmez.
 
 Test: `npm run test:adt-notify` (33 doğrulama) + `npm run test:hl7-adt`.
+
+## 37. Saklama süresi dolan denetim kayıtlarını uygulama kendisi siliyor mu?
+
+**Hayır — plan üretir, silmez.** Denetim tablosu (`audit_logs`) DB tetikleyicisiyle `UPDATE`/`DELETE`
+işlemlerine kapalıdır; partisyon `DROP` ise geri alınamaz. Bu yüzden Yönetim → **Denetim** →
+«🧾 Silme planı (DBA betiği)» (`GET /api/audit/archive/purge`, yalnız yönetici) yalnız **karar ve
+betik** üretir:
+
+1. **Ay bazlı karar:** her ay `silinebilir`, `kismi-ay`, `kismi-arsiv`, `arsiv-yok`, `arsiv-gecersiz`
+   ya da `pencere-ici` olur. Panel her kilit için **nedeni** yazar.
+2. **Üç şart birden:** bir ay silinebilir olmak için politika eşiğinin **tamamen** dışında olmalı,
+   arşivi **doğrulanmış** (imza + hash zinciri) olmalı ve o aydan canlı tabloda **hiç satır
+   kalmamış** olmalı. Canlıda 1 satır bile kaldıysa ay kilitlidir — "muhtemelen tamamdır" diye
+   silme önerilmez.
+3. **Okuma hatası sıfır sayılmaz:** sayım alınamazsa (yetki/bağlantı) değer `null` olur ve ay
+   kilitlenir; boş sonuç ile okunamayan sonuç karıştırılmaz.
+4. **Betik ne yapar:** yalnız `ALTER TABLE ... DETACH PARTITION` + partisyonu `audit_cold`
+   şemasına taşır. **`DROP TABLE` üretmez** (ayrı ve bilinçli bir karardır) ve başlığı «Uygulama
+   bu betiği ÇALIŞTIRMAZ» der.
+5. **İmza:** plan HMAC-SHA256 ile imzalanır (`AUDIT_PURGE_KEY`). Anahtar yoksa plan **imzasız**
+   olduğunu açıkça söyler; imzasız betik çalıştırılmamalıdır. Betik/plan oynanırsa imza düşer.
+6. **Denetim:** her plan isteği `audit.purge_plan` olarak yazılır — ay sayısı, silinebilir sayısı,
+   imzalı mı, arşiv doğrulaması geçti mi. Arşiv içeriği veya hasta verisi denetime kopyalanmaz.
+
+**Dürüst sınır:** plan, tablonun **aylık aralıklı partisyonlu** olmasına dayanır
+(`PARTITION BY RANGE (ts)`); partisyon geçişi kurumun migration'ında yapılır, uygulama çalışma
+anında DDL üretmez. Betiği çalıştırma, bakım penceresi, `DROP` kararı ve mevzuata uygunluk
+kurumun DBA'sındadır; yedeklerin fiziksel imhası ayrı prosedürdür (`docs/VERI_SAHIBI_BASVURUSU.md`).
+
+Test: `npm run test:audit-purge-plan` (47 doğrulama).
