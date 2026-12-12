@@ -104,7 +104,11 @@ ok(restore.includes("srHash: snap.srHash"), "geri yükleme snapshot'ından SR ha
 ok(restore.includes("measurementHash: snap.measurementHash ?? \"\""), "geri yükleme yanıtı ölçüm hash'ini döndürüyor");
 ok(restore.includes("srHash: snap.srHash ?? \"\""), "geri yükleme yanıtı SR hash'ini döndürüyor");
 const workstation = read("src/components/Workstation.tsx");
-ok(workstation.includes("measurementsText },"), "Workstation kayıt çağrısında ölçüm metnini gönderiyor");
+// r-dictate: gövdeye sonradan alan eklendiği için "metin gönderiliyor mu"
+// sorusu `measurementsText` anahtarının varlığıyla ölçülür (birebir kapanış
+// parantezi değil) — kırılgan dizgi eşleşmesi yerine sözleşme.
+ok(workstation.includes("measurementsText"), "Workstation kayıt çağrısında ölçüm metnini gönderiyor");
+ok(/measurementsText\s*[,}]/.test(workstation), "ölçüm metni gövdede alan olarak duruyor");
 const reportHash = read("src/lib/reportHash.ts");
 ok(reportHash.includes("export function measurementHash"), "ölçüm hash'i çekirdeği çıktı olarak tanımlı");
 ok(reportHash.includes("export function srHashOf"), "SR hash'i çekirdeği çıktı olarak tanımlı");
