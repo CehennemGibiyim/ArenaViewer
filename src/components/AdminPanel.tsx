@@ -429,6 +429,15 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
     setArchMsg(r.data.summary);
     await loadArchive(); await loadAudit();
   };
+  /** Silme planını okur: hangi ay ayrılabilir, hangisi kilitli ve neden. DDL ÇALIŞMAZ. */
+  const loadPurgePlan = async () => {
+    setPurgeBusy(true); setArchMsg("");
+    const r = await api<{ plan: { status: string; summary: string; months: { month: string; state: string; archivedRows: number; reason: string }[]; cutoff: string | null }; summary: string }>("/api/audit/archive/purge");
+    setPurgeBusy(false);
+    if (!r.ok) { setArchMsg("Silme planı okunamadı (yetki ya da bağlantı hatası)."); return; }
+    setPurgePlan(r.data.plan);
+    setArchMsg(r.data.summary);
+  };
   const verifyArchiveNow = async () => {
     setArchBusy(true); setArchMsg("");
     const r = await api<{ ok: boolean; summary: string; archives: { name: string; rows: number; signatureOk: boolean; chainOk: boolean }[] }>("/api/audit/archive/verify");
@@ -447,6 +456,9 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
   const [arch, setArch] = useState<{ days: number; batch: number; dir: string; archives: { key: string; size: number }[]; storage: string; worm?: { enabled: boolean; required: boolean; mode: string; days: number; bucketHost: string; issues: { severity: string; code: string; message: string }[]; summary: string } } | null>(null);
   const [wormMsg, setWormMsg] = useState("");
   const [archMsg, setArchMsg] = useState("");
+  /** Saklama silme PLANI (g-audit-export): uygulama DDL çalıştırmaz, DBA betiği üretir. */
+  const [purgePlan, setPurgePlan] = useState<{ status: string; summary: string; months: { month: string; state: string; archivedRows: number; reason: string }[]; cutoff: string | null } | null>(null);
+  const [purgeBusy, setPurgeBusy] = useState(false);
   const [archBusy, setArchBusy] = useState(false);
   const [health, setHealth] = useState<HealthOut | null>(null);
   const [healthBusy, setHealthBusy] = useState(false);
@@ -1407,8 +1419,27 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                 <button className={`${btn} border border-cyan-400/40 text-[var(--ac-cyan300)] hover:bg-cyan-400/10 disabled:opacity-40`} disabled={archBusy} onClick={() => void runArchiveNow()}>🗄 Arşiv koşusunu çalıştır</button>
                 <button className={`${btn} border border-emerald-400/40 text-[var(--ac-emerald300)] hover:bg-emerald-400/10 disabled:opacity-40`} disabled={archBusy} onClick={() => void verifyArchiveNow()}>🔐 Arşivi doğrula (imza + zincir)</button>
                 <button className={`${btn} border border-violet-400/40 text-[var(--ac-violet300)] hover:bg-violet-400/10 disabled:opacity-40`} disabled={archBusy || !arch?.worm?.enabled} onClick={() => void uploadWormNow()} title={arch?.worm?.enabled ? "Arşivi Object Lock'lı kovaya yükler (gövde + imzalı manifesto)" : "WORM yapılandırılmadı"}>📤 WORM&apos;a aktar</button>
+                <button className={`${btn} border border-amber-400/40 text-[var(--ac-amber300)] hover:bg-amber-400/10 disabled:opacity-40`} disabled={purgeBusy || !arch?.days} onClick={() => void loadPurgePlan()} title={arch?.days ? "Hangi ay ayrılabilir, hangisi kilitli — DBA için imzalı betik" : "Saklama politikası kapalı"}>🧾 Silme planı (DBA betiği)</button>
                 <span className="text-[10px] text-[var(--sl500)]">arşive kopyalar; denetim tablosu DELETE işlemine kapalı olduğu için silmez</span>
               </div>
+              {purgePlan && (
+                <div className="space-y-1 rounded-md border border-amber-400/30 bg-amber-400/5 p-2" data-testid="audit-purge-plan">
+                  <p className="text-[10.5px] leading-relaxed text-[var(--ac-amber200)]">
+                    <b>Silme planı:</b> {purgePlan.status === "kapali" ? "politika kapalı" : `${purgePlan.months.filter((m) => m.state === "silinebilir").length} ay ayrılabilir · ${purgePlan.months.length - purgePlan.months.filter((m) => m.state === "silinebilir").length} ay kilitli`}
+                    {purgePlan.cutoff && <> · eşik {purgePlan.cutoff.slice(0, 10)}</>}
+                  </p>
+                  {purgePlan.months.length > 0 && (
+                    <div className="max-h-28 space-y-0.5 overflow-auto text-[10px] text-[var(--sl400)]">
+                      {purgePlan.months.map((m) => (
+                        <div key={m.month} className="truncate">
+                          <span className="font-mono">{m.month}</span> · <b>{m.state}</b> · {m.state === "silinebilir" ? `${m.archivedRows} satır arşivde` : m.reason}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <p className="text-[10px] text-[var(--sl500)]">Uygulama DDL ÇALIŞTIRMAZ: betik kurumun DBA&apos;sına verilir (DETACH + soğuk şema; DROP ayrı karar).</p>
+                </div>
+              )}
               {archMsg && <p className="text-[10.5px] leading-relaxed text-[var(--ac-cyan300)]">{archMsg}</p>}
               {arch?.worm && (
                 <p className={`text-[10.5px] leading-relaxed ${arch.worm.enabled ? "text-[var(--sl400)]" : arch.worm.required ? "text-[var(--ac-rose300)]" : "text-[var(--sl500)]"}`} data-testid="audit-worm">

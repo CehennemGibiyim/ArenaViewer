@@ -304,8 +304,27 @@ AUDIT_ARCHIVE_BATCH=1000         # koşu başına en çok kayıt (üst sınır 5
   Cron/K8s CronJob/Task Scheduler ortamında `CRON_SECRET` ve `APP_URL` verin.
   Her başarılı çağrı `audit.archive_auto` olarak denetlenir. Elle yönetici koşusu
   için `POST /api/audit/archive` kullanılmaya devam eder.
-- **Fiziksel silme:** arşiv kopyaladıktan sonra canlı tablodan silme DB tarafında
-  (tablo partisyonu + bakım penceresi) yapılır; uygulama "sildim" demez.
+- **Fiziksel silme (plan üretilir, DDL çalıştırılmaz):** arşiv kopyaladıktan sonra
+  canlı tablodan silme DB tarafında (tablo partisyonu + bakım penceresi) yapılır;
+  uygulama "sildim" demez. `GET /api/audit/archive/purge` (yalnız yönetici) bu işi
+  **denetlenebilir bir plana** çevirir:
+  - `src/lib/auditPurgePlan.ts` saf çekirdek: **aylık** karar (`silinebilir`,
+    `kismi-ay`, `kismi-arsiv`, `arsiv-yok`, `arsiv-gecersiz`, `pencere-ici`, `kapali`).
+  - Bir ay `silinebilir` olmak için üç şart birden gerekir: ay **tamamen** politika
+    eşiğinin dışında, arşivi **doğrulanmış** (imza + zincir) ve o aydan canlı tabloda
+    **hiç satır kalmamış** (`count(*) = 0`). Eksik/fazla her durum **kilitlidir** —
+    "muhtemelen tamamdır" diye silme önerilmez.
+  - Sayım okunamazsa (`null`) ay kilitlidir; bağlantı yokken "0 satır" denmez.
+  - Betik `DETACH PARTITION` + `audit_cold` şemasına taşıma üretir; **`DROP TABLE`
+    üretmez** (ayrı karar) ve başlığı "Uygulama bu betiği ÇALIŞTIRMAZ" der.
+  - Plan **HMAC-SHA256** ile imzalanır (`AUDIT_PURGE_KEY`; yoksa imzasız olduğu
+    açıkça söylenir) — DBA çalıştırdığı betiğin bu plandan geldiğini doğrular.
+  - Ön koşul: `audit_logs` aylık aralıklı partisyonludur (`PARTITION BY RANGE (ts)`);
+    partisyon geçişi kurulumun migration'ında yapılır, uygulama çalışma anında DDL
+    üretmez. Partisyon yoksa plan yine üretilir ama aylık liste boş kalır.
+  - Denetim: `audit.purge_plan` (ay sayısı, silinebilir sayısı, imzalı mı, arşiv
+    doğrulaması) — arşiv içeriği veya hasta verisi denetime yazılmaz.
+  Test: `npm run test:audit-purge-plan` (47 doğrulama).
 
 ## Veri sahibi başvurusunda yedek imhası
 
