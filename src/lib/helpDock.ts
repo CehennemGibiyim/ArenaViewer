@@ -165,6 +165,14 @@ export const ADMIN_TABS: readonly AdminTabRow[] = [
       "Rapor bulgularına önerilen ICD-10 kodlarını eşler. Eşleme öneridir; kodun doğruluğu hekimin sorumluluğundadır.",
     when: "Kodlama tutarlılığı gerektiğinde.",
   },
+  {
+    id: "dictate",
+    label: "Dikte sözlüğü",
+    entry: "yonetim-dikte",
+    what:
+      "Kurumun dikte düzeltme çiftlerini (\"yanlış → doğru\") satır satır yönetir, CSV/TSV/JSON dosyasından içe aktarır ve CSV olarak dışa aktarır. Sözlük konuşmayı tanımaz; tanınmış metindeki yazımı düzeltir.",
+    when: "Hekimler aynı kısaltmayı elle düzeltmeyi bırakmalı dendiğinde; sözlük yedeklenirken/taşınırken.",
+  },
 ];
 
 /** Sekme kimliği → yardım kaydı kimliği; bilinmeyen sekme `null` (uydurma yok). */

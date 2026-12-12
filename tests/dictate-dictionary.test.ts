@@ -3,6 +3,8 @@
  *
  *   npx tsx tests/dictate-dictionary.test.ts
  */
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import {
   DICT_LIMITS,
   applyDictionary,
@@ -64,5 +66,37 @@ ok("bozuk giriş atlanır", applyDictionary("BT", [{ from: "", to: "x" }]) === "
 // ── özet
 ok("boş özet", dictionarySummary([]).includes("boş"));
 ok("özet sayı ve uzunluk", dictionarySummary(dict) === "3 giriş · en uzun anahtar 10 karakter");
+
+
+// ── yönetim ekranı bağı (r-dictate kalanı) ─────────────────────────────────
+// Sözlük artık API ile değil, Yönetim → «Dikte sözlüğü» sekmesinden
+// yönetilir. Bu bölüm ekranın ve API'nin **gerçekten** var olduğunu kilitler;
+// arayüz metninin tamamı burada doğrulanmaz (DOM testi ayrı iş), yalnız
+// bağlar: sekme tek kaynakta, panel monte edilmiş, uç aynı sınırları uygular.
+{
+  const root = path.resolve(__dirname, "..");
+  const read = (p: string) => readFileSync(path.join(root, p), "utf8");
+
+  const dock = read("src/lib/helpDock.ts");
+  ok("yönetim sekmesi tanımlı", /id: "dictate",\s*\n\s*label: "Dikte sözlüğü",\s*\n\s*entry: "yonetim-dikte"/.test(dock));
+  const admin = read("src/components/AdminPanel.tsx");
+  ok("sekme kimliği Tip birleşiminde", /\| "dictate";/.test(admin));
+  ok("panel monte edilmiş", admin.includes('{tab === "dictate" && ('));
+  ok("panel bileşeni içe aktarılmış", admin.includes('from "@/components/DictateDictionaryPanel"'));
+
+  const panel = read("src/components/DictateDictionaryPanel.tsx");
+  ok("panel gerçek ucu okur", panel.includes('apiFetch("/api/dictate/dictionary")'));
+  ok("panel gerçek ucu yazar", panel.includes("method: \"PUT\""));
+  ok("içe aktarma çekirdeği paylaşır", panel.includes("importDictionaryFile(") && panel.includes("exportDictionaryCsv("));
+  ok("dürüst sınır ekranda", panel.includes("konuşma tanıma motoru değildir"));
+  ok("birleştirmediği yazılı", panel.includes("birleştirmez"));
+  ok("satır numaralı hata listesi gösterilir", panel.includes('data-testid="dict-import-errors"'));
+
+  const route = read("src/app/api/dictate/dictionary/route.ts");
+  ok("uç oturum ister", route.includes("await authorize(req)"));
+  ok("yazma yetkisi kısıtlı", route.includes('["yonetici", "radyolog"]'));
+  ok("uç çekirdek doğrulamasını kullanır", route.includes("normalizeDictionary(body.entries)"));
+  ok("hata kodu istemciye döner", route.includes("code: norm.code"));
+}
 
 console.log(`dictate-dictionary: ${passed} assert OK`);
