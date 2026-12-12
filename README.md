@@ -508,7 +508,21 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   aynı kapsamda yinelenen 409, katalog sınırı 200 giriş. Rapor ekranındaki
   öneri listesi kataloğu **yerleşik önerilerden sonra, şablon verisinden
   önce** ve bölgeye özel → modalite geneli → alfabetik sırayla ekler; yinelenen
-  metin tek kez yazılır. Test: `test:indication-catalog` (47 assert).
+  metin tek kez yazılır. Test: `test:indication-catalog` (56 assert).
+  **Yeni — sürüm geçmişi ve geri dönme (`src/lib/catalogHistory.ts`):** her
+  yazmadan **önceki** hâl sürüm olarak saklanır (ayar anahtarı
+  `template.indications.history[.<org>]`, en çok 20 sürüm; sınır aşılırsa en eski
+  düşer ve bu sayı bildirilir). Panelde zaman / yazan / gerekçe / giriş sayısı /
+  içerik özeti listelenir, «İçerik» eski listeyi açar, «↩ Geri dön»
+  `PATCH /api/templates/indications { index }` ile geri yükler (aralık dışı 404,
+  «zaten bu içerik» 409, yazılamadı 503 — sessiz no-op yok). Aynı içerik art arda
+  yazılırsa yığın büyümez; **geçmiş yazılamazsa katalog da yazılmaz** (aksi hâlde
+  “geri dönülebilir” denip dönülemeyen değişiklik oluşurdu); geri dönüş bozuk
+  kaydı diriltmez (yeniden doğrulanır) ve denetime `template.indications_restore`
+  olarak **sayı + sürüm no** halinde düşer. Test: `test:catalog-history`
+  (34 doğrulama). **Sınır:** bu bir sürüm kontrol sistemi değildir — kim/zaman
+  bilgisi yalnız denetim kaydında; geçmiş ayrı bir arşiv/immutable kayıt değil,
+  DB yedeğiyle gider; içerik özeti (8 hex) kripto kanıt değildir.
   **Sınır:** liste projenin/kurumun kendi yerel etiketleridir; RSNA RadReport/ACR
   şablon paketleri ve standart endikasyon sözlükleri lisans/kurum onayı
   gerektirir — katalog klinik sınıflama üretmez.
@@ -1842,6 +1856,7 @@ npm run test:prior                  # önceki tetkik ölçüm karşılaştırmas
 npm run test:uncert                 # belirsizlik bandı + CXR bulgu notu
 npm run test:template               # şablon yer tutucuları + onay öncesi uyarı
 npm run test:indication-catalog     # kurum endikasyon kataloğu: doğrulama, tekilleştirme, birleştirme sırası
+npm run test:catalog-history        # katalog sürüm geçmişi: itme, sınır, geri yükleme planı
 npm run test:style                  # üslup örneği seçimi + LLM prompt entegrasyonu
 npm run test:pacssend               # KO/PR → PACS gönderim planı ve uç sözleşmesi
 npm run test:siem                   # SIEM kuyruğu, yeniden deneme, HMAC imza

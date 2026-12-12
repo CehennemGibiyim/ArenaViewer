@@ -419,3 +419,30 @@ Testin geçmesi «gereksinim karşılandı» kanıtıdır, «klinik olarak yeter
 değildir. Kart yüzde iddiası üretmez.
 
 Test: `npm run test:traceability` (30 doğrulama) + `npm run test:compliance-dossier`.
+
+## 34. Kurum endikasyon kataloğunda yanlış bir değişiklik yaptım — geri dönebilir miyim?
+
+**Evet.** Yönetim → **Şablon endikasyonları** ekranındaki *Sürüm geçmişi* bölümü son 20 değişikliği
+listeler. Her satırda zaman, yazan kullanıcı, gerekçe (kaydet / ekle / sil / geri-yükle), o andaki giriş
+sayısı ve 8 haneli **içerik özeti** görünür; «İçerik» o sürümdeki listeyi açar, «↩ Geri dön»
+`PATCH /api/templates/indications { index }` ile o sürümü geri yükler.
+
+- **Ne zaman sürüm oluşur?** Her yazmadan **önceki** hâl saklanır. Yani “kaydet”e bastığınızda
+  katalogun o anki hâli geçmişe girer; geri dönerek ona dönersiniz.
+- **Aynı içerik iki kez yazılırsa** geçmiş şişmez (en yeni sürümün içerik özeti aynıysa yeni satır açılmaz).
+- **Sınır:** en çok 20 sürüm saklanır; sınır aşılırsa **en eski** düşer ve panel bunu söyler.
+- **Hata davranışı:** aralık dışı sürüm 404, «zaten bu içerik» 409, yazılamazsa 503 — hiçbir durumda
+  “sessizce yapılmış gibi” davranılmaz. **Geçmiş yazılamazsa katalog da yazılmaz**; aksi hâlde
+  “geri dönülebilir” denip dönülemeyen bir değişiklik oluşurdu.
+- **Geri dönme yeni bir sürüm açar:** böylece “kim, ne zaman geri döndü” kaybolmaz; denetime
+  `template.indications_restore` olarak **sayı + sürüm numarası** yazılır (endikasyon metinleri denetime
+  yazılmaz). Geri dönüş, bozuk bir kaydı diriltmez — kayıt yeniden doğrulanır.
+
+**Dürüst sınırlar:** bu bir **sürüm kontrol sistemi değildir**; kim/zaman bilgisi yalnız denetim
+kaydındadır. Geçmiş ayrı bir arşiv/immutable kayıt değildir, veritabanı yedeğiyle birlikte gider.
+İçerik özeti (8 hex, FNV-1a) yalnız “iki liste aynı mı?” sorusu içindir — **kriptografik kanıt
+değildir** (bütünlük kanıtı için denetim zinciri kullanılır). Katalog etiketleri kurumun kendi
+metinleridir; RSNA RadReport/ACR şablon paketleri ve standart endikasyon sözlükleri lisans/kurum onayı
+gerektirir.
+
+Test: `npm run test:catalog-history` (34 doğrulama) + `npm run test:indication-catalog` (56 assert).

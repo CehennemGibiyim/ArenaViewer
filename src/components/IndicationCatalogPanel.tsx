@@ -18,6 +18,7 @@ import {
   type InstitutionIndication,
 } from "@/lib/indicationCatalog";
 import { INDICATION_MAX, indicationPicks } from "@/lib/templateIndications";
+import { historySummary, type CatalogVersion } from "@/lib/catalogHistory";
 
 interface Props {
   onFlash: (message: string) => void;
@@ -35,14 +36,30 @@ export default function IndicationCatalogPanel({ onFlash }: Props) {
   const [modality, setModality] = useState<string>("CT");
   const [bodyPart, setBodyPart] = useState("");
   const [label, setLabel] = useState("");
+  const [history, setHistory] = useState<CatalogVersion[]>([]);
+  const [historyNote, setHistoryNote] = useState("");
+  const [historyDropped, setHistoryDropped] = useState(0);
+  const [openVersion, setOpenVersion] = useState<number | null>(null);
+
+  const apply = (data: {
+    entries?: InstitutionIndication[]; dropped?: number; error?: string;
+    history?: CatalogVersion[]; historySummary?: string; historyDropped?: number;
+  }) => {
+    if (Array.isArray(data.entries)) setEntries(data.entries);
+    if (typeof data.dropped === "number") setDropped(data.dropped);
+    if (Array.isArray(data.history)) {
+      setHistory(data.history);
+      setHistoryNote(data.historySummary ?? historySummary(data.history));
+      setHistoryDropped(Number(data.historyDropped ?? 0));
+    }
+  };
 
   const load = useCallback(async () => {
     setErr("");
     const r = await apiFetch("/api/templates/indications");
-    const data = (await r.json().catch(() => ({}))) as { entries?: InstitutionIndication[]; dropped?: number; error?: string };
+    const data = (await r.json().catch(() => ({}))) as Parameters<typeof apply>[0];
     if (!r.ok) { setErr(data.error ?? "Katalog okunamadı."); return; }
-    setEntries(Array.isArray(data.entries) ? data.entries : []);
-    setDropped(Number(data.dropped ?? 0));
+    apply(data);
   }, []);
 
   // Yükleme mikro-görevde başlar: efekt içinde senkron setState yok.
@@ -65,10 +82,11 @@ export default function IndicationCatalogPanel({ onFlash }: Props) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ modality, bodyPart, label }),
     });
-    const data = (await r.json().catch(() => ({}))) as { entries?: InstitutionIndication[]; error?: string };
+    const data = (await r.json().catch(() => ({}))) as Parameters<typeof apply>[0];
     setBusy(false);
     if (!r.ok) { setErr(data.error ?? "Endikasyon eklenemedi."); return; }
-    setEntries(Array.isArray(data.entries) ? data.entries : entries);
+    apply(data);
+    void load();
     setLabel("");
     onFlash("Endikasyon kataloğa eklendi.");
   };
@@ -81,11 +99,28 @@ export default function IndicationCatalogPanel({ onFlash }: Props) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(e),
     });
-    const data = (await r.json().catch(() => ({}))) as { entries?: InstitutionIndication[]; error?: string };
+    const data = (await r.json().catch(() => ({}))) as Parameters<typeof apply>[0];
     setBusy(false);
     if (!r.ok) { setErr(data.error ?? "Endikasyon silinemedi."); return; }
-    setEntries(Array.isArray(data.entries) ? data.entries : entries);
+    apply(data);
+    void load();
     onFlash("Endikasyon katalogdan çıkarıldı.");
+  };
+
+  const restore = async (index: number) => {
+    setBusy(true);
+    setErr("");
+    const r = await apiFetch("/api/templates/indications", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ index }),
+    });
+    const data = (await r.json().catch(() => ({}))) as Parameters<typeof apply>[0];
+    setBusy(false);
+    if (!r.ok) { setErr(data.error ?? "Sürüm geri yüklenemedi."); return; }
+    apply(data);
+    setOpenVersion(null);
+    onFlash(`${index + 1}. sürüm geri yüklendi (yeni bir sürüm olarak geçmişe yazıldı).`);
   };
 
   return (
@@ -160,6 +195,70 @@ export default function IndicationCatalogPanel({ onFlash }: Props) {
             </ul>
           </div>
         ))}
+      </div>
+
+      <div className={`${card} space-y-2`} data-testid="indication-history">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <b className="text-xs text-[var(--sl200)]">Sürüm geçmişi</b>
+          <span className="text-[10.5px] text-[var(--sl500)]" data-testid="indication-history-summary">{historyNote}</span>
+        </div>
+        {historyDropped > 0 && (
+          <div className="rounded border border-amber-400/40 bg-amber-400/10 px-2 py-1 text-[10.5px] text-[var(--ac-amber200)]">
+            {historyDropped} bozuk sürüm kaydı okunurken atlandı; geri yüklenemez.
+          </div>
+        )}
+        {history.length === 0 && (
+          <div className="text-[10.5px] text-[var(--sl500)]">
+            Bu katalog henüz değiştirilmedi. İlk değişiklikte önceki hâl buraya yazılır.
+          </div>
+        )}
+        {history.length > 0 && (
+          <ul className="space-y-1">
+            {history.map((v, i) => (
+              <li key={`${v.at}-${v.hash}-${i}`} className="rounded border border-[var(--t25)] px-2 py-1">
+                <div className="flex flex-wrap items-center gap-2 text-[10.5px] text-[var(--sl300)]">
+                  <span className="font-mono text-[9.5px] text-[var(--sl500)]">#{i + 1}</span>
+                  <span className="text-[var(--sl400)]">{new Date(v.at).toLocaleString("tr-TR")}</span>
+                  <span className="text-[var(--sl500)]">{v.by}</span>
+                  <span className="rounded border border-[var(--t30)] px-1 text-[9.5px] text-[var(--sl400)]">{v.reason}</span>
+                  <span className="font-mono text-[9.5px] text-[var(--sl500)]">{v.count} giriş · {v.hash}</span>
+                  <span className="ml-auto flex items-center gap-1.5">
+                    <button
+                      className="cursor-pointer rounded border border-[var(--t39)] px-1.5 text-[9.5px] text-[var(--sl300)] hover:bg-[var(--t26)]"
+                      aria-expanded={openVersion === i}
+                      aria-label={`${i + 1}. sürümün içeriğini göster`}
+                      onClick={() => setOpenVersion(openVersion === i ? null : i)}
+                    >{openVersion === i ? "Gizle" : "İçerik"}</button>
+                    <button
+                      className="cursor-pointer rounded border border-cyan-400/50 px-1.5 text-[9.5px] text-[var(--ac-cyan200)] hover:bg-cyan-400/10 disabled:opacity-50"
+                      disabled={busy}
+                      aria-label={`${i + 1}. sürüme geri dön`}
+                      onClick={() => void restore(i)}
+                    >↩ Geri dön</button>
+                  </span>
+                </div>
+                {openVersion === i && (
+                  <ul className="mt-1 space-y-0.5 border-t border-[var(--t18)] pt-1">
+                    {v.entries.length === 0 && <li className="text-[10px] text-[var(--sl500)]">(boş liste)</li>}
+                    {v.entries.map((e) => (
+                      <li key={`${e.modality}|${e.bodyPart}|${e.label}`} className="text-[10px] text-[var(--sl400)]">
+                        <span className="font-mono text-[9.5px] text-[var(--sl500)]">{e.modality}</span>{" "}
+                        <span className="text-[9.5px] text-[var(--sl500)]">{e.bodyPart || "genel"}</span>{" — "}{e.label}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="text-[10px] leading-relaxed text-[var(--sl500)]">
+          Her yazmadan <b>önceki</b> hâl bir sürüm olarak saklanır (en çok 20 sürüm; sınır aşılırsa en eski düşer).
+          Geri dönme katalogu değiştirir ve <b>yeni bir sürüm</b> olarak geçmişe yazılır; böylece <b>kim, ne zaman geri döndü</b> bilgisi
+          görünür kalır. Bu bir sürüm kontrol sistemi değildir: kim/zaman bilgisi yalnız denetim kaydında
+          (<code>template.indications_save</code> / <code>_restore</code>) tutulur ve endikasyon metinleri denetime yazılmaz.
+          Geri dönüş, bozuk bir kaydı diriltmez — kayıt yeniden doğrulanır.
+        </p>
       </div>
 
       <div className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-3 text-[10.5px] leading-relaxed text-[var(--ac-amber200)]">
