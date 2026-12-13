@@ -5,6 +5,7 @@ import { reportTemplates } from "@/db/schema";
 import { audit } from "@/lib/server/audit";
 import { authorize } from "@/lib/server/auth";
 import { SEED } from "@/lib/templates";
+import { loadPackages } from "@/lib/server/templatePackageRepo";
 import { indicationKey, normalizeIndication } from "@/lib/templateIndications";
 
 export const dynamic = "force-dynamic";
@@ -38,66 +39,49 @@ export async function GET(req: NextRequest) {
       [r.name, r.bodyPart, r.indication, r.protocol].join(" ").toLocaleLowerCase("tr-TR").includes(q)
     );
   }
-  return NextResponse.json(rows.map(({ createdBy: _c, createdAt: _t, ...r }) => r));
-}
-
-const clean = (v: unknown, max = 2000) => (typeof v === "string" ? v.trim().slice(0, max) : "");
-
-export async function POST(req: NextRequest) {
-  const a = await authorize(req, ["radyolog", "yonetici"]);
-  if ("error" in a) return a.error;
-  const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!clean(b.name, 120)) return NextResponse.json({ error: "Şablon adı gerekli" }, { status: 400 });
-  const ind = normalizeIndication(b.indication);
-  if (!ind.ok) return NextResponse.json({ error: ind.error, code: ind.code }, { status: 400 });
-  const ins = await db.insert(reportTemplates).values({
-    name: clean(b.name, 120),
-    modality: clean(b.modality, 16),
-    bodyPart: clean(b.bodyPart, 120),
-    indication: ind.value,
-    protocol: clean(b.protocol, 500),
-    technique: clean(b.technique),
-    findings: clean(b.findings),
-    impression: clean(b.impression),
-    recommendation: clean(b.recommendation),
-    createdBy: a.user.id,
-  }).returning({ id: reportTemplates.id });
-  await audit(a.user, "template.create", "template", ins[0].id, { name: clean(b.name, 120) });
-  return NextResponse.json({ ok: true, id: ins[0].id });
-}
-
-export async function PATCH(req: NextRequest) {
-  const a = await authorize(req, ["radyolog", "yonetici"]);
-  if ("error" in a) return a.error;
-  const b = (await req.json().catch(() => null)) as { id?: number } & Record<string, unknown> | null;
-  if (!b?.id) return NextResponse.json({ error: "id gerekli" }, { status: 400 });
-  const cur = (await db.select().from(reportTemplates).where(eq(reportTemplates.id, b.id)).limit(1))[0];
-  if (!cur) return NextResponse.json({ error: "Bulunamadı" }, { status: 404 });
-
-  const set: Record<string, string> = {};
-  // Endikasyon sınırı aşılırsa **kırpma yok**: istek reddedilir.
-  if (typeof b.indication === "string") {
-    const ind = normalizeIndication(b.indication);
-    if (!ind.ok) return NextResponse.json({ error: ind.error, code: ind.code }, { status: 400 });
-    set.indication = ind.value;
+  // r-template — lisans beyanlı paketler: satırlar şablon kütüphanesine katılır.
+  // Paket yüklenemezse (depo hatası) kütüphane yine döner; paket sessizce
+  // «yok» sayılmaz, `X-Template-Packages-Dropped` başlığıyla bildirilir.
+  //
+  // Kimlik: paket satırları **negatif** id alır (kurum şablonlarının seri
+  // kimliğiyle çakışmaz). Silme/düzenleme bu satırlarda yapılmaz; satır paketle
+  // birlikte gelir ve paket geri çekilince gider — böylece kütüphane ile paket
+  // deposu arasında ikinci bir doğruluk kaynağı oluşmaz.
+  let pkgRows: Array<Record<string, unknown>> = [];
+  let packagesDropped = 0;
+  try {
+    const loaded = await loadPackages(a.user.org);
+    packagesDropped = loaded.dropped;
+    let nextId = -1;
+    for (const p of loaded.packages) {
+      for (const row of p.rows) {
+        pkgRows.push({
+          id: nextId--,
+          ...row,
+          packageId: p.id,
+          packageSource: p.source,
+          packageVersion: p.version,
+        });
+      }
+    }
+  } catch {
+    packagesDropped = -1; // okunamadı
   }
-  for (const k of ["name", "modality", "bodyPart", "protocol", "technique", "findings", "impression", "recommendation"] as const) {
-    if (typeof b[k] === "string") set[k] = b[k].trim().slice(0, k === "name" ? 120 : k === "bodyPart" ? 120 : k === "protocol" ? 500 : k === "modality" ? 16 : 2000);
-  }
-  if (Object.keys(set).length === 0) return NextResponse.json({ error: "Değişiklik yok" }, { status: 400 });
-  await db.update(reportTemplates).set(set).where(eq(reportTemplates.id, cur.id));
-  await audit(a.user, "template.update", "template", cur.id, { fields: Object.keys(set) });
-  return NextResponse.json({ ok: true });
-}
 
-export async function DELETE(req: NextRequest) {
-  const a = await authorize(req, ["radyolog", "yonetici"]);
-  if ("error" in a) return a.error;
-  const id = Number(req.nextUrl.searchParams.get("id"));
-  const t = (await db.select().from(reportTemplates).where(eq(reportTemplates.id, id)).limit(1))[0];
-  if (!t) return NextResponse.json({ error: "Bulunamadı" }, { status: 404 });
-  if (a.user.role !== "yonetici" && t.createdBy !== a.user.id) return NextResponse.json({ error: "Yalnızca kendi şablonunuzu silebilirsiniz" }, { status: 403 });
-  await db.delete(reportTemplates).where(eq(reportTemplates.id, id));
-  await audit(a.user, "template.delete", "template", id, { name: t.name });
-  return NextResponse.json({ ok: true });
+  const all = [...rows.map(({ createdBy: _c, createdAt: _t, ...r }) => r), ...pkgRows];
+  const filtered = all.filter((r) => {
+    const mod = String((r as { modality?: string }).modality ?? "").toUpperCase();
+    const ind = indicationKey(String((r as { indication?: string }).indication ?? ""));
+    if (modality && mod !== modality) return false;
+    if (indKey && ind !== indKey) return false;
+    if (q) {
+      const hay = [(r as { name?: string }).name, (r as { bodyPart?: string }).bodyPart, (r as { indication?: string }).indication, (r as { protocol?: string }).protocol]
+        .join(" ").toLocaleLowerCase("tr-TR");
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  const res = NextResponse.json(filtered);
+  if (packagesDropped !== 0) res.headers.set("X-Template-Packages-Dropped", String(packagesDropped));
+  return res;
 }
