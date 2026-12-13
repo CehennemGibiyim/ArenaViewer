@@ -669,3 +669,41 @@ Test: `npm run test:template-packages`.
 **Dürüst sınır:** Bu bir **insan değerlendirmesi değildir**. Sondalar kurgusaldır; klinik yeterlilik, üslup tercihi ve tanı uygunluğu ölçülmez. Bağımsız/kör insan değerlendirmesi ve fine-tune kurumsal süreçtir — buradaki mekanik duyarlılık ölçümü onun yerine geçmez. Skor tek başına taslak onayı için **kullanılmamalıdır**.
 
 Test: `npm run test:style-validation` + `npm run test:style-match`.
+
+## 46. IHE SWF uyumlu muyuz? PACS bağlantısı kanıtlanmış mı?
+
+**Kısa yanıt:** Hayır, «uyumluyuz» demiyoruz. Elimizde **kanıtı mekanik denetlenen
+bir eşleme matrisi** var; uyum iddiası ise ancak kurumun bağlantı testiyle doğar.
+
+**Ne var:** `src/lib/iheSwf.ts` 13 SWF işlemini (RAD-1, 2, 4, 5, 8, 10, 11, 13,
+16, 21, 22, 23, 45) `tam / kısmi / yok` olarak listeler. Her satır bizde **hangi
+yoldan** yapıldığını, **hangi kaynak dosyada** olduğunu ve **hangi testle**
+doğrulandığını yazar. `swfAudit` bunu tahmin etmez — **diskteki dosyaya ve
+`package.json`'daki test betiğine bakar**. Kaynağı ya da testi olmayan `tam` satır
+«iddia edilebilir» sayılmaz. Bu denetim yazılırken gerçek bir hata yakaladı:
+matristeki `test:pacs-send` betiği depoda yoktu.
+
+**Nerede görürüm:** Yönetim → Entegrasyon → **«IHE SWF — uyum matrisi»**.
+Satırların yanında kaynak dosya ve test adı yazar; tutarsız satır amber işaretlenir.
+`GET /api/pacs/swf?format=md` aynı matrisi indirilebilir Markdown olarak verir
+(denetim kaydı: `pacs.swf_report`).
+
+**Neden «uyum kanıtı değildir»:** IHE uyumluluğu bir bağlantı testi (Connectathon)
+veya kurumun kendi test ortamında yapılan doğrulamayla belirlenir. Burada PACS yok;
+ölçülmeyen bir şeyi «doğrulandı» diye yazmak, bu projenin hiçbir yerinde
+yapmadığımız şeydir. `tam` işareti yalnız «bizde bu yol çalışıyor ve testi var»
+demektir.
+
+**Kurumsal PACS doğrulaması nasıl yapılır:** `docs/pacs-dogrulama-runbook.md`
+adım adım kontrol listesidir (QIDO-RS, WADO-RS, STOW-RS, C-ECHO/C-FIND/C-MOVE,
+TID 1500, SWF kapsamı). Her madde **komut + beklenen çıktı** ister; sonuçlar
+kuruma özel yeni bir belgeye yazılır. Başarısız satırlar gizlenmez.
+
+**TID 1500 gönderimi artık varsayılan mı?** Evet — **ancak PACS yapılandırılmışsa**.
+Onay ekranındaki kutu sunucudan gelen tek bir evet/hayır ile açılır
+(`GET /api/pacs/ready`; URL, kullanıcı adı veya token dönmez). PACS tanımlı
+değilse kutu kapalı gelir: yapılandırılmamış bir kurulumda her onayın başarısız
+bir gönderim denemesine dönüşmesi istenmez. Kullanıcı kutuyu değiştirirse
+tercihi korunur ve gönderim başarısız olsa bile rapor **onaylı** kalır.
+
+Test: `npm run test:ihe-swf` (49 doğrulama).

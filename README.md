@@ -971,6 +971,27 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   SINIR: taşıma dcm4che `movescu` ile ayrı süreçte yapılır (Node içinde DIMSE
   TCP/PDU yığını yok); DICOMweb yedek yolu değildir ve kurum PACS uyumluluğu
   ayrıca doğrulanmalıdır.
+- **TID 1500 gönderimi varsayılan (w-pacs):** Onay ekranındaki «Ölçümleri TID 1500
+  SR olarak PACS'e gönder» kutusu artık **PACS yapılandırılmışsa açık** gelir.
+  Varsayılan sunucudan yalnız evet/hayır olarak okunur (`GET /api/pacs/ready`;
+  URL, kullanıcı adı, token veya sertifika **dönmez**). PACS yoksa kutu kapalı
+  kalır — yapılandırılmamış bir kurulumda her onayın başarısız bir STOW
+  denemesine dönüşmesi engellenir. Kullanıcı kutuyu değiştirirse tercihi
+  korunur; gönderim başarısız olsa da rapor **onaylı** kalır.
+- **IHE SWF uyum matrisi (w-pacs):** `src/lib/iheSwf.ts` 13 SWF işlemini
+  (RAD-1, 2, 4, 5, 8, 10, 11, 13, 16, 21, 22, 23, 45) `tam / kısmi / yok`
+  olarak listeler ve `swfAudit` **kanıtı mekanik denetler**: kaynak dosya diskte
+  var mı, `full` satırın test betiği `package.json`'da var mı. Kanıtsız satır
+  «uyumlu» sayılmaz (denetim yazılırken gerçek bir hata yakaladı: matristeki
+  `test:pacs-send` betiği yoktu). Yönetim → Entegrasyon → **«IHE SWF — uyum
+  matrisi»** panelinde satır satır görünür; `GET /api/pacs/swf?format=md`
+  indirilebilir rapor üretir (denetim `pacs.swf_report`).
+
+  **Dürüst sınır:** bu bir **uyum kanıtı değildir**. IHE bağlantı testi
+  (Connectathon) yapılmadı; `tam` yalnız bizde çalışan bir yol olduğunu söyler.
+  Kurumsal PACS doğrulaması için adım adım kontrol listesi:
+  [`docs/pacs-dogrulama-runbook.md`](docs/pacs-dogrulama-runbook.md) — her satır
+  komut + beklenen çıktı ister; ölçülmeyen şey «doğrulandı» sayılmaz.
 - **Üretken taslak + üslup:** Rapor için izlenim taslağı üretilir (LLM varsa
   OpenAI uyumlu uç, yoksa kural tabanlı; yalnızca onaylanmış bulgular, kimlik
   gönderilmez). Hekimin geçmiş onaylı raporlarından kimliksiz üslup örneği

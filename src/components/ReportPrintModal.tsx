@@ -444,7 +444,28 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
     [indicationText, report.modality, report.bodyPart, icdCatalog.rules],
   );
   // Rapor metni ↔ kayıtlı ölçümler tutarlılığı (kural tabanlı; onayı engellemez).
+  // w-pacs: TID 1500 gönderimi **varsayılan** — PACS yapılandırılmışsa açık,
+  // değilse kapalı. Varsayılan sunucudan bir kez okunur (yalnız evet/hayır);
+  // kullanıcı onay ekranında değiştirirse o tercih korunur.
   const [srAutoSend, setSrAutoSend] = useState(false);
+  const [srPrefTouched, setSrPrefTouched] = useState(false);
+  // w-pacs: PACS yapılandırması yalnız «evet/hayır» olarak okunur. Hata
+  // yutulur — bu bilgi okunamazsa kutu kapalı kalır (güvenli taraf), onay
+  // akışı bundan etkilenmez. Kullanıcı kutuyu değiştirdiyse varsayılan ezmez.
+  const [srPrefHint, setSrPrefHint] = useState("");
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    void Promise.resolve().then(async () => {
+      const r = await apiFetch("/api/pacs/ready").catch(() => null);
+      if (!alive || !r?.ok) return;
+      const d = (await r.json().catch(() => null)) as { configured?: boolean; reason?: string } | null;
+      if (!alive || !d) return;
+      setSrPrefHint(d.reason ?? "");
+      setSrAutoSend((cur) => (srPrefTouched ? cur : !!d.configured));
+    });
+    return () => { alive = false; };
+  }, [open, srPrefTouched]);
   const consistencySource = `${report.clinicalInfo ?? ""}\n${report.technique ?? ""}\n${report.findingsText ?? ""}\n${report.impression ?? ""}\n${report.recommendation ?? ""}`;
   const consistency = useMemo(
     () => checkReportConsistency(consistencySource, report.measurementsText ?? ""),
@@ -1662,9 +1683,10 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
             )}
             {report.measurementsText?.trim() && (
               <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-md border border-[var(--t34)] bg-[var(--t17)] p-2.5 text-[11px] leading-snug text-[var(--sl200)] hover:border-cyan-500/50">
-                <input type="checkbox" className="mt-0.5" checked={srAutoSend} onChange={(e) => setSrAutoSend(e.target.checked)} />
+                <input type="checkbox" className="mt-0.5" checked={srAutoSend} onChange={(e) => { setSrPrefTouched(true); setSrAutoSend(e.target.checked); }} />
                 <span><b>Ölçümleri TID 1500 SR olarak PACS&apos;e gönder (STOW-RS)</b><br />
-                <span className="text-[var(--sl400)]">Onay başarıyla kaydedildikten sonra, sayısal ölçümlerden Comprehensive SR üretilip PACS&apos;e gönderilir. Sunucu nesneyi iletir ve denetime yazar; ölçüm içeriği doğrulanmaz. Gönderim başarısız olursa rapor yine onaylı kalır.</span></span>
+                <span className="text-[var(--sl400)]">Onay başarıyla kaydedildikten sonra, sayısal ölçümlerden Comprehensive SR üretilip PACS&apos;e gönderilir. Sunucu nesneyi iletir ve denetime yazar; ölçüm içeriği doğrulanmaz. Gönderim başarısız olursa rapor yine onaylı kalır.</span>
+                {srPrefHint && <span className="mt-0.5 block text-[10px] text-[var(--sl500)]">{srPrefHint}</span>}</span>
               </label>
             )}
             {error && <div className="mt-2 text-xs font-semibold text-[var(--ac-rose300)]">{error}</div>}
@@ -1714,3 +1736,4 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
     </div>
   );
 }
+
