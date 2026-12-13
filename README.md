@@ -35,6 +35,36 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   Ölçüm **bütçe testiyle** kilitli: LUT yolu 2 MP'de eski döngüden en az 1,25×
   hızlı olmalı ve gri farkı ≤1 kalmalı (`tests/perf-budget.test.ts`) — donanım
   değişip kazanım kaybolursa test kırmızıya döner.
+- **İnme — gecikme düzeltmeli perfüzyon (a-stroke):** Kesilmiş SVD (cSVD),
+  doku eğrisi arter giriş fonksiyonuna (AIF) göre geciktiğinde yanlıdır: CBF
+  olduğundan **düşük**, CBV/MTT **yüksek** çıkar — inme triyajında penumbra'yı
+  core gibi gösterebilir. `src/lib/ctp.ts` artık çözmeden önce gecikmeyi
+  kestirip doku eğrisini hizalar (`delayCorrection`, varsayılan açık).
+
+  Sentetik doğrulama (aynı şekilli doku, bilinen gecikme):
+
+  | Gecikme | Düzeltme KAPALI | Düzeltme AÇIK |
+  |---|---|---|
+  | 0 sn | CBF 0,300 · MTT 1,0 | CBF 0,300 · MTT 1,0 |
+  | 2 sn | CBF 0,131 · MTT 11,1 | CBF 0,300 · MTT 1,0 |
+  | 4 sn | CBF 0,128 · MTT 9,6 | CBF 0,300 · MTT 1,0 |
+  | 6 sn | CBF 0,128 · MTT 9,6 | CBF 0,300 · MTT 1,0 |
+
+  Kestirilen gecikme sonuçta `delaySec` olarak raporlanır ve Tmax'a geri
+  eklenir (düzeltme Tmax'ı yapay olarak sıfırlamaz). **Dağılma kapısı:** doku
+  eğrisi AIF'ten ≥1,25× genişse (MTT büyük) kayma ile genişleme birbirine
+  karışır; bu rejimde düzeltme **uygulanmaz** — ölçüldü: genişlik oranı 1,0'da
+  kaydırma MTT'yi korur, 1,4–1,9'da bozar (4,5→1,5). Sessizce yanlış kaydırma
+  yapmak yerine değerler rölatif bırakılır.
+
+  **Mutlak akım:** `relToAbsoluteCbf` rCBF'yi `ρ · k_Hct` ile mL/100 g/dk'ya
+  çevirir. ρ (0,3–0,9) ve Hct **çağırandan** gelir; verilmezse sonuç `null` —
+  varsayılan uydurulmaz. `stroke.ctpSummary` `decisionSource` ile kararın
+  kaynağını (dekonvolüsyon / kaba oran / veri yetersiz) açıkça söyler; çok kısa
+  eğride kaba orana düşüldüğü rapor metnine yazılır. **Dürüst sınır:** tüm
+  doğrulama sentetiktir; gerçek CTP verisi, farklı protokoller ve gürültüde
+  bağımsız doğrulama yok, venöz çıkış ölçümü yok — klinik karar aracı değildir.
+  Test: `npm run test:ctp-delay`.
 - **Gerçek codec desteği:** JPEG, JPEG Lossless, 12-bit JPEG Extended, JPEG 2000,
   HTJ2K, JPEG-LS, RLE, Deflated, Big Endian (WASM + JS çözücüler)
 - **Fotometrik yorumlar:** MONOCHROME1/2, RGB, YBR, PALETTE COLOR; DICOM Overlay
