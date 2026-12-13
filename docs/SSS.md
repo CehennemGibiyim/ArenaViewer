@@ -655,3 +655,17 @@ Test: `npm run test:ctp-delay` + `npm run test:ctp`.
 **Dürüst sınır:** yazılım kurumun lisans sözleşmesini **doğrulamaz** — beyan kaydedilir, sorumluluk kurumdadır. RadReport'un kendi şeması birebir dönüştürülmez; paket bu satır şemasına çevrilmiş olarak gelmelidir. Paket içeriğinin klinik doğruluğu doğrulanmaz; şablonlar hekimin üzerinden geçireceği başlangıç metinleridir. Test fixture'ı kurgusaldır; depoda lisanslı içerik yoktur.
 
 Test: `npm run test:template-packages`.
+
+## 45. Üslup uyumu skoru yüksekse taslak güvenilir mi?
+
+**Hayır — ve bunun neden ölçüldüğünü artık biliyoruz.** Taslak üslup skoru (`styleMatch`) yalnız **yüzeysel benzerliği** ölçer: sözcük örtüşmesi, uzunluk, cümle uzunluğu, temkin kalıpları. Tıbbi doğruluk hakkında hiçbir şey söylemez.
+
+**Ölçüm (kurgusal fixture):** doğru metin 94 puan. «saptanmamıştır» → «saptanmıştır» yapıp **anlamı tersine çevirdiğinizde** 82'ye düşüyor (−12; hâlâ «yakın»). Metne **uydurma 42 mm kitle** eklediğinizde ise yalnız 89'a iniyor (−5) — skor uydurmaya büyük ölçüde **duyarsız**.
+
+**En çarpıcı bulgu:** yalnız **biçimi** değiştirmek (cümle sonu noktasını noktalı virgüle çevirmek, anlam aynı) skoru 77'ye indiriyor (−17). Yani skor, anlamın tersine dönmesinden çok **noktalama** değişikliğine duyarlı. Bu bir kusurdur ve gizlenmez.
+
+**Arayüz ne yapıyor:** Taslak üretildiğinde skorun doğrulanması da döner ve duyarsız olduğu bozulmalar **uyarı satırı** olarak gösterilir (amber ton). Yani yüksek skor «onaylayabilirsin» demek değildir. Denetime yalnız sayı ve sonda türleri yazılır, metin yazılmaz.
+
+**Dürüst sınır:** Bu bir **insan değerlendirmesi değildir**. Sondalar kurgusaldır; klinik yeterlilik, üslup tercihi ve tanı uygunluğu ölçülmez. Bağımsız/kör insan değerlendirmesi ve fine-tune kurumsal süreçtir — buradaki mekanik duyarlılık ölçümü onun yerine geçmez. Skor tek başına taslak onayı için **kullanılmamalıdır**.
+
+Test: `npm run test:style-validation` + `npm run test:style-match`.

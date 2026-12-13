@@ -3,6 +3,7 @@ import { audit } from "@/lib/server/audit";
 import { authorize } from "@/lib/server/auth";
 import { buildStyleInstruction } from "@/lib/styleProfile";
 import { evaluateStyleMatch, styleMatchAudit } from "@/lib/styleMatch";
+import { validateStyleScore, validationAudit, validationNote } from "@/lib/styleMatchValidation";
 import { appendCitations } from "@/lib/draftCitations";
 import { CLINICAL_QUESTION_INSTRUCTION, clinicalQuestionLine, screenClinicalQuestion } from "@/lib/clinicalQuestion";
 
@@ -84,9 +85,14 @@ export async function POST(req: NextRequest) {
   // Kesit alıntıları (r-style-cite): yalnız doğrulanmış bulguların etiketi/kesidi
   // taslakta gerçekten geçiyorsa alıntılanır; uydurma kesit yazılmaz.
   const cite = appendCitations(text, verified.map((f) => ({ label: f.label, slice: f.slice })));
+  // r-genai — skorun kaliteyle ilişkisinin ölçülmesi: skorun **kendisi** değişmez;
+  // bilinen bozulmalara (olumsuzlama, uydurma, eksik, biçim) duyarlılığı sınanır.
+  // Duyarsızsa arayüz bunu söyler ki yüksek skor "iyi rapor" sanılmasın.
+  const styleValidation = styleMatch ? validateStyleScore({ sample: styleSample, baseDraft: text }) : null;
   await audit(a.user, "report.draft_impression", "report", "", {
     source, findings: verified.length, clinicalQuestion: clinicalQuestionIncluded,
     ...(styleMatch ? { style: styleMatchAudit(styleMatch) } : {}),
+    ...(styleValidation ? { styleValidation: validationAudit(styleValidation) } : {}),
     cite: { cited: cite.cited, total: cite.total },
   });
   return NextResponse.json({
@@ -95,6 +101,16 @@ export async function POST(req: NextRequest) {
     clinicalQuestionIncluded,
     styleMatch: styleMatch
       ? { score: styleMatch.score, verdict: styleMatch.verdict, confidence: styleMatch.confidence, note: styleMatch.note, sampleTokens: styleMatch.sampleTokens }
+      : null,
+    // Skorun doğrulanması: duyarsız olduğu bozulmalar + neden "kalite" sayılmaması.
+    styleValidation: styleValidation
+      ? {
+          summary: styleValidation.summary,
+          note: validationNote(styleValidation),
+          passed: styleValidation.passed,
+          measured: styleValidation.measured,
+          probes: styleValidation.probes.map((p) => ({ kind: p.kind, delta: p.delta, passed: p.passed })),
+        }
       : null,
     // `text` alıntı satırıyla dönebilir; `citations` arayüzde çip olarak gösterilir.
     citations: cite.citations,

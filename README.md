@@ -34,7 +34,11 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   worker'ı, GPU doku atlası ve gerçek PACS örnekleri bu ortamda ölçülemedi.
   Ölçüm **bütçe testiyle** kilitli: LUT yolu 2 MP'de eski döngüden en az 1,25×
   hızlı olmalı ve gri farkı ≤1 kalmalı (`tests/perf-budget.test.ts`) — donanım
-  değişip kazanım kaybolursa test kırmızıya döner.
+  değişip kazanım kaybolursa test kırmızıya döner. **Gürültü notu:** ilk sürüm
+  3 koşunun en iyisini kullanıyordu ve paylaşımlı CI makinesinde tek ölçüm
+  1,18× çıkıp bütçeyi düşürdü; aynı kod 5 koşuda 1,31–1,65× veriyordu
+  (regresyon yok, CPU çekişmesi var). Tur sayısı 5'e çıkarıldı ve eşiğin altında
+  kalan tek ölçüm bir kez yeniden ölçülür — bütçe gerçek kayıpta hâlâ kırmızı.
 - **İnme — gecikme düzeltmeli perfüzyon (a-stroke):** Kesilmiş SVD (cSVD),
   doku eğrisi arter giriş fonksiyonuna (AIF) göre geciktiğinde yanlıdır: CBF
   olduğundan **düşük**, CBV/MTT **yüksek** çıkar — inme triyajında penumbra'yı
@@ -92,6 +96,32 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   metinleridir. Test fixture'ı **kurgusaldır** — depoda lisanslı içerik yoktur
   (`tests/template-packages.test.ts` bunu da denetler). Test:
   `npm run test:template-packages`.
+- **Üslup skorunun doğrulanması — skorun kaliteyle ilişkisi (r-genai):** Taslak
+  üslup skoru (`styleMatch`) yüksek çıkabilir ama tıbbi anlam tersine dönmüş
+  olabilir. `src/lib/styleMatchValidation.ts` skoru **değiştirmeden** bilinen
+  bozulmalara karşı sınar ve **duyarsız olduğu yerleri söyler**.
+
+  Kurgusal fixture üzerinde ölçülen (`tests/fixtures/style/kurgusal-ctp.json`):
+
+  | Sonda | Skor | Değişim | Sonuç |
+  |---|---|---|---|
+  | taban (doğru) | 94 | — | — |
+  | olumsuzlama tersine (`saptanmamıştır`→`saptanmıştır`) | 82 | **−12** | eşiği geçer |
+  | uydurma 42 mm kitle ekleme | 89 | **−5** | uydurmaya büyük ölçüde **duyarsız** |
+  | bulgu çıkarma | 82 | −12 | eksikliği cezalandırır |
+  | **yalnız biçim** (nokta→noktalı virgül) | 77 | **−17** | **kararsız** |
+
+  **Bulgular gizlenmiyor:** Skor yalnız biçim değişikliğinde (−17) anlamın tersine
+  dönmesinden (−12) **daha çok** sarsılıyor; uydurulmuş bir kitle yalnız −5
+  oynatıyor. Yani yüksek skor «iyi rapor» anlamına gelmez — arayüz bunu uyarı
+  satırı olarak basar (`style-validation`, duyarsızlıkta amber ton). Denetime
+  yalnız sayı + tür listesi yazılır (`validationAudit`), metin yazılmaz.
+  Ölçüm yapılamıyorsa skor **uydurulmaz** (`null`).
+
+  **Dürüst sınır:** Bu **insan değerlendirmesinin yerine geçmez**. Sondalar
+  kurgusaldır; klinik yeterlilik, üslup tercihi ve tanı uygunluğu ölçülmez.
+  Yapılan şey mekanik **duyarlılık ölçümüdür**, bağımsız/kör insan
+  değerlendirmesi ve fine-tune kurumda sürer. Test: `npm run test:style-validation`.
 - **Gerçek codec desteği:** JPEG, JPEG Lossless, 12-bit JPEG Extended, JPEG 2000,
   HTJ2K, JPEG-LS, RLE, Deflated, Big Endian (WASM + JS çözücüler)
 - **Fotometrik yorumlar:** MONOCHROME1/2, RGB, YBR, PALETTE COLOR; DICOM Overlay
