@@ -293,6 +293,12 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
   const [draftMsg, setDraftMsg] = useState("");
   /** Taslak izlenimin hekim üslubuna yüzeysel yakınlığı (r-genai). */
   const [styleNote, setStyleNote] = useState("");
+  /**
+   * r-genai — üslup skorunun doğrulanması: skorun hangi bozulmalara **duyarsız**
+   * olduğunu gösterir. Skorun kendisi değişmez; yüksek skorun «iyi rapor»
+   * sanılmaması için uyarı satırı olarak basılır.
+   */
+  const [styleValidationNote, setStyleValidationNote] = useState("");
   /** Taslağın dayandığı kesitler — yalnız gerçekten eşleşen bulgular (r-style-cite). */
   const [citations, setCitations] = useState<{ label: string; slice: number; via: string }[]>([]);
   const [citeTotal, setCiteTotal] = useState(0);
@@ -685,12 +691,15 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
     const d = (await r.json()) as {
       text?: string; source?: string; error?: string; clinicalQuestionIncluded?: boolean;
       styleMatch?: { score: number; verdict: string; confidence: string; note: string } | null;
+      styleValidation?: { summary: string; note: string; passed: number; measured: number } | null;
       citations?: { label: string; slice: number; via: string }[];
       cited?: number;
       citeTotal?: number;
     };
     if (!r.ok || !d.text) { setError(d.error ?? "Taslak üretilemedi"); return; }
     if (d.styleMatch) setStyleNote(d.styleMatch.note);
+    // Doğrulama yalnız ölçüm yapıldıysa gösterilir; «duyarsız» ise uyarı tonunda.
+    setStyleValidationNote(d.styleValidation?.note ?? "");
     if (Array.isArray(d.citations)) { setCitations(d.citations); setCiteTotal(d.citeTotal ?? 0); }
     if (useClinicalQuestion) {
       setDraftMsg(d.clinicalQuestionIncluded
@@ -1149,6 +1158,16 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
             )}
             {draftMsg && <span role="status" aria-live="polite" className="text-[10px] text-[var(--ac-cyan200)]">{draftMsg}</span>}
             {styleNote && <span role="status" aria-live="polite" className="text-[10px] text-[var(--sl400)]" data-testid="style-match">{styleNote}</span>}
+            {styleValidationNote && (
+              <span
+                role="status"
+                aria-live="polite"
+                data-testid="style-validation"
+                className={`block text-[10px] ${/DUYARSIZ/.test(styleValidationNote) ? "text-amber-300" : "text-[var(--sl500)]"}`}
+              >
+                {styleValidationNote}
+              </span>
+            )}
             {citations.length > 0 && (
               <span role="status" aria-live="polite" className="flex flex-wrap items-center gap-1 text-[10px] text-[var(--sl400)]" data-testid="draft-citations">
                 <span>Kesit alıntıları ({citations.length}/{citeTotal} bulgu):</span>
