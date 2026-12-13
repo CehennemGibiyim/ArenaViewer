@@ -641,3 +641,17 @@ Test: `npm run test:perf-budget` + `npm run bench:window`.
 **Dürüst sınır:** Tüm doğrulama sentetik eğrilerledir. Gerçek CTP verisiyle, farklı tarayıcı protokollerinde ve gürültülü ölçümlerde bağımsız doğrulama yapılmadı. Core/penumbra eşikleri (rCBF %30, Tmax 6 sn) göstergedir, doğrulanmış klinik eşik değildir; klinik karar aracı değildir.
 
 Test: `npm run test:ctp-delay` + `npm run test:ctp`.
+
+## 44. RSNA RadReport veya ACR şablon paketlerini yükleyebilir miyim?
+
+**Evet — kendi lisanslı kopyanızı, lisans beyanıyla.** Yönetim → **Şablon paketleri** sekmesi JSON paketini içe aktarır. Paket içeriği yazılımla **gelmez**: RSNA RadReport ve ACR şablonları lisanslıdır ve depoya gömülemez; yazılım yalnız doğrulayıcı ve içe aktarma aracıdır.
+
+**Lisans kapısı (fail-closed):** kaynak `rsna-radreport` veya `acr` ise geçerli bir beyan seçilmeden yükleme **yapılmaz** (403). RadLex-RSNA ya da «her ikisi» beyanı gerekir; «lisans gerekmez» ve yalnız SNOMED beyanı lisanslı pakette **kabul edilmez** — beyan paketle çelişemez. Kurum kendi setini (`institution`) beyansız yükleyebilir.
+
+**Doğrulama:** paket `id`, `source`, `version` taşımalı; her satırda ad, modalite, gövde bölgesi ve bulgular/izlenimden en az biri dolu olmalı. En çok 500 satır; fazlası **kırpılmaz, reddedilir**. Aynı ad pakette iki kez geçemez (Türkçe harf duyarsız) ve kurumdaki mevcut bir şablonla çakışamaz. Hata **satır numarasıyla** döner.
+
+**Köken ve denetim:** yüklenen paket kimlik/kaynak/sürüm ve beyanla saklanır; satırlar şablon kütüphanesine **negatif id** ile katılır ve paket geri çekilince birlikte düşer (silme tek yerden). Yeniden yükleme aynı kimliğin üzerine yazar ve önceki yükleme zamanını `replacedFrom` olarak saklar. Denetime yalnız sayılar yazılır (`template.package_import`); **şablon metni denetime girmez** ve listeleme ucu metin döndürmez.
+
+**Dürüst sınır:** yazılım kurumun lisans sözleşmesini **doğrulamaz** — beyan kaydedilir, sorumluluk kurumdadır. RadReport'un kendi şeması birebir dönüştürülmez; paket bu satır şemasına çevrilmiş olarak gelmelidir. Paket içeriğinin klinik doğruluğu doğrulanmaz; şablonlar hekimin üzerinden geçireceği başlangıç metinleridir. Test fixture'ı kurgusaldır; depoda lisanslı içerik yoktur.
+
+Test: `npm run test:template-packages`.

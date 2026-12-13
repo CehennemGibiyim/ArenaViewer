@@ -1,0 +1,40 @@
+{
+  "id": "TEST-PKG-KURGUSAL-1",
+  "source": "rsna-radreport",
+  "version": "0.1-test",
+  "rows": [
+    {
+      "name": "Test Paketi — BT Beyin Temel",
+      "modality": "CT",
+      "bodyPart": "BEYİN",
+      "indication": "Genel/değerlendirme",
+      "protocol": "Kontrastsız aksiyel",
+      "technique": "Aksiyel kontrastsız BT.",
+      "findings": "Kurgusal bulgu metni [KONUM].",
+      "impression": "Kurgusal izlenim.",
+      "recommendation": "Klinik korelasyon."
+    },
+    {
+      "name": "Test Paketi — BT Toraks Temel",
+      "modality": "CT",
+      "bodyPart": "TORAKS",
+      "indication": "Akut solunum semptomları",
+      "protocol": "Akciğer penceresi",
+      "technique": "Toraks BT.",
+      "findings": "Kurgusal toraks bulgusu.",
+      "impression": "Kurgusal izlenim.",
+      "recommendation": ""
+    },
+    {
+      "name": "Test Paketi — MR Beyin Temel",
+      "modality": "MR",
+      "bodyPart": "BEYİN",
+      "indication": "Genel/değerlendirme",
+      "protocol": "T1/T2/FLAIR",
+      "technique": "MR beyin.",
+      "findings": "Kurgusal MR bulgusu.",
+      "impression": "Kurgusal izlenim.",
+      "recommendation": ""
+    }
+  ]
+}

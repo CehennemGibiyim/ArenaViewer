@@ -158,6 +158,14 @@ export const ADMIN_TABS: readonly AdminTabRow[] = [
     when: "Rapor şablonlarını kuruma uyarlarken.",
   },
   {
+    id: "packages",
+    label: "Şablon paketleri",
+    entry: "yonetim-paketler",
+    what:
+      "Lisanslı RSNA RadReport / ACR şablon paketlerini ya da kurumun kendi şablon setini JSON olarak içe aktarır. Paket içeriği yazılımla gelmez; lisanslı kaynakta beyan seçilmeden yükleme yapılmaz. Beyan kaydedilir, sözleşme doğrulanmaz.",
+    when: "Kurum lisanslı şablon paketini kütüphaneye eklerken.",
+  },
+  {
     id: "icd",
     label: "Kodlama (ICD-10)",
     entry: "yonetim-icd",

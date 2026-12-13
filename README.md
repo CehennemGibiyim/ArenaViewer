@@ -65,6 +65,33 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   doğrulama sentetiktir; gerçek CTP verisi, farklı protokoller ve gürültüde
   bağımsız doğrulama yok, venöz çıkış ölçümü yok — klinik karar aracı değildir.
   Test: `npm run test:ctp-delay`.
+- **Lisans beyanlı şablon paketleri (r-template):** `SEED` içindeki 42 tohum
+  şablon **bizim yazdığımız** başlangıç metinleridir; RSNA RadReport / ACR şablonu
+  değildir. Bu paketlerin içeriği **lisanslıdır** ve depoya **gömülemez** —
+  yazılım paketi dağıtmaz, kurum kendi lisanslı kopyasını yükler
+  (Yönetim → **Şablon paketleri**, `src/lib/templatePackages.ts`).
+
+  Kurallar:
+  - **Fail-closed:** `rsna-radreport` / `acr` kaynaklı paket, geçerli beyan
+    seçilmeden **yüklenmez** (403). «Lisans gerekmez» ve SNOMED-only beyanlar
+    lisanslı pakette **kabul edilmez** (beyan paketle çelişemez).
+  - **Sessiz kayıp yok:** boş ad/modalite/bölge/gövde, 500'den fazla satır,
+    yinelenen ad (Türkçe harf duyarsız) ve kurumdaki tohumla çakışan ad
+    **satır numarasıyla** reddedilir; kırpma/atlama yapılmaz.
+  - **Köken izi:** her paket `id/source/version` taşır; satırlar **negatif id** ile
+    şablon kütüphanesine katılır (`GET /api/templates`), paket geri çekilince
+    birlikte düşer. Dipnot: kaynak + kimlik + sürüm + beyan.
+  - **Denetime yalnız sayılar** yazılır (`template.package_import` /
+    `template.package_remove`): paket kimliği, kaynak, sürüm, satır sayısı, beyan
+    türü — **şablon metni denetime girmez**. `GET` yanıtı da metin döndürmez.
+
+  **Dürüst sınır:** yazılım kurumun lisans sözleşmesini **doğrulamaz**; beyan
+  kaydedilir, sorumluluk kurumdadır. RadReport şeması birebir dönüştürülmez
+  (paket bu satır şemasına çevrilmiş gelmelidir). Paket içeriğinin klinik
+  doğruluğu doğrulanmaz; şablonlar hekimin üzerinden geçireceği başlangıç
+  metinleridir. Test fixture'ı **kurgusaldır** — depoda lisanslı içerik yoktur
+  (`tests/template-packages.test.ts` bunu da denetler). Test:
+  `npm run test:template-packages`.
 - **Gerçek codec desteği:** JPEG, JPEG Lossless, 12-bit JPEG Extended, JPEG 2000,
   HTJ2K, JPEG-LS, RLE, Deflated, Big Endian (WASM + JS çözücüler)
 - **Fotometrik yorumlar:** MONOCHROME1/2, RGB, YBR, PALETTE COLOR; DICOM Overlay
