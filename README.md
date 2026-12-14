@@ -816,6 +816,12 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   durumu ve «WORM'a aktar» düğmesi vardır. Test: `test:audit-worm`
   (9 kontrol: yapılandırma/anahtar/plan, sahte ağ ile gerçek SigV4 + Object
   Lock başlıkları, idempotent koşu, FS reddi).
+- **WADO multipart bütünlüğü:** kare veya instance piksel baytları içindeki
+  sınıra benzeyen metin kesilmez; ayrıştırıcı geçerli MIME sınır satırları ve
+  kapanış ister. Eksik kapanış, bozuk başlık, boş parça veya instance yanıtında
+  birden fazla parça hatadır. `npm run test:wado-multipart-integrity` yerel sahte
+  PACS ile HTTP üzerinden de sınar. Bu kontrol piksel doğruluğunu, kare sırasını
+  veya gerçek PACS uyumluluğunu tek başına kanıtlamaz.
 - **Kare düzeyinde getirme (WADO-RS frames):** `.../instances/{sop}/frames/1,2,3`
   ile yalnız görünen kareler indirilir; istemcide LRU önbellek (240 kare) ve ±2
   ön getirme penceresi vardır. Büyük çalışmalarda tüm instance indirmek yerine
@@ -2225,6 +2231,7 @@ npm run test:stowanon               # anonim seri → PACS (plan + sunucu doğru
 npm run test:estow                  # seçimli gönderme: kesit aralığı + seçim bütünlüğü
 npm run test:wadoframe              # kare düzeyinde getirme + istemci önbelleği
 npm run test:wado-frame-fallback    # /frames/ olmayan PACS geri dönüşü + kare sayısı güvenliği
+npm run test:wado-multipart-integrity # multipart kare/instance bütünlüğü
 npm run test:mwl                    # Modality Worklist (DICOMweb + DIMSE köprüsü)
 npm run test:hl7-adt                # ADT A08/A31 güncelleme, A40/A41 birleştirme, çoklu AET
 npm run test:adt-notify             # ADT sonrası kimliksiz uyarı (önem, dedupe, kimlik süzgeci)
