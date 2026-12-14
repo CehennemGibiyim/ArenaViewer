@@ -139,6 +139,13 @@ async function main() {
     assert.equal(afterPersonal.display?.values.theme, "clinic-blue", "kişisel tema geçerli");
     assert.equal(afterPersonal.display?.sources.theme, "hesap", "kaynak hesap");
     assert.equal(afterPersonal.display?.values.fontScale, 1.25, "dokunulmayan alan kurumdan kalır");
+    const layoutOnly = await PREFS_PATCH(req("http://localhost/api/profile/preferences", doc.cookie, "PATCH", { layout: "2x2" }));
+    assert.equal(layoutOnly.status, 200);
+    assert.equal(((await layoutOnly.json()) as DisplayBody).display?.values.fontScale, 1.25, "görünüm dışı kaydın yanıtı etkin görünümü taşır");
+    assert.equal((await POLICY_PATCH(req("http://localhost/api/admin/preferences/display", admin.cookie, "PATCH", { defaults: { fontScale: 1.4 } }))).status, 200);
+    const changedDefault = (await (await PREFS_GET(req("http://localhost/api/profile/preferences", doc.cookie))).json()) as DisplayBody;
+    assert.equal(changedDefault.display?.values.fontScale, 1.4, "görünüm dışı kayıt kurum varsayılanını kişiselleştirmez");
+    assert.equal((await POLICY_PATCH(req("http://localhost/api/admin/preferences/display", admin.cookie, "PATCH", { defaults: { fontScale: 1.25 } }))).status, 200);
 
     // ── 6) Kilit: kişisel kayıt ezemez ve yok sayılan alan raporlanır ─────
     const lock = await POLICY_PATCH(req("http://localhost/api/admin/preferences/display", admin.cookie, "PATCH", { locked: ["theme"] }));
@@ -154,7 +161,8 @@ async function main() {
     assert.equal(blocked.status, 200, "kilitli alana yazma 200 (sessiz 409 değil)");
     const blockedBody = (await blocked.json()) as DisplayBody;
     assert.deepEqual(blockedBody.displayLockedIgnored, ["theme"], "yok sayılan alan açıkça döner");
-    assert.equal(blockedBody.prefs?.theme, "slate-light", "kayıt kurum değerinde kalır");
+    assert.equal(blockedBody.prefs?.theme, "clinic-blue", "kişisel kayıt korunur");
+    assert.equal(blockedBody.display?.values.theme, "slate-light", "etkin görünüm kurum değerindedir");
     const reopen = (await (await PREFS_GET(req("http://localhost/api/profile/preferences", doc.cookie))).json()) as DisplayBody;
     assert.equal(reopen.display?.values.theme, "slate-light", "kilitli değer kalıcı olarak korunur");
 
@@ -165,6 +173,9 @@ async function main() {
 
     // ── 7) Kilit kaldırılınca kişisel kayıt yeniden geçerli ───────────────
     assert.equal((await POLICY_PATCH(req("http://localhost/api/admin/preferences/display", admin.cookie, "PATCH", { locked: [] }))).status, 200, "kilit kaldırılır");
+    const restored = (await (await PREFS_GET(req("http://localhost/api/profile/preferences", doc.cookie))).json()) as DisplayBody;
+    assert.equal(restored.display?.values.theme, "clinic-blue", "yeni yazma olmadan önceki kişisel tema geri gelir");
+    assert.equal(restored.display?.values.fontScale, 1.25, "dokunulmayan kurum varsayılanı korunur");
     const unlocked = await PREFS_PATCH(req("http://localhost/api/profile/preferences", doc.cookie, "PATCH", { theme: "clinic-blue" }));
     assert.equal(unlocked.status, 200, "kilit yokken kişisel tema yazılır");
     assert.equal(((await unlocked.json()) as DisplayBody).displayLockedIgnored, undefined, "yok sayılan alan yok");

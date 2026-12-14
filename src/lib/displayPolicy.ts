@@ -21,7 +21,7 @@
  *
  * Modül saftır: `document`/`localStorage`/DB erişimi yoktur (SSR güvenli).
  */
-import { DEFAULT_PREFS, THEMES, type ThemeName, type UserPrefs } from "./prefs";
+import { DEFAULT_PREFS, THEMES, mergePrefs, type ThemeName, type UserPrefs } from "./prefs";
 import {
   CONTRAST_SCALES, FONT_SCALES, isContrastScale, isFontScale,
   type ContrastScale, type FontScale,
@@ -201,6 +201,39 @@ export function storedDisplayFields(stored: unknown): DisplayField[] {
   }
   // Eski kayıt: alan anahtarı varsa kullanıcı seçmiş sayılır (geriye dönük uyum).
   return DISPLAY_FIELDS.filter((f) => rec[f] !== undefined);
+}
+
+/** Panelden yalnız açıkça değiştirilen görünüm alanlarını gönder. */
+export function prefsPatchForSave(prefs: UserPrefs, changed: readonly DisplayField[]): Partial<UserPrefs> {
+  const { theme, fontScale, contrast, ...other } = prefs;
+  return {
+    ...other,
+    ...(changed.includes("theme") ? { theme } : {}),
+    ...(changed.includes("fontScale") ? { fontScale } : {}),
+    ...(changed.includes("contrast") ? { contrast } : {}),
+  };
+}
+
+/**
+ * Kilitleri kişisel kayıt üzerinde uygulama: kilitli yamaları YAZMA, önceki
+ * kişisel değer ve displaySet korunsun. Etkin görünüm ayrıca hesaplanır.
+ */
+export function planDisplayWrite(input: {
+  base: UserPrefs;
+  stored: unknown;
+  patch: Partial<UserPrefs>;
+  policy: OrgDisplayPolicy | null;
+}) {
+  const locked = DISPLAY_FIELDS.filter((f) => input.policy?.locked.includes(f) && input.policy.defaults[f] !== undefined);
+  const attempted = DISPLAY_FIELDS.filter((f) => f in input.patch);
+  const accepted = attempted.filter((f) => !locked.includes(f));
+  const ignored = attempted.filter((f) => locked.includes(f) && input.patch[f] !== input.policy?.defaults[f]);
+  const writable = { ...input.patch };
+  for (const field of locked) delete writable[field];
+  const prefs = mergePrefs(input.base, writable);
+  const personalFields = DISPLAY_FIELDS.filter((f) => storedDisplayFields(input.stored).includes(f) || accepted.includes(f));
+  const display = effectiveDisplay({ personal: displayValuesFromPrefs(prefs), personalFields, policy: input.policy });
+  return { prefs, personalFields, display, ignored };
 }
 
 /** Kayıttan görünüm değerleri (eksik/bozuk alan varsayılana iner). */

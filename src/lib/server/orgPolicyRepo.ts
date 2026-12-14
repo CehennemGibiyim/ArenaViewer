@@ -48,7 +48,9 @@ export async function ensureOrgPolicyTable(): Promise<boolean> {
 }
 
 export async function getOrgPolicy(org: string, key: string): Promise<OrgPolicyRow | null> {
-  if (!(await ensureOrgPolicyTable())) return null;
+  // DDL yetkisi yoksa tablo yine de migration ile kurulmuş olabilir. Okumayı
+  // dene; tablo/erişim yoksa hata safeGetOrgPolicy tarafından bildirilir.
+  await ensureOrgPolicyTable();
   const { db } = await import("@/db");
   const { orgPreferencePolicies } = await import("@/db/schema");
   const r = (await db.select().from(orgPreferencePolicies)

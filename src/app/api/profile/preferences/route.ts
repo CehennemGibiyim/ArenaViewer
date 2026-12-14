@@ -20,8 +20,8 @@ import {
   applyShortcutLock, effectiveShortcuts, ORG_SHORTCUT_POLICY_KEY, policyFromRow,
 } from "@/lib/orgShortcutPolicy";
 import {
-  ORG_DISPLAY_POLICY_KEY, applyDisplayLock, displayPolicyFromRow, displayValuesFromPrefs, effectiveDisplay,
-  storedDisplayFields, type DisplayField,
+  ORG_DISPLAY_POLICY_KEY, displayPolicyFromRow, displayValuesFromPrefs, effectiveDisplay,
+  storedDisplayFields, planDisplayWrite,
 } from "@/lib/displayPolicy";
 import { safeGetOrgPolicy } from "@/lib/server/orgPolicyRepo";
 
@@ -162,20 +162,16 @@ export async function PATCH(req: NextRequest) {
   const currentWorklist = readWorklist(current?.prefs);
   const nextWorklist = worklistPatch ? mergeWorklistPrefs(currentWorklist, worklistPatch) : currentWorklist;
 
-  // f-prefs: kilitli görünüm alanları kişisel kayıtta kurum değerini korur.
-  const displayPolicyRead = displayFields.length > 0
-    ? await safeGetOrgPolicy(org, ORG_DISPLAY_POLICY_KEY)
-    : { ok: true, row: null } as const;
-  const displayPolicy = displayFields.length > 0 && displayPolicyRead.row ? displayPolicyFromRow(displayPolicyRead.row) : null;
-  const displayLock = applyDisplayLock(
-    Object.fromEntries(displayFields.map((f) => [f, (patch as Record<string, unknown>)[f]])),
-    displayPolicy,
-  ) as { values: Partial<typeof patch>; ignored: DisplayField[] };
-  const next = mergePrefs(base, { ...patch, ...displayLock.values });
-  const displayLockedIgnored = displayLock.ignored;
-  // Açıkça seçilen alanlar kalıcı işaretlenir; kayıt tam nesne olduğu için bu
-  // işaret olmadan kurum varsayılanı her kayıttan sonra kapanırdı.
-  const nextDisplaySet = [...new Set([...storedDisplayFields(current?.prefs), ...displayFields])];
+  // Politika okunamıyorsa kilitlerin yok olduğunu varsayarak görünüm yazma.
+  const displayPolicyRead = await safeGetOrgPolicy(org, ORG_DISPLAY_POLICY_KEY);
+  if (!displayPolicyRead.ok && displayFields.length > 0) {
+    return NextResponse.json({ error: "Kurum görünüm politikası okunamadı; görünüm tercihleri kaydedilmedi." }, { status: 503 });
+  }
+  const displayPolicy = displayPolicyRead.row ? displayPolicyFromRow(displayPolicyRead.row) : null;
+  const displayWrite = planDisplayWrite({ base, stored: current?.prefs, patch, policy: displayPolicy });
+  const next = displayWrite.prefs;
+  const displayLockedIgnored = displayWrite.ignored;
+  const nextDisplaySet = displayWrite.personalFields;
   const payload = { ...next, shortcuts: nextShortcuts, worklist: nextWorklist, displaySet: nextDisplaySet };
   if (current) {
     await db.update(userPreferences).set({ prefs: payload, updatedAt: new Date() }).where(eq(userPreferences.userId, a.user.id));
@@ -218,6 +214,8 @@ export async function PATCH(req: NextRequest) {
   const shortcutsSource = hasPersonal || shortcutPatch ? "hesap" : policy ? "kurum" : "varsayilan";
   return NextResponse.json({
     ok: true, prefs: next, shortcuts: nextShortcuts,
+    ...(displayPolicyRead.ok ? { display: displayWrite.display, displayPolicy, displayLocked: displayWrite.display.locked } : {}),
+    displayPolicyAvailable: displayPolicyRead.ok,
     shortcutsSource,
     shortcutsLocked: locked,
     // Kilit nedeniyle yok sayılan eylemler **açıkça** döner (sessiz yutma yok).
