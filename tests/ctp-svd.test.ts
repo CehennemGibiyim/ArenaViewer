@@ -1,5 +1,5 @@
 /**
- * a-stroke: CTP cSVD dekonvolüsyonu + otomatik AIF testleri.
+ * a-stroke: CTP kesilmiş SVD dekonvolüsyonu + otomatik AIF testleri.
  *
  * Sentetik veri: AIF = gama benzeri bolus; doku = AIF ∗ CBF·e^(−t/MTT) (Konvolüsyon
  * modeli). Beklenen: CBF gömülen CBF ile orantılı, MTT gömülen MTT'ye yakın.
@@ -85,4 +85,4 @@ const stroke = readFileSync(path.join(root, "src/lib/stroke.ts"), "utf8");
 ok(stroke.includes("ctpSummary") && stroke.includes("dekonvolüsyon"), "stroke.ts basit özet + sınır notunu koruyor");
 
 if (failed) { console.error(`${failed} CTP dekonvolüsyon testi başarısız`); process.exit(1); }
-console.log("Tüm a-stroke (cSVD dekonvolüsyon + AIF) testleri geçti.");
+console.log("Tüm a-stroke (kesilmiş SVD dekonvolüsyon + AIF) testleri geçti.");
