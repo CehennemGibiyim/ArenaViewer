@@ -87,7 +87,7 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
   const [aspectsSet, setAspectsSet] = useState<string[]>([]);
   const [aspectsComplete, setAspectsComplete] = useState(true);
   const [aspectsMsg, setAspectsMsg] = useState("");
-  // CTP eğrileri (yapıştırılan; cSVD dekonvolüsyonu) + voksel geometrisi
+  // CTP eğrileri (yapıştırılan; kesilmiş SVD dekonvolüsyonu) + voksel geometrisi
   const [ctpText, setCtpText] = useState("");
   const [ctpMsg, setCtpMsg] = useState("");
   const [ctpSx, setCtpSx] = useState("");
@@ -433,7 +433,7 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
 
         {system === "aspects" && (
           <div className="col-span-2 sm:col-span-3 md:col-span-4">
-            <span className={lbl}>CTP perfüzyon (isteğe bağlı · cSVD dekonvolüsyonu)</span>
+            <span className={lbl}>CTP perfüzyon (isteğe bağlı · kesilmiş SVD dekonvolüsyonu)</span>
             <textarea
               aria-label="CTP eğrileri"
               value={ctpText}
@@ -456,7 +456,7 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
                 onClick={() => {
                   const curves = parseCtpCurves(ctpText);
                   const s = ctpSvdSummary(curves);
-                  if (!s) { setCtpMsg("En az iki geçerli eğri gerekir (ad | zaman | değer)."); return; }
+                  if (!s) { setCtpMsg("Geçerli AIF ve pozitif doku referansı olan en az iki eğri gerekir (ad | zaman | değer)."); return; }
                   const text = ctpSvdText(s);
                   setCtpMsg(text);
                   onApply(text);

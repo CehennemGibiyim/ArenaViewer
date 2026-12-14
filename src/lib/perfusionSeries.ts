@@ -505,7 +505,7 @@ export function perfusionMaps(s: Series4D, aif: Curve, opts: PerfusionOptions = 
     note:
       `Eşikler: rölatif CBF < ${Math.round(coreRelCbf * 100)}% (core), Tmax ≥ ${penumbraTmaxSec} sn (penumbra). ` +
       `Hacimler ${sx}×${sy} mm piksel, ${tz} mm kesit varsayımıyla geometriktir${stride > 1 ? ` (${stride}× örnekleme)` : ""}. ` +
-      "Değerler rölatiftir (mutlak mL/100 g/dk için dansite kalibrasyonu gerekir); segmentasyon hekim doğrulaması ister.",
+      "Değerler deneysel ve rölatiftir; mutlak akım hesaplanmaz, segmentasyon klinik olarak doğrulanmadı ve hekim doğrulaması gerektirir.",
   };
 }
 
@@ -541,6 +541,8 @@ export function perfusionFromRegions(
   });
   const refCbf = Math.max(...calc.map((c) => c.d.cbf), 0);
   const refCbv = Math.max(...calc.map((c) => c.d.cbv), 0);
+  // Geçersiz referansta sıfır değerle normalmiş gibi rapor üretme.
+  if (!Number.isFinite(refCbf) || !Number.isFinite(refCbv) || refCbf <= 1e-12 || refCbv <= 1e-12) return null;
   const rel = calc.map((c) => ({
     label: c.r.label,
     voxels: Math.max(0, Math.round(c.r.voxels)),
@@ -566,7 +568,7 @@ export function perfusionFromRegions(
     voxelVolumeMl,
     thresholds: { coreRelCbf, penumbraTmaxSec },
     note:
-      `Bölge bazlı dekonvolüsyon (cSVD); core: rCBF < ${Math.round(coreRelCbf * 100)}%, penumbra: Tmax ≥ ${penumbraTmaxSec} sn. ` +
+      `Bölge bazlı dekonvolüsyon (kesilmiş SVD); core: rCBF < ${Math.round(coreRelCbf * 100)}%, penumbra: Tmax ≥ ${penumbraTmaxSec} sn. ` +
       (hasGeom
         ? `Hacimler ${sx}×${sy} mm piksel ve ${tz} mm kesit ile geometriktir.`
         : "Voksel geometrisi (piksel aralığı/kesit kalınlığı) verilmediği için hacim mL olarak hesaplanmadı.") +
@@ -579,6 +581,6 @@ export function perfusionText(p: { coreMl: number; penumbraMl: number; mismatchR
   const fmt = (v: number) => (Number.isFinite(v) ? v.toFixed(1) : "-");
   return [
     `CTP hacimleri — core ${fmt(p.coreMl)} mL · penumbra ${fmt(p.penumbraMl)} mL · mismatch ${p.mismatchRatio === null ? "hesaplanamadı" : p.mismatchRatio.toFixed(1)}`,
-    "Değerler rölatif dekonvolüsyona ve geometrik hacme dayanır; mutlak perfüzyon değildir. Tanı/tedavi kararı hekim değerlendirmesine tabidir.",
+    "Deneysel rölatif dekonvolüsyon ve geometrik hacimdir; seçilen referansın normal doku olduğu doğrulanmamıştır. Tmax adıyla gösterilen süre gerçek Tmax değil, düşüş başlangıcı yaklaşımıdır. Klinik olarak doğrulanmamıştır; tanı ve tedavide kullanılmamalıdır.",
   ].join("\n");
 }

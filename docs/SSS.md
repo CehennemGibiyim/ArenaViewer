@@ -630,17 +630,17 @@ Test: `npm run test:perf-budget` + `npm run bench:window`.
 
 ## 43. CTP'de doku eğrisi artere göre gecikirse perfüzyon değerleri yanlış mı çıkar?
 
-**Evet — ve bu düzeltildi.** Kesilmiş SVD (cSVD) dekonvolüsyonu, doku eğrisi arter giriş fonksiyonuna (AIF) göre geciktiğinde bilinen şekilde yanlıdır: CBF olduğundan **düşük**, CBV/MTT **yüksek** çıkar. Sentetik doğrulamada 2 sn gecikme CBF'i 0,300'den 0,131'e düşürüyordu (%57); 4–6 sn gecikmede MTT 1,0 iken 9,6–11,1 sn görünüyordu. Bu, penumbra'yı core gibi gösterebilecek bir hatadır.
+**Bazı sentetik durumlarda evet; düzeltmenin genellenebilirliği doğrulanmadı.** Kesilmiş SVD dekonvolüsyonu, doku eğrisi arter giriş fonksiyonuna (AIF) göre geciktiğinde bilinen şekilde yanlıdır: CBF olduğundan **düşük**, CBV/MTT **yüksek** çıkar. Sentetik doğrulamada 2 sn gecikme CBF'i 0,300'den 0,131'e düşürüyordu (%57); 4–6 sn gecikmede MTT 1,0 iken 9,6–11,1 sn görünüyordu. Bu, penumbra'yı core gibi gösterebilecek bir hatadır.
 
 **Düzeltme:** çözmeden önce doku↔AIF gecikmesi taban-çıkarılmış normalize çapraz korelasyonla kestirilir (arama penceresi bolus varış zamanı ±2 örnek), doku eğrisi o kadar erken kaydırılıp yeniden çözülür. Sonuç: gecikme 0/2/4/6 sn'de CBF hep 0,300, CBV 0,30, MTT 1,0 — gecikmeden bağımsız. Kestirilen gecikme raporlanır ve Tmax'a geri eklenir.
 
 **Düzeltmenin uygulanmadığı durum:** doku eğrisi AIF'ten ≥1,25× genişse (MTT büyük) kayma ile dağılma birbirine karışır. Ölçüldü: bu rejimde kaydırma MTT'yi bozuyor (4,5→1,5). Bu yüzden düzeltme **uygulanmaz**; değerler rölatif kalır. Sessizce yanlış kaydırma yapılmaz.
 
-**Mutlak akım (mL/100 g/dk):** yalnız ρ (0,3–0,9) ve hematokrit verildiğinde hesaplanır (`ρ · k_Hct` çarpanı). Verilmezse sonuç `null` döner — makul bir varsayılan uydurulmaz. Venöz çıkış ölçümü bu modülde yoktur.
+**Güvenlik düzeltmesi:** Önceki ρ·k_Hct çarpanı mutlak birim dönüşümü olarak doğrulanmamıştı. Bu nedenle mutlak akım artık **hesaplanmaz** (`null`). Tek doku + AIF içeren `ctpSummary` normal doku referansı olmadan core/penumbra sınıfı üretmez; CSV «belirlenemedi» yazar. Çok bölgeli hesap sıfır/geçersiz referansta sonuç üretmez. Bölgesel/harita sonuçları ayrı, klinik olarak doğrulanmamış heuristiklerdir.
 
 **Dürüst sınır:** Tüm doğrulama sentetik eğrilerledir. Gerçek CTP verisiyle, farklı tarayıcı protokollerinde ve gürültülü ölçümlerde bağımsız doğrulama yapılmadı. Core/penumbra eşikleri (rCBF %30, Tmax 6 sn) göstergedir, doğrulanmış klinik eşik değildir; klinik karar aracı değildir.
 
-Test: `npm run test:ctp-delay` + `npm run test:ctp`.
+Test: `npm run test:ctp-delay` + `npm run test:ctp` + `npm run test:ctp-safety`.
 
 ## 44. RSNA RadReport veya ACR şablon paketlerini yükleyebilir miyim?
 

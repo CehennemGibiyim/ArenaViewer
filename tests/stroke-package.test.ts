@@ -272,7 +272,7 @@ eq(parsed[0].label, "AIF", "etiket korunur");
 eq(parsed[1].voxels, 1200, "voksel sayısı okunur");
 eq(parsed[0].curve.v[1], 120, "değerler sayıya çevrilir");
 const summaryFromParsed = ctpSvdSummary(parsed.map((p) => p.curve));
-ok(!!summaryFromParsed, "ayrıştırılan eğriler mevcut cSVD özetine girer");
+eq(summaryFromParsed, null, "bu kısa eğrinin sıfır doku referansıyla özet üretilmez");
 
 // ── kaynak değişmezleri ────────────────────────────────────────────────────
 const aspectsRoute = read("src/app/api/stroke/aspects/route.ts");

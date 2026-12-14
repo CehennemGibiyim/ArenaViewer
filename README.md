@@ -39,7 +39,7 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   1,18× çıkıp bütçeyi düşürdü; aynı kod 5 koşuda 1,31–1,65× veriyordu
   (regresyon yok, CPU çekişmesi var). Tur sayısı 5'e çıkarıldı ve eşiğin altında
   kalan tek ölçüm bir kez yeniden ölçülür — bütçe gerçek kayıpta hâlâ kırmızı.
-- **İnme — gecikme düzeltmeli perfüzyon (a-stroke):** Kesilmiş SVD (cSVD),
+- **İnme — gecikme düzeltmeli perfüzyon (a-stroke):** Kesilmiş SVD,
   doku eğrisi arter giriş fonksiyonuna (AIF) göre geciktiğinde yanlıdır: CBF
   olduğundan **düşük**, CBV/MTT **yüksek** çıkar — inme triyajında penumbra'yı
   core gibi gösterebilir. `src/lib/ctp.ts` artık çözmeden önce gecikmeyi
@@ -61,14 +61,13 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   kaydırma MTT'yi korur, 1,4–1,9'da bozar (4,5→1,5). Sessizce yanlış kaydırma
   yapmak yerine değerler rölatif bırakılır.
 
-  **Mutlak akım:** `relToAbsoluteCbf` rCBF'yi `ρ · k_Hct` ile mL/100 g/dk'ya
-  çevirir. ρ (0,3–0,9) ve Hct **çağırandan** gelir; verilmezse sonuç `null` —
-  varsayılan uydurulmaz. `stroke.ctpSummary` `decisionSource` ile kararın
-  kaynağını (dekonvolüsyon / kaba oran / veri yetersiz) açıkça söyler; çok kısa
-  eğride kaba orana düşüldüğü rapor metnine yazılır. **Dürüst sınır:** tüm
-  doğrulama sentetiktir; gerçek CTP verisi, farklı protokoller ve gürültüde
-  bağımsız doğrulama yok, venöz çıkış ölçümü yok — klinik karar aracı değildir.
-  Test: `npm run test:ctp-delay`.
+  **Güvenlik düzeltmesi:** ρ·k_Hct çarpanının mutlak mL/100 g/dk dönüşümü
+  doğrulanmamıştı; artık mutlak değer üretilmez (`null`). Tek doku + AIF içeren
+  `ctpSummary` normal doku referansı olmadan core/penumbra kararı vermez, CSV
+  «belirlenemedi» yazar. Çok bölgeli analiz sıfır/geçersiz referansı reddeder;
+  bölgesel/harita analizleri ayrı heuristiklerdir.
+  Tüm doğrulama sentetiktir; gerçek CTP veya klinik performans doğrulanmadı.
+  Test: `npm run test:ctp-delay` ve `npm run test:ctp-safety`.
 - **Lisans beyanlı şablon paketleri (r-template):** `SEED` içindeki 42 tohum
   şablon **bizim yazdığımız** başlangıç metinleridir; RSNA RadReport / ACR şablonu
   değildir. Bu paketlerin içeriği **lisanslıdır** ve depoya **gömülemez** —
@@ -739,7 +738,7 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   (`test:code-license`).
 - **İnme / CTP:** ASPECTS 10 bölge skoru (`aspectsAssessment`: on bölgenin
   tamamı değerlendirilmedikçe skor **kesinleşmez** — eksik bölge normal sayılmaz)
-  + `ctp.ts` ile cSVD (kesilmiş SVD) dekonvolüsyonu: rölatif CBF/CBV/MTT ve Tmax,
+  + `ctp.ts` ile kesilmiş SVD dekonvolüsyonu: rölatif CBF/CBV/MTT ve Tmax,
   **otomatik AIF seçimi**, çoklu bölge özeti (core: rCBF<%30, penumbra: Tmax≥6 sn)
   ve mismatch oranı. Panelden `ad | zaman | değer | [voksel]` biçiminde eğri
   yapıştırılır. **4D hattı (`perfusionSeries.ts`):** seriden ROI eğrisi çıkarma,
@@ -2160,7 +2159,7 @@ npm run test:style                  # üslup örneği seçimi + LLM prompt enteg
 npm run test:pacssend               # KO/PR → PACS gönderim planı ve uç sözleşmesi
 npm run test:siem                   # SIEM kuyruğu, yeniden deneme, HMAC imza
 npm run test:audit-purge-plan       # saklama silme planı: ay kararı, eşik, imza, fail-closed
-npm run test:ctp                    # CTP cSVD dekonvolüsyonu + otomatik AIF
+npm run test:ctp                    # CTP kesilmiş SVD dekonvolüsyonu + otomatik AIF
 npm run test:sr1500                 # TID 1500 yapılandırılmış ölçüm SR (+köprü)
 npm run test:seg                    # segmentasyon maskesi + DICOM SEG/RTSTRUCT
 npm run test:seg-holes              # RTSTRUCT delik (iç kontur) + kesit referansı

@@ -22,9 +22,9 @@ ok(aspectsScore(["bogus", "M4"]).abnormal.length === 1, "ASPECTS: tanımsız bö
 const aif = { t: [0, 5, 10], v: [0, 100, 20] };
 const dokuGecikmeli = { t: [0, 10, 20, 25], v: [0, 60, 70, 65] };
 const ctp = ctpSummary({ tissue: dokuGecikmeli, aif });
-ok(ctp.penumbraLikely && !ctp.coreLikely, `CTP: gecikme ${ctp.delaySec}s > 6 sn ve CBF oranı ${ctp.cbfRatio?.toFixed(2)} → penumbra adayı`);
+ok(ctp.penumbraLikely === null && ctp.coreLikely === null, "CTP: referans doku olmadan sınıflandırma yapılmaz");
 const ctpCore = ctpSummary({ tissue: { t: [0, 10, 20, 25], v: [0, 10, 12, 10] }, aif });
-ok(ctpCore.coreLikely, "CTP: düşük zirve/CBF oranı <0.30 → core adayı");
+ok(ctpCore.coreLikely === null, "CTP: AIF zirve oranı normal doku referansı değildir");
 ok(ctp.caveat.includes("dekonvolüsyon"), "CTP: sorumluluk/not metni var");
 
 // ── Akciğer kantitasyonu ──

@@ -27,7 +27,7 @@ const parseCurve = (raw: unknown): Curve | null => {
  * Bölge eğrilerinden sunucu tarafı CTP özeti (a-stroke).
  *
  * İstemci 4D seri göndermez (boyut/gizlilik); bölge eğrileri ve **voksel
- * sayıları** gönderilir. Sunucu AIF'i otomatik seçer, cSVD dekonvolüsyonu
+ * sayıları** gönderilir. Sunucu AIF'i otomatik seçer, kesilmiş SVD dekonvolüsyonu
  * uygular, eşikli hacimleri hesaplar ve `stroke.perfusion` denetimi yazar.
  *
  * Sınır: değerler rölatif; voksel geometrisi verilmezse hacim 0 döner ve not
@@ -75,7 +75,7 @@ export async function POST(req: NextRequest) {
     ...(Number.isFinite(core) && core > 0 && core < 1 ? { coreRelCbf: core } : {}),
     ...(Number.isFinite(tmax) && tmax > 0 && tmax < 60 ? { penumbraTmaxSec: tmax } : {}),
   });
-  if (!summary) return NextResponse.json({ error: "Özet üretilemedi" }, { status: 400 });
+  if (!summary) return NextResponse.json({ error: "Özet üretilemedi: doku referansı yok veya geçersiz." }, { status: 400 });
 
   const text = perfusionText(summary);
   await audit(a.user, "stroke.perfusion", "report_score", "ctp", {

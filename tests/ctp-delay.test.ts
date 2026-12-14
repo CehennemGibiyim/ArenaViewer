@@ -1,5 +1,5 @@
 /**
- * a-stroke — **gecikme düzeltmeli** cSVD dekonvolüsyonu ve mutlak akım
+ * a-stroke — **gecikme düzeltmeli** kesilmiş SVD dekonvolüsyonu ve mutlak akım
  * kalibrasyonu testleri.
  *
  * Neden: kesilmiş SVD, doku eğrisi AIF'e göre geciktiğinde bilinen şekilde
@@ -13,7 +13,7 @@
  *     gecikmeden bağımsız hâle gelir).
  *  2. Düzeltme, dağılmanın (doku eğrisi belirgin genişse) baskın olduğu
  *     rejimde **devreye girmez** — sessizce yanlış kaydırma yapmaz.
- *  3. Mutlak akım **yalnız** ρ + Hct verildiğinde hesaplanır; yoksa null.
+ *  3. Mutlak akım doğrulanmadığından ρ + Hct verilse bile null döner.
  *
  * Dürüst sınır: tüm doğrulama **sentetik** (bilinen gecikme/MTT ile üretilmiş)
  * eğrilerledir. Gerçek CTP verisiyle, farklı tarayıcı protokollerinde ve
@@ -25,7 +25,6 @@ import path from "node:path";
 import {
   DELAY_MIN_GAIN,
   MAX_WIDTH_RATIO_FOR_DELAY,
-  RHO_RANGE,
   correlationGain,
   curveWidth,
   deconvolve,
@@ -105,20 +104,15 @@ ok(shifted.v.length === N - 4 && shifted.t.length === N - 4, "kaydırma örnek s
 ok(Math.abs(shifted.v[0] - tissueAt(4).v[4]) < 1e-9, "kaydırma doğru örnekten başlar");
 ok(shiftCurve(tissueAt(0), 0).v.length === N, "lag 0 → değişmez kopya");
 
-// ── 7. Mutlak akım kalibrasyonu ──
-const noCal = relToAbsoluteCbf({ rcbf: 0.3, rho: 0.6 });
-ok(noCal.cbfMl === null && (noCal.reason ?? "").includes("hematokrit"), "Hct yoksa mutlak CBF null (uydurulmaz)");
-const badRho = relToAbsoluteCbf({ rcbf: 0.3, rho: 2, hematocrit: 0.45 });
-ok(badRho.cbfMl === null && (badRho.reason ?? "").includes("rho"), `ρ ${RHO_RANGE.join("–")} dışı reddedilir`);
-const badHct = relToAbsoluteCbf({ rcbf: 0.3, rho: 0.6, hematocrit: 0.05 });
-ok(badHct.cbfMl === null, "fizyolojik olmayan Hct reddedilir");
-const cal = relToAbsoluteCbf({ rcbf: 0.3, rho: 0.6, hematocrit: 0.45 });
-const expectedFactor = 0.6 * ((1 - 0.45) / (1 - 0.4));
-ok(Math.abs((cal.factor ?? 0) - expectedFactor) < 1e-12, "çarpan = ρ · k_Hct");
-ok(Math.abs((cal.cbfMl ?? 0) - 0.3 * expectedFactor) < 1e-12, "mutlak CBF = rCBF × çarpan");
-ok(cal.hematocrit === 0.45, "kullanılan Hct raporlanır");
-const nanCase = relToAbsoluteCbf({ rcbf: NaN, rho: 0.6, hematocrit: 0.45 });
-ok(nanCase.cbfMl === null, "NaN girdi null döner");
+// ── 7. Doğrulanmamış mutlak akım yolu kapalı ──
+for (const input of [
+  { rcbf: 0.3, rho: 0.6 },
+  { rcbf: 0.3, rho: 0.6, hematocrit: 0.45 },
+  { rcbf: NaN, rho: 2, hematocrit: 0.05 },
+]) {
+  const result = relToAbsoluteCbf(input);
+  ok(result.cbfMl === null && result.factor === null && !!result.reason, "mutlak akım tüm girdilerde kapalı ve gerekçeli");
+}
 
 // ── 8. ctpSummary entegrasyonu ──
 const summary = ctpSummary({ tissue: tissueAt(4), aif });
@@ -130,7 +124,7 @@ ok(summary.decisionSource === "deconvolution", "karar dekonvolüsyonla verildi")
 ok(summary.cbfAbsoluteMl === null, "kalibrasyonsuz özet mutlak CBF vermez");
 
 const calibrated = ctpSummary({ tissue: tissueAt(4), aif, calibration: { rho: 0.6, hematocrit: 0.45 } });
-ok(calibrated.cbfAbsoluteMl !== null && calibrated.absoluteReason === null, "kalibrasyonla mutlak CBF hesaplanır");
+ok(calibrated.cbfAbsoluteMl === null && !!calibrated.absoluteReason, "ρ ve Hct verilse de doğrulanmamış mutlak CBF hesaplanmaz");
 
 // Kısa eğri: dekonvolüsyon kurulamaz → kaba yola düşer ve **bunu söyler**.
 const shortSummary = ctpSummary({ tissue: { t: [0, 10, 20, 25], v: [0, 60, 70, 65] }, aif: { t: [0, 5, 10], v: [0, 100, 20] } });
