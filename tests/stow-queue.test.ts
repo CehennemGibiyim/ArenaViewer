@@ -54,8 +54,20 @@ assert.equal(isRetryableStowError("HTTP 500 (500) Internal Server Error"), true,
 assert.equal(isRetryableStowError("HTTP 408 (408) Request Timeout"), true, "408 yeniden denenir");
 assert.equal(isRetryableStowError("HTTP 429 (429) Too Many Requests"), true, "429 yeniden denenir");
 assert.equal(isRetryableStowError("ağ hatası: bağlantı reddedildi"), true, "ağ hatası yeniden denenir");
-assert.equal(isRetryableStowError("PACS yapılandırılmamış"), true, "yapılandırma eksikliği yeniden denenir");
-console.log("PASS yeniden denenebilirlik ayrımı (0008,1198 / 4xx dışı)");
+/**
+ * DÜZELTİLDİ (e-stow): burada eskiden `yapılandırma eksikliği yeniden denenir`
+ * yazıyordu — bu bir **kusuru kilitliyordu**. PACS adresi eksikse 8 kez
+ * yeniden denemek hiçbir şeyi düzeltmez, kuyruğu doldurur. Aynı hata sınıfında
+ * 6 kalıcı metin daha vardı (yapılandırma/UID/doğrulama/409/422/1198).
+ * Karar mantığı `src/lib/stowRetry.ts`'e taşındı; gerekçeler oradaki testte.
+ */
+assert.equal(isRetryableStowError("PACS yapılandırılmamış"), false, "yapılandırma eksikliği yeniden DENENMEZ (kalıcı)");
+assert.equal(isRetryableStowError("DICOM SOP Instance UID okunamadı; gönderim yapılmadı."), false, "bozuk nesne yeniden denenmez");
+assert.equal(isRetryableStowError("PACS yanıtı: 409"), false, "409 (parantezsiz) yeniden denenmez");
+assert.equal(isRetryableStowError("PACS yanıtı: 422"), false, "422 (parantezsiz) yeniden denenmez");
+assert.equal(isRetryableStowError("FailedSOPSequence 0008,1198"), false, "İngilizce 0008,1198 yeniden denenmez");
+assert.equal(isRetryableStowError("PACS sunucu hatası (503)."), true, "503 (gerçek metin) yeniden denenir");
+console.log("PASS yeniden denenebilirlik ayrımı (0008,1198 / 4xx dışı / yapılandırma kalıcı)");
 
 const pub = publicRow({ id: 7, kind: "seg", studyUid, fileName: "s.dcm", attempts: 3, lastError: "503", lastAttemptAt: null, createdAt: new Date(0), owner: "rad1" });
 assert.ok(!("payloadCipher" in pub), "liste görünümünde payload YOKTUR");

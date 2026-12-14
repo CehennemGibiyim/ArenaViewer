@@ -9,7 +9,8 @@ import { authorize } from "@/lib/server/auth";
 import { loadPacsConfig } from "@/lib/server/pacsConfig";
 import { isUid, qidoInstances, stowInstance } from "@/lib/server/pacs";
 import { enqueueStow } from "@/lib/server/stowQueueRepo";
-import { isRetryableStowError } from "@/lib/server/stowQueue";
+import { isRetryableStowError, type QueuedKind } from "@/lib/server/stowQueue";
+import { classifyStowError, type StowRetryReason } from "@/lib/stowRetry";
 import { mapReport } from "@/lib/server/studyRepo";
 import { validateMeasurementSrBytes } from "@/lib/measureSr";
 import { validateDerivedDicomBytes, type DerivedKind } from "@/lib/derivedStow";
@@ -40,6 +41,31 @@ interface StowBody {
  * - SR: yalnızca onaylanmış rapor (taslak reddedilir).
  * - KO/PR: çalışmanın kayıtlı seri durumundan (anahtar kesitler, pencere) üretilir.
  */
+/**
+ * e-stow: geçici STOW hatasında nesneyi kuyruğa alır.
+ *
+ * Yalnız `classifyStowError` **retry** derse ve kuyruk yazımı başarılı olursa
+ * `queued: true` döner. Kuyruk yazılamazsa hata **yutulmaz** ama asıl hata
+ * kullanıcıya zaten dönüyor; burada `reason` ile raporlanır.
+ */
+async function maybeQueue(
+  kind: QueuedKind,
+  studyUid: string,
+  fileName: string,
+  bytes: Uint8Array,
+  user: Parameters<typeof audit>[0],
+  errorMessage: string,
+): Promise<{ queued: boolean; reason: StowRetryReason }> {
+  const decision = classifyStowError(errorMessage);
+  if (decision.verdict !== "retry") return { queued: false, reason: decision.reason };
+  try {
+    await enqueueStow({ kind, studyUid, fileName, bytes, owner: user?.username ?? "" });
+    return { queued: true, reason: decision.reason };
+  } catch {
+    return { queued: false, reason: decision.reason };
+  }
+}
+
 /**
  * Kurum izolasyonu (f-kimlik-rbac): kullanıcı yalnız etkin kurumundaki
  * çalışma/raporu PACS'e gönderebilir. İzolasyon kapalıyken ek sorgu yapılmaz.
@@ -101,8 +127,11 @@ export async function POST(req: NextRequest) {
     await audit(a.user, "pacs.send_sr", "report", String(id), { pacs: cfg.name || cfg.kind, stored: out.stored, failed: out.failed.length });
     return NextResponse.json({ ...out, pacs: cfg.name || cfg.kind });
   } catch (e) {
-    await audit(a.user, "pacs.send_sr_failed", "report", String(id), { pacs: cfg.name || cfg.kind });
-    return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 502 });
+    const msg = e instanceof Error ? e.message : String(e);
+    // e-stow: geçici PACS hatasında rapor SR'ı KAYBOLMAZ — kuyruğa alınır.
+    const queue = await maybeQueue("sr", rep.studyUid, `SR-rapor-${id}.dcm`, sr, a.user, msg);
+    await audit(a.user, "pacs.send_sr_failed", "report", String(id), { pacs: cfg.name || cfg.kind, retryReason: queue.reason, queued: queue.queued });
+    return NextResponse.json({ error: msg, ...(queue.queued ? { queued: true } : {}) }, { status: 502 });
   }
 }
 
@@ -137,7 +166,9 @@ async function stowMeasurementSr(b: StowBody, user: Parameters<typeof audit>[0])
 
   let stored = 0, failed = 0;
   const errors: string[] = [];
-  for (const p of parts) {
+  let queued = 0;
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
     try {
       const out = await stowInstance(cfg, p);
       stored += out.stored;
@@ -145,10 +176,14 @@ async function stowMeasurementSr(b: StowBody, user: Parameters<typeof audit>[0])
       for (const f of out.failed) errors.push(typeof f === "string" ? f : String(f));
     } catch (e) {
       failed += 1;
-      errors.push(e instanceof Error ? e.message : String(e));
+      const msg = e instanceof Error ? e.message : String(e);
+      errors.push(msg);
+      // e-stow: geçici hatada ölçüm SR'ı kaybolmaz.
+      const q = await maybeQueue("sr1500", rep.studyUid, `SR1500-rapor-${reportId}-${i + 1}.dcm`, p, user, msg);
+      if (q.queued) queued++;
     }
   }
-  await audit(user, "pacs.send_sr1500", "report", String(reportId), { pacs: cfg.name || cfg.kind, stored, failed });
+  await audit(user, "pacs.send_sr1500", "report", String(reportId), { pacs: cfg.name || cfg.kind, stored, failed, queued });
   if (failed && stored === 0) return NextResponse.json({ error: `Gönderim başarısız: ${errors[0] ?? "PACS reddetti"}`, stored, failed, pacs: cfg.name || cfg.kind }, { status: 502 });
   return NextResponse.json({ stored, failed, pacs: cfg.name || cfg.kind });
 }
@@ -289,8 +324,13 @@ async function stowFromSeries(b: StowBody, user: Parameters<typeof audit>[0], sc
     await audit(user, b.kind === "ko" ? "pacs.send_ko" : "pacs.send_pr", "study", studyUid, { series: seriesKey, stored: out.stored });
     return NextResponse.json({ ...out, kind: b.kind, pacs: cfg.name || cfg.kind });
   } catch (e) {
-    await audit(user, "pacs.send_key_failed", "study", studyUid, { series: seriesKey, kind: b.kind });
-    return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 502 });
+    const msg = e instanceof Error ? e.message : String(e);
+    // e-stow: geçici hatada KO/PR kaybolmaz (anahtar kesit/pencere hâlâ kayıtlı
+    // olsa da kullanıcı yeniden üretmek zorunda kalmaz).
+    const koKind: QueuedKind = b.kind === "pr" ? "pr" : "ko";
+    const q = await maybeQueue(koKind, studyUid, `${koKind.toUpperCase()}-${seriesKey}.dcm`, bytes, user, msg);
+    await audit(user, "pacs.send_key_failed", "study", studyUid, { series: seriesKey, kind: b.kind, retryReason: q.reason, queued: q.queued });
+    return NextResponse.json({ error: msg, ...(q.queued ? { queued: true } : {}) }, { status: 502 });
   }
 }
 

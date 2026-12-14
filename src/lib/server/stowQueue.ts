@@ -1,15 +1,35 @@
 /**
- * SEG/RTSTRUCT STOW yeniden deneme kuyruğu — saf yardımcılar (DB'siz).
+ * PACS STOW yeniden deneme kuyruğu — saf yardımcılar (DB'siz).
  * DB okuma/yazma: `stowQueueRepo.ts`. İstemci tarafı asla buraya dokunmaz.
  *
- * Neden kuyruk: PACS anlık erişilemez olduğunda kullanıcının ürettiği SEG/RTSTRUCT
- * kaybolmasın. Nesne PACS'a içerik reddi (0008,1198) alırsa yeniden denemek çözüm
- * değildir — o durumda kuyruğa alınmaz. Ağ hatası / 5xx / zaman aşımı / yapılandırma
- * eksikliği yeniden denenebilir.
+ * Neden kuyruk: PACS anlık erişilemez olduğunda kullanıcının ürettiği nesne
+ * (SEG, RTSTRUCT, **KO, PR, SR, TID 1500**) kaybolmasın. Nesne PACS'a içerik
+ * reddi (0008,1198) alırsa yeniden denemek çözüm değildir — o durumda kuyruğa
+ * alınmaz.
+ *
+ * ## Düzeltilen iki boşluk (e-stow)
+ *
+ * 1. **Kapsam:** kuyruk yalnız `seg`/`rtstruct` için vardı. KO, PR, rapor SR'ı
+ *    ve TID 1500 ölçüm SR'ı geçici bir PACS hatasında **esersiz kayboluyordu**
+ *    (kullanıcı yeniden üretmek zorundaydı). `QueuedKind` artık gönderilen
+ *    tüm nesne türlerini kapsar.
+ * 2. **Sınıflandırma:** `isRetryableStowError` gerçek metinlerle ölçüldüğünde
+ *    **7 kalıcı hatayı** «yeniden denenebilir» sayıyordu (yapılandırma eksikliği,
+ *    okunamayan UID, 409/422, İngilizce `0008,1198`…). Karar mantığı
+ *    `src/lib/stowRetry.ts`'e taşındı: bilinen **geçici** koşullar dışındaki her
+ *    şey `stop`. Eski fonksiyon uyumluluk için korunur ama artık yeni çekirdeği
+ *    çağırır.
  */
 import type { DerivedKind } from "../derivedStow";
+import { isRetryableStowErrorV2 } from "../stowRetry";
 
-export type QueuedKind = DerivedKind;
+/**
+ * Kuyruğa alınabilen nesne türleri: türetilmiş nesneler + rapor/ölçüm/yazdırma
+ * çıktıları. `anon` **bilinçli olarak yok**: anonim seri istemcide sıfırdan
+ * üretilir ve kaynağı (görüntü) hâlâ kullanıcıdadır; kuyrukta kimliksiz çöp
+ * biriktirmek yerine kullanıcı yeniden gönderir.
+ */
+export type QueuedKind = DerivedKind | "ko" | "pr" | "sr" | "sr1500";
 
 /** Kaç denemeden sonra kuyruk vazgeçer (satır silinmez — kullanıcıya görünür kalır). */
 export const MAX_STOW_ATTEMPTS = 8;
@@ -36,11 +56,13 @@ export function dueForStowRetry(row: { attempts: number }, lastAttemptAt: Date |
  * - 4xx (408/429 hariç): kimlik/adres/yetki sorunu; sabit yeniden deneme faydasız — DEĞİL.
  * - Diğer her şey (ağ, zaman aşımı, 5xx, yapılandırma eksikliği): denenebilir.
  */
+/**
+ * @deprecated Doğrudan `classifyStowError` (src/lib/stowRetry.ts) kullanın;
+ * burada yalnız geriye dönük uyum için duruyor. Eski kural metinde `reddetti`
+ * ya da **parantezli** `(4xx)` arıyordu ve 7 kalıcı hatayı kaçırıyordu.
+ */
 export function isRetryableStowError(message: string): boolean {
-  const m = message ?? "";
-  if (/reddetti/i.test(m)) return false;
-  if (/\((4(?!08|29)\d\d)\)/.test(m)) return false;
-  return true;
+  return isRetryableStowErrorV2(message ?? "");
 }
 
 export interface QueueRowView {

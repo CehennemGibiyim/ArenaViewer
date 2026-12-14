@@ -992,6 +992,35 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   Kurumsal PACS doğrulaması için adım adım kontrol listesi:
   [`docs/pacs-dogrulama-runbook.md`](docs/pacs-dogrulama-runbook.md) — her satır
   komut + beklenen çıktı ister; ölçülmeyen şey «doğrulandı» sayılmaz.
+- **STOW kuyruk kapsamı + hata sınıflandırması (e-stow):** iki gerçek boşluk
+  ölçülerek kapatıldı.
+
+  1. **Kuyruk yalnız SEG/RTSTRUCT içindi.** KO, PR, rapor SR'ı ve TID 1500 ölçüm
+     SR'ı geçici bir PACS hatasında **kayboluyordu**. `QueuedKind` artık
+     `ko/pr/sr/sr1500` kapsar; uçtaki her yol (`maybeQueue`) geçici hatada
+     kuyruğa başvurur. Anonim seri bilinçli olarak kuyruk dışı (kaynak görüntü
+     kullanıcıda; kuyrukta kimliksiz çöp biriktirmiyoruz).
+  2. **`isRetryableStowError` 7 kalıcı hatayı «yeniden denenebilir» sayıyordu.**
+     Gerçek metinlerle ölçüldü: yapılandırma eksikliği, okunamayan SOP UID,
+     geçersiz adres, doğrulanamayan yanıt, `PACS yanıtı: 409`, `PACS yanıtı: 422`,
+     İngilizce `0008,1198`. Eski kural metinde `reddetti` ya da **parantezli**
+     `(4xx)` arıyordu; `friendlyStatus` parantezsiz üretiyor ve DICOM JSON
+     ayrıştırılamadığında red Türkçeleşmeden çıkıyordu. Sonuç: düzelmeyecek hata
+     8 kez deneniyor, kuyrukta birikiyordu. Yeni çekirdek `src/lib/stowRetry.ts`:
+     **önce kalıcı** koşullar, sonra yalnız **bilinen geçici** (5xx, 429, ağ),
+     **bilinmeyen → stop** (asimetri bilinçli: bilinmeyeni geçici saymak sonsuz
+     döngüye sokar).
+  3. **Tür tahmini:** `attemptQueuedSend` türü koşulsuz `seg` kabul ediyordu;
+     yeni türlerde doğru nesne yanlış SOP sınıfıyla doğrulanıp **her zaman**
+     başarısız olurdu. Artık türe göre doğrulayıcı seçilir, bilinmeyen tür açık
+     hatayla reddedilir.
+
+  `tests/stow-queue.test.ts` içinde **kusuru kilitleyen** bir assertion vardı
+  («yapılandırma eksikliği yeniden denenir») — doğru davranışa çevrildi.
+  `npm run test:stow-retry` (53 doğrulama).
+
+  **Dürüst sınır:** sınıflandırma metin tabanlıdır; tanımadığımız yeni bir PACS
+  hata metni `stop` olur. Gerçek PACS'e gönderim bu testlerde yapılmaz.
 - **TID 1500 yapı doğrulaması (c-sr-tid1500):** `src/lib/srTree.ts` üretilen
   DICOM SR belgesini **içerik ağacı olarak** yürür ve DICOM PS3.3 C.17.3.2
   kurallarını denetler: her içerik öğesi **ayrı item**, her item'ın **ilk
