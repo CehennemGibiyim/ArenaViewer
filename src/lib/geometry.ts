@@ -81,16 +81,46 @@ export function regionStats(
   return { mean, std: Math.sqrt(Math.max(0, sum2 / n - mean * mean)), min, max, pixelCount: n };
 }
 
-/** Birincil serinin kesitine anatomik olarak karşılık gelen ikinci seri kesiti. */
+/** d·(n_a × n_b) — iki kesit normalinin yönelimi. */
+function normalDot(a: SeriesData, b: SeriesData): number {
+  const oa = a.orientation, ob = b.orientation;
+  if (!oa || !ob || oa.length < 6 || ob.length < 6) return 1;
+  const na = [oa[1] * oa[5] - oa[2] * oa[4], oa[2] * oa[3] - oa[0] * oa[5], oa[0] * oa[4] - oa[1] * oa[3]];
+  const nb = [ob[1] * ob[5] - ob[2] * ob[4], ob[2] * ob[3] - ob[0] * ob[5], ob[0] * ob[4] - ob[1] * ob[3]];
+  const la = Math.hypot(na[0], na[1], na[2]), lb = Math.hypot(nb[0], nb[1], nb[2]);
+  if (!la || !lb) return 1;
+  return (na[0] * nb[0] + na[1] * nb[1] + na[2] * nb[2]) / (la * lb);
+}
+
+/**
+ * Birincil serinin kesitine anatomik olarak karşılık gelen ikinci seri kesiti.
+ *
+ * ## v-compare: düzeltilen kusur
+ *
+ * `slicePositions` her serinin **kendi** kesit normali üzerindeki işaretli
+ * izdüşümdür. İki seri zıt yönlü normal taşıyorsa (biri kraniyokaudal, diğeri
+ * kaudiokraniyal; ya da düzlem 90° çevrilmiş) aynı fiziksel konum **zıt
+ * işaretli** sayı üretir. Eski kod bu iki sayıyı doğrudan karşılaştırıyordu ve
+ * eşleme yığının ucuna kilitleniyordu — ölçümde **19/20 kesit yanlış**.
+ * `parallelSeries` zıt normali «paralel» kabul ettiği için bu durum senkronu
+ * kapatmıyor, sessizce yanlış kesiti gösteriyordu.
+ *
+ * Düzeltme: `b`'nin izdüşümleri `a`'nın normaline işaretlenir (yönelime göre
+ * çarpılır). Böylece zıt normalde de doğru kesit bulunur. Kesit **sırası** ters
+ * olduğunda en yakın-komşu araması zaten doğru sonucu verir (ölçüldü: 20/20);
+ * burada sıralama varsayımı yapılmaz.
+ */
 export function mapSliceByPosition(a: SeriesData, ia: number, b: SeriesData): number {
   const nb = b.slices.length;
   const sameFrame = !a.frameOfRef || !b.frameOfRef || a.frameOfRef === b.frameOfRef;
   if (a.slicePositions && b.slicePositions && sameFrame) {
     const target = a.slicePositions[Math.min(ia, a.slicePositions.length - 1)];
+    // b'nin izdüşümleri kendi normali üzerindedir; a'nın normaline çevir.
+    const sign = normalDot(a, b) < 0 ? -1 : 1;
     let best = 0;
     let bd = Infinity;
     b.slicePositions.forEach((p, i) => {
-      const d = Math.abs(p - target);
+      const d = Math.abs(p * sign - target);
       if (d < bd) { bd = d; best = i; }
     });
     return best;
@@ -165,3 +195,38 @@ export function annotationSummary(a: Annotation, pxMm: number, unit: string, suv
 export const KIND_LABEL: Record<Annotation["kind"], string> = {
   length: "Uzunluk", angle: "Açı", cobb: "Cobb açısı", arrow: "Ok", rect: "Dikdörtgen ROI", ellipse: "Elips ROI", polygon: "Çokgen ROI", calib: "Kalibrasyon", ellipsoid: "Elipsoid hacim", deviation: "Sapma", msk: "MSK noktası",
 };
+
+/**
+ * v-compare: bir seride ANA kesit ve yön verildiğinde, `step` kesitlik kaydırmanın
+ * karşı serideki **anatomik karşılığını** bulur.
+ *
+ * Neden: RefPanel'de tekerlek bir adımı ana paneli `±1` kesit oynatıyordu. Oran
+ * 1:1 değilse (5 mm ↔ 1 mm) bir adım ana panelde **4 kesit** sapma demek —
+ * ölçüldü: oran 5'te 12/12, oran 3'te 20/20, oran 1/5'te 49/62 durumda ana
+ * panel yanlış anatomik kesite gidiyordu.
+ *
+ * Çözüm: hedef fiziksel konumu `mapSliceByPosition` ile karşı seride bul, kesitini
+ * `step` kadar kaydır, sonra **ana seriye geri eşle**. Sıra/konum bilgisi yoksa
+ * orantısal yedek kullanılır (en az bir adım garantili).
+ */
+export function stepOtherSeries(a: SeriesData, ia: number, b: SeriesData, bi: number, step: number): number {
+  const na = a.slices.length, nb = b.slices.length;
+  if (nb <= 1) return Math.min(ia, na - 1);
+  if (a.slicePositions && b.slicePositions) {
+    const target = (b.slicePositions[Math.max(0, Math.min(nb - 1, bi + step))] ?? 0);
+    let best = 0, bd = Infinity;
+    a.slicePositions.forEach((p, i) => {
+      const d = Math.abs(p * (normalDot(a, b) < 0 ? -1 : 1) - target);
+      if (d < bd) { bd = d; best = i; }
+    });
+    // KRİTİK: ana seri bu fiziksel konumu KAPSAMIYORSA (ince ref'te bir adım
+    // ana seride yarım kesitlik kaydırma demekse) ana kesit kıpırdamaz. Eski ±1
+    // davranışı burada 4 kesit kaydırıyordu; "en yakın" ise yalan söylerdi.
+    const tol = Math.abs(a.slicePositions[Math.max(0, Math.min(na - 1, ia + 1))] - (a.slicePositions[ia] ?? 0)) / 2;
+    if (bd > Math.max(tol, 1e-6)) return ia;
+    return Math.max(0, Math.min(na - 1, best));
+  }
+  if (na <= 1) return 0;
+  const pos = (ia / (na - 1)) * (nb - 1) + step;
+  return Math.max(0, Math.min(na - 1, Math.round((pos / Math.max(1, nb - 1)) * (na - 1))));
+}

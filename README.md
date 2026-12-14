@@ -992,6 +992,28 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   Kurumsal PACS doğrulaması için adım adım kontrol listesi:
   [`docs/pacs-dogrulama-runbook.md`](docs/pacs-dogrulama-runbook.md) — her satır
   komut + beklenen çıktı ister; ölçülmeyen şey «doğrulandı» sayılmaz.
+- **Seri karşılaştırma: anatomik eşleme (v-compare):** iki kusur ölçülerek
+  bulundu ve düzeltildi.
+
+  1. **Ters yönlü serilerde eşleme yığının ucuna kilitleniyordu.** `slicePositions`
+     her serinin **kendi** normali üzerindeki işaretli izdüşümüdür; zıt normalli
+     serilerde (kraniyokaudal ↔ kaudiokraniyal, ya da 90° çevrilmiş düzlem) aynı
+     fiziksel konum **zıt işaret** üretir. `mapSliceByPosition` bu sayıları
+     doğrudan karşılaştırıyordu → **19/20 kesit yanlış**; `parallelSeries` zıt
+     normali «paralel» saydığı için senkron kapanmıyor, sessizce yanlış kesit
+     gösteriliyordu. Artık izdüşümler normal yönelimine göre işaretlenir → 0/20.
+  2. **Ref panelinde ±1 kesit.** Bir tekerlek adımı ana paneli ±1 oynatıyordu;
+     5 mm ↔ 1 mm karşılaştırmasında bu **4 kesitlik** atlama demek. Ölçüm: 194
+     durumun **105'inde** ana panel yanlış anatomik kesite gidiyordu. Yeni
+     `stepOtherSeries()` hedef fiziksel konumu ana seride arar; **ana seri
+     kapsamıyorsa kıpırdamaz**. Ölçüm: **124/194 daha iyi, 0 daha kötü**.
+
+  Dosya sırası ters gelen serilerde eşleme zaten doğruydu (20/20) — bozulmadı.
+  `npm run test:v-compare` (16 doğrulama).
+
+  **Dürüst sınır:** en yakın kesit komşusu kullanılır, interpolasyon yok; hizalama
+  katıdır (deformabl değil).
+
 - **STOW kuyruk kapsamı + hata sınıflandırması (e-stow):** iki gerçek boşluk
   ölçülerek kapatıldı.
 

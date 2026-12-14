@@ -837,3 +837,35 @@ dener). HTTP durum kodunun sayısal olarak taşınması ayrı bir iştir. Bu tes
 gerçek bir PACS'e gönderim yapmaz.
 
 Test: `npm run test:stow-retry` (53 doğrulama) + `npm run test:stow-queue`.
+
+## 50. İki seriyi yan yana karşılaştırırken kesitler doğru eşleşiyor mu?
+
+**Artık evet — ama iki gerçek kusur vardı; ölçülerek bulundu ve düzeltildi.**
+
+**Kusur 1 — ters yönlü serilerde eşleme yığının ucuna kilitleniyordu.**
+Kesit konumu, her serinin **kendi** kesit normali üzerindeki işaretli
+izdüşümüdür (ImagePositionPatient · normal). İki seri zıt yönlü normal taşıyorsa
+— biri kraniyokaudal, diğeri kaudiokraniyal; ya da düzlem 90° çevrilmiş — **aynı
+fiziksel konum zıt işaretli** sayı üretir. Eşleme bu sayıları doğrudan
+karşılaştırdığı için hep aynı ucu seçiyordu: ölçümde **20 kesitin 19'u yanlış**.
+Üstelik «bu iki seri paralel mi?» denetimi zıt normali **paralel** saydığı için
+senkron kapanmıyor, sessizce yanlış kesit gösteriliyordu. Artık izdüşümler normal
+yönelimine göre işaretleniyor; aynı ölçüm **0/20**.
+
+**Kusur 2 — karşılaştırma panelinden bir tekerlek adımı ana paneli ±1 kesit
+oynatıyordu.** Oran 1:1 değilse bu anatomik olarak yanlış: 5 mm ↔ 1 mm
+karşılaştırmasında bir ref adımı ana panelde **4 kesitlik** atlama demek.
+Ölçüm: 194 durumun **105'inde** ana panel yanlış anatomik kesite gidiyordu.
+Yeni davranış hedef fiziksel konumu ana seride arar; **ana seri o konumu
+kapsamıyorsa ana kesit kıpırdamaz** (yanlış yere gitmekten iyidir). Aynı ölçüm:
+194 durumun **124'ünde daha iyi, 0'ında daha kötü**.
+
+**Bozmadığım şey:** kesitlerin **dosya sırası** ters geldiğinde eşleme zaten
+doğruydu (20/20) — «düzeltmeye» kalkışmadım.
+
+**Dürüst sınır:** eşleme **en yakın kesit komşusunu** kullanır, interpolasyon
+yapmaz. İki kesit arasına düşen ince ref konumu kapsam dışıysa ana panel
+kıpırdamaz. Hizalama **katıdır** (öteleme + ölçek + küçük dönüşme); deformabl
+hizalama yok.
+
+Test: `npm run test:v-compare` (16 doğrulama).

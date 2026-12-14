@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Viewport from "./Viewport";
 import ViewerErrorBoundary from "./ViewerErrorBoundary";
-import { mapSliceByPosition } from "@/lib/geometry";
+import { mapSliceByPosition, stepOtherSeries } from "@/lib/geometry";
 import { alignmentNote, alignmentTrusted, estimateAlignment, type AlignmentResult } from "@/lib/registration";
 import { parallelSeries } from "@/lib/planes";
 import type { SeriesData, ToolName } from "@/lib/types";
@@ -137,7 +137,11 @@ export default function RefPanel(p: Props) {
           label={series ? `${p.label}${synced ? " · senkron" : ""}${alignAuto && align?.trusted ? " · oto hizalı" : ""} · Kesit ${slice + 1}/${series.slices.length}` : p.label}
           onSlice={(s) => {
             if (s === slice) return;
-            if (synced) p.onPrimarySlice(p.primarySlice + (s > slice ? 1 : -1));
+            // v-compare: ±1 DEĞİL anatomik eşleme. (Eski davranış 5 mm ↔ 1 mm
+            // oranında ana paneli 4 kesit kaydırıyordu; ölçüm: 105/194 durum
+            // yanlış anatomik kesit.) Yeni yol `stepOtherSeries` ile hedef
+            // fiziksel konumu ana seride arar; ana seri kapsamıyorsa kıpırdamaz.
+            if (synced) p.onPrimarySlice(stepOtherSeries(p.primary!, p.primarySlice, series!, slice, s > slice ? 1 : -1));
             else setLocal(s);
           }}
           onWL={(a, b) => { setWl(a); setWw(b); }} onZoom={(z) => applyView(z / (align?.trusted ? align.scale : 1), effPan)} onPan={(pn) => applyView(baseZoom, pn)}
