@@ -12,6 +12,7 @@ import { buildAnonymizedDicom, zipAnonymized } from "@/lib/dicomWrite";
 import { deidSummary, deidWarnings, sanitizeDeidMetadata } from "@/lib/dicomDeid";
 import { annotationsToMeasurements, exportCoverage, siteCode } from "@/lib/measurementExport";
 import { buildMeasurementReportSr } from "@/lib/sr1500";
+import { walkSrTree } from "@/lib/srTree";
 import { writableAnnotationCount } from "@/lib/gspsGraphics";
 import { buildRtStruct, buildSegDocument, sliceSopMap } from "@/lib/dicomSeg";
 import { emptyMask, makeSegmentDef, maskFromJson, paint, prune, unionMasks, type SegMask } from "@/lib/segmentation";
@@ -360,6 +361,13 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
       codeTable: table,
       cdeBundle: cdeFile ? buildCdeBundle(cdeFile) : null,
     });
+    // c-sr-tid1500: indirmeden **önce** içerik ağacını yapısal olarak doğrula.
+    // Kusur bulunursa indirme yine yapılır (kullanıcı engellenmez) ama uyarı
+    // toast'ta **açıkça** görünür — sessizce bozuk belge indirilmez.
+    const tree = walkSrTree(bytes);
+    const treeWarn = tree.issues.length
+      ? ` ⚠ Yapı doğrulaması ${tree.issues.length} sorun bildirdi (${tree.issues[0].kind}); belge izleyicide açılmayabilir.`
+      : "";
     download(new Blob([bytes.slice().buffer as ArrayBuffer], { type: "application/dicom" }), `SR1500-${series.modality}-${measurements.length}-olcum.dcm`);
     const cov = exportCoverage(annotations);
     const mappedNote = table ? `, kurum kod eşlemesi: ${table.accepted} terim` : ", kod eşlemesi yok (özel kodlar 99ATIKVIEWER)";
@@ -368,7 +376,7 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
     const cdeNote = cdeFile ? `, CDE: ${cdeCoverage(terms, buildCdeBundle(cdeFile)).mapped}/${terms.length} terim` : "";
     // Lisans dipnotu: SCT/RID kodları kullanıldıysa beyanın türü SR notunda görünür.
     const licNote = table ? ` Lisans: ${claimNote(codeClaim?.kind ?? "lisans-gerekmez")}` : "";
-    toast(`TID 1500 SR indirildi: ${measurements.length} sayısal ölçüm${cov.skipped.length ? ` (yazılmayan: ${cov.skipped.join(", ")})` : ""}${mappedNote}${cdeNote}.${licNote}`, 9000);
+    toast(`TID 1500 SR indirildi: ${measurements.length} sayısal ölçüm${cov.skipped.length ? ` (yazılmayan: ${cov.skipped.join(", ")})` : ""}${mappedNote}${cdeNote}.${licNote}${treeWarn}`, treeWarn ? 12000 : 9000);
   };
 
   /**
