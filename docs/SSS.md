@@ -869,3 +869,12 @@ kıpırdamaz. Hizalama **katıdır** (öteleme + ölçek + küçük dönüşme);
 hizalama yok.
 
 Test: `npm run test:v-compare` (16 doğrulama).
+
+## 51. PACS kare yanıtı eksik veya bozuk gelirse ne olur?
+
+Çok parçalı WADO yanıtında sınır işaretine benzeyen piksel baytları artık
+kesilmez. Eksik kapanış, bozuk başlık veya boş parça varsa tüm yanıt
+reddedilir; instance yanıtında tam bir parça gerekir. Bu, her pikselin
+doğruluğunun ya da sunucunun kare sırasının doğrulandığı anlamına gelmez.
+Yerel sahte HTTP sunucusuyla sınanır: `npm run test:wado-multipart-integrity`.
+Gerçek PACS ve sıkıştırılmış çok kareli codec doğrulaması ayrıca gerekir.

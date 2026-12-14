@@ -453,17 +453,9 @@ export async function fetchBulkdata(cfg: PacsConfig, uri: string, timeoutMs = 12
 
 /** multipart/related gövdesinden ilk parçayı (DICOM nesnesi) çıkarır. */
 export function parseMultipartRelated(buf: Uint8Array, contentType: string): Uint8Array | null {
-  const m = /boundary="?([^";]+)"?/i.exec(contentType);
-  if (!m) return null;
-  const b = Buffer.from(buf);
-  const boundary = Buffer.from(`--${m[1]}`);
-  const start = b.indexOf(boundary);
-  if (start < 0) return null;
-  const headerEnd = b.indexOf("\r\n\r\n", start);
-  if (headerEnd < 0) return null;
-  const bodyStart = headerEnd + 4;
-  const end = b.indexOf(Buffer.concat([Buffer.from("\r\n"), boundary]), bodyStart);
-  return new Uint8Array(b.subarray(bodyStart, end < 0 ? b.length : end));
+  const parts = parseAllMultipart(buf, contentType);
+  // Bir instance isteğinde fazla/eksik parça sessizce kabul edilmez.
+  return parts.length === 1 ? parts[0] : null;
 }
 
 export async function wadoInstance(cfg: PacsConfig, studyUid: string, seriesUid: string, sopUid: string): Promise<Uint8Array> {
@@ -517,27 +509,59 @@ export async function wadoFrames(
   return [new Uint8Array(res.body)];
 }
 
-/** multipart/related gövdesindeki TÜM parçaları sırayla çıkarır. */
+/**
+ * MIME delimiter yalnız satır başında ve geçerli bir delimiter satırıysa tanınır.
+ * Eksik kapanış/başlık veya boş parçada TÜM yanıt reddedilir. Bu kontrol geçerli
+ * çerçevelenmiş bir parçanın içindeki piksel kaybını tespit edemez. MIME preamble
+ * ve epilogue yok sayılır.
+ */
 export function parseAllMultipart(buf: Uint8Array, contentType: string): Uint8Array[] {
-  const m = /boundary="?([^";]+)"?/i.exec(contentType);
-  if (!m) return [];
+  const m = /(?:^|;)\s*boundary\s*=\s*(?:"([^"\r\n]*)"|([^;\s]+))/i.exec(contentType);
+  const boundary = m?.[1] ?? m?.[2];
+  if (!boundary || boundary.length > 70 || !/^[0-9A-Za-z'()+_,.\/:=? -]*[0-9A-Za-z'()+_,.\/:=?-]$/.test(boundary)) return [];
   const b = Buffer.from(buf);
-  const delim = Buffer.from(`--${m[1]}`);
-  const out: Uint8Array[] = [];
-  let pos = b.indexOf(delim);
-  while (pos >= 0) {
-    const headerEnd = b.indexOf("\r\n\r\n", pos);
-    if (headerEnd < 0) break;
-    const bodyStart = headerEnd + 4;
-    let next = b.indexOf(delim, bodyStart);
-    let end = next < 0 ? b.length : next;
-    // Parça sonundaki CRLF ayırıcıya dahil değildir
-    if (end >= 2 && b[end - 2] === 0x0d && b[end - 1] === 0x0a) end -= 2;
-    if (end > bodyStart) out.push(new Uint8Array(b.subarray(bodyStart, end)));
-    if (next < 0) break;
-    pos = next;
+  const marker = Buffer.from(`--${boundary}`, "ascii");
+
+  function delimiter(from: number): { pos: number; end: number; closing: boolean } | null {
+    let i = from;
+    while ((i = b.indexOf(marker, i)) !== -1) {
+      const startOfLine = i === 0 || (i >= 2 && b[i - 2] === 13 && b[i - 1] === 10);
+      let p = i + marker.length;
+      const closing = b[p] === 45 && b[p + 1] === 45;
+      if (closing) p += 2;
+      while (b[p] === 32 || b[p] === 9) p++;
+      if (startOfLine && ((b[p] === 13 && b[p + 1] === 10) || (closing && p === b.length))) {
+        return { pos: i, end: p === b.length ? p : p + 2, closing };
+      }
+      i += marker.length;
+    }
+    return null;
   }
-  return out;
+
+  let current = delimiter(0);
+  if (!current || current.closing) return [];
+  const out: Uint8Array[] = [];
+  while (current) {
+    const next = delimiter(current.end);
+    if (!next) return []; // kapanış delimiter'ı zorunlu
+    const headerEnd = b.indexOf("\r\n\r\n", current.end);
+    if (headerEnd < current.end || headerEnd + 4 > next.pos - 2 || headerEnd - current.end > 65536) return [];
+    const headers = b.subarray(current.end, headerEnd).toString("latin1").split("\r\n");
+    let hasField = false;
+    for (const line of headers) {
+      if (/[\x00-\x08\x0a-\x1f\x7f]/.test(line)) return [];
+      if (/^[ \t]/.test(line)) { if (!hasField) return []; continue; }
+      if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+:/.test(line)) return [];
+      hasField = true;
+    }
+    const bodyStart = headerEnd + 4;
+    const bodyEnd = next.pos - 2; // delimiter öncesindeki CRLF, kare baytı değildir
+    if (bodyEnd <= bodyStart) return [];
+    out.push(new Uint8Array(b.subarray(bodyStart, bodyEnd)));
+    if (next.closing) return out;
+    current = next;
+  }
+  return [];
 }
 
 // ───────────── Bağlantı testi ─────────────
