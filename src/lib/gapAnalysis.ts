@@ -145,8 +145,8 @@ export const BASE_ITEMS: GapItem[] = [
     id: "v-compare", category: "viewing", title: "Seri karşılaştırma + konuma göre otomatik senkronizasyon",
     status: "kismi", priority: "P1", effort: "M",
     market: ["RadiAnt", "OHIF", "Weasis"],
-    ours: "İki seri yan yana; senkronizasyon kesit numarasına göre — anatomik konuma göre değil. Farklı kalınlıkta seriler hizalanmaz.",
-    action: "Kalan: pan/zoom senkron kilidi (şu an yalnız kesit konumu senkronlanıyor) ve önceki tetkikle otomatik hizalama.",
+    ours: "İki seri yan yana; senkronizasyon **artık anatomik konuma göre** (ImagePositionPatient · kesit normali izdüşümü). **Bu sürümde düzeltildi (v-compare):** iki kusur ölçülerek bulundu. (1) **Ters normal yönü** — `slicePositions` her serinin KENDİ normali üzerindeki işaretli izdüşümüdür; zıt yönlü serilerde (kraniyokaudal ↔ kaudiokraniyal ya da düzlem 90° çevrilmiş) aynı fiziksel konum **zıt işaret** üretir. Eşleme bu sayıları doğrudan karşılaştırdığı için yığının ucuna kilitleniyordu (ölçüm: **19/20 kesit yanlış**); `parallelSeries` zıt normali «paralel» saydığından senkron kapanmıyor, sessizce yanlış kesit gösteriliyordu. Artık izdüşümler normal yönelimine göre işaretlenir. (2) **Ref panelinde ±1 kesit** — bir tekerlek adımı ana paneli ±1 oynatıyordu; oran 1:1 değilse bu anatomik olarak yanlış (5 mm ↔ 1 mm'de bir ref adımı ana panelde 4 kesit atlama). Ölçüm: 194 durumun **105'inde** ana panel yanlış anatomik kesite gidiyordu. Yeni `stepOtherSeries()` hedef fiziksel konumu ana seride arar; **ana seri kapsamıyorsa kıpırdamaz**. Ölçüm: 194 durumun 124'ünde daha iyi, **0'ında daha kötü**. Ayrıca pan/zoom senkron kilidi («Görünüm» düğmesi) ve önceki tetkik panelinde otomatik NCC hizalaması var.",
+    action: "Kalan: önceki tetkikle **katı olmayan** (deformabl) hizalama; karşılaştırma panelinde yalnız iki seri (ikiden fazla seri aynı anda senkronlanmıyor). Eşleme en yakın kesit komşusunu kullanır — interpolasyon yok; iki kesit arasına düşen ince ref konumu kapsam dışıysa ana panel kıpırdamaz.",
   },
   {
     id: "v-hanging", category: "viewing", title: "Layout / Hanging Protocol (1×2, 2×2, modaliteye göre otomatik düzen)",
