@@ -99,12 +99,22 @@ export function fitIsotonic(cases: CalibCase[]): Calibration {
     while (blocks.length > 1) {
       const b = blocks[blocks.length - 1];
       const a = blocks[blocks.length - 2];
-      if (a.pos / a.n <= b.pos / b.n) break;
+      // Eşit oranlar da tek plato olmalı; aksi hâlde tüm etiketlerin aynı
+      // olduğu veri birden fazla blokla sahte "başarılı" eşleme sayılır.
+      if (a.pos / a.n < b.pos / b.n) break;
       blocks.pop(); blocks.pop();
       blocks.push({ lo: a.lo, hi: b.hi, n: a.n + b.n, pos: a.pos + b.pos });
     }
   }
-  const out: CalibBlock[] = blocks.slice(0, CALIB_MAX_BLOCKS).map((b) => ({
+  // Blokları kırpmak yüksek skorlu örnekleri sessizce kaybettirir. Tüm
+  // aralığı temsil edemiyorsak eğriyi kullanmak yerine açıkça reddet.
+  if (blocks.length > CALIB_MAX_BLOCKS) {
+    return {
+      ...EMPTY_CALIBRATION, n,
+      reason: `Isotonik eşleme ${blocks.length} blok üretti; ${CALIB_MAX_BLOCKS} blok sınırı aşıldı. Eksik eğri kullanılmaz.`,
+    };
+  }
+  const out: CalibBlock[] = blocks.map((b) => ({
     lo: b.lo, hi: b.hi, n: b.n, p: b.pos / b.n,
   }));
   const ok = out.length >= 2 && n >= CALIB_MIN_CASES;
@@ -130,16 +140,16 @@ export function applyCalibration(cal: Calibration | null | undefined, score: num
   const s = clamp01(score);
   if (!cal || !cal.ok || cal.blocks.length === 0) return s;
   const b = cal.blocks;
-  if (s <= b[0].lo) return b[0].p;
+  if (s <= b[0].hi) return b[0].p;
   for (let i = 1; i < b.length; i++) {
-    if (s <= b[i].lo) {
-      // iki blok arasını ara değerle köprüle (parçalı-doğrusal, tekdüze)
-      const p0 = b[i - 1].p, p1 = b[i].p;
-      const x0 = b[i - 1].hi, x1 = b[i].lo;
-      if (x1 <= x0 || p1 === p0) return p1;
-      const t = (s - x0) / (x1 - x0);
-      return clamp01(p0 + t * (p1 - p0));
+    if (s < b[i].lo) {
+      // Yalnız iki blok arasındaki boşlukta doğrusal köprüleme yap.
+      const prev = b[i - 1];
+      const t = (s - prev.hi) / (b[i].lo - prev.hi);
+      return clamp01(prev.p + t * (b[i].p - prev.p));
     }
+    // PAV'ın birleştirdiği bloğun tamamında aynı onay oranı geçerlidir.
+    if (s <= b[i].hi) return b[i].p;
   }
   return b[b.length - 1].p;
 }

@@ -878,3 +878,16 @@ reddedilir; instance yanıtında tam bir parça gerekir. Bu, her pikselin
 doğruluğunun ya da sunucunun kare sırasının doğrulandığı anlamına gelmez.
 Yerel sahte HTTP sunucusuyla sınanır: `npm run test:wado-multipart-integrity`.
 Gerçek PACS ve sıkıştırılmış çok kareli codec doğrulaması ayrıca gerekir.
+
+## 52. AI güven kalibrasyonu neyi gösteriyor?
+
+Yönetim panosu onaylı raporlardaki farklı AI kaynaklarının hekim kararlarını
+havuzlayarak örneklem-içi bir ısotonik eşleme hesaplar. Bu, **model veya bulgu
+özelinde bağımsız doğrulama ya da klinik doğruluk değildir**. Gösterilen geçmiş
+adaylar bekleyen bir iş kuyruğu değildir.
+
+Birleştirilmiş PAV bloğunun içindeki skorlar artık aynı onay oranını kullanır.
+Eşit oranlı bloklar tek plato sayılır; ayrım yoksa eşleme reddedilir.
+64 blok sınırını aşan eşleme sessizce kesilmez: eşleme ve kalibre eşik önerisi
+reddedilir. Eşleme yoksa ham skor değiştirilmez. Test:
+`npm run test:calibration-integrity` (sentetik veri, gerçek hasta kohortu değil).

@@ -172,7 +172,8 @@ export async function GET(req: NextRequest) {
   );
   const ece = expectedCalibrationError(bins);
   const quality = calibrationQuality(ece);
-  const thresholdChoice = chooseThreshold(calibLabeled, calibration);
+  // Eşleme yoksa ham skordan üretilen eşik kalibre skor eşiği gibi sunulmaz.
+  const thresholdChoice = calibration.ok ? chooseThreshold(calibLabeled, calibration) : null;
   // Düşük güven kuyruğu: skoru olan AI adaylarından "hekim incelesin" kararına
   // düşenler. Karar verilmiş adaylar da listelenir: kalibrasyon sonrası geriye
   // dönük inceleme listesi (yanlış pozitif avı) olarak işe yarar.
@@ -210,7 +211,9 @@ export async function GET(req: NextRequest) {
       inspectAt: Math.max(0.3, (thresholdChoice?.threshold ?? 0.7) - 0.3),
       note: thresholdChoice
         ? `Kesinlik ≥ %${Math.round(thresholdChoice.precision * 100)} hedefiyle en yüksek duyarlılığı veren eşik ${thresholdChoice.threshold.toFixed(2)}. ÖNERİDİR — üretim eşiği değişikliği klinik onay gerektirir.`
-        : `Eşik önerisi için en az ${CALIB_MIN_CASES} etiketli bulgu gerekir (şu an ${calibLabeled.length}).`,
+        : !calibration.ok
+          ? `Eşik önerisi yok: ${calibration.reason}`
+          : "Bu örneklemde hedef kesinliği sağlayan eşik bulunamadı.",
     },
     lowConfidence,
     generatedAt: new Date().toISOString(),

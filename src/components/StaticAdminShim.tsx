@@ -121,7 +121,7 @@ const demoFeedback = (() => {
     .map((f) => ({ score: f.score as number, label: f.decision === "onaylandi" ? 1 : f.decision === "reddedildi" ? 0 : null }));
   const calibration = fitIsotonic(calibCases);
   const quality = calibrationQuality(calibration.ok ? 0.061 : null);
-  const chosen = chooseThreshold(calibCases, calibration);
+  const chosen = calibration.ok ? chooseThreshold(calibCases, calibration) : null;
   const lowConfidence = demoFeedbackInput
     .filter((f) => !f.manual && f.score !== null)
     .map((f) => ({ f, d: reviewDecision(f.score as number, calibration) }))
@@ -148,7 +148,9 @@ const demoFeedback = (() => {
       inspectAt: Math.max(0.3, (chosen?.threshold ?? 0.7) - 0.3),
       note: chosen
         ? `Kesinlik ≥ %${Math.round(chosen.precision * 100)} hedefiyle en yüksek duyarlılığı veren eşik ${chosen.threshold.toFixed(2)}. ÖNERİDİR — üretim eşiği değişikliği klinik onay gerektirir.`
-        : `Eşik önerisi için en az ${CALIB_MIN_CASES} etiketli bulgu gerekir.`,
+        : !calibration.ok
+          ? `Eşik önerisi yok: ${calibration.reason}`
+          : "Bu örneklemde hedef kesinliği sağlayan eşik bulunamadı.",
     },
     lowConfidence,
     generatedAt: new Date(NOW).toISOString(),
