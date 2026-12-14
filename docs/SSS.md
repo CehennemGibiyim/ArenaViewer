@@ -746,3 +746,45 @@ veya regülasyon kanıtı değil, kurumun doğrulama sürecine **girdi**dir. Eti
 sizin verdiğiniz gruplardır; etiketin doğruluğu bu modülün dışındadır.
 
 Test: `npm run test:model-bias` (83 doğrulama).
+
+## 48. TID 1500 belgesi gerçekten izleyicide açılır mı? Yapı doğrulaması ne yapar?
+
+**Kısa yanıt:** Yapı **doğrulanıyor**; ama «izleyicide açılır» kanıtı değil. Bu
+denetim yazılırken **gerçek bir yapı kusuru** yakalandı ve düzeltildi.
+
+**Bulunan kusur:** TID 1500 üreticisi (`sr1500.ts`) tüm içerik öğelerini **tek
+bir item'a düzleştiriyordu**. Bir ölçüm grubunda **5 adet `(0040,A010)` ve 5
+adet `(0040,A040)` yinelenen attribute** yazılıyordu; ConceptName de sonda
+kalıyordu. DICOM PS3.3 C.17.3.2'ye göre `ContentSequence (0040,A730)` **item'lardan**
+oluşur, her item bir içerik öğesidir, **ConceptName `(0040,A043)` ilk attribute'tur**
+ve aynı item'da aynı etiket **iki kez olamaz**. Düzleştirilmiş yapı izleyicide
+ölçüm grubu olarak açılamaz.
+
+**Neden görünmedi:** `tests/sr1500.test.ts` belgeyi `dicom-parser` ile açıyordu
+ama **içerik ağacını ayrıştırmıyordu** — kodların (`125007`, `112039`…) ve
+izleme kimliklerinin baytlarda geçip geçmediğine düz metin olarak bakıyordu.
+Baytlar yerindeydi; **yapı** bozuktu. «Metinde var» ≠ «ağaçta doğru yerde».
+
+**Ne yapıldı:** `src/lib/srTree.ts` belgeyi yapısal olarak yürür ve üç kuralı
+denetler: (1) her içerik öğesi **ayrı item**, (2) her item'ın **ilk attribute'u
+ConceptName**, (3) aynı item'da **yinelenen attribute yok**. Boş item'lar da
+bildirilir. Kusur bulunursa **ofsetiyle** raporlanır.
+
+**Nerede çalışır:** Dışa aktarma menüsünden TID 1500 indirilirken **önce**
+doğrulama koşar. Kusur varsa indirme engellenmez (kullanıcı işini durduramayız)
+ama toast **açıkça uyarır**: «Yapı doğrulaması N sorun bildirdi». Sessizce bozuk
+belge indirilmez.
+
+**Doğrulayıcının kendisi de denetleniyor:** Test, **kusurlu bir belge** üretip
+denetimin onu yakaladığını kanıtlar (`tests/sr-tree.test.ts`). Ayrıca
+okuyucunun uzun-VR listesi **yazıcıyla** (`dicomWrite.ts`) tutarlı olmalıdır —
+tutarsız olduğunda okuyucu belgeyi yanlış ofsette bırakıp sessizce «0 sorun»
+diyordu (bu ikinci kusur da yakalandı ve düzeltildi).
+
+**Dürüst sınır:** Bu bir **tam DICOM doğrulayıcı değildir**. IOP/Module
+zorunlulukları, VR uzunluk kuralları, karakter setleri denetlenmez ve belgenin
+gerçek bir izleyicide (dcm4che/Weasis) açıldığı **kanıtlanmaz** — bunun için
+kurumun izleyicisinde açılması gerekir. Yapı kuralı ihlali **yakalanır**;
+«yapı kuralı yok» ise «açılır» garantisi değildir.
+
+Test: `npm run test:sr-tree` (22 doğrulama) + `npm run test:sr1500`.

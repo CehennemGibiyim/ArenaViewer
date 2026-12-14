@@ -131,8 +131,28 @@ const SQ = (g: number, e: number, items: Uint8Array[][]): E => {
   return { t: tag(g, e), b: el(g, e, "SQ", concat(parts)) };
 };
 const item = (...els: E[]): Uint8Array[] => els.slice().sort((a, b) => a.t - b.t).map((x) => x.b);
-/** Tek öğeli SQ: verilen alan listesinden tek bir içerik öğesi üretir. */
-const SQe = (g: number, e: number, els: E[]): E => SQ(g, e, [item(...els)]);
+/**
+ * Tek içerik öğesi (content item) üretir: `(0040,A730)` içine **tek** item olarak
+ * girer ve **Concept Name (0040,A043) DICOM'da ilk öğe olmak zorundadır**
+ * (PS3.3 C.17.3.2.1: ConceptName, ilk attribute'dur; ValueType, ConceptName'den
+ * sonra gelir).
+ *
+ * DÜZELTİLEN KUSUR: eski `SQe` tüm alt içerik öğelerini `item(...)` ile **tek
+ * bir item'a düzleştiriyordu**. Sonuç: bir ölçüm grubunda 5 adet (0040,A010) ve
+ * 5 adet (0040,A040) **yinelenen** attribute, sırası da etikete göre
+ * karışmış (A010 → A040 → A043) hâlde yazılıyordu. DICOM SR'de her content item
+ * ayrı bir item'dır ve ConceptName ilk gelir; düzleştirilmiş yapı izleyicide
+ * ölçüm grubu olarak **açılamaz**.
+ */
+const contentItem = (els: E[]): Uint8Array[] => {
+  // DICOM SR: ConceptName (0040,A043) **ilk** attribute olmalı (PS3.3 C.17.3.2.1).
+  // `item()` etikete göre sıralar ve A040 < A043 olduğu için ConceptName ikinci
+  // sıraya düşüyordu; bu yüzden önce ConceptName, sonra kalanlar (kendi içinde
+  // etiket sırasıyla) yazılır.
+  const cn = els.filter((x) => x.t === tag(0x0040, 0xa043));
+  const rest = els.filter((x) => x.t !== tag(0x0040, 0xa043));
+  return [...cn.map((x) => x.b), ...item(...rest)];
+};
 const build = (els: E[]): Uint8Array => concat(els.slice().sort((a, b) => a.t - b.t).map((x) => x.b));
 
 const codeItem = (c: Code): Uint8Array[] =>
@@ -189,42 +209,40 @@ export function measurementGroupItem(m: Measurement, codeTable?: CodeTable | nul
   const finding = resolve(m.finding);
   const site = m.site ? resolve(m.site) : undefined;
   const quantity = resolve(m.quantity);
-  const children: E[] = [
-    // İzleme kimliği (TEXT) ve UID
-    S(0x0040, 0xa010, "CS", "HAS OBS CONTEXT"), S(0x0040, 0xa040, "CS", "TEXT"),
-    S(0x0040, 0xa160, "UT", m.trackingId.slice(0, 64)), conceptName(CODES.trackingIdentifier),
-    S(0x0040, 0xa010, "CS", "HAS OBS CONTEXT"), S(0x0040, 0xa040, "CS", "UIDREF"),
-    S(0x0040, 0xa124, "UI", m.trackingUid ?? newUid()), conceptName(CODES.trackingUid),
-    // Bulgu + bölge
-    S(0x0040, 0xa010, "CS", "CONTAINS"), S(0x0040, 0xa040, "CS", "CODE"),
-    SQ(0x0040, 0xa168, [codeItem(finding)]), conceptName(CODES.finding),
+  /**
+   * Her içerik öğesi **kendi item'ında**: ConceptName ilk, sonra ValueType ve
+   * değer. (Eski sürüm hepsini tek item'a düzleştiriyordu — bkz. `contentItem`.)
+   */
+  const children: Uint8Array[][] = [
+    // İzleme kimliği (TEXT)
+    contentItem([conceptName(CODES.trackingIdentifier), S(0x0040, 0xa040, "CS", "TEXT"), S(0x0040, 0xa160, "UT", m.trackingId.slice(0, 64))]),
+    // İzleme UID'si (UIDREF)
+    contentItem([conceptName(CODES.trackingUid), S(0x0040, 0xa040, "CS", "UIDREF"), S(0x0040, 0xa124, "UI", m.trackingUid ?? newUid())]),
+    // Bulgu (CODE)
+    contentItem([conceptName(CODES.finding), S(0x0040, 0xa040, "CS", "CODE"), SQ(0x0040, 0xa168, [codeItem(finding)])]),
   ];
   if (site) {
-    children.push(
-      S(0x0040, 0xa010, "CS", "CONTAINS"), S(0x0040, 0xa040, "CS", "CODE"),
-      SQ(0x0040, 0xa168, [codeItem(site)]), conceptName(CODES.findingSite),
-    );
+    children.push(contentItem([conceptName(CODES.findingSite), S(0x0040, 0xa040, "CS", "CODE"), SQ(0x0040, 0xa168, [codeItem(site)])]));
   }
-  children.push(
-    S(0x0040, 0xa010, "CS", "CONTAINS"), S(0x0040, 0xa040, "CS", "NUM"),
+  // Sayısal değer (NUM): Measured Value Sequence (0040,A300) + birim
+  children.push(contentItem([
+    conceptName(quantity), S(0x0040, 0xa040, "CS", "NUM"),
     SQ(0x0040, 0xa300, [item(S(0x0040, 0xa30a, "DS", dsValue(m.value)), SQ(0x0040, 0x08ea, [codeItem(unit)]))]),
-    conceptName(quantity),
-  );
+  ]));
   if (m.image) {
-    children.push(
-      S(0x0040, 0xa010, "CS", "SELECTED FROM"), S(0x0040, 0xa040, "CS", "IMAGE"),
+    children.push(contentItem([
+      conceptName(CODES.referencedImage), S(0x0040, 0xa040, "CS", "IMAGE"),
       SQ(0x0008, 0x1199, [item(S(0x0008, 0x1150, "UI", m.image.sopClassUid), S(0x0008, 0x1155, "UI", m.image.sopUid))]),
-      conceptName(CODES.referencedImage),
-    );
+    ]));
   }
-  return item(
-    S(0x0040, 0xa010, "CS", "CONTAINS"),
-    S(0x0040, 0xa040, "CS", "CONTAINER"),
+  // Ölçüm grubu: CONTAINER + içerik öğeleri. ConceptName **ilk** (contentItem).
+  return contentItem([
     conceptName(CODES.measurementGroup),
+    S(0x0040, 0xa040, "CS", "CONTAINER"),
     S(0x0040, 0xa050, "CS", "SEPARATE"),
     S(0x0040, 0xa491, "CS", "COMPLETE"),
-    SQe(0x0040, 0xa730, children),
-  );
+    SQ(0x0040, 0xa730, children),
+  ]);
 }
 
 function wrap(sopClass: string, sopUid: string, body: Uint8Array): Uint8Array {
@@ -266,14 +284,14 @@ export function buildMeasurementReportSr(input: Sr1500Input): Uint8Array {
     S(0x0040, 0xa491, "CS", "COMPLETE"),
     S(0x0040, 0xa493, "CS", input.approvedAt && input.approvedBy ? "VERIFIED" : "UNVERIFIED"),
     SQ(0x0040, 0xa730, [
-      item(
-        S(0x0040, 0xa010, "CS", "CONTAINS"),
-        S(0x0040, 0xa040, "CS", "CONTAINER"),
+      // TID 1500 Measurements konteyneri: ConceptName ilk, ölçüm grupları içeride.
+      contentItem([
         conceptName(CODES.imagingMeasurements),
+        S(0x0040, 0xa040, "CS", "CONTAINER"),
         S(0x0040, 0xa050, "CS", "SEPARATE"),
         S(0x0040, 0xa491, "CS", "COMPLETE"),
         SQ(0x0040, 0xa730, groups),
-      ),
+      ]),
     ]),
   ];
   if (input.approvedAt && input.approvedBy) {

@@ -992,6 +992,28 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   Kurumsal PACS doğrulaması için adım adım kontrol listesi:
   [`docs/pacs-dogrulama-runbook.md`](docs/pacs-dogrulama-runbook.md) — her satır
   komut + beklenen çıktı ister; ölçülmeyen şey «doğrulandı» sayılmaz.
+- **TID 1500 yapı doğrulaması (c-sr-tid1500):** `src/lib/srTree.ts` üretilen
+  DICOM SR belgesini **içerik ağacı olarak** yürür ve DICOM PS3.3 C.17.3.2
+  kurallarını denetler: her içerik öğesi **ayrı item**, her item'ın **ilk
+  attribute'u ConceptName `(0040,A043)`**, aynı item'da **yinelenen attribute
+  yok**. Dışa aktarmada indirmeden **önce** koşar.
+
+  Bu denetim yazılırken **gerçek bir kusur yakaladı**: `measurementGroupItem`
+  tüm içerik öğelerini tek item'a düzleştiriyordu — bir ölçüm grubunda
+  **5 adet `(0040,A010)` ve 5 adet `(0040,A040)` yinelenen attribute**. Eski
+  test baytlarda **düz metin** aradığı için (kodlar ve izleme kimlikleri
+  geçiyordu) kusur görünmüyordu. Ayrıca okuyucunun uzun-VR listesi yazıcıyla
+  uyuşmadığında belgeyi yanlış ofsette bırakıp **sessizce «0 sorun»** diyordu —
+  bu ikinci kusur da düzeltildi ve teste sabitlendi.
+
+  `npm run test:sr-tree` (22 doğrulama): gerçek belgede 0 sorun, **kusurlu
+  belgede kusur yakalanır** (doğrulayıcının kendi kanıtı), okuyucu ↔ yazıcı
+  uzun-VR tutarlılığı.
+
+  **Dürüst sınır:** tam DICOM doğrulayıcı değildir (IOP/Module, VR uzunluk
+  kuralları, karakter setleri denetlenmez) ve belgenin gerçek bir izleyicide
+  (dcm4che/Weasis) açıldığını **kanıtlamaz** — kurumun izleyicisinde açılması
+  gerekir.
 - **Alt grup yanlılık denetimi (t-validation):** `src/lib/modelBias.ts` alt
   grupları yan yana görmenin ötesine geçer: bir **referans grup** seçer (açıkça
   verilir ya da en büyük güvenilir grup — seçim `referenceHow` ile söylenir),
