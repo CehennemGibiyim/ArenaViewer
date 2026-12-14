@@ -15,7 +15,7 @@ import {
   THEME_LABELS, applyDisplayLock, displayPolicyFromRow, displayPolicyOrgLabel, displayPolicyProblems,
   displayPolicySummary, displayPolicyValues, displayValuesFromPrefs, displayValuesSummary, effectiveDisplay,
   isThemeChoice, lockedFieldsLabel, parseDisplayPolicyValue, parseLockedDisplayFields, sanitizeDisplayDefaults,
-  storedDisplayFields, type OrgDisplayPolicy,
+  storedDisplayFields, planDisplayWrite, prefsPatchForSave, type OrgDisplayPolicy,
 } from "../src/lib/displayPolicy";
 import { DEFAULT_PREFS } from "../src/lib/prefs";
 
@@ -135,6 +135,27 @@ ok(workstation.includes("themeLocked"), "iş istasyonu tema kilidini uygular");
 ok(admin.includes("<OrgDisplayPolicyPanel") && read("src/components/OrgDisplayPolicyPanel.tsx").includes("/api/admin/preferences/display"), "yönetim paneli politika kartını gösterir");
 ok(shimAdmin.includes('p === "/api/admin/preferences/display"') && shimAdmin.includes("503"), "statik demo politika yazmayı 503 ile reddeder (sahte başarı yok)");
 ok(shimApi.includes('p === "/api/profile/display"'), "statik demo açılış ucunu karşılar");
+
+// Davranışsal yazma zinciri: kilit altında eski kişisel seçim kaybolmaz.
+const writePolicy: OrgDisplayPolicy = { org: "A", defaults: { theme: "slate-light", fontScale: 1.25 }, locked: ["theme"], updatedByName: "", updatedAt: "" };
+const personalBase = { ...DEFAULT_PREFS, theme: "clinic-blue" as const };
+const blockedWrite = planDisplayWrite({ base: personalBase, stored: { ...personalBase, displaySet: ["theme"] }, patch: { theme: "high-contrast" }, policy: writePolicy });
+assert.equal(blockedWrite.prefs.theme, "clinic-blue");
+assert.equal(blockedWrite.display.values.theme, "slate-light");
+assert.deepEqual(blockedWrite.ignored, ["theme"]);
+assert.equal(effectiveDisplay({ personal: displayValuesFromPrefs(blockedWrite.prefs), personalFields: blockedWrite.personalFields, policy: { ...writePolicy, locked: [] } }).values.theme, "clinic-blue");
+const noPersonal = planDisplayWrite({ base: DEFAULT_PREFS, stored: null, patch: { theme: "slate-light" }, policy: writePolicy });
+assert.deepEqual(noPersonal.personalFields, []);
+assert.equal(noPersonal.prefs.theme, DEFAULT_PREFS.theme);
+const effectivePrefs = { ...DEFAULT_PREFS, ...noPersonal.display.values, layout: "2x2" as const };
+const unrelatedPatch = prefsPatchForSave(effectivePrefs, []);
+assert.equal("theme" in unrelatedPatch, false);
+assert.equal("fontScale" in unrelatedPatch, false);
+const unrelated = planDisplayWrite({ base: noPersonal.prefs, stored: { ...noPersonal.prefs, displaySet: [] }, patch: unrelatedPatch, policy: { ...writePolicy, locked: [] } });
+assert.deepEqual(unrelated.personalFields, []);
+assert.equal(effectiveDisplay({ personal: displayValuesFromPrefs(unrelated.prefs), personalFields: unrelated.personalFields, policy: { ...writePolicy, defaults: { theme: "high-contrast" }, locked: [] } }).values.theme, "high-contrast");
+assert.equal(prefsPatchForSave(effectivePrefs, ["fontScale"]).fontScale, 1.25);
+console.log("PASS kilit/kilit kaldırma ve yalnız değiştirilen alanın kaydı");
 
 if (failed) {
   console.error(`${failed} görünüm politikası testi başarısız`);

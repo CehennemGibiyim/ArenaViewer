@@ -22,7 +22,7 @@ import {
 } from "@/lib/displayScale";
 import LayoutPicker from "@/components/LayoutPicker";
 import {
-  DISPLAY_FIELD_LABELS, type DisplayField, type OrgDisplayPolicy,
+  DISPLAY_FIELD_LABELS, prefsPatchForSave, type DisplayField, type OrgDisplayPolicy,
 } from "@/lib/displayPolicy";
 import {
   DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, SHORTCUT_LABELS, formatKeyList, loadShortcuts, parseKeyList,
@@ -43,6 +43,7 @@ export default function PreferencesPanel() {
   /** f-prefs: kurumun görünüm politikası (varsa) ve alan bazında kaynak. */
   const [displayPolicy, setDisplayPolicy] = useState<OrgDisplayPolicy | null>(null);
   const [displaySources, setDisplaySources] = useState<Record<DisplayField, "hesap" | "kurum"> | null>(null);
+  const changedDisplay = useRef<Set<DisplayField>>(new Set());
   const [shortcuts, setShortcuts] = useState<Record<ShortcutAction, string[]>>(DEFAULT_SHORTCUTS);
   const [scMsg, setScMsg] = useState("");
   const [scBusy, setScBusy] = useState(false);
@@ -178,6 +179,7 @@ export default function PreferencesPanel() {
     let serverShortcutSource: "hesap" | "kurum" | "" = "";
     let serverDisplay: Pick<UserPrefs, "theme" | "fontScale" | "contrast"> | null = null;
     let serverErr = "";
+    let displayPolicyUnavailable = false;
     try {
       const r = await apiFetch("/api/profile/preferences");
       if (r.ok) {
@@ -190,7 +192,9 @@ export default function PreferencesPanel() {
             sources?: Record<DisplayField, "hesap" | "kurum">;
           } | null;
           displayPolicy?: OrgDisplayPolicy | null;
+          displayPolicyAvailable?: boolean;
         };
+        displayPolicyUnavailable = d.displayPolicyAvailable === false;
         server = d.prefs ?? null;
         if (d.defaults) setDefaults(d.defaults);
         if (d.displayPolicy !== undefined) setDisplayPolicy(d.displayPolicy ?? null);
@@ -221,6 +225,7 @@ export default function PreferencesPanel() {
       ? { ...merged.prefs, ...serverDisplay }
       : merged.prefs;
     setPrefs(effectivePrefs);
+    changedDisplay.current.clear();
     setSource(merged.source);
     // Hesapta kayıtlı kısayol varsa o kazanır ve cihaza yazılır; yoksa cihaz kopyası.
     if (serverShortcuts) {
@@ -241,6 +246,7 @@ export default function PreferencesPanel() {
     if (merged.source === "varsayılan") notes.push("Kayıtlı tercih bulunamadı; varsayılanlar gösteriliyor.");
     if (serverErr && merged.source !== "sunucu") notes.push(`Sunucu: ${serverErr}`);
     if (merged.warning) notes.push(merged.warning);
+    if (displayPolicyUnavailable) notes.push("Kurum görünüm politikası okunamadı; gösterilen görünüm kurum politikası olarak doğrulanmadı.");
     setMsg(notes.join(" "));
   }, []);
 
@@ -257,15 +263,24 @@ export default function PreferencesPanel() {
     try {
       const r = await apiFetch("/api/profile/preferences", {
         method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(next),
+        body: JSON.stringify(prefsPatchForSave(next, [...changedDisplay.current])),
       });
       const d = (await r.json().catch(() => ({}))) as {
         ok?: boolean; prefs?: UserPrefs; error?: string;
         displayLockedIgnored?: DisplayField[]; displayNote?: string;
         displayLocked?: DisplayField[];
+        displayPolicy?: OrgDisplayPolicy | null;
+        display?: { values: Pick<UserPrefs, "theme" | "fontScale" | "contrast">; sources: Record<DisplayField, "hesap" | "kurum"> };
       };
       if (r.ok && d.prefs) {
-        setPrefs(d.prefs);
+        const effective = d.display ? { ...d.prefs, ...d.display.values } : { ...d.prefs, theme: next.theme, fontScale: next.fontScale, contrast: next.contrast };
+        setPrefs(effective);
+        if (d.display) setDisplaySources(d.display.sources);
+        if (d.displayPolicy !== undefined) setDisplayPolicy(d.displayPolicy);
+        saveStoredPrefs(effective);
+        applyTheme(effective.theme);
+        applyDisplayScale(effective.fontScale, effective.contrast);
+        changedDisplay.current.clear();
         serverSaved = true;
         displayIgnored = d.displayLockedIgnored ?? [];
         if (d.displayLocked) setDisplayPolicy((p) => (p ? { ...p, locked: d.displayLocked! } : p));
@@ -293,6 +308,7 @@ export default function PreferencesPanel() {
   const reset = async () => {
     setBusy(true); setMsg("");
     clearStoredPrefs();
+    changedDisplay.current.clear();
     applyTheme(DEFAULT_PREFS.theme);
     applyDisplayScale(DEFAULT_PREFS.fontScale, DEFAULT_PREFS.contrast);
     setPrefs({ ...DEFAULT_PREFS });
@@ -300,10 +316,15 @@ export default function PreferencesPanel() {
     let serverReset = false;
     try {
       const r = await apiFetch("/api/profile/preferences", { method: "DELETE" });
-      const d = (await r.json().catch(() => ({}))) as { prefs?: UserPrefs; shortcuts?: Record<ShortcutAction, string[]> };
-      if (d.prefs) {
-        setPrefs(d.prefs);
-        applyDisplayScale(d.prefs.fontScale, d.prefs.contrast);
+      const d = (await r.json().catch(() => ({}))) as { prefs?: UserPrefs; shortcuts?: Record<ShortcutAction, string[]>; display?: { values: Pick<UserPrefs, "theme" | "fontScale" | "contrast">; sources: Record<DisplayField, "hesap" | "kurum"> }; displayPolicy?: OrgDisplayPolicy | null };
+      if (r.ok && d.prefs) {
+        const effective = d.display ? { ...d.prefs, ...d.display.values } : d.prefs;
+        setPrefs(effective);
+        if (d.display) setDisplaySources(d.display.sources);
+        if (d.displayPolicy !== undefined) setDisplayPolicy(d.displayPolicy);
+        applyTheme(effective.theme);
+        applyDisplayScale(effective.fontScale, effective.contrast);
+        changedDisplay.current.clear();
         serverReset = true;
       }
       if (d.shortcuts) {
@@ -413,6 +434,7 @@ export default function PreferencesPanel() {
               value={prefs.theme}
               onChange={(e) => {
                 const theme = e.target.value as ThemeName;
+                changedDisplay.current.add("theme");
                 setPrefs({ ...prefs, theme });
                 applyTheme(theme); // seçim anında görünür; kaydet ile kalıcılaşır
               }}
@@ -443,7 +465,7 @@ export default function PreferencesPanel() {
                     aria-checked={on}
                     disabled={isLocked("fontScale")}
                     title={isLocked("fontScale") ? "Bu alan kurum politikasıyla kilitli" : undefined}
-                    onClick={() => { setPrefs({ ...prefs, fontScale: f }); applyDisplayScale(f, prefs.contrast); }}
+                    onClick={() => { changedDisplay.current.add("fontScale"); setPrefs({ ...prefs, fontScale: f }); applyDisplayScale(f, prefs.contrast); }}
                     className={`min-h-9 cursor-pointer rounded border px-2 py-1 text-[11px] font-bold disabled:cursor-not-allowed disabled:opacity-50 ${on ? "border-[var(--ac-cyan300)] bg-[var(--ac-cyan300)]/15 text-[var(--ac-cyan300)]" : "border-[var(--t34)] bg-[var(--t10)] text-[var(--sl400)] hover:text-[var(--sl200)]"}`}
                   >
                     {fontScaleLabel(f)}
@@ -470,7 +492,7 @@ export default function PreferencesPanel() {
                     title={isLocked("contrast")
                       ? "Bu alan kurum politikasıyla kilitli"
                       : `${CONTRAST_SCALE_LABELS[c]}${Object.keys(vars).length ? ` — ${Object.keys(vars).join(", ")}` : ""}`}
-                    onClick={() => { setPrefs({ ...prefs, contrast: c }); applyDisplayScale(prefs.fontScale, c); }}
+                    onClick={() => { changedDisplay.current.add("contrast"); setPrefs({ ...prefs, contrast: c }); applyDisplayScale(prefs.fontScale, c); }}
                     className={`min-h-9 cursor-pointer rounded border px-2 py-1 text-[11px] font-bold disabled:cursor-not-allowed disabled:opacity-50 ${on ? "border-[var(--ac-cyan300)] bg-[var(--ac-cyan300)]/15 text-[var(--ac-cyan300)]" : "border-[var(--t34)] bg-[var(--t10)] text-[var(--sl400)] hover:text-[var(--sl200)]"}`}
                   >
                     {CONTRAST_SCALE_LABELS[c]}
