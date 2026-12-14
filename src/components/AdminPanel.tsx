@@ -246,6 +246,7 @@ import IntegrationProviders from "./IntegrationProviders";
 import ResultPullSchedulePanel from "./ResultPullSchedulePanel";
 import FhirSeriesPanel from "./FhirSeriesPanel";
 import SwfMatrixPanel from "./SwfMatrixPanel";
+import BiasAuditPanel from "./BiasAuditPanel";
 import { riskDossierSummary } from "@/lib/mdrRisk";
 import { CONFERENCE_STATUS_LABELS, DECISION_LABELS, PEER_DECISIONS } from "@/lib/peerConference";
 import { RISK_REGISTER } from "@/lib/riskRegister";
@@ -1861,6 +1862,8 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
 
         {tab === "ai" && (
           <div className="mt-4 space-y-3">
+            {/* t-validation: alt grup yanlılık denetimi (referans + çoklu karşılaştırma). */}
+            <BiasAuditPanel />
             {/* t-validation: sürüm bazlı eşik izleme — değerlendirme geçmişi üzerinden. */}
             <div className={`${card} space-y-1.5`} data-testid="model-thresholds">
               <div className="flex flex-wrap items-center justify-between gap-2">

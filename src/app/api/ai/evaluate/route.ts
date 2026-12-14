@@ -8,8 +8,11 @@
  * Yanıt: { ok, model, summary, report, subgroups, appliedToCard }
  *   - `subgroups`: her `case.group` için alt grup raporu (n, AUC, Brier, ECE,
  *     @0.5 duyarlılık/özgüllük, güvenilirlik). Küçük/tek sınıflı gruplar
- *     `reliable=false` ve uyarıyla döner; **çoklu karşılaştırma düzeltmesi
- *     yoktur**, alt gruplar kart notuna YAZILMAZ.
+ *     `reliable=false` ve uyarıyla döner; alt gruplar kart notuna YAZILMAZ.
+ *   - `bias` (t-validation): alt grup **yanlılık denetimi** — referans grup,
+ *     düzeltilmiş eşik (çoklu karşılaştırma), kararlar. `kanit-yok` hüküm
+ *     vermez; hiçbir koşulda «yanlılık yok» denmez. Cron/CLI bu alanı
+ *     otomatik kapı yapmaz (uyarıdır).
  *
  * Sonuçlar denetim kaydına (`model.evaluate`) yazılır; `applyToCard=true` ve
  * n ≥ EVAL_MIN_CASES ise kayıt defteri notuna `[EVAL …]` satırı eklenir
@@ -35,6 +38,7 @@ import {
   parseEvalCases,
   EVAL_MIN_CASES,
 } from "@/lib/modelEvaluate";
+import { biasAudit, biasGroupsFromSubgroups, type BiasMetric } from "@/lib/modelBias";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +47,12 @@ interface Body {
   version?: string;
   cases?: unknown;
   applyToCard?: boolean;
+  /**
+   * t-validation — alt grup yanlılık denetimi seçenekleri.
+   * `reference` verilmezse **en büyük güvenilir grup** referans olur ve bu
+   * yanıtta `bias.referenceHow` ile **açıkça söylenir** (gizli varsayım yok).
+   */
+  bias?: { metric?: BiasMetric; reference?: string; minDelta?: number; minN?: number };
 }
 
 export async function POST(req: NextRequest) {
@@ -72,6 +82,16 @@ export async function POST(req: NextRequest) {
 
   const report = evaluateBatch(parsed.cases);
   const subgroups = evaluateSubgroups(parsed.cases);
+  // t-validation: alt gruplar **ölçülüyordu** ama «bu grup diğerlerinden kötü mü?»
+  // sorusu yanıtsızdı (referans yok, düzeltilmiş eşik yok). Denetim saf ve
+  // deterministiktir; hiçbir koşulda «yanlılık yok» demez.
+  const biasOpts = b.bias && typeof b.bias === "object" ? b.bias : {};
+  const bias = biasAudit(biasGroupsFromSubgroups(subgroups), {
+    metric: biasOpts.metric === "sensitivity" ? "sensitivity" : "auc",
+    reference: typeof biasOpts.reference === "string" ? biasOpts.reference.slice(0, 120) : undefined,
+    minDelta: typeof biasOpts.minDelta === "number" ? biasOpts.minDelta : undefined,
+    minN: typeof biasOpts.minN === "number" ? biasOpts.minN : undefined,
+  });
   const summary = formatMetricSummary(report);
 
   // Geçmişe yaz (t-validation): sürüm bazlı eşik izleme bu kayıtlarla çalışır.
@@ -122,12 +142,22 @@ export async function POST(req: NextRequest) {
       ungrouped: subgroups.ungrouped,
       truncatedGroups: subgroups.truncatedGroups,
     },
+    bias: {
+      metric: bias.metric,
+      reference: bias.reference,
+      referenceHow: bias.referenceHow,
+      comparisons: bias.comparisons,
+      flagged: bias.results.filter((r) => r.verdict === "incelenmeli").length,
+      warnings: bias.results.filter((r) => r.verdict === "uyari").length,
+      noEvidence: bias.results.filter((r) => r.verdict === "kanit-yok").length,
+    },
   }).catch(() => undefined);
 
   return NextResponse.json({
     ok: true,
     model: { name, version },
     summary,
+    bias,
     history,
     report,
     subgroups,

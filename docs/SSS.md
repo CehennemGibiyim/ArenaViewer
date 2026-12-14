@@ -707,3 +707,42 @@ bir gönderim denemesine dönüşmesi istenmez. Kullanıcı kutuyu değiştirirs
 tercihi korunur ve gönderim başarısız olsa bile rapor **onaylı** kalır.
 
 Test: `npm run test:ihe-swf` (49 doğrulama).
+
+## 47. Alt gruplarda yanlılık var mı? «Yanlılık yok» sonucu neden yok?
+
+**Kısa yanıt:** Alt gruplar ölçülüyor ve artık **denetleniyor**; ama yazılım size
+«yanlılık yok» demez — diyemez. En iyi hâl **«bu örneklemde eşiği aşan fark
+görülmedi»**dir (`fark-yok`). Bu, adalet kanıtı değildir.
+
+**Neden bu kadar temkinli:** 20 alt grubun AUC'sini yan yana görmek yanlılık
+kanıtı değildir. Yirmi gruptan birinin şans eseri düşük çıkması **beklenir** —
+düzeltme yapılmadan «en kötü grup»u seçmek veri madenciliğidir. Bu yüzden
+`modelBias.ts` üç şey yapar:
+
+1. **Referans grup** seçer (açıkça verirsiniz; vermezseniz en büyük güvenilir
+   grup) ve seçimin nasıl yapıldığını `referenceHow` ile söyler — gizli varsayım yok.
+2. Farkı **karşılaştırma sayısına göre sıkılaşan** eşikle karşılaştırır:
+   `minDelta × (1 + ln k)`. 10 grup karşılaştırılıyorsa eşik 0.10 → 0.33 olur.
+3. Hüküm vermeyen durumları **ayrı adlandırır**: `n < minN`, tek sınıf (yalnız
+   pozitif ya da yalnız negatif), `null` metrik, referans yok → `kanit-yok`.
+   Bunlar «iyi» sayılmaz; 0 sayılmaz; sessizce geçilmez.
+
+**Kararlar ne anlama gelir:**
+- `fark-yok` — eşiğin altında fark. **«Yanlılık yok» değil.**
+- `uyari` — fark `minDelta`'yı aşıyor ama düzeltilmiş eşiğin altında; tek
+  başına inceleme nedeni değil.
+- `incelenmeli` — düzeltilmiş eşiği aşan fark; **insan incelemesi** gerekir.
+- `kanit-yok` — hüküm verilmedi (veri yetersiz).
+
+**Nerede görürüm:** Yönetim → AI performans → **«Alt grup yanlılık denetimi»**.
+`/api/ai/evaluate` yanıtındaki `subgroups` JSON'unu yapıştırın (ya da «Örnekle
+dene»). Aynı denetim API yanıtında `bias` alanı olarak da döner; denetim kaydına
+yalnız **sayılar** yazılır (referans etiketi, kaç grup işaretlendi).
+
+**Dürüst sınır:** bu bir **istatistiksel yanlılık testi değildir**. Bootstrap,
+güven aralığı, permütasyon, eşleştirilmiş tasarım yok. `minDelta × (1 + ln k)`
+keyfî ama **sabit ve açık** bir büyüklük kuralıdır — p-değeri değildir. Klinik
+veya regülasyon kanıtı değil, kurumun doğrulama sürecine **girdi**dir. Etiketler
+sizin verdiğiniz gruplardır; etiketin doğruluğu bu modülün dışındadır.
+
+Test: `npm run test:model-bias` (83 doğrulama).
