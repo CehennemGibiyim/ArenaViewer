@@ -992,6 +992,23 @@ PostgreSQL (Drizzle ORM) tabanlı bir radyoloji iş istasyonudur.
   Kurumsal PACS doğrulaması için adım adım kontrol listesi:
   [`docs/pacs-dogrulama-runbook.md`](docs/pacs-dogrulama-runbook.md) — her satır
   komut + beklenen çıktı ister; ölçülmeyen şey «doğrulandı» sayılmaz.
+- **Alt grup yanlılık denetimi (t-validation):** `src/lib/modelBias.ts` alt
+  grupları yan yana görmenin ötesine geçer: bir **referans grup** seçer (açıkça
+  verilir ya da en büyük güvenilir grup — seçim `referenceHow` ile söylenir),
+  farkı **karşılaştırma sayısına göre sıkılaşan** eşikle
+  (`minDelta × (1 + ln k)`) karşılaştırır ve `fark-yok / uyari / incelenmeli /
+  kanit-yok` üretir. Neden gerekli: 20 grubun AUC'sini yan yana görmek yanlılık
+  kanıtı değildir — biri şans eseri düşük çıkar (çoklu karşılaştırma).
+  `n < minN`, tek sınıf, `null` metrik ve referans yokluğu **hüküm vermez**;
+  hiçbir koşulda «yanlılık yok» denmez. `/api/ai/evaluate` yanıtında `bias`
+  alanı, denetimde yalnız sayılar; panel: Yönetim → AI performans →
+  «Alt grup yanlılık denetimi». `npm run test:model-bias` (83 doğrulama).
+
+  **Dürüst sınır:** istatistiksel yanlılık testi **değildir** (bootstrap, güven
+  aralığı, permütasyon yok). `minDelta × (1 + ln k)` bir **büyüklük kuralıdır**,
+  p-değeri değildir; klinik veya regülasyon kanıtı değil, kurum doğrulamasına
+  girdidir.
+
 - **Üretken taslak + üslup:** Rapor için izlenim taslağı üretilir (LLM varsa
   OpenAI uyumlu uç, yoksa kural tabanlı; yalnızca onaylanmış bulgular, kimlik
   gönderilmez). Hekimin geçmiş onaylı raporlarından kimliksiz üslup örneği
