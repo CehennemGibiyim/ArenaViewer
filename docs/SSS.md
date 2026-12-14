@@ -788,3 +788,52 @@ kurumun izleyicisinde açılması gerekir. Yapı kuralı ihlali **yakalanır**;
 «yapı kuralı yok» ise «açılır» garantisi değildir.
 
 Test: `npm run test:sr-tree` (22 doğrulama) + `npm run test:sr1500`.
+
+## 49. PACS'e gönderim başarısız olursa nesne kaybolur mu? Hangi hata yeniden denenir?
+
+**Kısa yanıt:** Artık **kaybolmuyor** — ama bu böyle değildi; iki gerçek boşluk
+ölçülerek kapatıldı.
+
+**Boşluk 1 — kuyruk kapsamı.** Yeniden deneme kuyruğu yalnız **SEG/RTSTRUCT**
+için vardı. KO (anahtar kesitler), PR (pencere ayarı), rapor SR'ı ve TID 1500
+ölçüm SR'ı geçici bir PACS hatasında **kayboluyordu**; kullanıcı nesneyi yeniden
+üretmek zorundaydı. Artık bu dört tür de kuyruğa girer ve uçtaki her gönderim
+yolu geçici hatada kuyruğa başvurur. **Anonim seri bilinçli olarak kuyruk
+dışıdır**: kaynak görüntü kullanıcının elinde, kuyrukta kimliksiz çöp
+biriktirmek istemiyoruz.
+
+**Boşluk 2 — yanlış sınıflandırma.** «Yeniden denenmeli mi?» kararı metinde
+`reddetti` kelimesini ya da **parantezli** `(4xx)` kodunu arıyordu. Gerçek
+metinlerle ölçüldüğünde **7 kalıcı hata «yeniden denenebilir»** sayılıyordu:
+
+| Gerçek metin | Eski karar | Doğru |
+|---|---|---|
+| `PACS adresi yapılandırılmamış.` | denenir | **denenmez** |
+| `DICOM SOP Instance UID okunamadı; gönderim yapılmadı.` | denenir | **denenmez** |
+| `Geçersiz adres: …` | denenir | **denenmez** |
+| `PACS gönderim sonucu doğrulanamadı (…)` | denenir | **denenmez** |
+| `PACS yanıtı: 409` | denenir | **denenmez** |
+| `PACS yanıtı: 422` | denenir | **denenmez** |
+| `FailedSOPSequence 0008,1198` | denenir | **denenmez** |
+
+Sonuç: düzelmeyecek bir hata 8 kez deneniyor ve kuyrukta birikiyordu. Yeni kural
+(`src/lib/stowRetry.ts`) **önce kalıcı** koşullara bakar, sonra yalnız **bilinen
+geçici** koşulları (5xx, 429, ağ hatası) yeniden dener. **Bilinmeyen → durur.**
+Bu bilinçli bir asimetridir: bilinmeyeni «muhtemelen geçici» saymak sonsuz
+döngüye sokar; durdurmak en fazla bir kez fazla denenmemesine yol açar.
+
+**Boşluk 3 — tür tahmini.** Kuyruk göndericisi türü koşulsuz `seg` kabul
+ediyordu. Yeni türler eklendiğinde bu, doğru nesneyi yanlış SOP sınıfıyla
+doğrulayıp **her zaman** başarısız ederdi. Artık türe göre doğrulayıcı seçilir;
+bilinmeyen tür açık hatayla reddedilir.
+
+**Testte eski kusur düzeltildi:** `tests/stow-queue.test.ts` içinde
+«yapılandırma eksikliği yeniden denenir» diye bir assertion vardı — kusuru
+kilitliyordu. Doğru davranışa çevrildi ve gerekçesi yorumda yazılı.
+
+**Dürüst sınır:** sınıflandırma **metin tabanlıdır**. Kurumsal PACS'in
+tanımadığımız yeni bir hata metni `stop` olur (güvenli taraf, kullanıcı yeniden
+dener). HTTP durum kodunun sayısal olarak taşınması ayrı bir iştir. Bu testler
+gerçek bir PACS'e gönderim yapmaz.
+
+Test: `npm run test:stow-retry` (53 doğrulama) + `npm run test:stow-queue`.

@@ -18,7 +18,9 @@ import { decryptText, encryptText } from "@/lib/server/crypto";
 import { loadPacsConfig } from "@/lib/server/pacsConfig";
 import { stowInstance } from "@/lib/server/pacs";
 import { validateDerivedDicomBytes, type DerivedKind } from "@/lib/derivedStow";
-import { dueForStowRetry, isRetryableStowError, MAX_STOW_ATTEMPTS, publicRow, STOW_BATCH, stowRetryDelayMs } from "@/lib/server/stowQueue";
+import { validateMeasurementSrBytes } from "@/lib/measureSr";
+import * as dicomParser from "dicom-parser";
+import { dueForStowRetry, isRetryableStowError, MAX_STOW_ATTEMPTS, publicRow, STOW_BATCH, stowRetryDelayMs, type QueuedKind } from "@/lib/server/stowQueue";
 import { runQueueRound, stowPolicy } from "@/lib/queueRunner";
 import type { UserInfo } from "@/lib/types";
 import type { PacsConfig } from "@/lib/pacsPresets";
@@ -51,7 +53,7 @@ export async function ensureStowQueueTable(): Promise<void> {
 }
 
 /** Başarısız PACS gönderimini kuyruğa yazar (yalnız yeniden denenebilir hatalar için çağrılır). */
-export async function enqueueStow(input: { kind: DerivedKind; studyUid: string; fileName: string; bytes: Uint8Array; owner: string }): Promise<number> {
+export async function enqueueStow(input: { kind: QueuedKind; studyUid: string; fileName: string; bytes: Uint8Array; owner: string }): Promise<number> {
   await ensureStowQueueTable();
   const rows = await db.insert(stowQueue).values({
     kind: input.kind,
@@ -89,9 +91,30 @@ export async function attemptQueuedSend(row: Pick<StowQueueRow, "kind" | "studyU
   } catch {
     throw new Error("Kuyruk nesnesi bozuk (base64 çözümlenemedi)");
   }
-  const kind: DerivedKind = row.kind === "rtstruct" ? "rtstruct" : "seg";
-  const check = validateDerivedDicomBytes(bytes, kind, row.studyUid);
-  if (!check.ok) throw new Error(check.error ?? "Kuyruk nesnesi doğrulanamadı");
+  // Türü TAHMİN ETME: kuyruğa yazılan türü kullan. (Eski hâlde tür koşulsuz
+  // `seg`e zorlanıyordu; KO/PR/SR eklendiğinde doğru nesne yanlış SOP sınıfıyla
+  // doğrulanıp her zaman başarısız olurdu.)
+  const kind = row.kind;
+  if (kind === "seg" || kind === "rtstruct") {
+    const check = validateDerivedDicomBytes(bytes, kind, row.studyUid);
+    if (!check.ok) throw new Error(check.error ?? "Kuyruk nesnesi doğrulanamadı");
+  } else if (kind === "sr1500") {
+    const check = validateMeasurementSrBytes(bytes);
+    if (!check.ok) throw new Error(check.error ?? "Kuyruk nesnesi doğrulanamadı");
+  } else if (kind === "ko" || kind === "pr" || kind === "sr") {
+    // KO/PR/SR: DICM imzası + çalışma UID'i eşleşmeli (SOP sınıfı türe özgü
+    // sabit değildir; Basic Text SR için .84, KO için .88.59, PR için .11.x).
+    if (bytes.length < 132) throw new Error("Kuyruk nesnesi çok küçük");
+    if (!(bytes[128] === 0x44 && bytes[129] === 0x49 && bytes[130] === 0x43 && bytes[131] === 0x4d)) {
+      throw new Error("Kuyruk nesnesi geçerli DICOM P10 değil (DICM imzası yok)");
+    }
+    const parsed = dicomParser.parseDicom(bytes, { untilTag: "x0020000d" });
+    const studyUid = parsed.string("x0020000d") ?? "";
+    if (!studyUid) throw new Error("Kuyruk nesnesinde Study Instance UID okunamadı");
+    if (studyUid !== row.studyUid) throw new Error("Kuyruk nesnesi bildirilen çalışmaya ait değil (Study Instance UID uyuşmuyor)");
+  } else {
+    throw new Error(`Kuyrukta bilinmeyen nesne türü: ${String(kind)}`);
+  }
   await stowInstance(cfg, bytes); // hata fırlatır: ağ/5xx/zaman aşımı/PACS reddi
 }
 
