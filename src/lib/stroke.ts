@@ -4,15 +4,12 @@
  *
  * ÖNEMLİ: Bu modül **klinik karar aracı değildir**.
  *
- * `ctpSummary` artık gerçek **cSVD dekonvolüsyonunu** kullanır (`ctp.ts`,
- * gecikme düzeltmeli); önceden yalnız zirve/alan oranına bakıyordu. Buna karşın
- * değerler **rölatiftir**: mutlak mL/100 g/dk yalnız çağıran ρ ve Hct
- * kalibrasyonu verdiğinde hesaplanır, aksi hâlde `null` döner (uydurulmaz).
- * Eşikler (core 0,30 rCBF; penumbra Tmax 6 sn) göstergedir, doğrulanmış klinik
- * eşik değildir; tanı ve tedavi seçimi radyolog/klinisyen sorumluluğundadır.
+ * `ctpSummary` kesilmiş SVD çözümüyle rölatif ölçümler döndürür. Mutlak
+ * CBF doğrulanmadığından, normal doku referansı bulunmadığından core ve
+ * penumbra sınıflandırması üretilmez. Klinik karar aracı değildir.
  */
 
-import { CTP_THRESHOLDS, deconvolve, relToAbsoluteCbf } from "./ctp";
+import { ABSOLUTE_FLOW_UNAVAILABLE, deconvolve } from "./ctp";
 
 // ─────────────── ASPECTS ───────────────
 
@@ -206,8 +203,7 @@ export interface CtpInput {
   /** Arter giriş fonksiyonu (AIF) eğrisi */
   aif: TimeCurve;
   /**
-   * Opsiyonel mutlak akım kalibrasyonu (ρ + Hct). Verilmezse **rölatif**
-   * değerler döner ve `cbfAbsoluteMl` null kalır — uydurulmaz.
+   * Eski istemciler için korunur; ρ + Hct mutlak akımı doğrulamaya yetmez.
    */
   calibration?: { rho: number; hematocrit: number };
 }
@@ -221,38 +217,32 @@ export interface CtpSummary {
   cbvRatio: number | null;
   /** Tmax benzeri gecikme: AIF zirvesine göre doku zirve gecikmesi (saniye) */
   delaySec: number | null;
-  coreLikely: boolean;
-  penumbraLikely: boolean;
+  /** Normal doku referansı olmadığından sınıflandırma yapılmaz. */
+  coreLikely: boolean | null;
+  penumbraLikely: boolean | null;
   caveat: string;
-  /** ── cSVD dekonvolüsyonu (gecikme düzeltmeli) ── */
-  /** Rölatif CBF (cSVD, gecikme hizalı) — null: eğri çözülemedi */
+  /** ── kesilmiş SVD dekonvolüsyonu (gecikme düzeltmeli) ── */
+  /** AIF ölçekli ham CBF katsayısı; normal dokuya normalize değildir. */
   rcbf: number | null;
   /** Rölatif CBV */
   rcbv: number | null;
   /** MTT (sn) = CBV/CBF */
   mttSec: number | null;
-  /** Gecikme düzeltmeli Tmax (sn) */
+  /** Tmax benzeri düşüş zamanı (sn); gerçek Tmax olarak doğrulanmadı. */
   tmaxSec: number | null;
   /** Kestirilen doku↔AIF gecikmesi (sn) */
   estimatedDelaySec: number | null;
-  /** Mutlak CBF (mL/100 g/dk) — yalnız kalibrasyon verildiyse dolu */
+  /** Mutlak CBF doğrulanmadığı için her zaman null. */
   cbfAbsoluteMl: number | null;
-  /** Mutlak akım neden hesaplanamadı (kalibrasyon yoksa) */
+  /** Mutlak akımın neden hesaplanamadığı. */
   absoluteReason: string | null;
-  /** Kararın hangi yolla verildiği: dekonvolüsyon / kaba oran / veri yetersiz */
+  /** Ölçüm kaynağı: dekonvolüsyon / kaba oran / veri yetersiz. Karar değildir. */
   decisionSource: "deconvolution" | "ratio" | "insufficient";
 }
 
 /**
- * CTP özeti — **gerçek cSVD dekonvolüsyonu** (gecikme düzeltmeli) + basit eğri
- * özellikleri birlikte.
- *
- * Sürüm notu: bu fonksiyon önceden yalnız zirve/alan oranlarına bakıyordu ve
- * kendi künyesinde "gerçek dekonvolüsyon DEĞİLDİR" diyordu. Artık `ctp.ts`
- * içindeki `deconvolve` ile çözülüyor; gecikme yanlılığı düzeltilir.
- *
- * Karar eşikleri **gösterge**dir (coreCbf 0,30 rCBF; penumbraTmax 6 sn) ve
- * kanıtlanmış klinik eşik değildir; hekim onayı olmadan karar üretmez.
+ * CTP eğri özeti: dekonvolüsyon veya kısa eğri için kaba oranlar. AIF normal
+ * doku referansı değildir; core/penumbra sınıflandırması yapılmaz.
  */
 export function ctpSummary(input: CtpInput): CtpSummary {
   const t = curveFeatures(input.tissue);
@@ -262,7 +252,7 @@ export function ctpSummary(input: CtpInput): CtpSummary {
   const cbfRatio = a.peak > 0 ? t.peak / a.peak : null;
   const cbvRatio = a.auc > 0 ? t.auc / a.auc : null;
 
-  // ── cSVD dekonvolüsyonu (gecikme hizalı) ──
+  // ── kesilmiş SVD dekonvolüsyonu (gecikme hizalı) ──
   let rcbf: number | null = null, rcbv: number | null = null, mttSec: number | null = null;
   let tmaxSec: number | null = null, estimatedDelaySec: number | null = null, mttApproxSec: number | null = null;
   const tissueCurve = { t: input.tissue.t, v: input.tissue.v };
@@ -280,36 +270,19 @@ export function ctpSummary(input: CtpInput): CtpSummary {
     }
   }
 
-  // ── Mutlak akım: yalnız kalibrasyon varsa ──
-  const abs = input.calibration && rcbf !== null
-    ? relToAbsoluteCbf({ rcbf, rho: input.calibration.rho, hematocrit: input.calibration.hematocrit })
-    : null;
-  const cbfAbsoluteMl = abs?.cbfMl ?? null;
-  const absoluteReason = cbfAbsoluteMl !== null
-    ? null
-    : (abs?.reason ?? "kalibrasyon (rho + hematokrit) verilmedi");
-
-  // ── Karar: önce dekonvolüsyon, çözülemezse (çok kısa eğri) kaba oran ──
-  // Eğri 8 örnekten kısaysa SVD kurulamaz (matris tekil). O durumda eski
-  // zirve/alan oranına düşülür ve `decisionSource` bunu **açıkça** söyler —
-  // kaba karar dekonvolüsyon gibi sunulmaz.
-  let coreLikely: boolean;
-  let penumbraLikely: boolean;
-  let decisionSource: "deconvolution" | "ratio" | "insufficient";
-  if (rcbf !== null) {
-    coreLikely = rcbf < CTP_THRESHOLDS.coreCbf;
-    penumbraLikely = tmaxSec !== null && tmaxSec > CTP_THRESHOLDS.penumbraTmax && !coreLikely;
-    decisionSource = "deconvolution";
-  } else {
-    coreLikely = cbfRatio !== null && cbfRatio < 0.3;
-    penumbraLikely = delaySec !== null && delaySec > 6 && !coreLikely;
-    decisionSource = cbfRatio === null || delaySec === null ? "insufficient" : "ratio";
-  }
-
+  // AIF referansı normal doku değildir. Tek doku eğrisinin ham çözümünü
+  // normal-dokuya-göre rCBF %30 eşiğiyle kıyaslamak desteklenmez.
+  const cbfAbsoluteMl = null;
+  const absoluteReason = ABSOLUTE_FLOW_UNAVAILABLE;
+  const coreLikely = null;
+  const penumbraLikely = null;
+  const decisionSource: CtpSummary["decisionSource"] = rcbf !== null
+    ? "deconvolution"
+    : cbfRatio === null || delaySec === null ? "insufficient" : "ratio";
   const caveatExtra = decisionSource === "ratio"
-    ? " Eğri çok kısa olduğu için dekonvolüsyon yapılamadı; karar **kaba zirve/alan oranıyla** verildi."
+    ? " Eğri çok kısa olduğu için dekonvolüsyon yapılamadı; yalnız kaba zirve/alan oranları gösterilir."
     : decisionSource === "insufficient"
-      ? " Eğri çözülemedi (çok kısa/boş); core/penumbra kararı ÜRETİLMEDİ."
+      ? " Eğri çözülemedi (çok kısa/boş)."
       : "";
   return {
     ttpTissueSec: t.timeToPeakSec,
@@ -320,7 +293,7 @@ export function ctpSummary(input: CtpInput): CtpSummary {
     coreLikely,
     penumbraLikely,
     caveat:
-      "cSVD dekonvolüsyonu (gecikme düzeltmeli) — değerler rölatiftir. Mutlak mL/100 g/dk için ρ ve Hct kalibrasyonu (verilirse uygulanır) ve venöz çıkış ölçümü gerekir. Eşikler göstergedir; klinik karar aracı değildir." + caveatExtra,
+      "Kesilmiş SVD dekonvolüsyonu — değerler rölatiftir. Mutlak CBF hesaplanmaz. Normal doku referansı olmadığından core/penumbra sınıflandırması yapılmaz; klinik karar aracı değildir." + caveatExtra,
     rcbf,
     rcbv,
     mttSec,
@@ -345,8 +318,8 @@ export function strokeCsv(p: { aspects?: AspectsResult; ctp?: CtpSummary }): str
     rows.push(["Gecikme (sn)", p.ctp.delaySec === null ? "" : p.ctp.delaySec.toFixed(1)]);
     rows.push(["CBF oranı", p.ctp.cbfRatio === null ? "" : p.ctp.cbfRatio.toFixed(2)]);
     rows.push(["CBV oranı", p.ctp.cbvRatio === null ? "" : p.ctp.cbvRatio.toFixed(2)]);
-    rows.push(["Core adayı", p.ctp.coreLikely ? "evet" : "hayır"]);
-    rows.push(["Penumbra adayı", p.ctp.penumbraLikely ? "evet" : "hayır"]);
+    rows.push(["Core adayı", p.ctp.coreLikely === null ? "belirlenemedi" : p.ctp.coreLikely ? "evet" : "hayır"]);
+    rows.push(["Penumbra adayı", p.ctp.penumbraLikely === null ? "belirlenemedi" : p.ctp.penumbraLikely ? "evet" : "hayır"]);
   }
   return rows.map((r) => r.join(";")).join("\n");
 }

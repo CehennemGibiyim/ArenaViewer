@@ -1,12 +1,12 @@
 /**
- * CTP perfüzyon — cSVD (circular/truncated SVD) dekonvolüsyonu ve otomatik AIF seçimi.
+ * CTP perfüzyon — kesilmiş SVD (dairesel matris kullanılmaz) dekonvolüsyonu ve otomatik AIF seçimi.
  *
- * `stroke.ts` içindeki `ctpSummary` yalnızca eğri özelliklerine (zirve, AUC)
- * bakar; gerçek CBF/CBV/MTT/Tmax için doku eğrisinin arteriyel giriş
- * fonksiyonu (AIF) ile DEKONVOLÜSYONU gerekir. Bu modül onu yapar:
+ * Doku ve arter eğrilerinden deneysel dekonvolüsyon hesaplar. Üretilen
+ * değerler klinik olarak doğrulanmış CBF/CBV/MTT/Tmax ölçümleri değildir:
  *
  *   c(t) = CBF · (a * R)(t)      →   h = A⁻¹c  (h: akış ölçekli impuls yanıtı)
- *   CBF = max(h),  CBV = ∫h dt,  MTT = CBV / CBF,  Tmax = argmax(R)
+ *   akış katsayısı = max(h), alan = ∫h dt, oran = alan / akış katsayısı.
+ *   tmaxSec alanı gerçek Tmax değil, kalıntının düşüş başlangıcı yaklaşımıdır.
  *
  * Tekil değer kesme (truncation) gürültüyü bastırır (SVD dekonvolüsyonu).
  *
@@ -32,7 +32,7 @@ export interface DeconvOptions {
   truncation?: number;
   /** Eğri tabanı (baseline) çıkarılsın mı. Varsayılan true. */
   subtractBaseline?: boolean;
-  /** Negatif salınımlar sıfırlansın mı (cSVD sonrası standart). Varsayılan true. */
+  /** Negatif salınımlar sıfırlansın mı. Varsayılan true. */
   clampNegative?: boolean;
   /**
    * Gecikme düzeltmesi (delay-shift). Varsayılan **true**.
@@ -141,67 +141,33 @@ export function jacobiEigen(a0: number[][], maxSweeps = 60): { values: number[];
 }
 
 /**
- * Mutlak akış kalibrasyonu — dansite → konsantrasyon dönüşümü (ρ).
- *
- * Rölatif CBF (cSVD) **doku ve arter sinyallerinin aynı ölçekte** olduğunu
- * varsayar. Gerçekte kontrast konsantrasyonu sinyal değişimine doğrusal değil,
- * efektif dansiteye (ρ · hematokrit düzeltmesi) bölünerek bağlıdır:
- *
- *   C(t) = ΔHU(t) / (ρ · k_Hct)
- *
- * `relToAbsoluteCbf`, rölatif CBF'yi verilen ρ ve hematokritle mL/100 g/dk'ya
- * çevirir. **Girdi ρ kullanıcı/kurum kalibrasyonundan gelir** — bu modül onu
- * ölçmez, ölçüyormuş gibi de yapmaz:
- *  - ρ, tarayıcı protokolünden (kVp) veya büyük damar dansite ölçümünden gelir;
- *  - k_Hct = (1 − Hct) / (1 − 0,4) — venöz Hct örneklemesi gerekir;
- *  - venöz çıkış (drain) ölçümü ayrıca gerekir; burada YOK.
- *
- * Kullanılan literatür bağıntısı (Wintermark ve ark. cSVD): CBF_mutlak ≈
- * rCBF × (ρ · k_Hct) ile ölçeklenir — yani kalibrasyon **tek çarpan**dır ve
- * kalibrasyon yoksa mutlak değer üretilmez (`null`), uydurulmaz.
+ * Eski mutlak akım API şekli korunur; klinik olarak doğrulanmış birim dönüşümü
+ * ve venöz çıkış ölçümü bulunmadığından hiçbir girdide mutlak değer üretilmez.
+ * Önceki ρ·hematokrit çarpanı tek başına mL/100 g/dk ölçeğini doğrulamıyordu.
  */
 export interface AbsoluteFlowInput {
-  /** Rölatif CBF (deconvolve().cbf) */
   rcbf: number;
-  /** Efektif dansite ρ (0,3–0,9 aralığı tipik; birimi keyfi) */
   rho: number;
-  /** Venöz hematokrit (0–1). Verilmezse 0,45 varsayılmaz → null. */
   hematocrit?: number;
 }
 
 export interface AbsoluteFlowResult {
-  /** mL/100 g/dk; kalibrasyon yoksa null */
   cbfMl: number | null;
-  /** Uygulanan toplam çarpan (ρ · k_Hct); kalibrasyon yoksa null */
   factor: number | null;
-  /** Kullanılan Hct (verilmediyse null) */
   hematocrit: number | null;
-  /** Neden hesaplanamadı (tanılama) */
   reason?: string;
 }
 
-/** Referans hematokrit: literatür bağıntısındaki 0,4 — **varsayılan değil**. */
+/** @deprecated Eski sözleşmeyle uyumluluk için tutulur; mutlak hesap etkin değildir. */
 export const REFERENCE_HCT = 0.4;
-/** ρ'nun fiziksel olarak anlamlı kabul edilen aralığı (dışı reddedilir). */
+/** @deprecated Eski sözleşmeyle uyumluluk için tutulur; mutlak hesap etkin değildir. */
 export const RHO_RANGE: readonly [number, number] = [0.3, 0.9];
+export const ABSOLUTE_FLOW_UNAVAILABLE =
+  "Mutlak CBF hesaplanamaz: birim dönüşümü ve venöz çıkış yöntemi doğrulanmadı; ρ ve hematokrit tek başına yeterli değildir.";
 
-/**
- * Rölatif CBF'yi mutlak mL/100 g/dk'ya çevirir.
- *
- * Kalibrasyonsuz çağrı **null** döner (sessizce varsayılan üretmez). ρ veya Hct
- * aralık dışıysa yine null + `reason` döner. Bu, "mutlak akım" iddiasının
- * yalnız gerçek kalibrasyon girdisiyle yapılmasını zorlar.
- */
+/** Güvenli kapalı durum: varsayım veya geçersiz fiziksel birim üretilmez. */
 export function relToAbsoluteCbf(input: AbsoluteFlowInput): AbsoluteFlowResult {
-  const { rcbf, rho, hematocrit } = input;
-  const fail = (reason: string): AbsoluteFlowResult => ({ cbfMl: null, factor: null, hematocrit: hematocrit ?? null, reason });
-  if (!Number.isFinite(rcbf) || !Number.isFinite(rho)) return fail("rho/rcbf sonlu değil");
-  if (rho < RHO_RANGE[0] || rho > RHO_RANGE[1]) return fail(`rho ${RHO_RANGE.join("–")} aralığı dışında`);
-  if (hematocrit === undefined) return fail("hematokrit verilmedi");
-  if (!(hematocrit > 0.1) || !(hematocrit < 0.75)) return fail("hematokrit fizyolojik aralık dışında");
-  const kHct = (1 - hematocrit) / (1 - REFERENCE_HCT);
-  const factor = rho * kHct;
-  return { cbfMl: rcbf * factor, factor, hematocrit };
+  return { cbfMl: null, factor: null, hematocrit: Number.isFinite(input.hematocrit) ? input.hematocrit! : null, reason: ABSOLUTE_FLOW_UNAVAILABLE };
 }
 
 /**
@@ -210,7 +176,7 @@ export function relToAbsoluteCbf(input: AbsoluteFlowInput): AbsoluteFlowResult {
  * Yöntem: iki eğri de ilk 3 örnekten taban-çıkarılıp negatifler sıfırlanır ve
  * L2-normalize edilir (genlik farkı eşleşmeyi bozmasın). Tüm gecikmeler denenir
  * (`|lag| ≤ n−1`); en yüksek normalize korelasyonu veren kayma gecikmedir.
- * Bu, perfüzyon yazılımlarında standart "delay-shift cSVD" ön adımıdır: AIF
+ * Bu deneysel hizalama adımıdır: AIF
  * gecikmeli dokuyla hizalanmadığında kesilmiş SVD yanlı sonuç verir.
  *
  * Dönen değer **örnek** cinsindendir; saniyeye çevirmek çağıranın işidir.
@@ -325,7 +291,7 @@ export function deconvolve(tissue: Curve, aif: Curve, opts: DeconvOptions = {}):
   const trunc = Math.min(0.9, Math.max(0, opts.truncation ?? 0));
   const n = Math.min(tissue.t.length, tissue.v.length, aif.v.length);
   const dt = n > 1 ? (tissue.t[n - 1] - tissue.t[0]) / (n - 1) : 1;
-  const caveat = "Rölatif perfüzyon değerleri (cSVD dekonvolüsyonu). Mutlak mL/100 g/dk için dansite kalibrasyonu ve venöz çıkış ölçümü gerekir; klinik karar aracı değildir.";
+  const caveat = "Rölatif perfüzyon değerleri (kesilmiş SVD dekonvolüsyonu); mutlak CBF hesaplanmaz. Klinik karar aracı değildir.";
 
   if (n < 3 || !(dt > 0)) {
     return { dt: dt > 0 ? dt : 1, h: new Array(Math.max(0, n)).fill(0), residue: [], cbf: 0, cbv: 0, mttSec: 0, tmaxSec: 0, truncated: "0/0", caveat, delaySec: 0 };
@@ -513,6 +479,8 @@ export function ctpSvdSummary(curves: Curve[], ref?: { coreCbf?: number; penumbr
 
   const refCbf = Math.max(...lesions.map((l) => l.cbf));
   const refCbv = Math.max(...lesions.map((l) => l.cbv));
+  // Sıfır/geçersiz referansı sıfır rCBF'ye çevirip tüm bölgeleri core sayma.
+  if (!Number.isFinite(refCbf) || !Number.isFinite(refCbv) || refCbf <= EPS || refCbv <= EPS) return null;
   const coreCbf = ref?.coreCbf ?? CTP_THRESHOLDS.coreCbf;
   const penumbraTmax = ref?.penumbraTmax ?? CTP_THRESHOLDS.penumbraTmax;
 
@@ -534,7 +502,7 @@ export function ctpSvdSummary(curves: Curve[], ref?: { coreCbf?: number; penumbr
     mismatchRatio,
     note:
       `AIF otomatik seçildi (#${aifIndex + 1}). Core: röl. CBF < ${coreCbf} (${coreIndices.length} bölge); ` +
-      `penumbra: Tmax ≥ ${penumbraTmax} sn (${penumbraIndices.length} bölge). Ölçümler rölatiftir, hekim doğrulaması gerekir.`,
+      `penumbra: Tmax benzeri süre ≥ ${penumbraTmax} sn (${penumbraIndices.length} bölge). Referans en yüksek CBF'li bölgedir; doğrulanmış normal doku olduğu bilinmez. Sonuçlar deneysel ve klinik olarak doğrulanmamıştır.`,
   };
 }
 
@@ -601,8 +569,8 @@ export function ctpSvdText(s: CtpSvdSummary): string {
     return `#${l.index + 1}) rCBF ${fmt((r?.relCbf ?? 0) * 100, 0)}% · rCBV ${fmt((r?.relCbv ?? 0) * 100, 0)}% · MTT ${fmt(l.mttSec)} sn · Tmax ${fmt(l.tmaxSec)} sn${delay}`;
   });
   return [
-    `CTP (cSVD): ${rows.join(" | ")}`,
+    `CTP (kesilmiş SVD): ${rows.join(" | ")}`,
     `Core adayı: ${s.coreIndices.length ? s.coreIndices.map((i) => `#${i + 1}`).join(", ") : "yok"} · Penumbra adayı: ${s.penumbraIndices.length ? s.penumbraIndices.map((i) => `#${i + 1}`).join(", ") : "yok"}`,
-    "Ölçümler rölatiftir (dekonvolüsyon); tanı ve tedavi kararı hekim değerlendirmesine tabidir.",
+    "Deneysel rölatif değerler: referans en yüksek CBF'li bölgedir, normal doku olduğu doğrulanmamıştır. Tmax adıyla gösterilen süre gerçek Tmax değil, düşüş başlangıcı yaklaşımıdır. Klinik olarak doğrulanmamıştır; tanı ve tedavide kullanılmamalıdır, hekim değerlendirmesinin yerini almaz.",
   ].join("\n");
 }
