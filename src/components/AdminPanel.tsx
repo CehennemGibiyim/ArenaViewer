@@ -1713,6 +1713,11 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
               </div>
               {fb?.calibration && (
                 <>
+                  <p className="text-[10.5px] leading-snug text-[var(--ac-amber300)]">
+                    Bu analiz farklı AI kaynaklarının kararlarını havuzlar; modele veya bulguya özgü kalibrasyon değildir.
+                    Sonuçlar aynı örneklemdeki hekim onayıyla ilgilidir, klinik doğruluk veya dış doğrulama değildir.
+                    Bu değerlere göre klinik karar vermeyin.
+                  </p>
                   {!fb.calibration.ok ? (
                     <p className="text-[10.5px] leading-snug text-[var(--ac-amber300)]">
                       {fb.calibration.reason} Skorlar <b>düzeltilmeden</b> gösterilir; ekrandaki yüzde kalibre olasılık değildir.
@@ -1756,13 +1761,13 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                       </div>
                       <p className="text-[10px] leading-snug text-[var(--sl500)]">
                         {fb.thresholds?.note} Isotonik eşleme <b>örneklem-içidir</b> (eğitim = ölçüm verisi): dış doğrulama değildir.
-                        Ters (azalan) ilişki görülen modellerde eşleme reddedilir ve skor düzeltilmez.
+                        PAV tek blok üretirse eşleme reddedilir ve skor düzeltilmez; kısmi ters ilişkiler bloklarda birleştirilebilir.
                       </p>
                     </>
                   )}
                   <div>
                     <div className="mb-1 text-[10.5px] font-semibold text-[var(--ac-amber300)]">
-                      Hekim incelesin — düşük güven ({fb.lowConfidence?.length ?? 0})
+                      Hekim incelesin — geçmiş adaylar ({fb.lowConfidence?.length ?? 0}); bekleyen iş kuyruğu değildir
                     </div>
                     <div className="max-h-40 overflow-y-auto rounded border border-[var(--t25)]">
                       <table className="w-full text-[10.5px]">

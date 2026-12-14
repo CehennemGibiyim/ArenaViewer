@@ -2499,9 +2499,15 @@ docs/             Yayınlama ve işletim kılavuzları (görsel + videolu: docs/
   bandı yalnız CXR'de değil tüm AI modellerinde çalışır. Dürüst sınırlar: etiket
   **hekim kararıdır**; düzenlenen/bekleyen bulgular etiketsiz sayılır ve dışarıda
   kalır; eşleme **örneklem-içidir** (dış doğrulama değil); `n<30` ise eşleme
-  üretilmez ve skor düzeltilmeden gösterilir; **ters (azalan) ilişkide ısotonik
+  üretilmez ve skor düzeltilmeden gösterilir; **PAV tek blok üretirse ısotonik
   eşleme reddedilir** (uydurma eğri yok); kalibrasyon eşiği kendiliğinden
-  değiştirmez — eşik önerisi yalnız öneridir. Test: `npm run test:calibration`.
+  değiştirmez — eşik önerisi yalnız öneridir. **Düzeltme:** PAV birleştirdiği
+  bloğun tamamında aynı oran kullanılır; eşit oranlı bloklar tek plato sayılır,
+  64 blok üstünde eğri sessizce kesilmez,
+  eşleme ve buna dayalı eşik önerisi reddedilir. Panodaki veriler farklı AI
+  kaynaklarından havuzlanır ve yalnız onaylı raporların geriye dönük bulgularını
+  içerir; model/sürüm/bulgu özelinde veya bağımsız doğrulanmış değildir. Test:
+  `npm run test:calibration` ve `npm run test:calibration-integrity`.
 - **STOW-RS → TİTCK yol haritası:** [docs/STOW_RS_TITCK_YOL_HARITASI.md](docs/STOW_RS_TITCK_YOL_HARITASI.md)
   — PACS'a geri yazmayı üretim seviyesine çıkarma adımları (A0–A3) ve Türkiye'de
   tıbbi cihaz yazılımı regülasyonu (TİTCK/MDR: sınıflandırma, ISO 13485, ISO 14971,
