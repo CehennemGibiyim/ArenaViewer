@@ -11,8 +11,8 @@ import { shareAccessPayload } from "@/lib/shareAccess";
  *   `SESSION_SECRET` → yoksa `DATA_ENCRYPTION_KEY` (oturum çereziyle aynı ilke).
  *   Anahtar yoksa çerez **üretilmez** ve kodlu bağlantı açılamaz (fail-closed).
  *
- * Sınır: kod 6 hanelidir; çevrimdışı kaba kuvvete karşı koruma DB'deki deneme
- * kilididir (bkz. `shareAccess.ts`), zayıf bir kod seçilirse yine kırılabilir.
+ * Sınır: kod 6 hanelidir. DB'deki kilit yalnız çevrimiçi denemeleri sınırlar;
+ * özet ele geçirilirse scrypt maliyeti dışında çevrimdışı deneme sınırı yoktur.
  */
 
 const SCRYPT_PREFIX = "scrypt$1$";

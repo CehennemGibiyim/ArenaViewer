@@ -1,0 +1,7 @@
+# Paylaşım kodu deneme kilidi
+
+Kodlu bir bağlantıda beş yanlış deneme 15 dakikalık kilit başlatır. Beşinci hata 401 ve kalan hak 0, kilit sırasında sonraki deneme (doğru kod dahil) 429 ve `Retry-After` döndürür. Kilit dolduktan sonra yeni denemeler başlar; başarılı kod sayacı sıfırlar. Aynı token için doğrulama, sayaç ve kilit güncellemesi PostgreSQL satır kilidiyle tek transaction içinde yapılır; farklı uygulama süreçlerinin ortak PostgreSQL kullanması gerekir. Kilidi bekledikten sonra bağlantının iptal/süre durumu yeniden değerlendirilir.
+
+Bu bir alıcı kimliği doğrulaması değildir. URL'yi bilen biri hatalı denemelerle bağlantıyı geçici kilitleyebilir; kodun ve bağlantının ayrı kanallarla iletilmesi önerilir. Altı haneli kodun scrypt özeti ele geçirilirse veritabanı sayacı çevrimdışı kaba kuvveti sınırlamaz. Daha önce açılmış ve henüz geçerli çerezler yalnız yanlış kod kilidi nedeniyle iptal edilmez; bağlantı iptali/süresi erişim kapısında yeniden denetlenir. Çok sayıda farklı token üzerinde istek yükü, IP başına sınırlama, veritabanı yokluğu ve dağıtık yük altında performans bu değişiklikle çözülmez. Parola karşılaştırması işlem sırasında senkron scrypt kullanır; kilitli satır bekleyen istekler ve DB sorgu zaman aşımı yük altında erişilebilirliği etkileyebilir.
+
+`test:share-access` saf kilit/kripto davranışlarını sınar. `test:share-unlock-integration` ayrılmış PostgreSQL ve gerçek rota fonksiyonlarıyla altı eşzamanlı denemeyi, sayaç/429/çerez ve iptal yarışını sınar; gerçek HTTP sunucusu, çoklu uygulama süreci, DB kesintisi veya yük testi değildir.

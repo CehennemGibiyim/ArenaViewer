@@ -157,6 +157,12 @@ jobs:
           MODEL_APPROVAL_INTEGRATION: "1"
         run: npm run test:model-approval-integration
 
+      # f-share: eşzamanlı denemelerde DB kilidi ve gerçek unlock rotası.
+      - name: PostgreSQL paylaşım kodu eşzamanlılık testi
+        env:
+          SHARE_UNLOCK_INTEGRATION: "1"
+        run: npm run test:share-unlock-integration
+
       # f-prefs: kurum kısayol kilidi, kişisel kaydın korunması ve çakışma.
       - name: PostgreSQL kurum kısayol politikası entegrasyon testi
         env:
