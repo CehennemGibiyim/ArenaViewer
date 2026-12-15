@@ -318,6 +318,7 @@
     "test:guide-coverage": "tsx tests/guide-coverage.test.ts",
     "test:admin-health": "tsx tests/admin-health.test.ts",
     "test:backup-drill": "tsx tests/backup-drill.test.ts",
+    "test:backup-drill-integration": "BACKUP_DRILL_INTEGRATION=1 tsx tests/backup-drill.integration.ts",
     "test:guide-story": "tsx tests/guide-story.test.ts",
     "test:static-shim": "tsx tests/static-shim.test.ts",
     "test:help-faq": "tsx tests/help-faq.test.ts",

@@ -14,7 +14,7 @@ import {
   backupAge, backupState, formatBytes, formatMetricValue, maskShareToken, shareRemaining, shadowRows,
   summarizeChecks, type CheckLevel, type EnvCheck, type ParsedMetric,
 } from "@/lib/adminHealth";
-import { drReadiness, type DrillReport } from "@/lib/backupDrill";
+import type { DrillReport } from "@/lib/backupDrill";
 import ErasurePanel from "@/components/ErasurePanel";
 import IndicationCatalogPanel from "@/components/IndicationCatalogPanel";
 import TemplatePackagesPanel from "@/components/TemplatePackagesPanel";
@@ -509,12 +509,13 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
     if (!r.ok) { setThrMsg(r.data?.error ?? "Sürüm izleme okunamadı."); return; }
     setThresholds(r.data);
   };
-  const [drill, setDrill] = useState<{ last: (DrillReport & { at: string; summary: string }) | null; readiness: { level: CheckLevel; text: string }; store: string } | null>(null);
+  type LastDrill = { at: string; summary: string; semanticsVersion?: number };
+  const [drill, setDrill] = useState<{ last: LastDrill | null; readiness: { level: CheckLevel; text: string }; store: string } | null>(null);
   const [drillBusy, setDrillBusy] = useState(false);
   const [drillOut, setDrillOut] = useState<DrillReport | null>(null);
   const [drillErr, setDrillErr] = useState("");
   const loadDrill = useCallback(async () => {
-    const r = await api<{ last: (DrillReport & { at: string }) | null; readiness: { level: CheckLevel; text: string }; store: string; error?: string }>("/api/admin/backup/drill");
+    const r = await api<{ last: LastDrill | null; readiness: { level: CheckLevel; text: string }; store: string; error?: string }>("/api/admin/backup/drill");
     if (r.ok) setDrill({ last: r.data.last, readiness: r.data.readiness, store: r.data.store });
   }, []);
   const runDrillNow = async (restoreTrial: boolean) => {
@@ -523,7 +524,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
     setDrillBusy(false);
     if (!r.ok) { setDrillErr(r.data?.error ?? "Tatbikat koşulamadı"); return; }
     setDrillOut(r.data.report);
-    flash(r.data.report.ok ? "Tatbikat başarılı: yedek geri yüklenebilir." : "Tatbikat HATALI — ayrıntı ekranda.");
+    flash(r.data.report.ok ? "Yerel dosya denetimi geçti; yedek kurtarılabilirliği doğrulanmadı." : "Tatbikat HATALI — ayrıntı ekranda.");
     await loadDrill();
   };
   // Nesne deposu duruşu (Versioning + Object Lock + yazma sondası)
@@ -2871,10 +2872,10 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
               </div>
             </div>
             <p className="rounded-lg border border-amber-400/30 bg-amber-400/5 p-2.5 text-[11px] leading-relaxed text-[var(--ac-amber200)]">
-              Bu denetim, o anda depoda bulunabilen dosyalardan yeni manifest oluşturur ve isteğe bağlı olarak baytları
-              belleğe yazıp geri okur; depoya yazmaz, dosya silmez. <b>Eksik dosyalar manifestten atlanabilir ve boş
-              manifest başarılı görünebilir.</b> Yeşil sonuç gerçek yedek veya geri yükleme kanıtı değildir; bağımsız yedek,
-              veritabanı, anahtarlar ve izole ortamda geri yükleme ayrıca doğrulanmalıdır (docs/YEDEK_VE_DR.md).
+              Bu denetim mevcut kayıtlı dosyaları denetler ve isteğe bağlı baytları belleğe yazıp geri okur; depoya
+              yazmaz, dosya silmez. Eksik veya boş kayıt başarılı sayılmaz. <b>Bu işlem gerçek yedek veya geri yükleme
+              kanıtı değildir:</b> bağımsız yedek, veritabanı, anahtarlar ve izole ortamda geri yükleme ayrıca doğrulanmalıdır
+              (docs/YEDEK_VE_DR.md).
             </p>
             <RestoreWizardPanel flash={flash} user={user?.username ?? ""} />
             <div className={`${card} space-y-2`} data-testid="dr-posture-card" data-help-id="kart-yedek-tatbikat">
@@ -2917,11 +2918,11 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
             {drill?.readiness && (
               <div className={`rounded-lg border p-3 text-xs ${LEVEL_STYLE[drill.readiness.level]}`}>
                 <b className="mr-2">{LEVEL_LABEL[drill.readiness.level]}</b>{drill.readiness.text}
-                {drill.last && <span className="ml-2 text-[10.5px] opacity-80">son tatbikat: {new Date(drill.last.at).toLocaleString("tr-TR")}</span>}
+                {drill.last && <span className="ml-2 text-[10.5px] opacity-80">son denetim: {new Date(drill.last.at).toLocaleString("tr-TR")} · {drill.last.summary}</span>}
               </div>
             )}
-            {(drillOut ?? drill?.last) && (() => {
-              const r: DrillReport = (drillOut ?? (drill?.last as unknown as DrillReport));
+            {drillOut && (() => {
+              const r = drillOut;
               return (
                 <div className="space-y-3">
                   <div className={`rounded-lg border px-3 py-2 text-xs font-semibold ${r.ok ? "border-emerald-500/40 bg-emerald-500/10 text-[var(--ac-emerald200)]" : "border-rose-500/50 bg-rose-500/10 text-[var(--ac-rose200)]"}`}>
@@ -2949,7 +2950,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                             <td className="max-w-[280px] truncate border-b border-[var(--t18)] px-2 py-1 font-mono text-[10px] text-[var(--sl300)]" title={f.key}>{f.key}</td>
                             <td className={`border-b border-[var(--t18)] px-2 py-1 font-bold ${f.state === "saglam" ? "text-[var(--ac-emerald300)]" : "text-[var(--ac-rose300)]"}`}>{f.state}</td>
                             <td className="border-b border-[var(--t18)] px-2 py-1 font-mono text-[10px] text-[var(--sl400)]">{formatBytes(f.size)}</td>
-                            <td className="border-b border-[var(--t18)] px-2 py-1 font-mono text-[9.5px] text-[var(--sl500)]">{f.expected.slice(0, 16)}…</td>
+                            <td className="border-b border-[var(--t18)] px-2 py-1 font-mono text-[9.5px] text-[var(--sl500)]">{f.expected ? `${f.expected.slice(0, 16)}…` : "—"}</td>
                             <td className="border-b border-[var(--t18)] px-2 py-1 font-mono text-[9.5px] text-[var(--sl500)]">{f.actual ? `${f.actual.slice(0, 16)}…` : "—"}</td>
                           </tr>
                         ))}

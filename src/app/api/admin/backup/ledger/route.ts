@@ -69,11 +69,15 @@ export async function POST(req: NextRequest) {
   if (!lastRaw) {
     return NextResponse.json({ error: "Deftere işlenecek tatbikat yok — önce tatbikatı koşun." }, { status: 409 });
   }
-  let record: { at?: string; ok?: boolean; summary?: string; checked?: number; restoreTrial?: { ran?: boolean; ok?: boolean } | null } = {};
+  let record: { semanticsVersion?: number; at?: string; ok?: boolean; summary?: string; checked?: number; restoreTrial?: { ran?: boolean; ok?: boolean } | null } = {};
   try {
     record = JSON.parse(lastRaw) as typeof record;
   } catch {
     return NextResponse.json({ error: "Son tatbikat kaydı okunamadı (bozuk ayar)." }, { status: 500 });
+  }
+
+  if (!record || typeof record !== "object" || Array.isArray(record) || record.semanticsVersion !== 2) {
+    return NextResponse.json({ error: "Eski tatbikat kaydı güvenilir değil; deftere işlemeden önce yeni denetim çalıştırın." }, { status: 409 });
   }
 
   let ledger;
