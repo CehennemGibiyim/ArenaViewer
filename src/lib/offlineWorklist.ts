@@ -3,15 +3,16 @@
  *
  * Neden maskeli: cihazda (localStorage) hasta adı/numarası tutmak, cihazı paylaşan
  * birimlerde kimlik sızıntısıdır. Önbellekte ad baş harflere, numara son iki haneye
- * indirgenir; görüntü, rapor metni ve çalışma UID'si **saklanmaz**. Kayıt sürelidir
- * (varsayılan 24 saat) ve çıkışta cihazdan silinir.
+ * indirgenir; serbest seri açıklaması, görüntü, rapor metni ve çalışma UID'si
+ * saklanmaz. Maskeli kopya yine kişisel veri olabilir; TTL yalnız okumada denetlenir.
  *
  * Önbellek sunucunun yerine geçmez: satırlar çevrimdışıyken açılamaz, yalnız
  * "ne vardı" bilgisini verir. Yeniden bağlanınca sunucu listesi tazelenir.
  */
 import type { StudyRow } from "./types";
 
-export const OFFLINE_WORKLIST_VERSION = 1 as const;
+// v1 seri açıklamasında serbest kimlik içerebilir; yeni sürüm onu kabul etmez.
+export const OFFLINE_WORKLIST_VERSION = 2 as const;
 export const OFFLINE_WORKLIST_TTL_MS = 24 * 60 * 60_000;
 export const OFFLINE_WORKLIST_MAX_ITEMS = 200;
 export const OFFLINE_WORKLIST_KEY_PREFIX = "av_offline_worklist:";
@@ -27,7 +28,6 @@ export interface OfflineWorklistItem {
   patientRef: string;
   modality: string;
   studyDate: string;
-  description: string;
   workStatus: string;
   reportStatus: "taslak" | "onaylandi" | null;
   sliceCount: number;
@@ -59,18 +59,32 @@ interface StorageLike {
 export const offlineWorklistKey = (userId: number | string): string => `${OFFLINE_WORKLIST_KEY_PREFIX}${userId}`;
 export const offlineOptInKey = (userId: number | string): string => `av_offline_worklist_on:${userId}`;
 
-/** İsim: her kelimenin ilk harfi + `***`; boşsa "—". */
+/** İsim: en çok sekiz sözcüğün ilk harfi; bu anonimleştirme değildir. */
 export function maskPatientName(name: string): string {
-  const words = (name ?? "").trim().split(/\s+/).filter(Boolean);
+  const words = (name ?? "").trim().split(/\s+/).filter((w) => /^\p{L}/u.test(w)).slice(0, 8);
   if (!words.length) return "—";
-  return words.map((w) => `${[...w][0]?.toLocaleUpperCase("tr-TR") ?? ""}***`).join(" ");
+  return words.map((w) => `${[...[...w][0]!.toLocaleUpperCase("tr-TR")][0]}***`).join(" ");
 }
 
-/** Numara: yalnız son 2 karakter; 2'den kısaysa "***". */
+/** Numara: yalnız son iki harf/rakam; 2'den kısaysa "***". */
 export function maskPatientId(id: string): string {
-  const s = (id ?? "").trim();
+  const s = [...(id ?? "")].filter((c) => /^[\p{L}\p{N}]$/u.test(c));
   if (s.length <= 2) return "***";
-  return `***${s.slice(-2)}`;
+  return `***${s.slice(-2).join("")}`;
+}
+
+// Serbest metin olabilecek alanları uzunlukla kırpmak kimliği gizlemez.
+const OFFLINE_MODALITIES = new Set(["CT", "MR", "CR", "DX", "US", "MG", "NM", "PT", "RF", "XA", "OT", "SC", "ES", "ECG", "EEG", "RTSTRUCT", "RTDOSE", "RTPLAN", "SR"]);
+const OFFLINE_WORK_STATUSES = new Set(["bekliyor", "okunuyor", "taslak", "onayli"]);
+const safeModality = (v: unknown): string => typeof v === "string" && OFFLINE_MODALITIES.has(v) ? v : "";
+const safeWorkStatus = (v: unknown): string => typeof v === "string" && OFFLINE_WORK_STATUSES.has(v) ? v : "";
+function safeStudyDate(v: unknown): string {
+  if (typeof v !== "string" || !/^(?:\d{4}-\d{2}-\d{2}|\d{8})$/.test(v)) return "";
+  const digits = v.replace(/-/g, "");
+  const year = Number(digits.slice(0, 4)), month = Number(digits.slice(4, 6)), day = Number(digits.slice(6, 8));
+  if (year < 1900 || year > 2100) return "";
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? v : "";
 }
 
 export function toOfflineItem(row: StudyRow): OfflineWorklistItem {
@@ -78,10 +92,9 @@ export function toOfflineItem(row: StudyRow): OfflineWorklistItem {
     id: row.id,
     patientLabel: maskPatientName(row.patientName),
     patientRef: maskPatientId(row.patientId),
-    modality: (row.modality ?? "").slice(0, 16),
-    studyDate: (row.studyDate ?? "").slice(0, 20),
-    description: (row.seriesDescription ?? "").slice(0, 120),
-    workStatus: (row.workStatus ?? "").slice(0, 20),
+    modality: safeModality(row.modality),
+    studyDate: safeStudyDate(row.studyDate),
+    workStatus: safeWorkStatus(row.workStatus),
     reportStatus: row.reportStatus === "taslak" || row.reportStatus === "onaylandi" ? row.reportStatus : null,
     sliceCount: Number.isFinite(row.sliceCount) ? Math.max(0, Math.trunc(row.sliceCount)) : 0,
   };
@@ -109,11 +122,14 @@ export function parseOfflineCache(raw: unknown): OfflineWorklistCache | null {
     const str = (v: unknown) => (typeof v === "string" ? v : null);
     const id = typeof x.id === "number" && Number.isInteger(x.id) ? x.id : null;
     const patientLabel = str(x.patientLabel), patientRef = str(x.patientRef), modality = str(x.modality);
-    const studyDate = str(x.studyDate), description = str(x.description), workStatus = str(x.workStatus);
+    const studyDate = str(x.studyDate), workStatus = str(x.workStatus);
     const sliceCount = typeof x.sliceCount === "number" && Number.isFinite(x.sliceCount) ? Math.max(0, Math.trunc(x.sliceCount)) : 0;
     const reportStatus = x.reportStatus === "taslak" || x.reportStatus === "onaylandi" ? x.reportStatus : null;
-    if (id === null || patientLabel === null || patientRef === null || modality === null || studyDate === null || description === null || workStatus === null) return null;
-    items.push({ id, patientLabel, patientRef, modality, studyDate, description, workStatus, reportStatus, sliceCount });
+    if (id === null || patientLabel === null || patientRef === null || modality === null || studyDate === null || workStatus === null) return null;
+    if (!(patientLabel === "—" || /^\p{L}\*{3}(?: \p{L}\*{3}){0,7}$/u.test(patientLabel))) return null;
+    if (!/^\*{3}[\p{L}\p{N}]{0,2}$/u.test(patientRef)) return null;
+    if (modality !== safeModality(modality) || studyDate !== safeStudyDate(studyDate) || workStatus !== safeWorkStatus(workStatus)) return null;
+    items.push({ id, patientLabel, patientRef, modality, studyDate, workStatus, reportStatus, sliceCount });
   }
   return { version: OFFLINE_WORKLIST_VERSION, savedAt, items };
 }
@@ -187,6 +203,23 @@ export function writeOfflineCache(storage: StorageLike, userId: number | string,
 
 export function clearOfflineCache(storage: StorageLike, userId: number | string): void {
   storage.removeItem(offlineWorklistKey(userId));
+}
+
+/** Açılışta v1 kopyalarını sil: serbest açıklamada kimlik bulunabilir. */
+export function clearLegacyOfflineCaches(storage: StorageLike): number {
+  const keys: string[] = [];
+  for (let i = 0; i < storage.length; i++) {
+    const key = storage.key(i);
+    if (!key?.startsWith(OFFLINE_WORKLIST_KEY_PREFIX)) continue;
+    try {
+      const raw = storage.getItem(key);
+      const data: unknown = raw ? JSON.parse(raw) : null;
+      const version = data && typeof data === "object" ? (data as { version?: unknown }).version : undefined;
+      if (version === 1 || typeof version !== "number") keys.push(key);
+    } catch { keys.push(key); }
+  }
+  for (const key of keys) storage.removeItem(key);
+  return keys.length;
 }
 
 /** Çıkışta cihaz hijyeni: bu tarayıcıdaki tüm kullanıcı önbelleklerini siler. */

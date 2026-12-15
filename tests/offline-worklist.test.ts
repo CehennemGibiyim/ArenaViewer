@@ -1,5 +1,5 @@
 import {
-  OFFLINE_WORKLIST_MAX_ITEMS, OFFLINE_WORKLIST_TTL_MS, buildOfflineCache, clearAllOfflineCaches,
+  OFFLINE_WORKLIST_MAX_ITEMS, OFFLINE_WORKLIST_TTL_MS, OFFLINE_WORKLIST_VERSION, buildOfflineCache, clearAllOfflineCaches, clearLegacyOfflineCaches,
   OFFLINE_WORKLIST_WARN_MS, formatRemaining, isOfflineCacheFresh, maskPatientId, maskPatientName,
   offlineCopyStatus, offlineWorklistKey, parseOfflineCache, peekOfflineCache,
   readOfflineCache, toOfflineItem, writeOfflineCache, type OfflineWorklistItem,
@@ -47,6 +47,22 @@ ok("tam ad sızmıyor", !JSON.stringify(toOfflineItem(row())).toLowerCase().incl
 ok("tam numara sızmıyor", !JSON.stringify(toOfflineItem(row())).includes("12345678"));
 ok("institution saklanmıyor", !("institution" in toOfflineItem(row())));
 ok("studyUid saklanmıyor", !("studyUid" in toOfflineItem(row())));
+// Sentetik kimlik serbest açıklamaya ve serbest metin alanlarına taşındığında
+// yalnız ad/no alanını maskelemek yeterli değildir.
+const adversarial = row({ seriesDescription: "ahmet yılmaz 12345678", modality: "ahmet yılmaz", studyDate: "12345678", workStatus: "12345678" });
+const minimized = toOfflineItem(adversarial);
+const serialized = JSON.stringify(buildOfflineCache([adversarial]));
+ok("seri açıklaması saklanmıyor", !("description" in minimized));
+ok("serbest alandan tam ad sızmıyor", !serialized.includes("yılmaz"));
+ok("serbest alandan tam numara sızmıyor", !serialized.includes("12345678"));
+eq("geçersiz modalite atılır", minimized.modality, "");
+eq("geçersiz tarih atılır", minimized.studyDate, "");
+eq("geçersiz iş durumu atılır", minimized.workStatus, "");
+eq("izinli tarih korunur", toOfflineItem(row()).studyDate, "2026-11-01");
+eq("geçersiz takvim tarihi atılır", toOfflineItem(row({ studyDate: "2026-02-30" })).studyDate, "");
+eq("DICOM tarihi korunur", toOfflineItem(row({ studyDate: "20261201" })).studyDate, "20261201");
+eq("izinli durum korunur", toOfflineItem(row()).workStatus, "okunuyor");
+eq("isim maskeleme üst sınırı", maskPatientName("A B C D E F G H I").split(" ").length, 8);
 
 // ── kapsam sınırı ───────────────────────────────────────────────────────────
 const many = Array.from({ length: 250 }, (_, i) => row({ id: i + 1 }));
@@ -65,8 +81,11 @@ ok("ileri tarih reddedilir", !isOfflineCacheFresh(cache, now - 1));
 eq("bozuk JSON → null", parseOfflineCache("{"), null);
 eq("null → null", parseOfflineCache(null), null);
 eq("sürüm uyuşmazlığı", parseOfflineCache({ version: 99, savedAt: now, items: [] }), null);
-eq("eksik items", parseOfflineCache({ version: 1, savedAt: now }), null);
-eq("bozuk satır", parseOfflineCache({ version: 1, savedAt: now, items: [{ id: "x" }] }), null);
+eq("v1 reddedilir", parseOfflineCache({ version: 1, savedAt: now, items: [row()] }), null);
+eq("eksik items", parseOfflineCache({ version: OFFLINE_WORKLIST_VERSION, savedAt: now }), null);
+eq("bozuk satır", parseOfflineCache({ version: OFFLINE_WORKLIST_VERSION, savedAt: now, items: [{ id: "x" }] }), null);
+eq("maskesiz adlı bozuk v2 reddedilir", parseOfflineCache({ ...cache, items: [{ ...cache.items[0], patientLabel: "ahmet yılmaz" }] }), null);
+eq("serbest modaliteli v2 reddedilir", parseOfflineCache({ ...cache, items: [{ ...cache.items[0], modality: "ahmet yılmaz" }] }), null);
 const round = parseOfflineCache(JSON.parse(JSON.stringify(cache)));
 eq("gidiş-dönüş", round?.items[0].patientLabel, "A*** Y***");
 eq("gidiş-dönüş id", round?.items[0].id, 42);
@@ -78,6 +97,20 @@ writeOfflineCache(st, 7, [row()], now);
 eq("anahtar", offlineWorklistKey(7), "av_offline_worklist:7");
 eq("okundu", readOfflineCache(st, 7, now + 60_000)?.items.length, 1);
 eq("başka kullanıcı görmüyor", readOfflineCache(st, 8, now), null);
+const old = JSON.stringify({ version: 1, savedAt: now, items: [{ ...cache.items[0], description: "ahmet yılmaz 12345678" }] });
+st.setItem(offlineWorklistKey(8), old);
+eq("eski kopya okunmaz", readOfflineCache(st, 8, now), null);
+eq("eski kopya okuma sırasında silinir", st.getItem(offlineWorklistKey(8)), null);
+st.setItem(offlineWorklistKey(8), old);
+st.setItem(offlineWorklistKey(9), old);
+st.setItem(offlineWorklistKey(10), "{bozuk kimlik 12345678");
+st.setItem(offlineWorklistKey(11), JSON.stringify({ version: 3, items: [] }));
+st.setItem("av_offline_worklist_on:8", "1");
+eq("açılışta tüm eski ve bozuk kopyalar temizlenir", clearLegacyOfflineCaches(st), 3);
+ok("gelecek sürüm silinmez", st.getItem(offlineWorklistKey(11)) !== null);
+st.removeItem(offlineWorklistKey(11));
+ok("yeni kopya ve opt-in korunur", st.getItem(offlineWorklistKey(7)) !== null && st.getItem("av_offline_worklist_on:8") === "1");
+st.removeItem("av_offline_worklist_on:8");
 // bayat kayıt okununca silinir
 eq("bayat → null", readOfflineCache(st, 7, now + OFFLINE_WORKLIST_TTL_MS + 1), null);
 eq("bayat kayıt silindi", st.getItem(offlineWorklistKey(7)), null);

@@ -460,7 +460,7 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
   const offlineRows = (offlineCache?.items ?? []).filter((it) => {
     const needle = q.trim().toLocaleLowerCase("tr-TR");
     if (!needle) return status === "" || it.workStatus === status;
-    const hay = `${it.patientLabel} ${it.patientRef} ${it.description} ${it.modality}`.toLocaleLowerCase("tr-TR");
+    const hay = `${it.patientLabel} ${it.patientRef} ${it.modality}`.toLocaleLowerCase("tr-TR");
     return hay.includes(needle) && (status === "" || it.workStatus === status);
   });
   const offlineAge = offlineCache ? new Date(offlineCache.savedAt).toLocaleString("tr-TR") : "";
@@ -534,7 +534,7 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
             )}
             {offlineOn && !offlineCache && (
               <div className="border-b border-[var(--t25)] px-4 py-1.5 text-[10px] text-[var(--sl500)]">
-                Çevrimdışı kopya yalnız bu cihazda tutulur: ad baş harflere, hasta no son 2 haneye indirgenir; görüntü, rapor metni ve çalışma UID’si saklanmaz. 24 saat sonra veya çıkışta silinir; çevrimdışıyken çalışma açılamaz.
+                Çevrimdışı kopyada ad baş harfleri, hasta no son iki karakteri, tarih ve sınırlı meta veri bulunur; seri açıklaması, görüntü, rapor metni ve çalışma UID’si saklanmaz. Kopya anonim değildir ve cihazda şifresizdir. Süre dolumu okunurken denetlenir; çıkışta veya «kopyayı sil» ile silinir. Kurum değişikliği ve yetki iptali çevrimdışında doğrulanamaz; paylaşılan cihazlarda kullanmayın.
               </div>
             )}
             {offlineErr && <div className="border-b border-[var(--t25)] bg-amber-500/10 px-4 py-1.5 text-[11px] font-semibold text-[var(--ac-yellow200)]">{offlineErr}</div>}
@@ -557,7 +557,7 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
                       <td className="border-b border-[var(--t18)] px-3 py-2 font-semibold text-[var(--sl100)]">{it.patientLabel}</td>
                       <td className="border-b border-[var(--t18)] px-3 py-2 font-mono text-[var(--sl400)]">{it.patientRef}</td>
                       <td className="border-b border-[var(--t18)] px-3 py-2 font-bold text-[var(--ac-cyan300)]">{it.modality || "—"}</td>
-                      <td className="max-w-[220px] truncate border-b border-[var(--t18)] px-3 py-2 text-[var(--sl300)]">{it.description || "—"}<span className="ml-1 text-[var(--sl600)]">({it.sliceCount})</span></td>
+                      <td className="max-w-[220px] truncate border-b border-[var(--t18)] px-3 py-2 text-[var(--sl300)]">— <span className="text-[var(--sl600)]">({it.sliceCount})</span></td>
                       <td className="hidden border-b border-[var(--t18)] px-3 py-2 text-[var(--sl400)] sm:table-cell">{it.studyDate}</td>
                       <td className="border-b border-[var(--t18)] px-3 py-2 text-[var(--sl300)]">{STATUS_LABEL[it.workStatus] ?? it.workStatus ?? "—"}</td>
                       <td className="hidden border-b border-[var(--t18)] px-3 py-2 text-[var(--sl600)] md:table-cell">—</td>
