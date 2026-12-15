@@ -2871,9 +2871,10 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
               </div>
             </div>
             <p className="rounded-lg border border-amber-400/30 bg-amber-400/5 p-2.5 text-[11px] leading-relaxed text-[var(--ac-amber200)]">
-              Tatbikat manifestteki <b>her dosyanın özetini yeniden hesaplar</b> ve isteğe bağlı olarak baytları geçici bir
-              yazıcıya yazıp geri okur. Depoya <b>yazmaz</b>, dosya <b>silmez</b>. Manifest indirmek yedek değildir: veritabanı
-              yedeği <code>pg_dump</code> ile alınır (docs/YEDEK_VE_DR.md) ve yedek şifreleme anahtarı ayrıca saklanmalıdır.
+              Bu denetim, o anda depoda bulunabilen dosyalardan yeni manifest oluşturur ve isteğe bağlı olarak baytları
+              belleğe yazıp geri okur; depoya yazmaz, dosya silmez. <b>Eksik dosyalar manifestten atlanabilir ve boş
+              manifest başarılı görünebilir.</b> Yeşil sonuç gerçek yedek veya geri yükleme kanıtı değildir; bağımsız yedek,
+              veritabanı, anahtarlar ve izole ortamda geri yükleme ayrıca doğrulanmalıdır (docs/YEDEK_VE_DR.md).
             </p>
             <RestoreWizardPanel flash={flash} user={user?.username ?? ""} />
             <div className={`${card} space-y-2`} data-testid="dr-posture-card" data-help-id="kart-yedek-tatbikat">

@@ -140,3 +140,30 @@ kısmen incelense dahi kurum/yetkili kişi tarafından karara bağlanmalıdır.
 - [OAI-ZIB araştırma verisi kaydı](https://opus4.kobv.de/opus4-zib/frontdoor/index/index/docId/6995):
   507 referans ile 88 ilave iMorphics referansı aynı veri kümesi değildir;
   görüntü ve her maske kaynağı için ayrı koşullar incelenmelidir.
+
+## İlk iş: geri yükleme hazırlığının inceleme kaydı — 2026-12-10
+
+**Yapılan:** `backupDrill.ts`, tatbikat uç noktası, yönetim paneli ve
+`docs/YEDEK_VE_DR.md` kaynakları incelendi. Sahte, boş manifest ile saf fonksiyon
+çalıştırıldığında `ok=true`, `checked=0`, bellek provası `ran=true`, `ok=true`,
+`written=0`, `failed=0` döndü; sonuçta ayrıca boş manifest notu vardı. Bu,
+gerçek bir yedekten kurtarma veya gerçek dosya/DB/anahtar denemesi değildir.
+
+**Diğer bulgular (kaynak incelemesi):**
+- `/api/admin/backup/drill` yeni manifesti mevcut depoda bulunan kayıtlardan
+  üretir; `get` null dönen kayıtları atlar. Eski yedek manifesti alınmaz ve
+  DB'deki tüm referansların yedekte bulunduğu doğrulanmaz. Testte bu yol bir
+  HTTP isteği veya gerçek DB ile çalıştırılmadı.
+- Ekrandaki prova, baytları bir bellek `Map`'ine yazıp geri okur; bağımsız
+  hedef depoya veya PostgreSQL'e geri yükleme yapmaz. Son tatbikat zamanı
+  `readiness` için kullanılır; gerçek yedeğin zamanı olarak yorumlanmamalıdır.
+- Kılavuz §4.1 `POST {restore}` işlemini yanlışlıkla S3'ten kopyalama gibi
+  anlatıyordu. Kod yalnız plan döndürür; belge ve panel açıklaması düzeltildi.
+- Boş manifestte başarılı görünme ve eksiklerin atlanması **kodda henüz
+  düzeltilmedi**. Yeşil tatbikat ve üretilen defter girdileri kurtarılabilirlik
+  kanıtı değildir. Bu iki davranışın veri kaynağı/tarih/kapsam açık olacak
+  şekilde değiştirilmesi ve rota düzeyinde sınanması ayrı mühendislik işidir.
+
+**Kurumda bekleyen:** gerçek bağımsız yedek, izole hedef, yetkili sorumlular,
+anahtar yönetimi ve onaylı RTO/RPO hedefleri sağlandıktan sonra yukarıdaki §1
+uygulanabilir. Hiçbiri sağlanmış veya tatbikat yapılmış kabul edilmemiştir.
