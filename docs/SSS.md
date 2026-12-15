@@ -164,11 +164,11 @@ Statik web demosunda DB/TLS olmadığı için kart **kırmızı** görünür; ya
 
 ## 19. Yedek gerçekten geri yüklenebilir mi — nasıl kanıtlarım?
 
-**Yönetim → Yedekleme & DR** sekmesindeki tatbikat (`POST /api/admin/backup/drill`) manifestteki her dosyanın
-özetini yeniden hesaplar, depoyla karşılaştırır ve isteğe bağlı geri yükleme provası yapar (bellek içi;
-depoya yazmaz/silmez). Anahtar yoksa açık içerik doğrulanamaz → `cozulemedi` (sessiz başarı yoktur).
-Adımlar ve negatif test: [YEDEK_VE_DR.md §3.1](YEDEK_VE_DR.md). Tatbikat sonucu `drill.last` ayarına ve
-`backup.drill` denetim kaydına yazılır; yedek >30 gün eskiyse hazırlık **kritik** sayılır.
+**Yönetim → Yedekleme & DR** yerel depodaki dosyalardan yeni manifest üretip yeniden okur;
+isteğe bağlı prova yalnız bellektedir. Bu, önceki bağımsız yedeğin veya gerçek geri yüklemenin
+kanıtı değildir. Boş, eksik, okunamayan veya yalnız şifreli doğrulanan sonuçlar başarısızdır;
+eski denetim sonuçları güvenilir sayılmaz. Kurumun izole hedefte gerçek dosya ve veritabanı
+kurtarması yapması gerekir. Ayrıntı: [YEDEK_VE_DR.md §3.1](YEDEK_VE_DR.md).
 
 ## 20. Gölge mod nedir, raporu etkiler mi?
 

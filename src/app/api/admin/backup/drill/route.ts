@@ -42,10 +42,13 @@ export async function GET(req: NextRequest) {
   } catch {
     last = null;
   }
-  const at = (last as { at?: string } | null)?.at ?? null;
+  const data = last && typeof last === "object" && !Array.isArray(last) ? last as Record<string, unknown> : null;
+  const legacy = !!data && data.semanticsVersion !== 2;
+  const at = typeof data?.at === "string" ? data.at : null;
+  const result = typeof data?.ok === "boolean" ? data.ok : null;
   return NextResponse.json({
-    last,
-    readiness: drReadiness({ lastBackupAt: at, lastVerifiedOk: (last as { ok?: boolean } | null)?.ok ?? null }),
+    last: legacy ? { ...data, ok: null, legacy: true } : data,
+    readiness: drReadiness({ lastBackupAt: at, lastVerifiedOk: result, legacy }),
     store: (() => {
       try {
         return fileStorage().describe();
@@ -70,9 +73,14 @@ export async function POST(req: NextRequest) {
 
   const rows = await db.select({ path: storedFiles.path }).from(storedFiles);
   const asFiles: { key: string; plaintext?: Buffer; encryptedBytes?: Buffer }[] = [];
+  const unavailable: { key: string; state: "eksik" | "okunamadi" }[] = [];
   for (const r of rows) {
-    const enc = await store.get(r.path);
-    if (!enc) continue;
+    let enc: Buffer | null;
+    try { enc = await store.get(r.path); } catch {
+      unavailable.push({ key: r.path, state: "okunamadi" });
+      continue;
+    }
+    if (!enc) { unavailable.push({ key: r.path, state: "eksik" }); continue; }
     let plain: Buffer | null = null;
     try {
       plain = decryptBuffer(enc);
@@ -83,12 +91,13 @@ export async function POST(req: NextRequest) {
   }
   const manifest = createManifest(asFiles, { source: store.describe(), appVersion: APP_VERSION });
 
-  // Depo listesi: manifestte olmayan dosyaları raporlamak için (list desteklemiyorsa boş).
+  // Depo listesi: manifestte olmayan dosyaları raporlar; hata başarı sayılmaz.
   let storedKeys: string[] = [];
+  let listingFailed = false;
   try {
     storedKeys = (await store.list()).map((o) => o.key);
   } catch {
-    storedKeys = [];
+    listingFailed = true;
   }
 
   // Geri yükleme provası: bellek içi yazıcı — gerçek depoya dokunmaz.
@@ -101,14 +110,10 @@ export async function POST(req: NextRequest) {
       entries: manifest.entries.map((e) => ({ key: e.key, sha256: e.sha256, size: e.size, shaScope: e.shaScope })),
     },
     storedKeys,
+    unavailable,
+    listingFailed,
     read: (k) => store.get(k),
-    decrypt: (b) => {
-      try {
-        return decryptBuffer(b);
-      } catch {
-        return b;
-      }
-    },
+    decrypt: decryptBuffer,
     sha256,
     restore: body.restoreTrial === true
       ? async (key, bytes) => {
@@ -119,6 +124,7 @@ export async function POST(req: NextRequest) {
   });
 
   const record = {
+    semanticsVersion: 2,
     at: new Date().toISOString(),
     ok: drill.ok,
     summary: drill.summary,
@@ -143,6 +149,7 @@ export async function POST(req: NextRequest) {
 
   // Manifesti aynı yanıtta indirmek isteyen yönetici (tatbikat + yedek dosyası).
   if (body.download === true) {
+    if (!drill.ok) return NextResponse.json({ error: "Eksik, boş veya hatalı denetimden manifest indirilemez.", report: drill }, { status: 409 });
     return new NextResponse(stringifyManifest(manifest), {
       headers: {
         "Content-Type": "application/json; charset=utf-8",

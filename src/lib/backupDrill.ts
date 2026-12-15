@@ -36,13 +36,17 @@ export interface DrillInput {
   decrypt?: (buf: Buffer) => Buffer;
   /** sha256 yardımcı (Node `crypto.createHash`); test enjeksiyonu için. */
   sha256: (buf: Buffer) => string;
+  /** Manifest üretilirken erişilemeyen kayıtlar; özetleri bilinmediğinden uydurulmaz. */
+  unavailable?: { key: string; state: "eksik" | "okunamadi" }[];
+  /** Listeleme tamamlanamadıysa fazla nesneler bilinmez. */
+  listingFailed?: boolean;
   /** Geri yükleme provası: baytları yazıp yeniden okuyan yazıcı (isteğe bağlı). */
   restore?: (key: string, body: Buffer) => Promise<Buffer | null>;
 }
 
 export interface DrillFileResult {
   key: string;
-  state: "saglam" | "ozet-uyusmuyor" | "eksik" | "cozulemedi" | "yazilamadi";
+  state: "saglam" | "ozet-uyusmuyor" | "eksik" | "okunamadi" | "cozulemedi" | "yalniz-sifreli" | "yazilamadi";
   expected: string;
   actual: string | null;
   size: number;
@@ -75,7 +79,11 @@ export async function runDrill(input: DrillInput): Promise<DrillReport> {
 
   for (const e of input.manifest.entries) {
     seen.add(e.key);
-    const enc = await input.read(e.key);
+    let enc: Buffer | null;
+    try { enc = await input.read(e.key); } catch {
+      results.push({ key: e.key, state: "okunamadi", expected: e.sha256, actual: null, size: e.size });
+      continue;
+    }
     if (!enc) {
       results.push({ key: e.key, state: "eksik", expected: e.sha256, actual: null, size: e.size });
       continue;
@@ -100,21 +108,27 @@ export async function runDrill(input: DrillInput): Promise<DrillReport> {
     }
     results.push({
       key: e.key,
-      state: actual === e.sha256 ? "saglam" : "ozet-uyusmuyor",
+      state: actual !== e.sha256 ? "ozet-uyusmuyor" : e.shaScope === "cipher" ? "yalniz-sifreli" : "saglam",
       expected: e.sha256,
       actual,
       size: enc.length,
     });
   }
 
+  for (const e of input.unavailable ?? []) {
+    seen.add(e.key);
+    results.push({ key: e.key, state: e.state, expected: "", actual: null, size: 0 });
+  }
   const extra = input.storedKeys.filter((k) => !seen.has(k));
+  if (input.listingFailed) notes.push("Depo listesi alınamadı; fazla dosyalar bilinmiyor.");
 
   let restoreTrial: DrillReport["restoreTrial"] = null;
   if (input.restore) {
     let written = 0;
-    let failed = 0;
+    let failed = (input.unavailable ?? []).length;
     for (const e of input.manifest.entries) {
-      const enc = await input.read(e.key);
+      let enc: Buffer | null;
+      try { enc = await input.read(e.key); } catch { failed++; continue; }
       if (!enc) { failed++; continue; }
       const back = await input.restore(e.key, enc).catch(() => null);
       if (!back) { failed++; continue; }
@@ -122,20 +136,21 @@ export async function runDrill(input: DrillInput): Promise<DrillReport> {
         if (e.shaScope === "cipher") return back;
         try { return input.decrypt ? input.decrypt(back) : null; } catch { return null; }
       })();
-      if (!plain || input.sha256(plain) !== e.sha256) { failed++; continue; }
+      if (!plain || input.sha256(plain) !== e.sha256 || e.shaScope === "cipher") { failed++; continue; }
       written++;
     }
-    restoreTrial = { ran: true, ok: failed === 0, written, failed };
+    restoreTrial = { ran: true, ok: failed === 0 && results.length > 0, written, failed };
   }
 
   const healthy = results.filter((r) => r.state === "saglam").length;
   const broken = results.filter((r) => r.state !== "saglam");
-  const ok = broken.length === 0 && (!restoreTrial || restoreTrial.ok);
+  const ok = results.length > 0 && broken.length === 0 && !input.listingFailed && (!restoreTrial || restoreTrial.ok);
 
   if (extra.length) notes.push(`Depoda manifestte olmayan ${extra.length} dosya var (silinmedi; yeni dosyalar olabilir).`);
+  if (results.some((r) => r.state === "yalniz-sifreli")) notes.push("Yalnız şifreli bayt özeti doğrulandı; açık içerik ve anahtar doğrulanamadı.");
   if (broken.length) notes.push(`${broken.length} dosya doğrulanamadı — yedek tek başına geri yükleme için yeterli değil.`);
-  if (!input.manifest.entries.length) notes.push("Manifest boş: depoda yedeklenecek dosya yok.");
-  if (restoreTrial && !restoreTrial.ok) notes.push(`Geri yükleme provası ${restoreTrial.failed} dosyada başarısız.`);
+  if (!results.length) notes.push("Denetlenecek kayıt yok; boş sonuç başarı sayılmaz.");
+  if (restoreTrial && !restoreTrial.ok) notes.push(`Bellek provası başarısız veya boş (${restoreTrial.failed} dosya hatalı).`);
 
   const summary = [
     `${results.length} dosya`,
@@ -148,22 +163,21 @@ export async function runDrill(input: DrillInput): Promise<DrillReport> {
   return { ok, checked: results.length, healthy, extra, results, restoreTrial, summary, notes };
 }
 
-/**
- * Yedeğin **kullanılabilirlik** eşiği: son yedek yaşı ve doğrulama durumuna göre
- * tek karar. Panelde \"yeşil/amber/kırmızı\" bandın tek kaynağı.
- */
+/** Son yerel denetim, yedeğin varlığı veya DR hazırlığı olarak sunulmaz. */
 export function drReadiness(opts: {
   lastBackupAt: string | null;
   lastVerifiedOk: boolean | null;
   now?: Date;
+  legacy?: boolean;
 }): { level: "ok" | "uyari" | "kritik" | "bilgi"; text: string } {
-  const now = opts.now ?? new Date();
-  if (!opts.lastBackupAt) {
-    return { level: "kritik", text: "Hiç doğrulanmış yedek yok — DR için hazır değil." };
+  if (!opts.lastBackupAt) return { level: "bilgi", text: "Henüz yerel denetim kaydı yok; yedek durumu bilinmiyor." };
+  const at = Date.parse(opts.lastBackupAt);
+  const now = (opts.now ?? new Date()).getTime();
+  if (!Number.isFinite(at) || !Number.isFinite(now) || at > now) {
+    return { level: "uyari", text: "Son denetim zamanı geçersiz; yedek durumu bilinmiyor." };
   }
-  const days = Math.floor(Math.max(0, now.getTime() - new Date(opts.lastBackupAt).getTime()) / 86_400_000);
-  if (opts.lastVerifiedOk === false) return { level: "kritik", text: "Son yedek doğrulaması BAŞARISIZ — yeniden yedek alın." };
-  if (days > 30) return { level: "kritik", text: `Son yedek ${days} gün önce — 30 gün sınırı aşıldı.` };
-  if (days > 7) return { level: "uyari", text: `Son yedek ${days} gün önce — haftalık yedek hedefi aşıldı.` };
-  return { level: "ok", text: `Son yedek ${days === 0 ? "bugün" : `${days} gün önce`}${opts.lastVerifiedOk ? " ve doğrulandı" : ""}.` };
+  if (opts.legacy) return { level: "uyari", text: "Eski denetim kaydı güvenilir değil; yeni denetim çalıştırın. Yedek durumu bilinmiyor." };
+  if (opts.lastVerifiedOk === false) return { level: "kritik", text: "Son yerel dosya denetimi başarısız; ayrıntıları inceleyin." };
+  if (opts.lastVerifiedOk !== true) return { level: "uyari", text: "Son yerel denetimin sonucu bilinmiyor." };
+  return { level: "uyari", text: "Son yerel dosya denetimi geçti; bağımsız yedek ve gerçek geri yükleme doğrulanmadı." };
 }

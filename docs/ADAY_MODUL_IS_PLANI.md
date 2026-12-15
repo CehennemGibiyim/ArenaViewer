@@ -151,18 +151,18 @@ gerçek bir yedekten kurtarma veya gerçek dosya/DB/anahtar denemesi değildir.
 
 **Diğer bulgular (kaynak incelemesi):**
 - `/api/admin/backup/drill` yeni manifesti mevcut depoda bulunan kayıtlardan
-  üretir; `get` null dönen kayıtları atlar. Eski yedek manifesti alınmaz ve
-  DB'deki tüm referansların yedekte bulunduğu doğrulanmaz. Testte bu yol bir
-  HTTP isteği veya gerçek DB ile çalıştırılmadı.
+  üretirdi; o incelemede `get` null dönen kayıtlar atlanıyordu. Düzeltme artık
+  eksikleri raporlar. Eski yedek manifesti alınmaz ve DB'deki referansların
+  bağımsız yedekte bulunduğu doğrulanmaz.
 - Ekrandaki prova, baytları bir bellek `Map`'ine yazıp geri okur; bağımsız
   hedef depoya veya PostgreSQL'e geri yükleme yapmaz. Son tatbikat zamanı
   `readiness` için kullanılır; gerçek yedeğin zamanı olarak yorumlanmamalıdır.
 - Kılavuz §4.1 `POST {restore}` işlemini yanlışlıkla S3'ten kopyalama gibi
   anlatıyordu. Kod yalnız plan döndürür; belge ve panel açıklaması düzeltildi.
-- Boş manifestte başarılı görünme ve eksiklerin atlanması **kodda henüz
-  düzeltilmedi**. Yeşil tatbikat ve üretilen defter girdileri kurtarılabilirlik
-  kanıtı değildir. Bu iki davranışın veri kaynağı/tarih/kapsam açık olacak
-  şekilde değiştirilmesi ve rota düzeyinde sınanması ayrı mühendislik işidir.
+- Bu inceleme sırasında boş manifestte başarılı görünme ve eksiklerin atlanması
+  açıktı. Sonraki düzeltmede bu durumlar ve erişim/listeleme hataları başarısız
+  sayılır; eski sonuçlar güvenilir kabul edilmez. Bunlar gerçek bağımsız yedeği,
+  veritabanı kurtarmasını veya kurum tatbikatını doğrulamaz.
 
 **Kurumda bekleyen:** gerçek bağımsız yedek, izole hedef, yetkili sorumlular,
 anahtar yönetimi ve onaylı RTO/RPO hedefleri sağlandıktan sonra yukarıdaki §1

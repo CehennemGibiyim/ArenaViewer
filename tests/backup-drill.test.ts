@@ -6,7 +6,7 @@
  *  2. Çözücü yokken açık içerik özeti doğrulanamaz → `cozulemedi` (sessiz başarı yok).
  *  3. Manifestte olmayan depo dosyaları raporlanır, SİLİNMEZ.
  *  4. Geri yükleme provası yazılan baytları geri okuyup özeti doğrular; bozulursa BAŞARISIZ.
- *  5. `drReadiness` eşikleri: yedek yok → kritik, >30 gün → kritik, >7 gün → uyarı.
+ *  5. Yerel denetim bağımsız yedek/DR hazır kanıtı olarak sunulmaz.
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -83,7 +83,7 @@ async function main() {
     entries: [{ key: "c.dcm", sha256: sha256(cipherBytes), size: cipherBytes.length, shaScope: "cipher" }],
   };
   r = await runDrill({ manifest: m2, storedKeys: ["c.dcm"], read: store({ "c.dcm": cipherBytes }), sha256 });
-  ok(r.ok && r.results[0].state === "saglam", "şifreli özet doğrudan doğrulanır (anahtar gerekmez)");
+  ok(!r.ok && r.results[0].state === "yalniz-sifreli", "yalnız şifreli özet sağlıklı kurtarma sayılmaz");
 
   // ── 6. Fazla dosyalar raporlanır, silinmez ──
   r = await runDrill({
@@ -116,8 +116,16 @@ async function main() {
 
   // ── 9. Boş manifest ──
   r = await runDrill({ manifest: { createdAt: "2026-11-27T00:00:00.000Z", source: "fs:", totalBytes: 0, entries: [] }, storedKeys: [], read: async () => null, sha256 });
-  ok(r.ok && r.checked === 0, "boş manifest hata üretmez");
+  ok(!r.ok && r.checked === 0, "boş manifest başarı değildir");
   ok(r.notes.some((n) => n.includes("boş")), "boş manifest açıkça belirtilir");
+  const emptyTrial = await runDrill({ manifest: manifest([]), storedKeys: [], read: async () => null, sha256, restore: async (_k, b) => b });
+  ok(!emptyTrial.ok && emptyTrial.restoreTrial?.ok === false && emptyTrial.restoreTrial.written === 0, "sıfır dosyalı prova başarı değildir");
+  const unavailable = await runDrill({ manifest: m1, storedKeys: [], read: store({ "a.dcm": enc("AAA"), "b.dcm": enc("BBBB") }), decrypt: dec, sha256,
+    unavailable: [{ key: "missing", state: "eksik" }, { key: "error", state: "okunamadi" }], restore: async (_k, b) => b });
+  ok(!unavailable.ok && unavailable.checked === 4 && unavailable.restoreTrial?.failed === 2, "ilk okumada eksik/okunamayan dosyalar atlanmaz");
+  ok(unavailable.results.find(x => x.key === "missing")?.expected === "" && unavailable.results.find(x => x.key === "error")?.state === "okunamadi", "bilinmeyen özet uydurulmaz");
+  const noList = await runDrill({ manifest: m1, storedKeys: [], read: store({ "a.dcm": enc("AAA"), "b.dcm": enc("BBBB") }), decrypt: dec, sha256, listingFailed: true });
+  ok(!noList.ok && noList.notes.some(n => n.includes("listesi alınamadı")), "depo listeleme hatası sessiz başarıya dönüşmez");
 
   // ── 10. Okuma istisnası çökertmez ──
   const risky: DrillReport | null = await runDrill({
@@ -125,22 +133,23 @@ async function main() {
     read: async (k) => { if (k === "b.dcm") throw new Error("ağ"); return enc("AAA"); },
     decrypt: dec, sha256,
   }).catch(() => null);
-  ok(risky === null || typeof risky.ok === "boolean", "okuma hatası ya raporlanır ya istisna olarak yükselir (sessiz yutulmaz)");
+  ok(risky !== null && !risky.ok && risky.results.some(x => x.state === "okunamadi"), "okuma hatası raporlanır ve başarısızdır");
 
   // ── Bilinen sınırlar belgede ve panelde açık kalmalı ──
   // Bu test davranışı düzeltmez ve mevcut yanıltıcı ok sonucunu onaylamaz.
   const panel = readFileSync("src/components/AdminPanel.tsx", "utf8");
   const guide = readFileSync("docs/YEDEK_VE_DR.md", "utf8");
-  ok(panel.includes("manifestten atlanabilir") && panel.includes("boş") && panel.includes("geri yükleme kanıtı değildir"), "panelde eksik/boş manifest ve gerçek kurtarma sınırı yazılı");
-  ok(guide.includes("S3'ten kopyalama veya geri yükleme yapmaz") && guide.includes("boş\nmanifestte bile `ok: true`"), "kılavuz plan ile gerçek kurtarmayı ayırır ve boş manifesti uyarır");
+  ok(panel.includes("Eksik veya boş kayıt başarılı sayılmaz") && panel.includes("kanıtı değildir"), "panelde eksik/boş manifest ve gerçek kurtarma sınırı yazılı");
+  ok(guide.includes("S3'ten kopyalama veya geri yükleme yapmaz") && guide.includes("boş sonuç başarı sayılmaz"), "kılavuz plan ile gerçek kurtarmayı ayırır ve boş manifesti uyarır");
 
   // ── 11. DR hazırlık eşikleri ──
   const now = new Date("2026-11-27T00:00:00.000Z");
-  ok(drReadiness({ lastBackupAt: null, lastVerifiedOk: null, now }).level === "kritik", "hiç yedek yok → kritik");
-  ok(drReadiness({ lastBackupAt: "2026-11-20T00:00:00.000Z", lastVerifiedOk: true, now }).level === "ok", "son 7 gün + doğrulandı → ok");
-  ok(drReadiness({ lastBackupAt: "2026-11-15T00:00:00.000Z", lastVerifiedOk: true, now }).level === "uyari", "7 günden eski → uyarı");
-  ok(drReadiness({ lastBackupAt: "2026-10-01T00:00:00.000Z", lastVerifiedOk: true, now }).level === "kritik", "30 günden eski → kritik");
-  ok(drReadiness({ lastBackupAt: "2026-11-26T00:00:00.000Z", lastVerifiedOk: false, now }).level === "kritik", "son doğrulama başarısız → kritik");
+  ok(drReadiness({ lastBackupAt: null, lastVerifiedOk: null, now }).level === "bilgi", "kayıt yok → bilinmiyor");
+  ok(drReadiness({ lastBackupAt: "2026-11-20T00:00:00.000Z", lastVerifiedOk: true, now }).level === "uyari", "geçen yerel denetim yeşil DR değildir");
+  ok(drReadiness({ lastBackupAt: "2026-11-20T00:00:00.000Z", lastVerifiedOk: true, now, legacy: true }).text.includes("Eski"), "eski sonuç güvenilir sayılmaz");
+  ok(drReadiness({ lastBackupAt: "bozuk", lastVerifiedOk: true, now }).level === "uyari", "geçersiz tarih yeşil değildir");
+  ok(drReadiness({ lastBackupAt: "2027-11-20T00:00:00.000Z", lastVerifiedOk: true, now }).level === "uyari", "gelecek tarih yeşil değildir");
+  ok(drReadiness({ lastBackupAt: "2026-11-26T00:00:00.000Z", lastVerifiedOk: false, now }).level === "kritik", "son denetim başarısız → kritik");
 
   if (failed) { console.error(`${failed} yedek tatbikatı testi başarısız`); process.exit(1); }
   console.log("Yedek tatbikatı (DR drill) testleri geçti.");

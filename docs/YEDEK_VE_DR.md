@@ -130,9 +130,10 @@ node scripts/supplychain.mjs verify --dir <sürüm-klasörü> --strict
 kayıtlı dosyalardan yeni bir manifest üretir ve bunları aynı depodan tekrar okuyup
 karşılaştırır; istenirse bellekte yazma/okuma provası yapar. Bu, daha önce alınmış
 bağımsız bir yedeği, veritabanını veya felaket sonrası gerçek geri yüklemeyi doğrulamaz.
-**Kritik sınır:** manifest oluşturulurken okunamayan/olmayan kayıtlar atlanır; boş
-manifestte bile `ok: true` ve başarılı prova görülebilir. Panelin sonucu veya hazırlık
-rengi bu nedenle kurtarılabilirlik kanıtı ya da gerçek yedek varlığı olarak kullanılmamalıdır.
+Eksik veya okunamayan DB kayıtları sonuçta hata olarak görünür; boş sonuç başarı sayılmaz.
+Depo listesi alınamazsa denetim başarısızdır. Bu, bağımsız yedek, veritabanı veya
+kurtarılabilirlik kanıtı değildir; yerel denetim geçse bile DR hazır/yeşil denmez.
+Eski sürüm tatbikat kayıtları güvenilir kabul edilmez; yeni denetim gerektirir.
 
 ```bash
 # Durum: son tatbikat + hazırlık değerlendirmesi
@@ -145,12 +146,12 @@ curl -s -b cookies.txt -X POST -H 'Content-Type: application/json' \
      https://radyo.kurum.local/api/admin/backup/drill
 ```
 
-Dosya başına durum: `saglam`, `ozet-uyusmuyor`, `eksik`, `cozulemedi`, `yazilamadi`.
+Dosya başına durum: `saglam`, `ozet-uyusmuyor`, `eksik`, `okunamadi`, `cozulemedi`, `yalniz-sifreli`, `yazilamadi`.
 Sözleşmeler:
 
 - Çözücü (anahtar) yoksa **açık içerik özeti doğrulanamaz** → `cozulemedi`.
   Tatbikat `ok: false` döner; sessiz başarı yoktur. `shaScope: "cipher"` olan
-  dosyalar anahtarsız da doğrulanır (bütünlük ≠ içerik kurtarma).
+  dosyaların yalnız şifreli bayt bütünlüğü doğrulanır; genel sonuç başarılı sayılmaz (bütünlük ≠ içerik kurtarma).
 - Geri yükleme provası **bellek içi** yazar-geri okur; gerçek depoya yazmaz,
   dosya silmez. Bozulan bayt prova `failed` sayacına düşer.
 - Manifest dışındaki depo dosyaları `extra` olarak raporlanır, **silinmez**.
@@ -158,8 +159,8 @@ Sözleşmeler:
   tarihi/süresi/sonucu arşivlenebilir (kontrol listesi §5).
 
 Hazırlık değerlendirmesi (`readiness`) son tatbikat tarihini ve sonucunu kullanır;
-bu değer bir bağımsız yedeğin tarihini veya kurtarılabilirliğini kanıtlamaz. Boş
-manifest de başarılı sayılabildiği için **yeşil durum DR hazır demek değildir**.
+bu değer bir bağımsız yedeğin tarihini veya kurtarılabilirliğini kanıtlamaz;
+başarılı yerel denetim de **DR hazır demek değildir**.
 
 ### 3.1.1 Geri yükleme planı sihirbazı (panel)
 
