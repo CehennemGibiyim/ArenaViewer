@@ -63,6 +63,10 @@ ok(steps[steps.length - 1] === -1, "eşikte sayaç sıfırlanır ve kilit başla
 ok(gate.lockedUntil !== null && gate.lockedUntil.getTime() === now.getTime() + SHARE_ACCESS_LOCK_MS, "kilit süresi 15 dk");
 eq(remainingAttempts({ ...gate }, now), 0, "kilitliyken kalan hak 0");
 eq(remainingAttempts({ failedAttempts: 2 }, now), SHARE_ACCESS_MAX_ATTEMPTS - 2, "kalan hak sayılır");
+// Yarışın saf modeli: aynı eski snapshot ile yapılan altı hesap altı kez 1
+// üretir; tek başına karar fonksiyonu eşzamanlı yazımları serileştirmez.
+const sameSnapshot = Array.from({ length: 6 }, () => registerFailure({ failedAttempts: 0, lockedUntil: null }, now));
+eq(sameSnapshot.map((x) => x.failedAttempts), [1, 1, 1, 1, 1, 1], "aynı eski sayaçtan hesaplanan altı sonuç birbirini ezebilir");
 eq(registerFailure({ failedAttempts: 4, lockedUntil: null }, now).failedAttempts, 0, "5. yanlışta sayaç sıfırlanır");
 ok(registerFailure({ failedAttempts: 0, lockedUntil: new Date(now.getTime() - 1) }, now).failedAttempts === 1, "kilit dolunca yeniden hak başlar");
 

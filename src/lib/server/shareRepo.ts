@@ -88,20 +88,6 @@ export async function getShareLink(token: string): Promise<ShareRow | null> {
   return (row as unknown as ShareRow | undefined) ?? null;
 }
 
-/** Başarısız denemeyi yazar (sayaç + kilit). */
-export async function recordShareFailure(
-  token: string,
-  failedAttempts: number,
-  lockedUntil: Date | null,
-): Promise<void> {
-  await db.update(shareLinks).set({ failedAttempts, lockedUntil }).where(eq(shareLinks.token, token));
-}
-
-/** Başarılı açılışta deneme sayacını temizler. */
-export async function clearShareFailures(token: string): Promise<void> {
-  await db.update(shareLinks).set({ failedAttempts: 0, lockedUntil: null }).where(eq(shareLinks.token, token));
-}
-
 export type CodeCheck =
   | { ok: true; link: ShareRow }
   | { ok: false; status: number; error: string; remaining?: number; retryAfterMs?: number; locked?: boolean };
@@ -118,37 +104,45 @@ export type CodeCheck =
 export async function verifyShareCode(
   token: string,
   code: string,
-  now = new Date(),
+  now?: Date,
 ): Promise<CodeCheck> {
-  const link = await getShareLink(token);
-  if (!link) return { ok: false, status: 404, error: "Bağlantı bulunamadı." };
-  if (link.revokedAt) return { ok: false, status: 410, error: "Bu paylaşım bağlantısı kapatılmış." };
-  if (!isUsable(link, now)) return { ok: false, status: 410, error: "Bu paylaşım bağlantısının süresi dolmuş." };
-  if (!shareRequiresCode(link)) return { ok: true, link };
+  if (!/^[0-9a-f]{48}$/.test(token)) return { ok: false, status: 404, error: "Bağlantı bulunamadı." };
+  // Tek token üzerindeki tüm denemeler DB satır kilidiyle serileşir. Okuma,
+  // doğrulama, sayaç ve kilit güncellemesi aynı transaction içindedir; ayrı
+  // uygulama süreçleri de aynı kilidi paylaşır.
+  return db.transaction(async (tx) => {
+    const link = (await tx.select().from(shareLinks).where(eq(shareLinks.token, token)).limit(1).for("update"))[0] as ShareRow | undefined;
+    if (!link) return { ok: false, status: 404, error: "Bağlantı bulunamadı." };
+    // Kilit beklenirken bağlantı veya deneme kilidi süresi değişmiş olabilir.
+    const checkedAt = now ?? new Date();
+    if (link.revokedAt) return { ok: false, status: 410, error: "Bu paylaşım bağlantısı kapatılmış." };
+    if (!isUsable(link, checkedAt)) return { ok: false, status: 410, error: "Bu paylaşım bağlantısının süresi dolmuş." };
+    if (!shareRequiresCode(link)) return { ok: true, link };
 
-  const blocked = unlockBlocked(link, now);
-  if (blocked.blocked) {
-    return {
-      ok: false, status: 429, locked: true, retryAfterMs: blocked.retryAfterMs, remaining: 0,
-      error: `Çok fazla yanlış deneme. ${Math.ceil(blocked.retryAfterMs / 60000)} dakika sonra tekrar deneyin.`,
-    };
-  }
+    const blocked = unlockBlocked(link, checkedAt);
+    if (blocked.blocked) {
+      return {
+        ok: false, status: 429, locked: true, retryAfterMs: blocked.retryAfterMs, remaining: 0,
+        error: `Çok fazla yanlış deneme. ${Math.ceil(blocked.retryAfterMs / 60000)} dakika sonra tekrar deneyin.`,
+      };
+    }
 
-  if (!verifyAccessCode(code, link.accessHash)) {
-    const next = registerFailure(link, now);
-    await recordShareFailure(token, next.failedAttempts, next.lockedUntil);
-    const remaining = remainingAttempts({ ...link, ...next }, now);
-    return {
-      ok: false, status: 401, remaining, locked: next.lockedUntil !== null,
-      retryAfterMs: next.lockedUntil ? Math.max(0, next.lockedUntil.getTime() - now.getTime()) : undefined,
-      error: next.lockedUntil
-        ? "Yanlış kod. Deneme hakkı doldu; 15 dakika sonra tekrar deneyin."
-        : `Kod hatalı. Kalan deneme: ${remaining}.`,
-    };
-  }
+    if (!verifyAccessCode(code, link.accessHash)) {
+      const next = registerFailure(link, checkedAt);
+      await tx.update(shareLinks).set(next).where(eq(shareLinks.token, token));
+      const remaining = remainingAttempts({ ...link, ...next }, checkedAt);
+      return {
+        ok: false, status: 401, remaining, locked: next.lockedUntil !== null,
+        retryAfterMs: next.lockedUntil ? Math.max(0, next.lockedUntil.getTime() - checkedAt.getTime()) : undefined,
+        error: next.lockedUntil
+          ? "Yanlış kod. Deneme hakkı doldu; 15 dakika sonra tekrar deneyin."
+          : `Kod hatalı. Kalan deneme: ${remaining}.`,
+      };
+    }
 
-  await clearShareFailures(token);
-  return { ok: true, link };
+    await tx.update(shareLinks).set({ failedAttempts: 0, lockedUntil: null }).where(eq(shareLinks.token, token));
+    return { ok: true, link };
+  });
 }
 
 export type ShareGate =
