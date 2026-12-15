@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   applyShortcutLock, effectiveShortcuts, ORG_SHORTCUT_POLICY_KEY, parseLockedActions,
-  parseOrgShortcutPolicy, parsePolicyValue, policyFromRow, policyOrgLabel, policySummary,
+  parseOrgShortcutPolicy, parsePolicyValue, planShortcutWrite, policyFromRow, policyOrgLabel, policySummary,
 } from "../src/lib/orgShortcutPolicy";
 import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, normalizeKey } from "../src/lib/shortcuts";
 import { mergeShortcutPatch, sanitizeShortcutPatch, shortcutMapConflicts, type ShortcutMap } from "../src/lib/prefsShortcuts";
@@ -177,7 +177,7 @@ eq(sanitizeShortcutPatch({ bilinmeyen: ["x"] }), null, "bilinmeyen eylemli yama 
   ok(admin.includes("Kilitli eylem tuşsuz olamaz"), "kilitli ama tuşsuz eylem reddedilir");
   ok(admin.includes("{ shortcuts: next, locked }"), "kilit politikayla birlikte yazılır");
   const prefs = read("src/app/api/profile/preferences/route.ts");
-  ok(prefs.includes("applyShortcutLock"), "profil ucu kilidi kişisel kayda uygular");
+  ok(prefs.includes("planShortcutWrite"), "profil ucu kilitli kişisel değeri koruyarak etkin haritayı hesaplar");
   ok(prefs.includes("shortcutsLocked:"), "profil ucu kilit listesini bildirir");
   ok(prefs.includes("lockedIgnored"), "yok sayılan kişisel atama sessiz yutulmaz");
   const ws = read("src/components/Workstation.tsx");
@@ -185,9 +185,35 @@ eq(sanitizeShortcutPatch({ bilinmeyen: ["x"] }), null, "bilinmeyen eylemli yama 
   ok(ws.includes('action === "invert"') && ws.includes('action === "nextSeries"'), "yeni eylemler görüntüleyiciye bağlı");
   const panel = read("src/components/PreferencesPanel.tsx");
   ok(panel.includes("scLocked.includes(action)"), "kişisel panel kilitli eylemi kilitli gösterir");
+  ok(panel.includes("if (d.shortcutsPolicyAvailable !== false) setScLocked(d.shortcutsLocked ?? [])"), "panel ilk yüklemede kilitleri alır");
   const adminPanel = read("src/components/OrgShortcutPolicyPanel.tsx");
   ok(adminPanel.includes("eylemini kilitle"), "yönetim panelinde kilit seçimi var");
   ok(adminPanel.includes("setLocked"), "yönetim paneli kilidi gönderir");
+}
+
+// Yazma planı: kişisel kayıt ayrı, çakışma kapısı yok sayılan alanla atlanamaz.
+{
+  const policy = { org: "A", shortcuts: { ...DEFAULT_SHORTCUTS, rotate: ["z"] }, locked: ["rotate" as const], updatedByName: "", updatedAt: "" };
+  const personal = { ...DEFAULT_SHORTCUTS, rotate: ["y"] };
+  const blocked = planShortcutWrite({ personal, policy, patch: { rotate: ["x"], invert: ["i"] } });
+  eq(blocked.personal?.rotate, ["y"], "kilit eski kişisel tuşu silmez");
+  eq(blocked.effective.shortcuts.rotate, ["z"], "kilit etkin haritaya uygulanır");
+  eq(blocked.ignored, ["rotate"], "yalnız gönderilen kilitli değişiklik raporlanır");
+  eq(blocked.conflicts, [], "çakışmasız kayıt kabul edilir");
+  eq(effectiveShortcuts({ personal: blocked.personal, policy: policy.shortcuts }).shortcuts.rotate, ["y"], "kilit kalkınca eski değer geri gelir");
+  const unrelated = planShortcutWrite({ personal, policy, patch: { invert: ["i"] } });
+  eq(unrelated.ignored, [], "gönderilmeyen kilitli eylem yok sayılmış olarak raporlanmaz");
+  const conflict = planShortcutWrite({ personal, policy, patch: { rotate: ["x"], flipV: ["z"] } });
+  eq(conflict.ignored, ["rotate"], "kilitli alan da raporlanır");
+  ok(conflict.conflicts.some((c) => c.key === "z"), "kilitli yazma girişimi etkin çakışma denetimini atlatmaz");
+  const latent = planShortcutWrite({ personal, policy, patch: { flipV: ["y"] } });
+  ok(latent.conflicts.some((c) => c.key === "y"), "kilit kalkınca doğacak kişisel harita çakışması reddedilir");
+  const noPersonal = planShortcutWrite({ personal: null, policy, patch: { rotate: ["x"] } });
+  eq(noPersonal.personal, null, "yalnız kilitli deneme kişisel kayıt oluşturmaz");
+  eq(noPersonal.effective.source, "kurum", "kaynak kurum olarak kalır");
+  const partial = planShortcutWrite({ personal: null, policy, patch: { invert: ["q"] } });
+  eq(partial.personal?.rotate, ["z"], "ilk kişisel harita kurum değerlerinden başlar");
+  eq(partial.personal?.invert, ["q"], "açık seçim yazılır");
 }
 
 console.log(`org-shortcut-policy: ${pass} doğrulama geçti`);

@@ -9,7 +9,7 @@ import { scopeForUser } from "@/lib/server/tenantRepo";
 import { DEFAULT_PREFS, mergePrefs, sanitizePrefs, type UserPrefs } from "@/lib/prefs";
 import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS } from "@/lib/shortcuts";
 import {
-  conflictMessage, mergeShortcutPatch, sanitizeShortcutPatch, shortcutMapConflicts, shortcutMapFromStored,
+  conflictMessage, sanitizeShortcutPatch, shortcutMapFromStored,
   type ShortcutMap,
 } from "@/lib/prefsShortcuts";
 import {
@@ -17,7 +17,7 @@ import {
   type WorklistPrefs,
 } from "@/lib/worklistPrefs";
 import {
-  applyShortcutLock, effectiveShortcuts, ORG_SHORTCUT_POLICY_KEY, policyFromRow,
+  effectiveShortcuts, ORG_SHORTCUT_POLICY_KEY, planShortcutWrite, policyFromRow,
 } from "@/lib/orgShortcutPolicy";
 import {
   ORG_DISPLAY_POLICY_KEY, displayPolicyFromRow, displayValuesFromPrefs, effectiveDisplay,
@@ -135,28 +135,28 @@ export async function PATCH(req: NextRequest) {
   }
 
   const org = a.user.org ?? "";
-  // Kurum kilidi: kilitli eylemler kişisel kayıtta da kurum değerini korur.
-  const policyRead = shortcutPatch ? await safeGetOrgPolicy(org, ORG_SHORTCUT_POLICY_KEY) : { ok: true, row: null } as const;
-  const policy = shortcutPatch && policyRead.row ? policyFromRow(policyRead.row) : null;
-  const locked = policy?.locked ?? [];
+  // Politika okunamıyorsa kilidi yok varsayarak kişisel atama yazma.
+  const policyRead = await safeGetOrgPolicy(org, ORG_SHORTCUT_POLICY_KEY);
+  if (shortcutPatch && !policyRead.ok) {
+    return NextResponse.json({ error: "Kurum kısayol politikası okunamadı; kısayollar kaydedilmedi." }, { status: 503 });
+  }
+  const policy = policyRead.row ? policyFromRow(policyRead.row) : null;
+  const stored = current?.prefs && typeof current.prefs === "object" ? current.prefs as Record<string, unknown> : {};
+  const hasPersonal = "shortcuts" in stored;
+  const currentShortcuts = hasPersonal ? readShortcuts(stored) : null;
+  const shortcutWrite = shortcutPatch ? planShortcutWrite({ personal: currentShortcuts, patch: shortcutPatch, policy }) : null;
+  const nextPersonalShortcuts = shortcutWrite ? shortcutWrite.personal : currentShortcuts;
+  const resolvedShortcuts = shortcutWrite?.effective ?? effectiveShortcuts({ personal: currentShortcuts, policy: policy?.shortcuts ?? null, locked: policy?.locked ?? [] });
+  const nextShortcuts = resolvedShortcuts.shortcuts;
+  const locked = resolvedShortcuts.locked;
+  const lockedIgnored = shortcutWrite?.ignored ?? [];
 
-  const currentShortcuts = readShortcuts(current?.prefs);
-  const merged = shortcutPatch ? mergeShortcutPatch(currentShortcuts, shortcutPatch) : currentShortcuts;
-  const lockApplied = policy
-    ? applyShortcutLock(merged, policy.shortcuts, locked)
-    : { shortcuts: merged, ignored: [] as typeof locked };
-  const nextShortcuts = lockApplied.shortcuts;
-  const lockedIgnored = lockApplied.ignored;
-
-  if (shortcutPatch && lockedIgnored.length === 0) {
-    const conflicts = shortcutMapConflicts(nextShortcuts);
-    if (conflicts.length > 0) {
-      // Sessizce «ilk eylem kazanır» uygulanmaz; kullanıcı düzeltmeli.
-      return NextResponse.json(
-        { error: `Kısayol çakışması: ${conflictMessage(conflicts)}`, conflicts },
-        { status: 409 },
-      );
-    }
+  if (shortcutWrite && shortcutWrite.conflicts.length > 0) {
+    const conflicts = shortcutWrite.conflicts;
+    return NextResponse.json(
+      { error: `Kısayol çakışması: ${conflictMessage(conflicts)}`, conflicts },
+      { status: 409 },
+    );
   }
 
   const currentWorklist = readWorklist(current?.prefs);
@@ -172,7 +172,7 @@ export async function PATCH(req: NextRequest) {
   const next = displayWrite.prefs;
   const displayLockedIgnored = displayWrite.ignored;
   const nextDisplaySet = displayWrite.personalFields;
-  const payload = { ...next, shortcuts: nextShortcuts, worklist: nextWorklist, displaySet: nextDisplaySet };
+  const payload = { ...next, ...(nextPersonalShortcuts ? { shortcuts: nextPersonalShortcuts } : {}), worklist: nextWorklist, displaySet: nextDisplaySet };
   if (current) {
     await db.update(userPreferences).set({ prefs: payload, updatedAt: new Date() }).where(eq(userPreferences.userId, a.user.id));
   } else {
@@ -209,14 +209,13 @@ export async function PATCH(req: NextRequest) {
       mwlOpen: nextWorklist.mwlOpen,
     });
   }
-  // Kaynak: kişisel kayıt (ya da bu istekteki yama) → hesap; politika varsa kurum.
-  const hasPersonal = Boolean(current && (current.prefs as Record<string, unknown> | undefined)?.shortcuts);
-  const shortcutsSource = hasPersonal || shortcutPatch ? "hesap" : policy ? "kurum" : "varsayilan";
+  const shortcutsSource = resolvedShortcuts.source;
   return NextResponse.json({
     ok: true, prefs: next, shortcuts: nextShortcuts,
     ...(displayPolicyRead.ok ? { display: displayWrite.display, displayPolicy, displayLocked: displayWrite.display.locked } : {}),
     displayPolicyAvailable: displayPolicyRead.ok,
     shortcutsSource,
+    shortcutsPolicyAvailable: policyRead.ok,
     shortcutsLocked: locked,
     // Kilit nedeniyle yok sayılan eylemler **açıkça** döner (sessiz yutma yok).
     ...(lockedIgnored.length > 0 ? { lockedIgnored } : {}),
