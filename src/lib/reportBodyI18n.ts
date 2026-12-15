@@ -128,7 +128,7 @@ export const BODY_SECTIONS: { id: BodySectionId; labelKey: keyof BodyStrings }[]
   { id: "recommendation", labelKey: "recommendation" },
 ];
 
-/** Kurumun hekim onaylı cümle tablosu. */
+/** Kurumun sağladığı cümle tablosu; onayı yazılım doğrulamaz. */
 export interface PhraseTable {
   /** Tablonun kaynağı (dosya adı) — denetim izi. */
   source: string;
@@ -256,7 +256,8 @@ export function localizeReport(
   const lang: BodyLang = BODY_LANGS.includes(opts.lang) ? opts.lang : "tr";
   const sourceLang: BodyLang = opts.sourceLang && BODY_LANGS.includes(opts.sourceLang) ? opts.sourceLang : "tr";
   const T = bodyStrings(lang);
-  const table = opts.table && opts.table.accepted > 0 ? opts.table : null;
+  const languageMismatch = !!opts.table?.lang && opts.table.lang !== lang;
+  const table = opts.table && opts.table.accepted > 0 && !languageMismatch ? opts.table : null;
 
   let pieces = 0;
   let translated = 0;
@@ -271,7 +272,7 @@ export function localizeReport(
     let done = 0;
     const out = sentences.map((s) => {
       const hit = !table || lang === sourceLang ? undefined : table.entries.get(normalizePhrase(s));
-      if (hit) { done++; return hit; }
+      if (hit && normalizePhrase(hit) !== normalizePhrase(s)) { done++; return hit; }
       if (lang !== sourceLang) untranslated.push(s);
       return s;
     });
@@ -289,8 +290,8 @@ export function localizeReport(
     };
   });
 
-  const coverage = lang === sourceLang ? 100 : pieces === 0 ? 100 : Math.round((translated / pieces) * 100);
-  const state: TranslationState = lang === sourceLang || coverage === 100 ? "tam" : coverage === 0 ? "yok" : "kismi";
+  const coverage = lang === sourceLang || pieces === 0 ? 100 : translated === pieces ? 100 : Math.floor((translated / pieces) * 100);
+  const state: TranslationState = lang === sourceLang || pieces === 0 || translated === pieces ? "tam" : translated === 0 ? "yok" : "kismi";
   const notice = buildNotice(state, lang, sourceLang, coverage, translated, pieces, table);
 
   return {
@@ -302,7 +303,7 @@ export function localizeReport(
     state,
     notice,
     tableErrors: opts.table?.errors ?? [],
-    tableWarnings: opts.table?.warnings ?? [],
+    tableWarnings: [...(opts.table?.warnings ?? []), ...(languageMismatch ? ["Tablonun hedef dili seçilen dille uyuşmuyor; tablo uygulanmadı."] : [])],
   };
 }
 
@@ -310,9 +311,10 @@ function buildNotice(
   state: TranslationState, lang: BodyLang, sourceLang: BodyLang, coverage: number, translated: number, pieces: number, table: PhraseTable | null,
 ): string {
   if (lang === sourceLang) return "";
+  if (pieces === 0) return "Eşleştirilecek gövde metni yok; çeviri doğrulanmadı.";
   const L = BODY_LANG_LABELS;
   if (state === "tam") {
-    return `Gövde ${L[lang]} diline, kurumun hekim onaylı cümle tablosuyla (${table?.source ?? "tablo"}) tam çevrildi — ${translated}/${pieces} cümle.`;
+    return `Cümle eşleşme kapsamı tam: ${translated}/${pieces}. Tablo (${table?.source ?? "tablo"}) veya çeviri onayı doğrulanmadı; anlam ve belge uzman incelemesi gerektirir.`;
   }
   if (state === "yok") {
     return `Gövde ${L[lang]} diline ÇEVRİLMEDİ (${pieces} cümle, 0 eşleşme): metin ${L[sourceLang]} dilinde görünüyor. Otomatik çeviri yapılmaz; kurum cümle tablosu gerekir.`;
@@ -345,7 +347,8 @@ export function localizedReportToText(r: LocalizedReport, meta: { patientName?: 
   if (meta.studyDate) head.push(`${r.strings.studyDate}: ${meta.studyDate}`);
   if (meta.modality) head.push(`${r.strings.modality}: ${meta.modality}`);
   if (head.length) lines.push(head.join(" · "));
-  lines.push(meta.approved ? r.strings.approved : r.strings.notApproved);
+  lines.push(meta.approved ? `Kaynak rapor durumu: ${r.strings.approved}` : `Kaynak rapor durumu: ${r.strings.notApproved}`);
+  lines.push("Çeviri önizlemesi; çeviri ve tablo onayı doğrulanmadı. Uzman incelemesi gereklidir.");
   if (r.notice) lines.push("", r.notice);
   for (const s of r.sections) {
     lines.push("", `${s.heading}:`, s.text);
