@@ -13,7 +13,7 @@
  *  2. Bilinen yanlış iddialar geri gelmemeli (özellik gerçekten koddayken "yok" demek).
  *  3. Sayaç/endeks, durum değerlerinden tutarlı üretilmeli.
  */
-import { BASE_ITEMS, GAP_ITEMS } from "../src/lib/gapAnalysis";
+import { BASE_ITEMS, CANDIDATE_MODULES, GAP_ITEMS } from "../src/lib/gapAnalysis";
 import { gapProgress } from "../src/lib/gapProgress";
 
 let failed = 0;
@@ -23,6 +23,19 @@ const ok = (cond: boolean, msg: string) => {
 };
 
 ok(GAP_ITEMS.length === 103, `tablo 103 madde taşır (${GAP_ITEMS.length})`);
+
+// Aday kartları gerçek kısmi uygulamaları kod yok diye sunmamalı.
+const candidates = new Map(CANDIDATE_MODULES.map((item) => [item.id, item]));
+ok(candidates.size === CANDIDATE_MODULES.length, "aday kimlikleri tekil");
+for (const id of ["admin-backup-restore-ui", "i18n-report-body", "seg-stow-return"]) {
+  ok(candidates.get(id)?.partial === true, `${id}: mevcut kısmi kod işaretli`);
+}
+for (const id of ["validation-evidence-dossier", "translation-review-governance", "skm-tea-validation"]) {
+  ok(candidates.has(id) && !candidates.get(id)?.partial, `${id}: yeni uygulama olarak gösterilmiyor`);
+}
+ok(candidates.get("skm-tea-validation")?.blocker.includes("HENÜZ YAPILMADI") === true, "SKM-TEA ölçümü yapılmış gösterilmez");
+ok(candidates.get("vindr-mammo")?.license.includes("Restricted Health Data") === true, "VinDr veri erişimi sürüm lisansını işaret eder");
+
 
 // 1) Yama taban metni budamaz
 const shrunk: string[] = [];

@@ -1074,12 +1074,10 @@ export const ROADMAP: RoadmapPhase[] = [
  */
 
 /**
- * Önerilen aday modüller — **henüz KOD YOKTUR**.
- *
- * Kıyaslama tablosuna (GAP_ITEMS) girmezler: tablo yalnız gerçek kod varsa
- * "var/kısmi" der. Bu liste, yol haritasını seçerken değerlendirilecek
- * dürüst adaylardır; her biri ancak kod + test + kaynaklı satır ile tabloya
- * taşınır. Lisans/kanıt satırları 2026-11-26 tarihinde incelenmiştir.
+ * Önerilen adaylar ve kalan işler. Bazılarının kısmi kodu veya mevcut GAP
+ * satırı vardır; hiçbir kart kurum onayı ya da dış doğrulama kanıtı değildir.
+ * SKM-TEA ve VinDr-Mammo kaynakları 2026-12-10 tarihinde yeniden incelendi;
+ * diğer kartlardaki lisans ve kanıt iddiaları karar öncesi ayrıca doğrulanmalı.
  */
 export interface CandidateModule {
   id: string;
@@ -1095,6 +1093,8 @@ export interface CandidateModule {
   blocker: string;
   /** Beklenen klinik/operasyonel değer */
   value: string;
+  /** Bu adayın kapsamının yalnız bir bölümünde mevcut kod vardır. */
+  partial?: boolean;
   /** Sıradaki aday olarak işaretli mi */
   nextUp?: boolean;
 }
@@ -1102,15 +1102,17 @@ export interface CandidateModule {
 export const CANDIDATE_MODULES: CandidateModule[] = [
   {
     id: "admin-backup-restore-ui",
+    partial: true,
     title: "Yedekten geri yükleme sihirbazı (manifest seç → plan → onay → rapor)",
     field: "Yönetim · DR",
     license: "Özgün kod — ek lisans yok",
-    evidence: "**Tamamlandı** — `/api/admin/backup` POST plan üretiyor ve `RestoreWizardPanel` bunu dört adımlı sihirbaza bağlıyor (`restoreWizard.ts`: adım atlama yok, denetim hatasında plan yok, onay kutucuğu, DR raporu). `planRestore`/`verifyManifest` testli; `tests/restore-wizard.test.ts` 34 doğrulama",
+    evidence: "Kısmi uygulama — `/api/admin/backup` POST plan üretiyor ve `RestoreWizardPanel` bunu dört adımlı sihirbaza bağlıyor (`restoreWizard.ts`: adım atlama yok, denetim hatasında plan yok, onay kutucuğu, DR raporu). `planRestore`/`verifyManifest` testli; `tests/restore-wizard.test.ts` 34 doğrulama",
     blocker: "**Kalan:** bayt yazma hâlâ kapsam dışı — manifest içerik taşımadığı için gerçek geri yükleme depo erişimi ve sunucu tarafı yazma ucu gerektirir (ayrı iş)",
-    value: "DR tatbikatı ekrandan uçtan uca planlanır ve kanıt raporu üretilir; «yedek gerçekten geri yüklenebilir mi» sorusu ölçülür",
+    value: "Manifest denetimi ve plan raporu üretir; gerçek yedekten ayrı ortama geri yüklenebilirlik bu sihirbazla ölçülmez",
   },
   {
     id: "i18n-report-body",
+    partial: true,
     title: "Rapor gövdesi ve hasta mektubunun tam çok dilli üretimi",
     field: "Raporlama · çok dillilik",
     license: "Özgün şablonlar — tıbbi çeviri için kurum/uzman onayı gerekir",
@@ -1122,9 +1124,9 @@ export const CANDIDATE_MODULES: CandidateModule[] = [
     id: "skm-tea-validation",
     title: "Doğrulama hattı — SKM-TEA (Stanford AIMI) / OAI referans maskeleriyle Dice ölçümü",
     field: "MR diz · segmentasyon validasyonu",
-    license: "SKM-TEA: Stanford AIMI kaydı + ücretsiz araştırma lisansı; OAI (iMorphics 88 tarama): kayıt/DUC gerekli",
+    license: "SKM-TEA: erişim/araştırma sözleşmesi gerekli; kullanım ve türev koşulları erişim sırasında hukukça doğrulanmalı. OAI görüntüleri ve iMorphics maskelerinin izinleri ayrı doğrulanmalı",
     evidence: "NeurIPS 2021 Datasets & Benchmarks — 155 qDESS MR, 6 yapı maskesi + 16 patoloji kutusu (DICOM/NIfTI/HDF5); OAI 88 iMorphics taraması (nnunet_knee'nin eğitim alanıyla aynı aile)",
-    blocker: "KIYASLAMA HENÜZ YAPILMADI — depoda ölçülmüş hiçbir Dice/HD95 değeri yoktur; veri indirilmemiştir. Kayıt (kullanıcı kararında) + ~15–20 vaka indirme + Dice/HD95 ölçüm betiği gerekir (dipnot: sekans farkı nedeniyle skorlar eğitim Dice'ından düşük beklenir)",
+    blocker: "KIYASLAMA HENÜZ YAPILMADI — erişim/izin kararı, önceden belirlenmiş kohort, eşleme ve bağımsızlık denetimi gerekir. SKM-TEA 6 yumuşak doku etiketini kapsar; 3 kemik etiketi için referans yok. Dice/HD95 hesaplanmadı",
     value: "a-knee modülünün dürüst sayısal kalite ölçümü — sonuç kıyaslama sayfasına ve model kartına yazılır",
     nextUp: true,
   },
@@ -1168,9 +1170,9 @@ export const CANDIDATE_MODULES: CandidateModule[] = [
     id: "vindr-mammo",
     title: "Mamografi yoğunluğu + BI-RADS a–d — VinDr-Mammo (araştırma)",
     field: "Mamografi · yoğunluk/BI-RADS",
-    license: "CC BY-NC — ticari kullanıma uygun değil; araştırma yalnız",
-    evidence: "VinDr-Mammo: 5.000 mamogram, ACR yoğunluk + 22 bulgu kutusu; MONAI ile eğitilebilir; karşılaştırma Lunit/therapixel (ticari)",
-    blocker: "NC lisansı ticari kullanıma engel; DBT (tomosentez) farkı; kurum validasyonu",
+    license: "PhysioNet v1.0.0: Restricted Health Data License ve DUA 1.5.0; erişim kayıt ve sözleşme gerektirir. Kullanım yalnız bilimsel araştırma; güncel koşulları kaynakta ve hukukla doğrulayın",
+    evidence: "VinDr-Mammo v1.0.0: 5.000 dört görüntülü muayene (20.000 görüntü); meme düzeyinde yoğunluk/BI-RADS, şüpheli bulgular için kutular. Ayrıntılar: PhysioNet 10.13026/br2v-7517",
+    blocker: "Araştırma dışı kullanım için izin belirsiz; DBT (tomosentez) farkı ve kurum validasyonu",
     value: "Otomatik ACR yoğunluğu + BI-RADS yoğunluk desteği (a-mg satırındaki hesap makinesini modele taşır)",
   },
   {
@@ -1193,12 +1195,31 @@ export const CANDIDATE_MODULES: CandidateModule[] = [
   },
   {
     id: "seg-stow-return",
+    partial: true,
     title: "SEG / RTSTRUCT'u PACS'e STOW-RS ile geri yazma",
     field: "Entegrasyon · PACS (AI değil)",
     license: "Açık — mevcut DICOMweb istemcisi (src/lib/server/pacs.ts) genişletilir",
     evidence: "A0.1 uygulandı (2026-11): `/api/pacs/stow` kind=seg/rtstruct (DICM+SOP Class+Study UID doğrulaması), üç arayüzde gönder düğmesi, `tests/seg-stow.test.ts` (mock PACS kabul + 0008,1198 reddetme), Orthanc e2e senaryosu. SR/KO/PR STOW zaten testliydi.",
     blocker: "Gerçek kurum PACS kabul testi (dcm4chee + ticari PACS; Faz A1); PACS'ın SEG/RTSTRUCT SOP sınıflarını kabul ettiğinin doğrulanması — kod bunu garanti edemez",
     value: "Segmentasyon PACS'te kalıcı olur; OHIF/RadiAnt/Weasis doğrudan açar",
+  },
+  {
+    id: "validation-evidence-dossier",
+    title: "Doğrulama ve veri kullanım kanıt dosyası (öneri)",
+    field: "Yönetişim · araştırma doğrulaması",
+    license: "Özgün tasarım önerisi; veri ve model lisansları ayrı değerlendirilir",
+    evidence: "Yeni uygulama yok. Mevcut model kartı ve doğrulama belgeleri vardır; aday, veri izni, protokol, sürüm ve ölçüm kanıtını birlikte izlemeyi önerir.",
+    blocker: "Önce kurum veri erişimi/hukuk incelemesi, sorumlu ataması ve kanıt kapsamının kabulü gerekir; hasta verisi veya DUA içeriği depoya konmamalı.",
+    value: "SKM-TEA ve diğer adaylarda izin, kohort ve sonuçların kaynaklı takibini destekleyebilir; klinik onayın yerine geçmez.",
+  },
+  {
+    id: "translation-review-governance",
+    title: "Tıbbi çeviri sözlüğü gözden geçirme ve sürüm kaydı (öneri)",
+    field: "Raporlama · kurum yönetişimi",
+    license: "Özgün tasarım önerisi; kurum metinleri ve uzman onayı kuruma aittir",
+    evidence: "Yeni onay iş akışı yok. Mevcut reportBodyI18n eşleşen cümleleri uygular; doğruluğunu veya uzman onayını kendisi doğrulamaz.",
+    blocker: "Önce kurum uzmanları, hedef diller ve onay/sürüm politikası belirlenmeli; örnek tablo klinik onay yerine geçmez.",
+    value: "i18n-report-body için sözlük sürümünün, gözden geçirmenin ve değişiklik kararının izlenmesine yardımcı olabilir.",
   },
   {
     id: "ct-colon-polyp",
@@ -1223,8 +1244,8 @@ export const CANDIDATE_MODULES: CandidateModule[] = [
     title: "Akciğer grafisinde pnömoniye özgü ikinci skor — TorchXrayVision RSNA ağırlığı (mevcut Medical_X'e alternatif)",
     field: "DX göğüs · pnömoni skoru",
     license: "Kod Apache-2.0 (mlmed/torchxrayvision, PyPI 1.5.2); RSNA Pneumonia densenet121-res224-rsna ağırlığı aynı lisansla",
-    evidence: "Cohen JP et al., TorchXrayVision, MIDL 2022 — densenet121-res224-rsna; RSNA Pneumonia Detection Challenge 2018 (26.684 hasta, stage-2). Mevcut hat zaten Medical_X (Apache-2.0, 28 MB) ile 14-etiket + Pnömoni eşiği 0.36 içerir; bu aday RSNA-özgü, kalibre İkinci skor verir",
+    evidence: "Cohen JP et al., TorchXrayVision, MIDL 2022 — densenet121-res224-rsna; RSNA Pneumonia Detection Challenge 2018 (26.684 hasta, stage-2). Mevcut hat zaten Medical_X (Apache-2.0, 28 MB) ile 14-etiket + Pnömoni eşiği 0.36 içerir; öneri RSNA-özgü ikinci skor içindir; kendi kalibrasyonumuz ölçülmedi",
     blocker: "Kurum eşik/kalibrasyon politikası (a-uncert hattı) + prospektif doğrulama; ayrı ağırlık indirme + model kartı; otomatik rapora doğrudan eklenemez",
-    value: "Mevcut pnömoni etiketine RSNA'ya özgü ikinci, kalibre skor — triyaj ve uyum ölçümü; tanı koymaz",
+    value: "Mevcut pnömoni etiketine RSNA'ya özgü ikinci skor araştırması; kalibrasyon ve kurum doğrulaması gerekir; tanı koymaz",
   },
 ];

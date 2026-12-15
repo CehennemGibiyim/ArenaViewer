@@ -110,7 +110,7 @@ Onaylanan sürümler `Geçmiş` sekmesinde listelenir.
 
 ## 13. Yeni bir AI modülü eklenecek mi? "BT kolon polip", "kalça kırığı"?
 
-Adaylar `/kiyaslama` sayfasında **"Önerilen aday modüller — henüz kod yok"** listesinde durur
+Adaylar `/kiyaslama` sayfasında **"Önerilen aday modüller ve kalan işler"** listesinde durur
 (BT kolongrafi polip, DX kalça kırığı, CXR RSNA pnömoni 2. skor). Her biri ancak
 **açık kaynak model + yerelde çalışma + research etiketi + kurum doğrulaması** çerçevesinden geçince eklenir;
 doktor talepleriniz öncelik sırasını belirler. Ayrıntı: [KURULUM_VE_KULLANIM.md §7](KURULUM_VE_KULLANIM.md).

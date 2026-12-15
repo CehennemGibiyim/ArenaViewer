@@ -1,0 +1,142 @@
+# Kıyaslama adayları — kod dışı iş planı
+
+**Durum: hazırlık, 2026-12-10.** Bu belge bir tatbikat, veri erişim izni,
+klinik doğrulama veya uzman onayı yapıldığının kanıtı değildir. Hiçbir veri
+kümesi indirilmedi, sözleşme kabul edilmedi, kuruma başvurulmadı ve aşağıdaki
+çalışmalar için performans ölçülmedi. Sıra, `/kiyaslama` listesindeki ilk üç
+maddeyi izler; kurum bağımlılıkları yüzünden diğer hazırlıklar paralel yürütülebilir.
+
+## 1. Yedekten geri yükleme — önce kurum tatbikatı tasarımı
+
+**Mevcut:** `RestoreWizardPanel` ve `/api/admin/backup` manifest denetimi ve
+plan sağlar. Bu uç bayt yazmaz, manifest yedek içeriği taşımaz ve veritabanını
+geri yüklemez. Plan raporu gerçek kurtarma başarısı veya hedeflenen RTO/RPO
+kanıtı değildir. `docs/YEDEK_VE_DR.md` operasyonel başvuru belgesidir.
+
+**Bekleyen kurum kararları:** hizmet sahibi bir sorumlu ve gözlemci atar;
+izole ortamı, gerçek yedeğin erişim koşullarını, anahtar kurtarma yolunu,
+uygulama/DB/nesne deposu sürümlerini ve önceden onaylanmış RTO/RPO hedeflerini
+belirler. Üretime yazılmamalı; gerçek verinin kullanımı için güvenlik ve
+mahremiyet onayı gerekir. Raporlar ve depo anahtarları hassas olabilir.
+
+**Tatbikat planı (henüz yürütülmedi):**
+1. Üretimden ayrılmış, izinli ve çıkışları sınırlandırılmış hedefi doğrulayın;
+   yedek içeriği, manifest, DB yedeği ve anahtarların aynı kurtarma noktasına
+   karşılık gelip gelmediğini kaydedin.
+2. İlgili yedekleme/DB/nesne deposu prosedürleriyle geri yüklemeyi kurumun
+   yetkili personeli yürütür; sihirbazın planını gerçek işlem sanmayın. Hiçbir
+   üretim deposuna veya veritabanına yazmayın.
+3. İçerik özeti/şifre çözme, DB–nesne eşleşmesi, uygulama açılışı ve kurumun
+   önceden seçtiği örnek okuma kontrollerini kaydedin; eksik ve bozuk nesneleri
+   ayrı raporlayın. Başlangıç/bitiş ve en son geri kazanılan veri zamanı ile
+   ölçülen RTO/RPO'yu hedeflerle karşılaştırın.
+4. İzole ortamı kurum politikasına göre temizleyin. Sorumlu sonuçları ve açık
+   hataları onaylamadan tatbikatı başarılı işaretlemeyin.
+
+**Kanıt şablonu:** tarih / sorumlu / ortam ve izolasyon onayı / yedek ve anahtar
+sürümleri (sırlar olmadan) / veri kurtarma noktası / başlangıç-bitiş / ölçülen
+RTO-RPO ve hedef / kontroller / eksikler / takip sorumlusu / karar. Hasta verisi,
+sırlar veya erişim bağlantıları bu depoya eklenmez.
+
+## 2. Rapor çevirisi — sözlük için uzman süreci
+
+**Mevcut:** `reportBodyI18n` eşleşen cümleler için verilen tabloyu uygular,
+eşleşmeyenleri kaynak dilde bırakır; kapsam eksikse kısmi işaretler. Bir
+sözlüğün hekimce onaylandığını yazılım bağımsız doğrulamaz; %100 eşleşme
+klinik anlamın doğru çevrildiğinin kanıtı değildir.
+
+**Bekleyen kurum kararları:** dil çiftleri ve kullanım amacı; radyolog, dil
+uzmanı ve onay sahibi; olumsuzluk, taraf, ölçü/birim, belirsizlik ve öneriler
+üzerine inceleme kuralları. Gerçek örnekler için gizlilik ve kullanım izni.
+
+**Hazırlanan süreç:**
+1. Kurum tanımlayıcısız bir örnek küme ve cümle envanteri seçer. Eğitim veya
+   onay için hastaya ait raporlar bu depoya ya da sohbete yüklenmez.
+2. Çevirmen ve radyolog her çifti bağımsız inceler, farkları uzlaştırır;
+   onaylanmayan veya belirsiz karşılıklar tabloya girmez.
+3. Sözlük sürümü, dil çifti, kaynak, gözden geçirme tarihi, onay sahibi ve
+   kullanım sınırı kurumun güvenli kaydında tutulur. Test çıktısında karşılıkların
+   anlamı ve eşleşmeyen metinler kontrol edilir; klinik yayın öncesi hekim
+   her belgeyi inceler. Değişiklikte tekrar gözden geçirme gerekir.
+4. Onaylı kurum sözlüğü bulunmadığından bu adım **bekliyor**; otomatik olarak
+   oluşturulmuş örnekler klinik sözlük veya uzman onayı sayılmaz.
+
+**Bağlı aday:** `translation-review-governance` onay/sürüm izlemesi için yalnız
+öneridir; mevcut eşleme özelliği böyle bir onay iş akışını kanıtlamaz.
+
+## 3. SKM-TEA — veri erişimi ve ön-kayıt
+
+**Durum:** Doğrulama yapılmadı; Dice/HD95 sonucu yok. Stanford'un
+[veri kümesi sayfası](https://aimi.stanford.edu/datasets/skm-tea-knee-mri)
+155 qDESS, altı doku etiketi ve 86/33/36 bölünmesini bildirir. Resmî
+[veri belgeleri](https://github.com/StanfordMIMI/skm-tea/blob/main/DATASET.md)
+900 GB sıkıştırılmış / 1,6 TB açılmış boyut ve iki ayrı görüntü–maske yolunu
+belirtir; kısmi indirmenin mümkün olduğu varsayılmamalı. Koşullar, erişim
+başvurusundaki asıl sözleşmeden ve hukuk sorumlusuyla doğrulanmalıdır; kod
+lisansı veriye veya ağırlıklara otomatik olarak uygulanmaz.
+
+**Başlamadan önce kurumun kararı:** araştırma amacı, sorumlu ve yasal veri
+kullanım zemini; sözleşme/yeniden kullanım ve türev çıktı hakları, depolama ve
+silme; gerekiyorsa etik kurul değerlendirmesi; hesap ve güvenli hesaplama
+kaynakları. Kayıt açma veya sözleşme kabulü yetkili kullanıcıya aittir.
+
+**Önceden kaydedilecek protokol taslağı (onaylanmadı):**
+- Model ve ağırlık sürümü/özeti, ön işleme ve ortamı sabitleyin; eğitim verisi
+  geçmişi ve hasta düzeyinde çakışma bilinmiyorsa bağımsızlık iddia etmeyin.
+  OAI-ZIB/iMorphics ile eğitim örtüşmesi özellikle araştırılmalı. Farklı veri
+  kümesi tek başına bağımsızlık veya prospektif doğrulama kanıtı değildir.
+- Kohort seçimi, dahil/haric kriterleri, kalite sorunları ve bölünme önceden
+  tanımlanmalı. 15–20 vaka olsa olsa fizibilite çalışmasıdır; istatistiksel
+  güç ve klinik kabul için yeterli olduğu varsayılamaz.
+- SKM-TEA DICOM hattı ile ona karşılık gelen referans maskesini eşleyin;
+  SENSE ham-veri hattının ayrı maskesini karıştırmayın. Yönelim, uzamsal
+  dönüşüm, çözünürlük, görüntü–maske ve sağ/sol eşleşmeleri görsel ve sayısal
+  olarak doğrulanmadan metrik üretmeyin.
+- Modelin dokuz etiketinden yalnız ortak altı yumuşak doku etiketi açık bir
+  eşlemeyle karşılaştırılabilir; üç kemik etiketi SKM-TEA ile ölçülemez.
+  Eksik yapı/boş maske, başarısız çıkarım, yeniden örnekleme ve HD95 yüzey/mesafe
+  tanımları önceden belirlenmeli ve atılan vakalar sayılmalıdır.
+- Vaka ve yapı bazında Dice/HD95 (mm), dağılım ve uygun belirsizlik aralıkları,
+  donanım/çalışma süresi ve hataları raporlayın. Eşikleri önceden belirleyin;
+  zayıf sonuçları da yayımlayın. Dış kohort tek merkezli/tek sekans sınırlıdır;
+  sonuçlar klinik kullanım izni değildir.
+
+**Bağlı aday:** `validation-evidence-dossier` izin, veri/protokol sürümü ve
+kanıt bağlantılarını izlemek için öneridir; mevcut model kartı ve
+`docs/KLINIK_DOGRULAMA_PLANI.md` zaten vardır, bu öneri henüz uygulanmamıştır.
+
+## Diğer adaylar — sıradaki ön inceleme kuyruğu
+
+Aşağıdakiler **tamamlandı** anlamına gelmez. Önkoşullar açık kaynak erişimiyle
+kısmen incelense dahi kurum/yetkili kişi tarafından karara bağlanmalıdır.
+Ürün, lisans ve araştırma sonuçlarına ilişkin tüm kartlar ayrı doğrulanmalıdır.
+
+| Sıra / aday | Öncelikli kod dışı karar / kanıt |
+|---|---|
+| 4 `mrnet-tear` | Veri anlaşması, mevcut kod/ağırlığın ayrı lisansı ve eğitim kaynakları; harici doğrulama tasarımı. |
+| 5 `rsna-knee-2026` | Yarışma/veri/model lisansları ve veri erişimini birincil kaynaktan doğrula; kapalı erişim varsayımıyla kayıt açma. |
+| 6 `keros-due-diligence` | Üreticiden yetkili kurum talebiyle güncel ruhsat kapsamı, kanıt, entegrasyon, fiyat ve KVKK/sözleşme koşulları iste; iddiaları doğrulamadan üstünlük çıkarma. |
+| 7 `goyal-cascade-grade` | Makale, varsa kod/ağırlık sürümü ve izinleri incele; yazarla temas kurum kararıdır. |
+| 8 `vindr-mammo` | PhysioNet kayıt/DUA ve hedef kullanım uygunluğunu incele; FFDM–DBT farkı ve kurum verisiyle doğrulama. |
+| 9 `aspects-auto` | Kullanım amacı, kaynak veri/etiket hakkı ve düzenleyici yol; mevcut elle skorlama otomatik doğrulama değildir. |
+| 10 `lung-rads-layer` | Uygulanacak rehber sürümü, lisans/kullanım şartları, kurum politikası ve klinik değerlendirme. |
+| 11 `seg-stow-return` | Kurum PACS'inde SOP kabulü, yetki ve geri okuma/görselleştirme tatbikatı; Orthanc sonucu ticari PACS garantisi değildir. |
+| 12 `validation-evidence-dossier` | SKM-TEA ve diğerleri için kanıt kaydı kapsamını ve sorumluları belirle; öneri, yazılım değil. |
+| 13 `translation-review-governance` | Çeviri uzmanları, sözlük onay/sürüm ve yetki akışını belirle; öneri, yazılım değil. |
+| 14 `ct-colon-polyp` | Veri/etiket lisansı ve CTC protokolü ile kurum validasyonunu incele; kolonoskopi video modeli CTC değildir. |
+| 15 `dx-hip-fracture` | Pelvis/kalça alt kümesinin uygunluğu, veri ve ağırlık lisansları ile dış doğrulama planı. |
+| 16 `cxr-rsna-pneumonia` | Kod ve ağırlık haklarını ayrı doğrula; yeni skora kalibre demeden bağımsız kalibrasyon/kurum validasyonu. |
+
+## Kaynak kontrolü — bu tur
+
+- [Stanford AIMI SKM-TEA](https://aimi.stanford.edu/datasets/skm-tea-knee-mri)
+  ve [resmî veri formatı belgeleri](https://github.com/StanfordMIMI/skm-tea/blob/main/DATASET.md):
+  veri boyutu, bölünme ve altı maske; erişim anlaşması henüz kabul edilmedi.
+- [PhysioNet VinDr-Mammo v1.0.0](https://physionet.org/content/vindr-mammo/1.0.0/)
+  ve [bu sürümün lisansı](https://physionet.org/content/vindr-mammo/view-license/1.0.0/):
+  5.000 muayene / 20.000 görüntü ve Restricted Health Data License 1.5.0.
+  Önceki karttaki “5.000 mamogram / CC BY-NC” açıklaması bu sürümün güncel
+  erişim kaydıyla uyumlu değildi; lisans koşulları değişebilir.
+- [OAI-ZIB araştırma verisi kaydı](https://opus4.kobv.de/opus4-zib/frontdoor/index/index/docId/6995):
+  507 referans ile 88 ilave iMorphics referansı aynı veri kümesi değildir;
+  görüntü ve her maske kaynağı için ayrı koşullar incelenmelidir.
