@@ -100,6 +100,11 @@ async function main() {
     const none = await db.select().from(orgPreferencePolicies).where(eq(orgPreferencePolicies.org, orgA));
     assert.equal(none.length, 0, "reddedilen politika satırı yazılmaz");
 
+    // Kısayol içermeyen tercih kaydı kişisel kısayol haritası oluşturmamalı.
+    assert.equal((await PREFS_PATCH(req("http://localhost/api/profile/preferences", doc2.cookie, "PATCH", { layout: "2x2" }))).status, 200);
+    const doc2Row = (await db.select().from(userPreferences).where(eq(userPreferences.userId, doc2Id)))[0];
+    assert.equal("shortcuts" in (doc2Row!.prefs as Record<string, unknown>), false, "ilgisiz tercih kişisel kısayol kaydı oluşturmaz");
+
     // ── 4) Geçerli politika + kullanıcıya etkisi ──────────────────────────
     const saved = await POLICY_PATCH(req("http://localhost/api/admin/preferences/shortcuts", admin.cookie, "PATCH", { shortcuts: { rotate: ["z"], flipH: [] } }));
     assert.equal(saved.status, 200, "geçerli politika kaydedilir");
@@ -155,6 +160,22 @@ async function main() {
     };
     assert.deepEqual(doc2Locked.shortcutsLocked, ["rotate"], "kişisel kaydı olmayan kullanıcı kilidi görür");
     assert.deepEqual(doc2Locked.shortcuts.rotate, ["z"], "kilitli eylem kurum değerinde");
+    const layoutDuringLock = await PREFS_PATCH(req("http://localhost/api/profile/preferences", doc.cookie, "PATCH", { layout: "1x1" }));
+    assert.equal(layoutDuringLock.status, 200);
+    const layoutBody = (await layoutDuringLock.json()) as { shortcuts: Record<string, string[]>; shortcutsLocked: string[] };
+    assert.deepEqual(layoutBody.shortcuts.rotate, ["z"], "kısayol dışı PATCH yanıtı da etkin haritayı döner");
+    assert.deepEqual(layoutBody.shortcutsLocked, ["rotate"]);
+    const onlyLocked = await PREFS_PATCH(req("http://localhost/api/profile/preferences", doc2.cookie, "PATCH", { shortcuts: { rotate: ["x"] } }));
+    assert.equal(onlyLocked.status, 200);
+    assert.equal(((await onlyLocked.json()) as { shortcutsSource: string }).shortcutsSource, "kurum");
+    const doc2Still = (await db.select().from(userPreferences).where(eq(userPreferences.userId, doc2Id)))[0];
+    assert.equal("shortcuts" in (doc2Still!.prefs as Record<string, unknown>), false, "kilitli girişim hesap haritası oluşturmaz");
+
+    // Kilitli alan girişimi, başka eylemdeki çakışma denetimini atlatmamalı.
+    const collision = await PREFS_PATCH(req("http://localhost/api/profile/preferences", doc.cookie, "PATCH", { shortcuts: { rotate: ["x"], flipV: ["z"] } }));
+    assert.equal(collision.status, 409, "kilitli alanla birlikte çakışma reddedilir");
+    const afterCollision = (await (await PREFS_GET(req("http://localhost/api/profile/preferences", doc.cookie))).json()) as { shortcuts: Record<string, string[]> };
+    assert.deepEqual(afterCollision.shortcuts.flipV, DEFAULT_SHORTCUTS.flipV, "reddedilen yama yazılmaz");
 
     // Kişisel kayıt kilitli eylemi ezemez: yok sayılır ve **açıkça** bildirilir.
     const lockedPatch = await PREFS_PATCH(req("http://localhost/api/profile/preferences", doc.cookie, "PATCH", {
@@ -185,6 +206,8 @@ async function main() {
     // Kilit kaldırılınca kişisel atama yeniden geçerli.
     const unlock = await POLICY_PATCH(req("http://localhost/api/admin/preferences/shortcuts", admin.cookie, "PATCH", { locked: [] }));
     assert.equal(unlock.status, 200, "kilit kaldırılır");
+    const restored = (await (await PREFS_GET(req("http://localhost/api/profile/preferences", doc.cookie))).json()) as { shortcuts: Record<string, string[]> };
+    assert.deepEqual(restored.shortcuts.rotate, ["y"], "kilit kaldırılınca yeni yazma olmadan önceki kişisel tuş geri gelir");
     const rePatch = await PREFS_PATCH(req("http://localhost/api/profile/preferences", doc.cookie, "PATCH", { shortcuts: { rotate: ["y"] } }));
     assert.equal(rePatch.status, 200, "kilit kalkınca kişisel atama kabul edilir");
     const reBody = (await rePatch.json()) as { lockedIgnored?: string[]; shortcuts: Record<string, string[]> };

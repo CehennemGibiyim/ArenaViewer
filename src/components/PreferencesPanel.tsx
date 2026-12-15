@@ -107,7 +107,10 @@ export default function PreferencesPanel() {
     );
   };
   const resetSc = () => {
-    setShortcuts(resetShortcuts());
+    const reset = { ...DEFAULT_SHORTCUTS };
+    for (const action of scLocked) reset[action] = [...shortcuts[action]];
+    setShortcuts(reset);
+    saveShortcuts(reset);
     setScSource("cihaz");
     setScMsg("Varsayılan kısayollara dönüldü (bu tarayıcı). «Kısayolları kaydet» ile hesaba da yazılır.");
   };
@@ -187,6 +190,8 @@ export default function PreferencesPanel() {
           prefs?: Partial<UserPrefs>; defaults?: UserPrefs;
           shortcuts?: Record<ShortcutAction, string[]>; shortcutsSource?: string;
           shortcutsPolicy?: { updatedByName?: string } | null;
+          shortcutsLocked?: ShortcutAction[];
+          shortcutsPolicyAvailable?: boolean;
           display?: {
             values?: Partial<Pick<UserPrefs, "theme" | "fontScale" | "contrast">>;
             sources?: Record<DisplayField, "hesap" | "kurum">;
@@ -208,6 +213,7 @@ export default function PreferencesPanel() {
         }
         setScPolicyActive(Boolean(d.shortcutsPolicy));
         setScPolicyName(d.shortcutsPolicy?.updatedByName ?? "");
+        if (d.shortcutsPolicyAvailable !== false) setScLocked(d.shortcutsLocked ?? []);
         if (d.shortcuts && (d.shortcutsSource === "hesap" || d.shortcutsSource === "kurum")) {
           const map = sanitizeShortcuts(d.shortcuts);
           serverShortcuts = map;

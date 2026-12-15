@@ -21,7 +21,7 @@
  * kurulum); yanıtta bu açıkça yazılır.
  */
 import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, type ShortcutAction } from "./shortcuts";
-import { shortcutMapFromStored, type ShortcutMap } from "./prefsShortcuts";
+import { mergeShortcutPatch, shortcutMapConflicts, shortcutMapFromStored, type ShortcutMap } from "./prefsShortcuts";
 
 export const ORG_SHORTCUT_POLICY_KEY = "shortcuts";
 export type ShortcutSource = "hesap" | "kurum" | "varsayilan";
@@ -116,6 +116,37 @@ export function applyShortcutLock(personal: ShortcutMap, policy: ShortcutMap, lo
     if (!same) ignored.push(action);
   }
   return { shortcuts: out, ignored };
+}
+
+/** Kilitli yamaları kişisel kayda yazmadan etkin ve kişisel haritayı doğrula. */
+export function planShortcutWrite(input: {
+  personal: ShortcutMap | null;
+  patch: Partial<ShortcutMap>;
+  policy: OrgShortcutPolicy | null;
+}) {
+  const locked = input.policy?.locked ?? [];
+  const accepted: Partial<ShortcutMap> = {};
+  const ignored: ShortcutAction[] = [];
+  for (const action of SHORTCUT_ACTIONS) {
+    const keys = input.patch[action];
+    if (!keys) continue;
+    if (locked.includes(action) && input.policy) {
+      if (keys.join(",") !== input.policy.shortcuts[action].join(",")) ignored.push(action);
+    } else {
+      accepted[action] = keys;
+    }
+  }
+  // İlk kişisel kaydın başlangıcı etkin kurum haritasıdır. Yalnız kilitli
+  // alanlara dokunulduğunda hiç kişisel kayıt oluşturulmaz.
+  const personal = Object.keys(accepted).length
+    ? mergeShortcutPatch(input.personal ?? input.policy?.shortcuts ?? DEFAULT_SHORTCUTS, accepted)
+    : input.personal;
+  const effective = effectiveShortcuts({ personal, policy: input.policy?.shortcuts ?? null, locked });
+  // Kilit kalktığında da saklı kişisel harita çakışmasız olmalı. Ayrıca kurum
+  // kilidi ile birleşmiş anlık harita da her koşulda denetlenir.
+  const conflicts = shortcutMapConflicts(effective.shortcuts);
+  const personalConflicts = personal ? shortcutMapConflicts(personal) : [];
+  return { personal, effective, ignored, conflicts: conflicts.length ? conflicts : personalConflicts };
 }
 
 function copyMap(map: ShortcutMap): ShortcutMap {
