@@ -9,6 +9,7 @@
  *  5. `drReadiness` eşikleri: yedek yok → kritik, >30 gün → kritik, >7 gün → uyarı.
  */
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { drReadiness, runDrill, type DrillManifest, type DrillReport } from "../src/lib/backupDrill";
 
 let failed = 0;
@@ -125,6 +126,13 @@ async function main() {
     decrypt: dec, sha256,
   }).catch(() => null);
   ok(risky === null || typeof risky.ok === "boolean", "okuma hatası ya raporlanır ya istisna olarak yükselir (sessiz yutulmaz)");
+
+  // ── Bilinen sınırlar belgede ve panelde açık kalmalı ──
+  // Bu test davranışı düzeltmez ve mevcut yanıltıcı ok sonucunu onaylamaz.
+  const panel = readFileSync("src/components/AdminPanel.tsx", "utf8");
+  const guide = readFileSync("docs/YEDEK_VE_DR.md", "utf8");
+  ok(panel.includes("manifestten atlanabilir") && panel.includes("boş") && panel.includes("geri yükleme kanıtı değildir"), "panelde eksik/boş manifest ve gerçek kurtarma sınırı yazılı");
+  ok(guide.includes("S3'ten kopyalama veya geri yükleme yapmaz") && guide.includes("boş\nmanifestte bile `ok: true`"), "kılavuz plan ile gerçek kurtarmayı ayırır ve boş manifesti uyarır");
 
   // ── 11. DR hazırlık eşikleri ──
   const now = new Date("2026-11-27T00:00:00.000Z");

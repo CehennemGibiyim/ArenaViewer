@@ -126,18 +126,22 @@ node scripts/supplychain.mjs verify --dir <sürüm-klasörü> --strict
 
 ### 3.1 Tek tuşla tatbikat (`/api/admin/backup/drill`)
 
-Yukarıdaki adımların **panelden** hâli: **Yönetim → Yedekleme & DR**. Tatbikat,
-manifestteki her dosyanın özetini yeniden hesaplar, depo listesiyle karşılaştırır
-ve istersen geri yükleme provası yapar.
+**Yönetim → Yedekleme & DR** panelindeki tatbikat, o anda depoda bulabildiği
+kayıtlı dosyalardan yeni bir manifest üretir ve bunları aynı depodan tekrar okuyup
+karşılaştırır; istenirse bellekte yazma/okuma provası yapar. Bu, daha önce alınmış
+bağımsız bir yedeği, veritabanını veya felaket sonrası gerçek geri yüklemeyi doğrulamaz.
+**Kritik sınır:** manifest oluşturulurken okunamayan/olmayan kayıtlar atlanır; boş
+manifestte bile `ok: true` ve başarılı prova görülebilir. Panelin sonucu veya hazırlık
+rengi bu nedenle kurtarılabilirlik kanıtı ya da gerçek yedek varlığı olarak kullanılmamalıdır.
 
 ```bash
 # Durum: son tatbikat + hazırlık değerlendirmesi
 curl -s -b cookies.txt https://radyo.kurum.local/api/admin/backup/drill
 
-# Tatbikat: { "restoreTrial": true, "download": <manifest> }
+# Bellek içi prova (eski bir manifesti doğrulamaz)
 curl -s -b cookies.txt -X POST -H 'Content-Type: application/json' \
      -H "x-csrf-token: $(grep av_csrf cookies.txt | awk '{print $7}')" \
-     -d "{\"restoreTrial\": true, \"download\": $(cat yedek-2026-01-15.json)}" \
+     -d '{"restoreTrial": true}' \
      https://radyo.kurum.local/api/admin/backup/drill
 ```
 
@@ -153,8 +157,9 @@ Sözleşmeler:
 - Sonuç `drill.last` ayarına ve `backup.drill` denetim kaydına yazılır; tatbikat
   tarihi/süresi/sonucu arşivlenebilir (kontrol listesi §5).
 
-Hazırlık değerlendirmesi (`readiness`): yedek yok veya >30 gün → **kritik**,
->7 gün → **uyarı**, son doğrulama başarısız → **kritik**.
+Hazırlık değerlendirmesi (`readiness`) son tatbikat tarihini ve sonucunu kullanır;
+bu değer bir bağımsız yedeğin tarihini veya kurtarılabilirliğini kanıtlamaz. Boş
+manifest de başarılı sayılabildiği için **yeşil durum DR hazır demek değildir**.
 
 ### 3.1.1 Geri yükleme planı sihirbazı (panel)
 
@@ -163,7 +168,7 @@ adım kanıt üretir ve adım atlanamaz (`src/lib/restoreWizard.ts`):
 
 | Adım | Ne yapılır | Ne yazılır |
 |---|---|---|
-| 1 · Manifest seç | `GET ?download=1` ile indirilmiş JSON yüklenir; biçim/sürüm doğrulanır | Bozuk ya da elle düzenlenmiş manifest **reddedilir** (özet/biçim hatası) |
+| 1 · Manifest seç | `GET ?download=1` ile indirilmiş JSON yüklenir; biçim/sürüm doğrulanır | Geçersiz biçim reddedilir; geçerli biçimde değiştirilmiş bir manifestin kökeni veya özgünlüğü bu adımda kanıtlanmaz |
 | 2 · Bütünlük denetimi | `POST { verify }` | Depodaki özetler tutuyor mu, kaç hata/uyarı |
 | 3 · Plan | `POST { restore }` | `yazılabilir / zaten aynı / fazla (silinmez) / depoda YOK` |
 | 4 · Onay ve rapor | Onay kutucuğu + `⤓ DR raporunu indir` | Denetim kanıtı metni (kim, ne zaman, hangi manifest, hangi plan, sınırlar) |
@@ -179,8 +184,10 @@ Sözleşmeler:
   doğrulanamaz (anahtar yoksa).
 - Fazla dosyalar `extra` olarak raporlanır, **silinmez**.
 - **Veritabanı kapsam dışıdır** (`pg_dump`/`pg_restore`, madde 2).
-- DR raporu hasta verisi içermez (yalnız depo anahtarları, sayaçlar ve işlemi yapan kullanıcı).
-- Test: `npm run test:restore-wizard` (34 doğrulama).
+- DR plan raporu depo anahtarları, sayaçlar ve işlemi yapan kullanıcıyı içerir;
+  anahtarlar veya kullanıcı adı kişisel/hassas bilgi içerebilir. Raporu kurumun
+  erişim ve saklama politikalarına göre koruyun.
+- Test: `npm run test:restore-wizard` (saf mantık; gerçek geri yükleme değildir).
 
 ### 3.2 Nesne deposu duruşu (`/api/admin/backup/posture`)
 
@@ -238,10 +245,13 @@ curl -s -b cookies.txt -OJ "https://radyo.kurum.local/api/admin/backup/ledger?fo
 
 1. Yeni makinede `.env` içine **aynı** `DATA_ENCRYPTION_KEY` yazılır.
 2. `StorageAdapter` yeni diske/S3'e yönlendirilir.
-3. Yedeği geri yükle: S3 → yeni depo için `POST /api/admin/backup` gövdesinde
-   `{"restore": <manifest>}`. Bu işlem **idempotenttir**: aynı özetli dosyalar
-   atlanır, fazladan dosyalar **silinmez** (raporlanır).
-4. `verify` çağrısıyla doğrula; `errors` boş olmalı.
+3. Yetkili yönetici, kurumun onaylı depolama prosedürüyle **gerçek yedek
+   nesnelerini** yeni depoya kopyalar; hedef izolasyonu ve yazma izinleri önce
+   doğrulanır. `POST /api/admin/backup` içindeki `{"restore": <manifest>}`
+   yalnız plan üretir; **S3'ten kopyalama veya geri yükleme yapmaz**.
+4. Daha önce kaydedilmiş uygun manifestle `verify` çağrısı özetleri kontrol eder;
+   ayrıca veri tabanı–nesne eşleşmesi, anahtarla şifre çözme ve kurumun uygulama
+   kontrolleri ayrı doğrulanır. Hatalar yok diye tek başına tam DR başarısı denmez.
 
 > Manifest dosya **içeriği taşımaz**; içerik depoda (S3/disk) durur. Depo da
 > kaybolduysa dosya düzeyi yedek (S3 versiyonlama / offsite kopya) gerekir.
