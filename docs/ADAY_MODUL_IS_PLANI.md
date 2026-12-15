@@ -130,6 +130,13 @@ kaynakları. Kayıt açma veya sözleşme kabulü yetkili kullanıcıya aittir.
   zayıf sonuçları da yayımlayın. Dış kohort tek merkezli/tek sekans sınırlıdır;
   sonuçlar klinik kullanım izni değildir.
 
+**Teknik ön koşul (2026-12-10):** kaynak incelemesinde mevcut diz çıkarımına
+hasta yönelimi/orijini aktarılmadığı ve yalnız aralıkla afin üretildiği görüldü;
+bu nedenle geometri, sağ/sol ve çıktı hizalaması kanıtlanmış değildir. Aralık
+varsayımları ve model revizyonunun indirmede sabitlenmemesi de kontrol gerektirir.
+Ayrıntılı sentetik geometri kapıları ve resmi HDF5/maske ayrımı için
+`docs/KLINIK_DOGRULAMA_PLANI.md` §6.1. Henüz model veya veri çalıştırılmadı.
+
 **Bağlı aday:** `validation-evidence-dossier` izin, veri/protokol sürümü ve
 kanıt bağlantılarını izlemek için öneridir; mevcut model kartı ve
 `docs/KLINIK_DOGRULAMA_PLANI.md` zaten vardır, bu öneri henüz uygulanmamıştır.

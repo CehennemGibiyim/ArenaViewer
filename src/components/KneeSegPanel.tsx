@@ -165,7 +165,8 @@ export default function KneeSegPanel({ series, onClose, onAddToFindings, toast }
         <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
           <div className="rounded border border-amber-400/50 bg-amber-400/10 px-2 py-1.5 text-[11px] leading-snug text-[var(--ac-amber200)]">
             ⚠ <b>Yırtık tanısı konmaz.</b> Bu araç yalnız anatomik yapıların (menisküs/kıkırdak/kemik) sınırlarını çizer ve hacim verir.
-            Radyoloji uzmanı onayı olmadan klinik olarak kullanılamaz; tıbbi cihaz değildir.
+            Tıbbi cihaz değildir; klinik karar için kullanılamaz. Hasta yönelimi ve fiziksel geometri çıkarımda doğrulanmamıştır;
+            maske konumu ve hacimler hatalı olabilir. Araştırma çıktısını bağımsız geometri incelemesi olmadan kullanmayın.
           </div>
 
           {busy && <div className="mt-3 text-[var(--sl400)]">nnU-Net çıkarımı çalışıyor… (ilk çağrıda model yüklenir; CPU&apos;da dakikalar sürebilir — kapamayın)</div>}

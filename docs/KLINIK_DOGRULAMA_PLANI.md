@@ -90,6 +90,47 @@ her model bu listede açıkça “açıkta” sayılır.
   (kapsam, Dice/HD95, tarih) ve `docs/KURULUM_VE_KULLANIM.md` §7 güncellenir.
 - Kullanıcı SKM-TEA kaydını **henüz başlatmadı** (karar bekliyor). Kayıt olmadan
   veri yoktur; veri yoksa kıyaslama yoktur — raporlanır, ölçülmüş gibi yazılamaz.
-- Gerekirse yalnızca herkese açık örnek (`arjundd/skm-tea-mini`) ile hat doğrulaması
-  yapılabilir; bu da RUA'ya tabidir ve yine ölçümle ve bu dosyaya kayıtla kapanır.
+- Üçüncü taraf örneklerin erişim ve lisans koşulları ayrıca doğrulanmadı; izin
+  ve kaynak koşulları açıklığa kavuşmadan bunları indirme veya kullanma varsayılmaz.
 - Üretim hattı sıralaması ve TİTCK adımları: [STOW_RS_TITCK_YOL_HARITASI.md](STOW_RS_TITCK_YOL_HARITASI.md).
+
+### 6.1 Ön koşul: geometri ve değerlendirme hattı — inceleme, 2026-12-10
+
+**Engel; giderilmiş veya ölçülmüş değildir.** `src/lib/kneeSeg.ts` worker'a
+hacim, boyut ve aralığı gönderir; hasta koordinat yönelimi/başlangıç bilgisi
+bu arayüzden geçmez. Eksik aralıklara 1 mm varsayılabilir. `ai-worker/knee_lib.py`
+NIfTI girdisini yalnız aralıklardan oluşan köşegen afinle yazar; şekil farklıysa
+SimpleITK ile yeniden örnekleme dener. Bu yol orijinal fiziksel geometrinin,
+sağ/sol yönünün veya model giriş düzeninin doğru korunduğunu **kanıtlamaz**.
+Ayrıca paneldeki hacim aralığı ve worker'a gönderilen aralık farklı kaynaklardan
+hesaplanabilir. Bu, gerçek bir vakada yanlışlık gösterilmiş demek değildir;
+çıkarım, hacim ve SEG/RTSTRUCT konumu için çözülmesi gereken risktir.
+
+[SKM-TEA resmi veri belgesi](https://github.com/StanfordMIMI/skm-tea/blob/main/DATASET.md)
+DICOM hattında `image_files` HDF5 içinde `echo1`, `echo2` ve altı kanallı
+`seg` (X,Y,Z,6) bildirir; `dicoms/` görselleştirme için işaretlenmiştir.
+Raw-data track ve onun maskesi ayrı yoldur. Echo seçimi veya birleşimi,
+boyutların dönüşümü, NIfTI geometrisi ve maske eşlemesi önceden tanımlanıp
+fiziksel uzayda kontrol edilmedikçe veri bağdaştırıcısı hazır değildir.
+
+**Ölçümden önce teknik kapılar (öneri, henüz uygulanmadı):**
+1. Girdi sözleşmesini, DICOM hasta koordinatları ile NIfTI koordinatları arasındaki
+   dönüşümü, eksen sırasını, yön/orijin/aralık ve kesit sıralamasını belirtin.
+   Eksik, düzensiz veya uyumsuz geometriyi sessiz varsayımlarla kabul etmeyin.
+2. Asimetrik sentetik görüntü/maskelerle eksen çevrimi, sağ-sol, eğik yön,
+   farklı aralık, ters sıralama, eksik meta veri ve çıktı→girdi geri dönüşünü
+   ayrı test edin. Geometrisi uyuşmayan çıktıda sessiz en iyi çaba yerine hata
+   veya açıkça doğrulanmış referans-geometri resampling politikası belirleyin.
+3. İzinli örneklerde görüntü/maskenin yerleşimini yetkili uzman gözle incelesin;
+   model dosyaları, konfigürasyon, kaynak revizyonu ve checksum sabitlensin.
+   Mevcut indirme betiği kaynak revizyonunu sabitlemez; NOTICE kaydındaki SHA,
+   çalıştırmada indirileni tek başına kanıtlamaz.
+4. Altı yumuşak doku etiketini sürümlü tabloyla eşleyin; üç kemik için SKM-TEA
+   referansı yoktur. Uyumsuz sekans, başarısız vaka ve boş maske kararlarını,
+   Dice ve HD95 tanımlarını ve dağılım özetini önceden kaydedin. Sentetik
+   geometri testi, gerçek model performansı veya klinik doğrulama değildir.
+
+**İzin ve kaynak kapısı:** veriye erişim, kullanım anlaşması ve kurumsal onay;
+model ve veri haklarının ayrı incelenmesi; veri güvenliği ve hesaplama kapasitesi
+beklemektedir. Veri veya model indirilmedi, kayıt açılmadı, çıkarım yapılmadı ve
+Dice/HD95 üretilmedi. Nihai protokol ve uzman kararı kuruma aittir.

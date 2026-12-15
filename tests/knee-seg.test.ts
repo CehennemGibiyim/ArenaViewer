@@ -135,7 +135,8 @@ async function main(): Promise<void> {
   ok(text.includes("araştırma amaçlı"), "rapor satırı araştırma etiketini taşır");
   ok(text.includes("yırtık"), "yırtık tanısı konmadığı yazılı");
   ok(text.includes("nnU-Net"), "model adı yazılı");
-  ok(text.split("\n").length === 11, "başlık + 9 yapı + meta satırı = 11 satır");
+  ok(text.includes("Fiziksel geometri ve maske hizalaması doğrulanmadı"), "rapora taşınan özet geometri sınırını korur");
+  ok(text.split("\n").length === 12, "başlık + 9 yapı + geometri uyarısı + meta = 12 satır");
 }
 
 main().then(() => {
