@@ -64,6 +64,35 @@ uzmanı ve onay sahibi; olumsuzluk, taraf, ölçü/birim, belirsizlik ve öneril
 **Bağlı aday:** `translation-review-governance` onay/sürüm izlemesi için yalnız
 öneridir; mevcut eşleme özelliği böyle bir onay iş akışını kanıtlamaz.
 
+### İnceleme kaydı ve güvenli çalışma taslağı — 2026-12-10
+
+**Kaynak incelemesi:** tablo yerel olarak metin/dosya şeklinde girilir; kaynak
+rapor onayı çeviri veya sözlük onayı değildir. Sürüm, dil çifti, kimlik ve
+uzman onayı için kalıcı, yetkilendirilmiş bir iş akışı bulunmuyor. İlk incelemede
+aynı metin eşleşmesi çeviri sayılabiliyor, yüzde yuvarlaması kısmi eşleşmeyi tam
+gösterebiliyor ve hedef dil değiştirilince eski tablo yeniden etiketlenebiliyordu.
+Bu turda bu durumlar sınırlandı: aynı metin çevrilmiş sayılmaz, tamlık parça
+sayısıyla belirlenir, dil değiştirilince girilen tablo temizlenir; kaynak onayı
+çeviri onayından ayrılır. Bu tedbirler tablonun gerçekten doğru dilde veya
+klinik olarak doğru olduğunu doğrulamaz. Çıktı yine uzman incelemesi gerektirir.
+
+**Kurum için doldurulmamış kontrol kaydı:**
+- Kapsam: kullanım amacı / kaynak ve hedef dil / sözlük kimliği, sürümü ve özeti.
+- Roller: hazırlayan / bağımsız dil uzmanı / bağımsız radyolog / karar sahibi;
+  çıkar çatışmaları ve ayrışan görüşlerin nasıl çözüldüğü.
+- Kontroller: olumsuzluk, taraf, ölçü ve birim, belirsizlik, tarih ve öneri;
+  çevrilmeyen cümleler ve terminoloji; örnekler sentetik veya yetkili ortamda.
+- Karar: inceleme tarihi / kabul veya red / gerekçe / kullanım sınırı / tekrar
+  inceleme tarihi / geri çekme ve bildirim sorumlusu; kurumun güvenli kaydında.
+- Her çeviri için yetkili hekim kaynakla karşılaştırarak karar verir. Hiçbir
+  form alanı bu depoda önceden onaylanmış veya kurum adına doldurulmuş değildir.
+
+**Açık mühendislik adayı:** sürüm, dil çifti ve bağımsız inceleme kararlarının
+kimlik ve yetki denetimli kaydı; değişiklik/geri çekme ve denetim izi. Önce
+kurum iş akışı ve güvenlik gereksinimleri kararlaştırılmalı; mevcut önizleme
+bunları sağlamaz. Hastaya ait raporlar, sözlük sırları veya erişim bağlantıları
+bu depoya eklenmemelidir.
+
 ## 3. SKM-TEA — veri erişimi ve ön-kayıt
 
 **Durum:** Doğrulama yapılmadı; Dice/HD95 sonucu yok. Stanford'un

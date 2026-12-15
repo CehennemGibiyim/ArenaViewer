@@ -221,7 +221,7 @@ Rapor penceresindeki **🌐 Rapor çevirisi** düğmesi gövdeyi başka dilde ö
 | Ne çevrilir | Nasıl |
 |---|---|
 | Bölüm başlıkları, tarih/etiketler, "ek bilgi yok" satırı | Şablon metni; seçilen dilde hazır gelir (tıbbi yorum değil) |
-| Gövde cümleleri (teknik, bulgular, izlenim, öneri) | Yalnız **kurumun hekim onaylı cümle tablosuyla**: satır başına `kaynak cümle = karşılık` |
+| Gövde cümleleri (teknik, bulgular, izlenim, öneri) | Girilen cümle tablosuyla (onayı yazılım doğrulamaz): satır başına `kaynak cümle = karşılık` |
 
 - Tabloda **olmayan cümle çevrilmez**, kaynak dilde kalır ve altında «N cümle çevrilmedi» olarak işaretlenir.
   Yarı çeviri yapılmaz (cümlenin bir kısmı çevrilip diğeri bırakılmaz).

@@ -43,6 +43,7 @@ export default function ReportTranslationModal({ source, onClose }: Props) {
   useEscapeKey(onClose);
 
   const [lang, setLang] = useState<BodyLang>("en");
+  const langRef = useRef<BodyLang>("en");
   const [tableText, setTableText] = useState("");
   const [tableOpen, setTableOpen] = useState(false);
   const [copied, setCopied] = useState("");
@@ -82,15 +83,15 @@ export default function ReportTranslationModal({ source, onClose }: Props) {
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--t25)] px-4 py-2">
           <b className="text-sm text-[var(--sl100)]">Rapor çevirisi (kurum tablosuyla)</b>
           <div className="flex flex-wrap items-center gap-1.5">
-            <select value={lang} onChange={(e) => setLang(e.target.value as BodyLang)} aria-label="Hedef dil" className="rounded border border-[var(--t34)] bg-[var(--t17)] px-1.5 py-0.5">
+            <select value={lang} onChange={(e) => { const next = e.target.value as BodyLang; langRef.current = next; setLang(next); setTableText(""); }} aria-label="Hedef dil" className="rounded border border-[var(--t34)] bg-[var(--t17)] px-1.5 py-0.5">
               {BODY_LANGS.map((l) => <option key={l} value={l}>{BODY_LANG_LABELS[l]}</option>)}
             </select>
             <input
               ref={fileRef} type="file" accept=".txt,.csv,text/plain" className="hidden" data-translation-table-input="1"
               aria-label="Cümle tablosu dosyası"
-              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; void f.text().then(setTableText).then(() => setTableOpen(true)); }}
+              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; const selectedLang = langRef.current; void f.text().then((content) => { if (langRef.current === selectedLang) { setTableText(content); setTableOpen(true); } }); }}
             />
-            <button className={btn} onClick={() => fileRef.current?.click()} title="Kurumun hekim onaylı cümle tablosu: satır başına 'kaynak cümle = karşılık'">📂 Tablo yükle…</button>
+            <button className={btn} onClick={() => fileRef.current?.click()} title="Cümle tablosu (onayı doğrulanmaz): satır başına 'kaynak cümle = karşılık'">📂 Tablo yükle…</button>
             <button className={btn} onClick={() => setTableOpen((v) => !v)} title="Cümle tablosunu elle yaz/yapıştır">Tablo{localized.tableErrors.length ? ` (${localized.tableErrors.length} hata)` : ""}</button>
             <button className={btn} onClick={() => void copy()}>Kopyala</button>
             <button onClick={onClose} aria-label="Kapat" className={btn}>✕</button>
@@ -99,7 +100,7 @@ export default function ReportTranslationModal({ source, onClose }: Props) {
 
         <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
           <div className={`mb-2 rounded border px-2 py-1 text-[10.5px] ${stateStyle}`} data-testid="translation-state" role="status">
-            {localized.state === "tam" ? "TAM ÇEVİRİ" : localized.state === "kismi" ? `KISMİ ÇEVİRİ — %${localized.coverage}` : "ÇEVİRİ YOK"}
+            {lang === "tr" ? "KAYNAK DİL (ÇEVİRİ YOK)" : localized.sections.every((s) => s.pieces === 0) ? "EŞLEŞECEK METİN YOK" : localized.state === "tam" ? "TAM EŞLEŞME (ONAY DEĞİL)" : localized.state === "kismi" ? `KISMİ ÇEVİRİ — %${localized.coverage}` : "ÇEVİRİ YOK"}
             {localized.notice && <div className="mt-0.5">{localized.notice}</div>}
           </div>
 
@@ -117,7 +118,7 @@ export default function ReportTranslationModal({ source, onClose }: Props) {
           {tableOpen && (
             <div className="mb-2 rounded border border-[var(--t35)] bg-[var(--t11)] p-2">
               <div className="mb-1 text-[10.5px] text-[var(--sl400)]">
-                Hekim onaylı cümle tablosu — satır başına <code>kaynak cümle = karşılık</code>. <code>#</code> yorumdur.
+                Cümle tablosu (onayı doğrulanmaz) — satır başına <code>kaynak cümle = karşılık</code>. <code>#</code> yorumdur.
                 <b> Tabloda olmayan cümle çevrilmez</b>, kaynak dilde kalır.
               </div>
               <textarea
@@ -145,8 +146,10 @@ export default function ReportTranslationModal({ source, onClose }: Props) {
               {localized.strings.patientName}: {source.patientName} · {localized.strings.studyDate}: {source.studyDate} · {localized.strings.modality}: {source.modality}
             </div>
             <p className={`mt-1 text-[11px] font-semibold ${source.approved ? "text-[var(--ac-emerald300)]" : "text-[var(--ac-rose300)]"}`}>
-              {source.approved ? localized.strings.approved : localized.strings.notApproved}
+              Kaynak rapor durumu: {source.approved ? localized.strings.approved : localized.strings.notApproved}
             </p>
+            <p className="mt-1 text-[11px] text-[var(--ac-amber300)]">Çeviri önizlemesi; çeviri ve tablo onayı doğrulanmadı. Uzman incelemesi gereklidir.</p>
+            {localized.notice && <p className="mt-1 text-[11px] text-[var(--ac-amber300)]">{localized.notice}</p>}
             {localized.sections.map((s) => (
               <div key={s.id} className="mt-3">
                 <div className="text-[11px] font-bold uppercase tracking-wide text-[var(--ac-cyan300)]">{s.heading}</div>
@@ -162,7 +165,7 @@ export default function ReportTranslationModal({ source, onClose }: Props) {
           </article>
 
           <div className="mt-2 text-[10px] leading-relaxed text-[var(--sl500)]">
-            Bu ekran <b>makine çevirisi yapmaz</b>: yalnız kurumun hekim onaylı cümle tablosunu uygular, şablon başlıklarını seçilen dilde yazar.
+            Bu ekran <b>makine çevirisi yapmaz</b>: girilen cümle tablosunu uygular; tablonun hekim onayını doğrulamaz ve, şablon başlıklarını seçilen dilde yazar.
             Çevrilen belge klinik kullanım için hekim onayı gerektirir; <b>kısmi çeviri tam çeviri sayılmaz</b>.
           </div>
         </div>

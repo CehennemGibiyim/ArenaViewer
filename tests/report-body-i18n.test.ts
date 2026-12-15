@@ -90,7 +90,18 @@ const full = parsePhraseTable(
 const fullEn = localizeReport(REPORT, { lang: "en", table: full });
 ok(fullEn.coverage === 100 && fullEn.state === "tam", `tam kapsam (${fullEn.coverage}%, ${fullEn.state})`);
 ok(fullEn.sections.every((s) => s.untranslated.length === 0), "tam çeviride çevrilmemiş cümle yok");
-ok(fullEn.notice.includes("tam çevrildi") && !fullEn.notice.includes("KISMİ"), `tam çeviri uyarısı (${fullEn.notice})`);
+ok(fullEn.notice.includes("eşleşme kapsamı tam") && fullEn.notice.includes("onayı doğrulanmadı"), `tam çeviri uyarısı (${fullEn.notice})`);
+
+// Güvenlik: yuvarlanan yüzde, aynı metin ve yanlış dil tam çeviri değildir.
+const many = Array.from({ length: 201 }, (_, i) => `Deneme cümlesi ${i}.`);
+const almost = parsePhraseTable(many.slice(0, 200).map((v, i) => `${v} = Sample sentence ${i}.`).join("\n"), { lang: "en" });
+const rounded = localizeReport({ findingsText: many.join(" ") }, { lang: "en", table: almost });
+ok(rounded.coverage === 99 && rounded.state === "kismi", "yuvarlanan yüzde eksik eşleşmeyi tam göstermez");
+const same = localizeReport({ findingsText: "Aynı metin burada kalıyor." }, { lang: "en", table: parsePhraseTable("Aynı metin burada kalıyor. = Aynı metin burada kalıyor.") });
+ok(same.state === "yok", "aynı kaynak ve hedef eşleşmesi çeviri sayılmaz");
+const wrongLang = localizeReport({ findingsText: "Plevral efüzyon yok." }, { lang: "de", table });
+ok(wrongLang.state === "yok" && wrongLang.tableWarnings.some((w) => w.includes("uyuşmuyor")), "farklı hedef dil tablosu uygulanmaz");
+ok(localizedReportToText(fullEn, { approved: true }).includes("çeviri ve tablo onayı doğrulanmadı"), "kaynak onayı çeviri onayı değildir");
 
 // 5) Tablo doğrulaması: her hata satır numaralı.
 const bad = parsePhraseTable(

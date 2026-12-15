@@ -213,7 +213,7 @@ Dışa aktar menüsündeki **🏷 RSNA CDE paketi yükle…** ortak veri öğele
 Rapor penceresindeki **🌐 Rapor çevirisi** hedef dili seçip gövdeyi önizlemenizi sağlar
 (Türkçe · English · Deutsch · Français · Español · العربية). **Otomatik/makine çeviri yoktur:**
 radyoloji metninde tek bir yanlış çeviri anlamı ters çevirebildiği için gövde cümleleri yalnız
-kurumun **hekim onaylı cümle tablosuyla** (`kaynak cümle = karşılık`) değişir.
+girilen cümle tablosuyla (`kaynak cümle = karşılık`) değişir; yazılım tablo veya çeviri onayını doğrulamaz.
 
 Tabloda olmayan cümle **kaynak dilde kalır** ve işaretlenir; kapsam %100 değilse ekran
 «KISMİ ÇEVİRİ — %75» yazar ve belge **tam çeviri sayılmaz**. Bölüm başlıkları, tarih ve
