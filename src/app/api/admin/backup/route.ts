@@ -26,8 +26,7 @@ export const dynamic = "force-dynamic";
  *
  * GET  ?dry=1        → yedek manifestini üretir (depodan baytları okuyup özetler),
  *                      ancak dosya indirmez. `?download=1` ile manifest JSON'u iner.
- * POST { restore: manifest } → manifestteki dosyaları depoya yazar (idempotent:
- *                      aynı özet varsa atlar; hiçbir şey silinmez).
+ * POST { restore: manifest } → yalnız plan üretir; hiçbir bayt yazmaz veya silmez.
  * POST { verify: manifest }  → depodaki dosyaları manifeste karşı doğrular.
  *
  * Neden manifest ve dosyalar ayrı: hasta görüntüsü 300 MB'lık dosyalarda
@@ -110,9 +109,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ...r, summary: summarizeBackup(manifest, r) });
   }
 
-  // Geri yükleme: manifestteki dosyalar depoda yoksa manifest yalnızca liste
-  // verir; içerik taşımaz. Bu yüzden geri yükleme **aynı depoya** yapılır
-  // (S3'ten yerel diske geçiş) ve hedefte aynı özet varsa atlanır.
+  // Manifest yalnız liste içerir; bu uç hiçbir bayt yazmadan mevcut depoya
+  // göre plan çıkarır. Depolar arası taşıma veya geri yükleme yapılmaz.
   const existing = await Promise.all(
     manifest.entries.map(async (e) => {
       const b = await store.get(e.key);

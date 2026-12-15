@@ -448,25 +448,30 @@ export default function GapAnalysis() {
           </div>
         </section>
 
-        {/* Önerilen aday modüller (kod yok) */}
+        {/* Adaylar: bazıları kısmen uygulanmış; dış süreçler bekliyor. */}
         <section className="mt-8">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="text-sm font-black tracking-wide text-[var(--sl100)]">Önerilen aday modüller <span className="font-mono text-[var(--ac-rose300)]">— henüz kod yok</span></h2>
-            <span className="font-mono text-[10px] uppercase tracking-widest text-[var(--sl500)]">kıyaslama tablosuna dahil değildir</span>
+            <h2 className="text-sm font-black tracking-wide text-[var(--sl100)]">Önerilen aday modüller ve kalan işler</h2>
+            <span className="font-mono text-[10px] uppercase tracking-widest text-[var(--sl500)]">plan · klinik onay değildir</span>
           </div>
           <p className="mt-1 text-[11.5px] leading-relaxed text-[var(--sl400)]">
-            Bu liste, yol haritasını seçerken değerlendirilmek üzere hazırlanmıştır. Buradaki hiçbir madde için satır
-            eklenmedi ve <strong className="text-[var(--sl200)]">kod yazılmadı</strong>; bir aday ancak kod + test + satırıyla
-            VAR/KISMİ olur. Lisans, kanıt ve önkoşul satırları 2026-11-26&apos;ta incelenmiştir; karar sizinle birlikte verilecektir.
-            <strong className="text-[var(--sl200)]"> İstisna:</strong> geri yükleme sihirbazı (yedekten geri yükleme planı) tamamlandı —
-            kodu, testi ve kıyaslama satırı (`g-backup-dr`) var; kart «TAMAMLANDI» olarak işaretlidir.
+            Bazı adayların kısmi kodu veya kıyaslama satırı vardır; durum her kartta ayrıca belirtilir. Kod, kurum onayı,
+            lisans veya gerçek ortam doğrulaması yerine geçmez. Kaynaklar karar öncesinde yeniden kontrol edilmelidir.
           </p>
+          <div className="mt-3 rounded-xl border border-amber-400/30 p-3 text-[11px] leading-relaxed text-[var(--sl300)]">
+            <strong>Kod dışı ilk sıra:</strong> 1. Geri yükleme: kurum izole ortam ve gerçek yedekle tatbikat planını onaylar;
+            sihirbaz yalnız plan üretir. 2. Çeviri: kurum, dil ve uzman onaylı sözlüğü belirler. 3. SKM-TEA:
+            erişim/lisans, etiket eşleme ve bağımsızlık kararı alınır; ölçüm henüz yapılmadı. Ayrıntılı kayıt:
+            depo <code>docs/ADAY_MODUL_IS_PLANI.md</code>. Birincil kaynaklar: {" "}
+            <a className="text-[var(--ac-cyan400)] underline" href="https://aimi.stanford.edu/datasets/skm-tea-knee-mri" target="_blank" rel="noreferrer">SKM-TEA</a>{" · "}
+            <a className="text-[var(--ac-cyan400)] underline" href="https://physionet.org/content/vindr-mammo/1.0.0/" target="_blank" rel="noreferrer">VinDr-Mammo v1.0.0</a>.
+          </div>
           <div className="mt-3 grid gap-3 lg:grid-cols-2">
             {CANDIDATE_MODULES.map((c) => (
               <div key={c.id} className="flex flex-col rounded-xl border border-[var(--t30)] bg-[var(--t06)] p-4">
                 <div className="flex flex-wrap items-center gap-2">
-                  {c.evidence.startsWith("**Tamamlandı**") ? (
-                    <span className="rounded border border-emerald-400/50 bg-emerald-400/10 px-2 py-0.5 font-mono text-[9px] font-black text-[var(--ac-emerald300)]">TAMAMLANDI · VAR</span>
+                  {c.partial ? (
+                    <span className="rounded border border-amber-400/50 bg-amber-400/10 px-2 py-0.5 font-mono text-[9px] font-black text-[var(--ac-amber300)]">KISMİ KOD · İŞ BEKLİYOR</span>
                   ) : (
                     <span className="rounded border border-rose-400/50 bg-rose-400/10 px-2 py-0.5 font-mono text-[9px] font-black text-[var(--ac-rose300)]">ÖNERİLEN · KOD YOK</span>
                   )}
@@ -477,10 +482,10 @@ export default function GapAnalysis() {
                 </div>
                 <h3 className="mt-2 text-[13px] font-bold leading-snug text-[var(--sl100)]">{c.title}</h3>
                 <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-[11px] leading-relaxed">
-                  <dt className="font-semibold text-[var(--ac-amber300)]/90">Lisans</dt><dd className="text-[var(--sl300)]">{c.license}</dd>
-                  <dt className="font-semibold text-[var(--sl500)]">Kanıt</dt><dd className="text-[var(--sl300)]">{c.evidence}</dd>
-                  <dt className="font-semibold text-[var(--sl500)]">Önkoşul</dt><dd className="text-[var(--sl300)]">{c.blocker}</dd>
-                  <dt className="font-semibold text-[var(--ac-cyan300)]/90">Değer</dt><dd className="text-[var(--sl300)]">{c.value}</dd>
+                  <dt className="font-semibold text-[var(--ac-amber300)]/90">Lisans</dt><dd className="text-[var(--sl300)]"><Inline text={c.license} /></dd>
+                  <dt className="font-semibold text-[var(--sl500)]">Kanıt</dt><dd className="text-[var(--sl300)]"><Inline text={c.evidence} /></dd>
+                  <dt className="font-semibold text-[var(--sl500)]">Önkoşul</dt><dd className="text-[var(--sl300)]"><Inline text={c.blocker} /></dd>
+                  <dt className="font-semibold text-[var(--ac-cyan300)]/90">Değer</dt><dd className="text-[var(--sl300)]"><Inline text={c.value} /></dd>
                 </dl>
               </div>
             ))}

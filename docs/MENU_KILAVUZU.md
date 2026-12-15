@@ -330,7 +330,7 @@ kaldırır; kaldırılınca kişisel atama yeniden geçerli olur.
 | Adres | Sayfa | İçerik |
 |---|---|---|
 | `/` | Ana iş istasyonu | Bu belge |
-| `/kiyaslama` | Özellik kıyaslaması | GAP tablosu + `Önerilen aday modüller — henüz kod yok` |
+| `/kiyaslama` | Özellik kıyaslaması | GAP tablosu + `Önerilen aday modüller ve kalan işler` |
 | `/yardim` | Yardım / S.S.S. | En çok sorulan sorular ve cevapları (docs/SSS.md ile bire bir eşlenik) + resimli anlatım kartı |
 | `/resimlianlatim` | Resimli anlatım | Adım adım görsel kılavuz: nerede / ne yapılır / ne olur + gerçek ekran görüntüleri (statik; demoda da açılır) |
 | Bağlamsal yardım paneli (`help-center-live`) | Ana araç çubuğu **?** ve sayfalardaki **?** (`HelpDock`: `/yonetim`, `/tercihler`, `/yardim`, `/resimlianlatim`) (`title="Bağlamsal yardım: ekrandaki düğme ne yapar, kılavuzun hangi bölümüne bakmalı"`) | `src/components/HelpCenter.tsx` + `src/lib/helpEntries.ts` (82 kayıt: çekirdek + 16 yönetim sekmesi + 4 sayfa) + `src/lib/helpCenter.ts` (bölüm/adım çözümlemesi). Her kayıt resimli anlatımın **var olan** bölümüne (`/resimlianlatim#bolum-<bölüm>`) ya da adımına (`#bolum-<bölüm>-adim-<sıra>`) gider; adım sırası başlıktan türetilir. Öne çıkan konular (`src/lib/guideStory.ts` `HELP_TOPICS`) ve ölçüm aracı ipuçları (`TOOL_HINTS`) aynı kayıttan gelir. `test:help-center` + `test:guide-coverage` hedeflerin gerçekliğini denetler; ayrıntı §17. |
