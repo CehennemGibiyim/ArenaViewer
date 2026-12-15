@@ -650,8 +650,12 @@ ikisi de seçildiği anda uygulanır, «Kaydet» ile hesaba ve bu tarayıcıya y
 #### Çevrimdışı çalışma listesi kopyası ve kalan süre (i-mobile)
 
 `Bölge 1` → **📋 Çalışma listesi** → `Yerel / HBYS` sekmesindeki **«çevrimdışı kopya»**
-onay kutusu, listeyi bu cihaza **maskeli** olarak yazar (ad baş harf, hasta no son 2 hane;
-görüntü, rapor metni ve çalışma UID'si saklanmaz). Kopya **24 saat** geçerlidir ve çıkışta silinir.
+onay kutusu, listeyi bu cihaza **maskeli** olarak yazar (ad baş harf, hasta no son 2 harf/rakam;
+seri açıklaması, görüntü, rapor metni ve çalışma UID'si saklanmaz). Önceki sürüm serbest seri
+metni içerebildiğinden eski kopyalar yeni uygulama açıldığında silinir ve çevrimiçi yeniden oluşturulur.
+Kopya anonim değildir: tarih, kayıt kimliği ve maskeli veriler cihazda şifresiz kalır. 24 saatlik
+süre cihaz saatine göre **okuma sırasında** denetlenir; süre dolunca anında fiziksel silme garantisi
+yoktur. Başarılı çıkış veya «kopyayı sil» cihaz kopyasını siler.
 
 | Arayüz öğesi | Ne gösterir |
 |---|---|
@@ -663,8 +667,12 @@ görüntü, rapor metni ve çalışma UID'si saklanmaz). Kopya **24 saat** geçe
   elimde ne var» sorusunun yanıtını ancak ağ koptuğunda görüyordu. Sayaç 30 saniyede bir tazelenir.
 - **Ayrı mesajlar:** «çevrimdışı kopya yok» ile «kopyanın süresi doldu» artık ayrı yazılır —
   ikincisi kopyanın **var olduğunu ve silindiğini** söyler, birincisi söylemez.
-- **Dürüst sınır:** kalan süre **cihaz saatiyle** hesaplanır (sunucu saati doğrulanmaz); cihaz saati
-  geri alınırsa kopya geçersiz sayılır ve silinir.
+- **Dürüst sınır:** kalan süre cihaz saatiyle hesaplanır; saat geri alınırsa okuma sırasında kopya
+  geçersiz sayılır ve silinir. Silme için uygulamanın çalışması ve depolamaya erişebilmesi gerekir;
+  kapalı cihazlarda, eski sekmelerde veya yedeklerde otomatik imha garantisi yoktur. Kopya kullanıcı
+  kimliğiyle anahtarlanır, kurum bazlı değildir; kurum değiştiren hesaplarda eski kurum kopyası
+  çevrimdışı gösterilebilir. Sunucunun 401/403 yanıtı da ağ hatası gibi çevrimdışı yola düşebilir.
+  Bu nedenle paylaşılan cihazlarda kopyayı kullanmayın; yetki iptali çevrimdışı doğrulanamaz.
 
 - **Kaydırmalı düzen seçici:** iş istasyonunun üst çubuğunda açılır liste yerine 8 düğmeli
   yatay şerit vardır (`src/components/LayoutPicker.tsx`). Dokunmatikte şerit kayar,

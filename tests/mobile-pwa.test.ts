@@ -71,6 +71,7 @@ ok(/manifest: `\$\{BASE\}\/manifest\.webmanifest`/.test(layout), "layout manifes
 ok(/const BASE = process\.env\.NEXT_PUBLIC_BASE_PATH/.test(layout), "manifest/ikon yolları basePath'ten türetiliyor");
 ok(layout.includes("viewportFit: \"cover\"") && layout.includes("themeColor:"), "viewport/themeColor tanımlı");
 ok(layout.includes("<ServiceWorkerRegister />"), "kayıt bileşeni yerleştirilmiş");
+ok(layout.includes("<OfflineCacheCleanup />") && read("src/components/OfflineCacheCleanup.tsx").includes("clearLegacyOfflineCaches"), "açılışta riskli eski kopyalar temizlenir");
 
 if (failed) { console.error(`${failed} PWA testi başarısız`); process.exit(1); }
 console.log("Tüm PWA/mobil testleri geçti.");
