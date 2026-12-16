@@ -99,8 +99,9 @@ her model bu listede açıkça “açıkta” sayılır.
 **Engel; giderilmiş veya ölçülmüş değildir.** `src/lib/kneeSeg.ts` worker'a
 hacim, boyut ve aralığı gönderir; hasta koordinat yönelimi/başlangıç bilgisi
 bu arayüzden geçmez. Eksik aralıklara 1 mm varsayılabilir. `ai-worker/knee_lib.py`
-NIfTI girdisini yalnız aralıklardan oluşan köşegen afinle yazar; şekil farklıysa
-SimpleITK ile yeniden örnekleme dener. Bu yol orijinal fiziksel geometrinin,
+NIfTI girdisini yalnız aralıklardan oluşan köşegen afinle yazar. Eskiden şekil
+farklıysa SimpleITK ile yeniden örnekleme deneniyordu; şimdi uyuşmazlık hata
+verir ve otomatik yeniden örnekleme yapılmaz. Eşit şekiller de orijinal fiziksel geometrinin,
 sağ/sol yönünün veya model giriş düzeninin doğru korunduğunu **kanıtlamaz**.
 Ayrıca paneldeki hacim aralığı ve worker'a gönderilen aralık farklı kaynaklardan
 hesaplanabilir. Bu, gerçek bir vakada yanlışlık gösterilmiş demek değildir;
@@ -112,6 +113,10 @@ DICOM hattında `image_files` HDF5 içinde `echo1`, `echo2` ve altı kanallı
 Raw-data track ve onun maskesi ayrı yoldur. Echo seçimi veya birleşimi,
 boyutların dönüşümü, NIfTI geometrisi ve maske eşlemesi önceden tanımlanıp
 fiziksel uzayda kontrol edilmedikçe veri bağdaştırıcısı hazır değildir.
+
+Şekil kapısı ve sahte model/array kullanan sentetik işlev testi eklendi; bunlar
+aynı boyuttaki yanlış yönelimi veya fiziksel hizalamayı saptamaz ve model
+performansını ölçmez. Hasta koordinatlarına dayalı uçtan uca çözüm bekliyor.
 
 **Ölçümden önce teknik kapılar (öneri, henüz uygulanmadı):**
 1. Girdi sözleşmesini, DICOM hasta koordinatları ile NIfTI koordinatları arasındaki

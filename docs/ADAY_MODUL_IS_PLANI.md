@@ -134,7 +134,9 @@ kaynakları. Kayıt açma veya sözleşme kabulü yetkili kullanıcıya aittir.
 hasta yönelimi/orijini aktarılmadığı ve yalnız aralıkla afin üretildiği görüldü;
 bu nedenle geometri, sağ/sol ve çıktı hizalaması kanıtlanmış değildir. Aralık
 varsayımları ve model revizyonunun indirmede sabitlenmemesi de kontrol gerektirir.
-Ayrıntılı sentetik geometri kapıları ve resmi HDF5/maske ayrımı için
+Çıkarım çıktısının şekli uyuşmadığında otomatik yeniden örnekleme artık
+reddedilir; bu, fiziksel geometriyi doğrulamaz. Ayrıntılı sentetik geometri
+kapıları ve resmi HDF5/maske ayrımı için
 `docs/KLINIK_DOGRULAMA_PLANI.md` §6.1. Henüz model veya veri çalıştırılmadı.
 
 **Bağlı aday:** `validation-evidence-dossier` izin, veri/protokol sürümü ve
