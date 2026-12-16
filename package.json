@@ -311,6 +311,7 @@
     "test:ellipsoid3d": "tsx tests/ellipsoid-3d.test.ts",
     "test:lazy-fill": "tsx tests/lazy-fill.test.ts",
     "test:lazy-multiframe": "tsx tests/lazy-multiframe.test.ts",
+    "test:knee-geometry-ingest": "tsx tests/knee-geometry-ingest.test.ts",
     "test:knee-seg": "tsx tests/knee-seg.test.ts",
     "test:i18n": "tsx tests/i18n-coverage.test.ts",
     "i18n:catalog": "node tools/i18n/gen-catalog.mjs",

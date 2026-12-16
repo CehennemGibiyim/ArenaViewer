@@ -7,6 +7,8 @@ export interface SliceRangeLike {
   slices: ArrayLike<unknown>;
   slicePositions?: number[];
   sopUids?: string[];
+  ipp?: number[][];
+  sliceGeometry?: unknown[];
 }
 
 export function subSeriesForRange<T extends SliceRangeLike>(series: T, from1: number, to1: number): T {
@@ -14,7 +16,7 @@ export function subSeriesForRange<T extends SliceRangeLike>(series: T, from1: nu
   const num = (v: number, fallback: number) => (Number.isFinite(v) ? Math.trunc(v) : fallback);
   if (total <= 0) {
     // Boş seride «parça» yoktur: seçim değil, saf boş alt-dizi döner (tanımsız kesit üretilmez).
-    return { ...series, slices: [] as unknown as T["slices"], slicePositions: [], sopUids: [] };
+    return { ...series, slices: [] as unknown as T["slices"], slicePositions: [], sopUids: [], ipp: series.ipp ? [] : undefined, sliceGeometry: series.sliceGeometry ? [] : undefined };
   }
   const f = Math.max(0, Math.min(total - 1, num(from1, 1) - 1));
   const t = Math.max(f, Math.min(total - 1, num(to1, total) - 1));
@@ -23,6 +25,8 @@ export function subSeriesForRange<T extends SliceRangeLike>(series: T, from1: nu
     slices: Array.from({ length: t - f + 1 }, (_, i) => series.slices[f + i]) as unknown as T["slices"],
     slicePositions: series.slicePositions?.slice(f, t + 1),
     sopUids: series.sopUids?.slice(f, t + 1),
+    ipp: series.ipp?.length === total ? series.ipp.slice(f, t + 1) : undefined,
+    sliceGeometry: series.sliceGeometry?.length === total ? series.sliceGeometry.slice(f, t + 1) : undefined,
   };
 }
 
