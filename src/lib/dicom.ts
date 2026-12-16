@@ -1,7 +1,7 @@
 import { parseDicom, type DicomDataSet } from "dicom-parser";
 import { inflateSync, unzipSync } from "fflate";
 import { assertNotAborted, withImportTimeout } from "./importOperation";
-import type { DicomGSPS, DicomOverlayPlane, DicomTag, MammographyInfo, PaletteColorLUT, Pixels, SeriesData } from "./types";
+import type { DicomGSPS, DicomOverlayPlane, DicomTag, MammographyInfo, PaletteColorLUT, Pixels, SeriesData, SliceGeometryMetadata } from "./types";
 import { suvFromDataset, parseTm } from "./suv";
 import { applyCharset } from "./dicomCharset";
 import { analyzeSliceGaps, hasSliceProblem } from "./sliceGaps";
@@ -98,9 +98,20 @@ interface ParsedSlice {
   isColor: boolean;
   overlays?: DicomOverlayPlane[];
   ipp?: number[];
+  sliceGeometry: SliceGeometryMetadata | null;
   sopUid?: string;
   seriesTimeS?: number | null;
   file: File;
+}
+
+/** Geometrik girdiyi varsayım veya varsayılan sayı eklemeden sakla. */
+function rawGeometryVector(value: string | undefined, count: number): number[] | null {
+  if (!value) return null;
+  const parts = value.split("\\");
+  // DS: ondalık/üs gösterimi; Number("0x10") gibi DICOM dışı biçimleri kabul etme.
+  if (parts.length !== count || parts.some((v) => !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(v.trim()))) return null;
+  const numbers = parts.map(Number);
+  return numbers.every(Number.isFinite) ? numbers : null;
 }
 
 // ───────────── Piksel çıkarma ─────────────
@@ -765,6 +776,13 @@ export async function loadMedicalFiles(
           isColor: dec!.isColor,
           overlays: overlays.length > 0 ? overlays : undefined,
           ipp: dec.frames.length > 1 ? undefined : parseVec3(ds.string("x00200032")),
+          sliceGeometry: dec.frames.length > 1 ? null : {
+            ipp: rawGeometryVector(ds.string("x00200032"), 3),
+            iop: rawGeometryVector(ds.string("x00200037"), 6),
+            pixelSpacing: rawGeometryVector(ds.string("x00280030"), 2),
+            frameOfReferenceUid: ds.string("x00200052")?.trim() || null,
+            sopInstanceUid: ds.string("x00080018")?.trim() || null,
+          },
           sopUid: dec.frames.length > 1 ? undefined : ds.string("x00080018")?.trim(),
           seriesTimeS: parseTm(ds.string("x00080031") || ds.string("x00080032")),
           file,
@@ -893,6 +911,7 @@ export async function loadMedicalFiles(
       seriesTime: list.find((x) => typeof x.seriesTimeS === "number")?.seriesTimeS ?? null,
       slicePositions: positions,
       ipp: list.every((s) => s.ipp) ? list.map((s) => s.ipp!) : undefined,
+      sliceGeometry: list.map((s) => s.sliceGeometry),
       sopUids: list.every((s) => s.sopUid) ? list.map((s) => s.sopUid!) : undefined,
       sopClassUid: first.string("x00080016")?.trim(),
       pixelSpacingX,

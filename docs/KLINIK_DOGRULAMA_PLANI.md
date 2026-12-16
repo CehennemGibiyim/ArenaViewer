@@ -126,6 +126,15 @@ teknik ön elemedir. Asimetrik ve eğik sentetik testler ile gerçek nibabel üz
 sentetik NIfTI kaydetme/okuma ve ters koordinat dönüşümü testleri eklendi.
 DICOM hasta koordinatlarının tanımı için [DICOM PS3.3 C.7.6.2](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.7.6.2.html).
 
+**Kesit meta verisi hazırlığı:** Yerel tek-kare DICOM alımında her kaynak
+kesidin ham IPP/IOP/PixelSpacing, Frame of Reference ve SOP UID bilgisi, piksel
+sırasıyla `sliceGeometry` alanında korunur. Eksik/geçersiz alanlar `null` olur;
+çok-kare kaynakları için kare düzeyi geometri uydurulmaz. Aralık seçimi ve canlı
+seri birleşimi dizi hizasını korur; MPR türevi kaynak meta verisini devralmaz.
+Lazy PACS/çok-kare ve diğer kaynaklar kapsam dışıdır; alanın varlığı tek başına
+kimlik, Frame of Reference, aralık veya afin doğruluğu garantisi değildir.
+Sentetik DICOM ile bu hazırlık test edilmiştir, gerçek klinik veri denenmemiştir.
+
 **Bu fonksiyon henüz çıkarım hattına bağlanmadı.** Çağıranın gerçek kesitlerin
 kaynağını, sırasını, Frame of Reference ve her kesitin meta verisini doğru
 bağlaması, uygunluk, modelin beklediği oryantasyon, etiket/afinin geri dönüşü ve

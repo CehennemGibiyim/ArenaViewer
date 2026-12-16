@@ -211,6 +211,8 @@ export function mprSeries(s: SeriesData, plane: MprPlane, opts: MprOptions = {})
     sliceThickness: dv,
     slices,
     ipp,
+    // Yeniden örneklenen kesitler kaynak SOP/ham geometriyle aynı değildir.
+    sliceGeometry: undefined,
     orientation: [...outR, ...outC],
     lesions: [],
     tags: [],

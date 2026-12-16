@@ -144,6 +144,9 @@ export function mergeSeriesData(existing: SeriesData[], incoming: SeriesData[]):
         files: [...(cur.files ?? []), ...(inc.files ?? [])],
         sopUids: cat(cur.sopUids, inc.sopUids),
         ipp: cat(cur.ipp, inc.ipp),
+        // Eksik parçanın geometrisini uydurma; piksel uzunluğuna bağlı kalmalı.
+        sliceGeometry: cur.sliceGeometry?.length === cur.slices.length && inc.sliceGeometry?.length === inc.slices.length
+          ? [...cur.sliceGeometry, ...inc.sliceGeometry] : undefined,
         slicePositions: cat(cur.slicePositions, inc.slicePositions),
       };
       addedFrames += inc.slices.length;

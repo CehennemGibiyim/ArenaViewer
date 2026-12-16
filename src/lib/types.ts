@@ -365,6 +365,15 @@ export interface SuvInfo {
   variants?: { lbm: SuvVariantInfo; bsa: SuvVariantInfo };
 }
 
+/** Ham kesit geometrisi: eksik/geçersiz alan null; doğrulanmış afin değildir. */
+export interface SliceGeometryMetadata {
+  ipp: number[] | null;
+  iop: number[] | null;
+  pixelSpacing: number[] | null;
+  frameOfReferenceUid: string | null;
+  sopInstanceUid: string | null;
+}
+
 export interface SeriesData {
   id: string;
   seriesUid?: string;
@@ -390,6 +399,8 @@ export interface SeriesData {
   slicePositions?: number[];
   /** Kesit başına ImagePositionPatient [x,y,z] (mm), kesit sırasıyla. */
   ipp?: number[][];
+  /** Her görüntüyle sıralı ham DICOM meta verisi; çok karede null. Güvenilirlik ayrıca denetlenmeli. */
+  sliceGeometry?: (SliceGeometryMetadata | null)[];
   /** Kesit başına SOP Instance UID ve ortak SOP Class UID (KO/SR başvuruları için). */
   sopUids?: string[];
   sopClassUid?: string;
