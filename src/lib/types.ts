@@ -371,6 +371,9 @@ export interface SliceGeometryMetadata {
   iop: number[] | null;
   pixelSpacing: number[] | null;
   frameOfReferenceUid: string | null;
+  studyInstanceUid: string | null;
+  seriesInstanceUid: string | null;
+  sopClassUid: string | null;
   sopInstanceUid: string | null;
 }
 

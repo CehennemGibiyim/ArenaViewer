@@ -49,7 +49,7 @@ ok(Math.abs(idx[0] - 2) < 1e-9 && Math.abs(idx[1] - 1) < 1e-9 && Math.abs(idx[2]
 const ax = mprSeries(volume(), "axial")!;
 ok(ax.id === "vol__mpr_axial" && ax.slices.length === 5 && ax.width === 8, "aksiyel = orijinal (sanal kopya)");
 
-const withRawGeometry = volume(8, 8, 5, { sliceGeometry: Array.from({ length: 5 }, () => ({ ipp: [0, 0, 0], iop: [1, 0, 0, 0, 1, 0], pixelSpacing: [2, 1], frameOfReferenceUid: "1.2", sopInstanceUid: "1.3" })) });
+const withRawGeometry = volume(8, 8, 5, { sliceGeometry: Array.from({ length: 5 }, () => ({ ipp: [0, 0, 0], iop: [1, 0, 0, 0, 1, 0], pixelSpacing: [2, 1], frameOfReferenceUid: "1.2", studyInstanceUid: "1.3", seriesInstanceUid: "1.4", sopClassUid: "1.5", sopInstanceUid: "1.6" })) });
 ok(mprSeries(withRawGeometry, "axial")?.sliceGeometry?.length === 5, "özgün aksiyel ham geometriyi korur");
 ok(mprSeries(withRawGeometry, "coronal")?.sliceGeometry === undefined, "MPR türevi kaynak kesit geometrisini taşımaz");
 
