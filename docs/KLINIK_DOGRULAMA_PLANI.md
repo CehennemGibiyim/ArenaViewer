@@ -135,6 +135,15 @@ Lazy PACS/çok-kare ve diğer kaynaklar kapsam dışıdır; alanın varlığı t
 kimlik, Frame of Reference, aralık veya afin doğruluğu garantisi değildir.
 Sentetik DICOM ile bu hazırlık test edilmiştir, gerçek klinik veri denenmemiştir.
 
+**Sentetik köprü hazırlığı:** `src/lib/kneeGeometryInput.ts` her kesitte piksel
+boyutu, SOP kimliği ve sırasını, referans çerçevesini ve ham konumu tutarlı
+olmadan geometri üretmez. Başarı yalnız bu yapısal kontrollerdir; doğrultu ve
+aralık düzenliliği `knee_affine.py` tarafından ayrıca kontrol edilmelidir.
+Sentetik DICOM dosyalarından JS alımı → bu kapı → Python afinine test geçer;
+uyuşmayan FoR/SOP/IPP, eksik ve düzensiz veriler reddedilir. Bu yerel testte
+HTTP, model veya gerçek MRI kullanılmaz. Çalışma/seri kaynak doğrulaması ve
+her türlü giriş dönüştürmesinde piksel–SOP bağımsız teyidi de henüz tamam değildir.
+
 **Bu fonksiyon henüz çıkarım hattına bağlanmadı.** Çağıranın gerçek kesitlerin
 kaynağını, sırasını, Frame of Reference ve her kesitin meta verisini doğru
 bağlaması, uygunluk, modelin beklediği oryantasyon, etiket/afinin geri dönüşü ve

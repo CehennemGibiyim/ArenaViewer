@@ -1,5 +1,7 @@
 /** Sentetik DICOM alımı: kesit meta verisi, piksel ve SOP sırası; model/klinik doğrulaması değil. */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { prepareKneeGeometry } from "../src/lib/kneeGeometryInput";
 import { loadMedicalFiles } from "../src/lib/dicom";
 import { concat, str, uidEl, us, el, enc } from "../src/lib/dicomWrite";
 import { mergeSeriesData } from "../src/lib/dicomIngest";
@@ -52,6 +54,38 @@ async function main() {
   const [multi] = await loadMedicalFiles([file(0, { frames: 2 })]);
   assert.equal(multi.slices.length, 2);
   assert.deepEqual(multi.sliceGeometry, [null, null], "çok kare için üst düzey geometri kareye kopyalanmaz");
+  // Gerçek DICOM parser → kimlik kapısı → Python saf afin fonksiyonu (HTTP/model yok).
+  const [valid] = await loadMedicalFiles([file(2), file(0), file(1)]);
+  const prepared = prepareKneeGeometry(valid);
+  assert.ok(prepared.ok, prepared.ok ? "" : prepared.reason);
+  const py = `import sys,json
+sys.path.insert(0,"ai-worker")
+from knee_affine import dicom_zyx_to_ras_affine
+x=json.load(sys.stdin)
+print(json.dumps(dicom_zyx_to_ras_affine(x["positions"],x["orientations"],x["pixelSpacings"])))`;
+  const run = (g: unknown) => spawnSync("python3", ["-c", py], { input: JSON.stringify(g), encoding: "utf8" });
+  const bridge = run(prepared.geometry);
+  assert.equal(bridge.status, 0, bridge.stderr);
+  const affine = JSON.parse(bridge.stdout) as number[][];
+  const coordinate = affine.slice(0, 3).map((row) => row[0] * 2 + row[1] * 3 + row[2] * 4 + row[3]);
+  coordinate.forEach((v, i) => assert.ok(Math.abs(v - [-13.2, -21.5, 2][i]) < 1e-9));
+  assert.equal(prepareKneeGeometry({ ...valid, modality: "CT" }).ok, false);
+  assert.equal(prepareKneeGeometry({ ...valid, isColor: true }).ok, false);
+  const missing = prepareKneeGeometry({ ...valid, sliceGeometry: undefined });
+  assert.equal(missing.ok, false);
+  assert.equal(prepareKneeGeometry({ ...valid, frameOfRef: undefined }).ok, false);
+  assert.equal(prepareKneeGeometry({ ...valid, sopUids: [valid.sopUids![1], valid.sopUids![0], valid.sopUids![2]] }).ok, false);
+  assert.equal(prepareKneeGeometry({ ...valid, sopUids: [valid.sopUids![0], valid.sopUids![0], valid.sopUids![2]] }).ok, false);
+  assert.equal(prepareKneeGeometry({ ...valid, ipp: [[99, 0, 0], ...valid.ipp!.slice(1)] }).ok, false);
+  assert.equal(prepareKneeGeometry(series).ok, false, "karışık FoR/eksik IOP ret");
+  const [differentSpacing] = await loadMedicalFiles([file(0), file(1, { spacing: "0.5\\0.9" }), file(2)]);
+  const inconsistent = prepareKneeGeometry(differentSpacing);
+  assert.ok(inconsistent.ok, "kimlik kapısı tek başına fiziksel geçerlilik değildir");
+  assert.notEqual(run(inconsistent.geometry).status, 0, "Python değişken aralığı reddeder");
+  const [irregular] = await loadMedicalFiles([file(0), file(1), file(3)]);
+  const badSpacing = prepareKneeGeometry(irregular);
+  assert.ok(badSpacing.ok);
+  assert.notEqual(run(badSpacing.geometry).status, 0, "Python düzensiz IPP reddeder");
   console.log("Sentetik DICOM geometri alımı: PASS (çıkarım/klinik doğrulama değildir)");
 }
 main().catch((e) => { console.error(e); process.exitCode = 1; });
