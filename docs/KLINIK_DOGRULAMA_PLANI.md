@@ -152,6 +152,19 @@ kanıtlamaz: yükleme sonrası piksel dizilerinin değiştirilmesi veya yanlış
 ilişkilendirilmesi ayrıca saptanmaz. Piksel–SOP kökeninin bütün dönüşümlerde
 bağımsız teyidi, seri içindeki görüntü uygunluğu ve model bağlantısı bekler.
 
+**Kaynak piksel karşılaştırması (deneysel):** `compareKneeWithSource`, yalnızca
+her keside karşılık bir yerel dosya varsa bunları yeniden ayrıştırır; DICOM
+kimlikleri, sıra, geometri ve çözümlenen piksel değerlerini mevcut seriyle
+karşılaştırır. Eksik/ek kaynak, uyarı, uyumsuz kimlik veya piksel reddedilir;
+sentetik dosyalarla değişen piksel ve dosya testleri vardır. 512 kesit, 1 GB
+kaynak ve 120 milyon voksel üst sınırı vardır; ZIP girdi reddedilir. Bu sınırlar kod
+çözücüdeki olası yüksek bellek kullanımına tam bir koruma değildir; iptal,
+senkron ayrıştırma veya piksel karşılaştırmasını anında kesemez. Bu, aynı
+uygulama ayrıştırıcısıyla
+çift okuma olduğundan dosyanın özgünlüğünü veya ayrıştırıcının doğruluğunu
+kanıtlamaz; doğrulama sonrası mutable dizi değişebilir (TOCTOU). Hedef çıkarım
+baytlarıyla atomik bağlı değildir, klinik veya güvenlik onayı sayılmaz.
+
 **Bu fonksiyon henüz çıkarım hattına bağlanmadı.** Çağıranın gerçek kesitlerin
 kaynağını, sırasını, Frame of Reference ve her kesitin meta verisini doğru
 bağlaması, uygunluk, modelin beklediği oryantasyon, etiket/afinin geri dönüşü ve
