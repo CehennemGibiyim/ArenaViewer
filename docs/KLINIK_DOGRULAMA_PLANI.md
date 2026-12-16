@@ -127,8 +127,10 @@ sentetik NIfTI kaydetme/okuma ve ters koordinat dönüşümü testleri eklendi.
 DICOM hasta koordinatlarının tanımı için [DICOM PS3.3 C.7.6.2](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.7.6.2.html).
 
 **Kesit meta verisi hazırlığı:** Yerel tek-kare DICOM alımında her kaynak
-kesidin ham IPP/IOP/PixelSpacing, Frame of Reference ve SOP UID bilgisi, piksel
-sırasıyla `sliceGeometry` alanında korunur. Eksik/geçersiz alanlar `null` olur;
+kesidin ham IPP/IOP/PixelSpacing, Study/Series/Frame of Reference ve SOP
+Class/Instance UID bilgisi, piksel sırasıyla `sliceGeometry` alanında korunur.
+Eksik kimlikler ve eksik/geçersiz sayısal alanlar `null` olur; kimlik biçimi
+hazırlık katmanında ayrıca denetlenir;
 çok-kare kaynakları için kare düzeyi geometri uydurulmaz. Aralık seçimi ve canlı
 seri birleşimi dizi hizasını korur; MPR türevi kaynak meta verisini devralmaz.
 Lazy PACS/çok-kare ve diğer kaynaklar kapsam dışıdır; alanın varlığı tek başına
@@ -136,13 +138,19 @@ kimlik, Frame of Reference, aralık veya afin doğruluğu garantisi değildir.
 Sentetik DICOM ile bu hazırlık test edilmiştir, gerçek klinik veri denenmemiştir.
 
 **Sentetik köprü hazırlığı:** `src/lib/kneeGeometryInput.ts` her kesitte piksel
-boyutu, SOP kimliği ve sırasını, referans çerçevesini ve ham konumu tutarlı
-olmadan geometri üretmez. Başarı yalnız bu yapısal kontrollerdir; doğrultu ve
+boyutu, çalışma/seri/SOP kimliği ve sırasını, referans çerçevesini ve ham
+konumu tutarlı olmadan geometri üretmez; yalnız klasik tek-kare MR Image Storage
+kabul edilir. Bir kesitin çalışma/seri/sınıf kimliği eksik veya uyuşmuyorsa
+reddeder; Enhanced MR'a ait per-frame geometriyi varsaymaz. Başarı yalnız bu
+yapısal kontrollerdir; doğrultu ve
 aralık düzenliliği `knee_affine.py` tarafından ayrıca kontrol edilmelidir.
 Sentetik DICOM dosyalarından JS alımı → bu kapı → Python afinine test geçer;
 uyuşmayan FoR/SOP/IPP, eksik ve düzensiz veriler reddedilir. Bu yerel testte
-HTTP, model veya gerçek MRI kullanılmaz. Çalışma/seri kaynak doğrulaması ve
-her türlü giriş dönüştürmesinde piksel–SOP bağımsız teyidi de henüz tamam değildir.
+HTTP, model veya gerçek MRI kullanılmaz. Kesit meta verileri ve seri
+künyelerinin eşleşmesi kaynağın gerçekliğini
+kanıtlamaz: yükleme sonrası piksel dizilerinin değiştirilmesi veya yanlış
+ilişkilendirilmesi ayrıca saptanmaz. Piksel–SOP kökeninin bütün dönüşümlerde
+bağımsız teyidi, seri içindeki görüntü uygunluğu ve model bağlantısı bekler.
 
 **Bu fonksiyon henüz çıkarım hattına bağlanmadı.** Çağıranın gerçek kesitlerin
 kaynağını, sırasını, Frame of Reference ve her kesitin meta verisini doğru

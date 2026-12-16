@@ -7,16 +7,16 @@ import { concat, str, uidEl, us, el, enc } from "../src/lib/dicomWrite";
 import { mergeSeriesData } from "../src/lib/dicomIngest";
 import { subSeriesForRange } from "../src/lib/anonRange";
 
-function file(z: number, opts: { iop?: string; spacing?: string; frames?: number; frame?: string } = {}): File {
+function file(z: number, opts: { iop?: string; spacing?: string; frames?: number; frame?: string; study?: string; series?: string; sopClass?: string } = {}): File {
   const sop = `1.2.3.4.${z + 1}`;
   const px = new Uint8Array(8 * (opts.frames ?? 1));
   new DataView(px.buffer).setInt16(0, z + 11, true);
   const bytes = concat([
     new Uint8Array(128), enc.encode("DICM"),
     uidEl(2, 0x10, "1.2.840.10008.1.2.1"),
-    uidEl(8, 0x16, "1.2.840.10008.5.1.4.1.1.4"), uidEl(8, 0x18, sop),
+    uidEl(8, 0x16, opts.sopClass ?? "1.2.840.10008.5.1.4.1.1.4"), uidEl(8, 0x18, sop),
     str(8, 0x60, "CS", "MR"), str(0x10, 0x20, "LO", "SYNTHETIC"),
-    uidEl(0x20, 0xd, "1.2.3"), uidEl(0x20, 0xe, "1.2.3.4"),
+    uidEl(0x20, 0xd, opts.study ?? "1.2.3"), uidEl(0x20, 0xe, opts.series ?? "1.2.3.4"),
     str(0x20, 0x13, "IS", String(z + 1)), str(0x20, 0x32, "DS", `10\\20\\${z}`),
     str(0x20, 0x37, "DS", opts.iop ?? "1\\0\\0\\0\\1\\0"),
     uidEl(0x20, 0x52, opts.frame ?? "1.2.3.44"),
@@ -69,6 +69,19 @@ print(json.dumps(dicom_zyx_to_ras_affine(x["positions"],x["orientations"],x["pix
   const affine = JSON.parse(bridge.stdout) as number[][];
   const coordinate = affine.slice(0, 3).map((row) => row[0] * 2 + row[1] * 3 + row[2] * 4 + row[3]);
   coordinate.forEach((v, i) => assert.ok(Math.abs(v - [-13.2, -21.5, 2][i]) < 1e-9));
+  assert.equal(valid.sliceGeometry?.[0]?.studyInstanceUid, "1.2.3");
+  assert.equal(valid.sliceGeometry?.[0]?.seriesInstanceUid, "1.2.3.4");
+  assert.equal(valid.sliceGeometry?.[0]?.sopClassUid, "1.2.840.10008.5.1.4.1.1.4");
+  const [mixedStudy] = await loadMedicalFiles([file(0), file(1, { study: "1.2.99" }), file(2)]);
+  assert.equal(prepareKneeGeometry(mixedStudy).ok, false, "aynı seri UID'sindeki farklı çalışma reddedilir");
+  const [missingStudy] = await loadMedicalFiles([file(0), file(1, { study: "" }), file(2)]);
+  assert.equal(prepareKneeGeometry(missingStudy).ok, false, "bir kesitte çalışma UID yoksa reddedilir");
+  const [mixedClass] = await loadMedicalFiles([file(0), file(1, { sopClass: "1.2.840.10008.5.1.4.1.1.4.1" }), file(2)]);
+  assert.equal(prepareKneeGeometry(mixedClass).ok, false, "Enhanced ve klasik MR birlikte reddedilir");
+  const cloned = valid.sliceGeometry!.map((g) => g ? { ...g } : null);
+  cloned[1]!.seriesInstanceUid = "1.2.9";
+  assert.equal(prepareKneeGeometry({ ...valid, sliceGeometry: cloned }).ok, false, "kesit seri UID uyuşmazlığı reddedilir");
+  assert.equal(prepareKneeGeometry({ ...valid, sopClassUid: "1.2.840.10008.5.1.4.1.1.4.1" }).ok, false);
   assert.equal(prepareKneeGeometry({ ...valid, modality: "CT" }).ok, false);
   assert.equal(prepareKneeGeometry({ ...valid, isColor: true }).ok, false);
   const missing = prepareKneeGeometry({ ...valid, sliceGeometry: undefined });
