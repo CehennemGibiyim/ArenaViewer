@@ -118,6 +118,20 @@ fiziksel uzayda kontrol edilmedikçe veri bağdaştırıcısı hazır değildir.
 aynı boyuttaki yanlış yönelimi veya fiziksel hizalamayı saptamaz ve model
 performansını ölçmez. Hasta koordinatlarına dayalı uçtan uca çözüm bekliyor.
 
+**Deneysel hazırlık:** `ai-worker/knee_affine.py`, her kesitin IPP, IOP ve
+PixelSpacing değerlerini girdide isteyerek (z,y,x) indisinden NIfTI RAS mm'ye
+afin üretir. Aynı geometride ileri veya ters kesit sırası korunur; eksik,
+değişken, yinelenmiş, düzensiz ve kaymalı ızgaralar reddedilir. Eşikler yalnız
+teknik ön elemedir. Asimetrik ve eğik sentetik testler ile gerçek nibabel üzerinde
+sentetik NIfTI kaydetme/okuma ve ters koordinat dönüşümü testleri eklendi.
+DICOM hasta koordinatlarının tanımı için [DICOM PS3.3 C.7.6.2](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.7.6.2.html).
+
+**Bu fonksiyon henüz çıkarım hattına bağlanmadı.** Çağıranın gerçek kesitlerin
+kaynağını, sırasını, Frame of Reference ve her kesitin meta verisini doğru
+bağlaması, uygunluk, modelin beklediği oryantasyon, etiket/afinin geri dönüşü ve
+SEG/RTSTRUCT fiziksel çıktısı uçtan uca doğrulanmalıdır. Bu testler gerçek MRI,
+model çıkarımı, klinik kabul veya hasta verisi üzerinde doğrulama değildir.
+
 **Ölçümden önce teknik kapılar (öneri, henüz uygulanmadı):**
 1. Girdi sözleşmesini, DICOM hasta koordinatları ile NIfTI koordinatları arasındaki
    dönüşümü, eksen sırasını, yön/orijin/aralık ve kesit sıralamasını belirtin.

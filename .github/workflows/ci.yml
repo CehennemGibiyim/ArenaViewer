@@ -45,6 +45,14 @@ jobs:
       - name: Diz maskesi şekil güvenlik testi
         run: python3 ai-worker/test_knee_geometry.py
 
+      # Gerçek NIfTI dosyasına sentetik veri yazılır; gerçek MRI/model kullanılmaz.
+      - name: Deneysel diz afin ve NIfTI testleri
+        run: |
+          python3 -m venv "$RUNNER_TEMP/knee-geometry-venv"
+          "$RUNNER_TEMP/knee-geometry-venv/bin/python" -m pip install numpy==2.2.6 nibabel==5.3.2
+          "$RUNNER_TEMP/knee-geometry-venv/bin/python" ai-worker/test_knee_affine.py
+          "$RUNNER_TEMP/knee-geometry-venv/bin/python" ai-worker/test_knee_affine_nifti.py
+
       - name: TypeScript kontrolü
         run: npm exec tsc -- --noEmit --pretty false
 

@@ -137,7 +137,9 @@ varsayımları ve model revizyonunun indirmede sabitlenmemesi de kontrol gerekti
 Çıkarım çıktısının şekli uyuşmadığında otomatik yeniden örnekleme artık
 reddedilir; bu, fiziksel geometriyi doğrulamaz. Ayrıntılı sentetik geometri
 kapıları ve resmi HDF5/maske ayrımı için
-`docs/KLINIK_DOGRULAMA_PLANI.md` §6.1. Henüz model veya veri çalıştırılmadı.
+`docs/KLINIK_DOGRULAMA_PLANI.md` §6.1. Hasta koordinatları için deneysel afin
+hesabı ve sentetik NIfTI testleri hazırlandı; **çıkarım hattına bağlanmadı** ve
+uzman doğrulamasının yerine geçmez. Henüz model veya veri çalıştırılmadı.
 
 **Bağlı aday:** `validation-evidence-dossier` izin, veri/protokol sürümü ve
 kanıt bağlantılarını izlemek için öneridir; mevcut model kartı ve
