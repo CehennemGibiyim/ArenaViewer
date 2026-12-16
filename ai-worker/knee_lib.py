@@ -31,6 +31,8 @@ import time
 
 import numpy as np
 
+from knee_geometry import require_matching_shape
+
 # Docker/konteyner için ATIK_KNEE_DIR ile değiştirilebilir.
 CACHE_DIR = os.environ.get(
     "ATIK_KNEE_DIR",
@@ -142,22 +144,9 @@ def run_knee_inference(vol_zyx: np.ndarray, spacing) -> dict:
         lab = np.rint(np.asanyarray(nib.load(out_path).dataobj)).astype(np.int16)
         if lab.ndim == 4 and lab.shape[-1] == 1:  # (Z,Y,X,1) olası yazım
             lab = lab[..., 0]
-        if lab.shape != vol.shape:
-            # nnU-Net özgün geometriyi korur; yine de şekil sapmasına karşı
-            # en iyi çabayla en yakın komşu ile giriş şekline getir.
-            try:
-                import SimpleITK as sitk  # nnunetv2 bağımlılığı — mevcut olmalı
-
-                ri = sitk.ReadImage(out_path)
-                ri = sitk.Resample(
-                    ri, list(vol.shape)[::-1], sitk.Transform(),
-                    sitk.sitkNearestNeighbor, 0, ri.GetPixelID(),
-                )
-                lab = np.rint(sitk.GetArrayFromImage(ri)).astype(np.int16)
-            except Exception as e:  # noqa: BLE001
-                raise RuntimeError(
-                    f"etiket hacmi girişe geri eşlenemedi (çıktı {lab.shape}, girdi {vol.shape}): {e}"
-                ) from e
+        # Şekil uyuşmazlığı yalnız boyuta bakarak güvenle onarılamaz. Fiziksel
+        # yön, orijin ve referans geometri bilinmediği için sessiz resampling yok.
+        require_matching_shape(lab.shape, vol.shape)
         labels = np.clip(lab, 0, 9).astype(np.uint8)
 
     elapsed = int((time.time() - t0) * 1000)

@@ -41,6 +41,10 @@ jobs:
       - name: Next.js tip üretimi
         run: npx next typegen
 
+      # Sentetik test: şekil uyuşmazlığı reddedilir; gerçek geometri/model doğrulaması değil.
+      - name: Diz maskesi şekil güvenlik testi
+        run: python3 ai-worker/test_knee_geometry.py
+
       - name: TypeScript kontrolü
         run: npm exec tsc -- --noEmit --pretty false
 
