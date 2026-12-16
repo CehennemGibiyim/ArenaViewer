@@ -209,6 +209,7 @@ export function kneeSegSummaryText(stats: KneeVolumeStat[], meta: { elapsedMs: n
   for (const st of stats) {
     lines.push(`  ${st.label}: ${st.ml.toFixed(2)} mL (${st.voxels} voksel, ${st.slices} kesitte)`);
   }
+  lines.push("  UYARI: Fiziksel geometri ve maske hizalaması doğrulanmadı; konum ve hacim hatalı olabilir.");
   lines.push(`  Model: ${meta.model} · süre: ${(meta.elapsedMs / 1000).toFixed(1)} sn · Dice kendini bildirilen ≈ 0,84 (menisküs) / 0,906 (ortalama); prospektif doğrulama YOK.`);
   return lines.join("\n");
 }
