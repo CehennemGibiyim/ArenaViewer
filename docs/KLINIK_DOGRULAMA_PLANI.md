@@ -116,8 +116,11 @@ fiziksel uzayda kontrol edilmedikçe veri bağdaştırıcısı hazır değildir.
 
 Worker maske yanıtında eksik/geçersiz boyut başlığı, girdiyle eksen bazında
 uyuşmazlık istemcide gövde açılmadan, 0–9 dışı etiketler gzip açıldıktan sonra
-reddedilir. Bu kontroller sıkıştırılmış veya açılmış yanıtın bellek kullanımına
-tam bir sınır getirmez. Şekil kapısı ve sahte model/array kullanan sentetik işlev testi eklendi. Model
+reddedilir. Diz worker yanıtının sıkıştırılmış boyutu proxy ve istemcide,
+açılmış boyutu istemcide akış sırasında sınırlandırılır. Tarayıcıda gzip
+DecompressionStream desteği yoksa işlem reddedilir. Bu sınırlar tek taşıma
+parçası, iç tamponlar ve kopyalar nedeniyle kesin süreç bellek tavanı değildir;
+girdi istek gövdesi ve worker hata gövdeleri bu değişiklik kapsamında değildir. Şekil kapısı ve sahte model/array kullanan sentetik işlev testi eklendi. Model
 çıktısındaki NaN, sonsuz, kesirli veya 0–9 dışı etiketler artık yuvarlanıp
 kırpılmak yerine reddedilir; sentetik NumPy testleri vardır. Bu kontroller
 aynı boyuttaki yanlış yönelimi veya fiziksel hizalamayı saptamaz ve model

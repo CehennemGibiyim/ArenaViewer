@@ -48,6 +48,9 @@ jobs:
       - name: Diz maskesi şekil güvenlik testi
         run: python3 ai-worker/test_knee_geometry.py
 
+      - name: Sentetik diz maske akış sınırları
+        run: npm run test:knee-mask-stream
+
       - name: Sentetik diz istemci yanıt denetimi
         run: npm run test:knee-seg
 
@@ -407,6 +410,9 @@ jobs:
 
       - name: Playwright chromium kur
         run: npx playwright install --with-deps chromium
+
+      - name: Sentetik diz maskesi gzip akışı (Chromium)
+        run: node tests/knee-mask-browser.cjs
 
       - name: Üretim derlemesi
         run: npm run build

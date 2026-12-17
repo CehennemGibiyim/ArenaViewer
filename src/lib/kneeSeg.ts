@@ -13,7 +13,8 @@
  *   olarak kullanılamaz. Segmentlerin örtüsü bu sürümde çizilmez (SEG/RTSTRUCT
  *   indirme ve mL istatistikleri verilir).
  */
-import { gzip, gunzipSync } from "fflate";
+import { gzip } from "fflate";
+import { decodeKneeMask } from "./kneeMaskStream";
 import type { SeriesData } from "./types";
 import type { SegMask } from "./segmentation";
 
@@ -137,20 +138,8 @@ export async function kneeScan(s: SeriesData, signal?: AbortSignal): Promise<Kne
   if (parsedDims.some((n, i) => !Number.isSafeInteger(n) || n < 1 || n !== packed.dims[i])) {
     throw new Error("worker maske boyutları girdiyle uyuşmuyor");
   }
-  const buf = new Uint8Array(await res.arrayBuffer());
-  let labels: Uint8Array;
-  try {
-    labels = gunzipSync(buf);
-  } catch {
-    throw new Error("worker yanıtı çözülemedi (gzip bekleniyordu)");
-  }
   const dims = packed.dims;
-  if (labels.length !== dims[0] * dims[1] * dims[2]) {
-    throw new Error(`worker etiket hacmi boyutu tutmuyor (${labels.length} != ${dims.join("×")})`);
-  }
-  if (labels.some((label) => label > 9)) {
-    throw new Error("worker maskesi desteklenmeyen etiket içeriyor (0–9 bekleniyor)");
-  }
+  const labels = await decodeKneeMask(res, dims[0] * dims[1] * dims[2]);
   return {
     labels,
     dims,
