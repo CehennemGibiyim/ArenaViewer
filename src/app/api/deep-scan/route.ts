@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { audit } from "@/lib/server/audit";
 import { authorize } from "@/lib/server/auth";
+import { kneeCompressedLimit, readKneeUpstream } from "@/lib/kneeMaskStream";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +53,13 @@ export async function POST(req: NextRequest) {
   const spacing = req.headers.get("x-spacing") ?? "";
   if (!/^\d{1,7},\d{1,7},\d{1,7}$/.test(dims)) return err("X-Dims başlığı geçersiz (Z,Y,X bekleniyor)");
   if (!/^\d+(\.\d+)?,\d+(\.\d+)?,\d+(\.\d+)?$/.test(spacing)) return err("X-Spacing başlığı geçersiz (sz,sy,sx bekleniyor)");
+  if (protocol === "knee") {
+    const values = dims.split(",").map(Number);
+    try {
+      if (values.some((n) => !Number.isSafeInteger(n) || n < 1)) throw new Error("dims");
+      kneeCompressedLimit(values[0] * values[1] * values[2]);
+    } catch { return err("Diz hacim boyutları geçersiz veya sınırı aşıyor"); }
+  }
 
   const body = Buffer.from(await req.arrayBuffer());
   if (body.length < 8) return err("Boş veya çok küçük veri");
@@ -75,8 +83,14 @@ export async function POST(req: NextRequest) {
       const data = (await upstream.json().catch(() => null)) as { error?: string } | null;
       return err(data?.error ?? `Diz segmentasyonu worker hatası (${upstream.status})`, 502);
     }
-    const buf = Buffer.from(await upstream.arrayBuffer());
+    const inputDims = dims.split(",").map(Number);
     const outDims = upstream.headers.get("x-dims") ?? "";
+    let buf: Uint8Array;
+    try {
+      buf = await readKneeUpstream(upstream, inputDims);
+    } catch {
+      return err("Worker maske boyutları veya yanıt gövdesi geçersiz", 502);
+    }
     const elapsed = upstream.headers.get("x-elapsed-ms") ?? "";
     try {
       await audit(a.user, "ai.knee_seg", "study", (req.headers.get("x-study-uid") ?? "").slice(0, 64), {
