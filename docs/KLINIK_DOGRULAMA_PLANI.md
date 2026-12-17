@@ -186,6 +186,16 @@ kodları ve çelişkili matrisler için deneysel başlık kontrolü sağlar. Ayn
 ve matrisler hasta/seri kimliğini veya başlığın doğruluğunu kanıtlamaz; bu
 kontrol de çıkarım ve değerlendirmeye bağlanmamıştır.
 
+**Deneysel NIfTI bayt hazırlığı:** `knee_nifti_snapshot.py`, kesit başı
+geometriyi ve `(z,y,x)` NumPy dizisini kullanarak, fiziksel affine bağlı yeni bir
+float32 kopyasından NIfTI baytları üretir ve oluşturulan başlığı yeniden okur.
+Kesit ve piksel sınırları, geçersiz geometri ve sonlu olmayan/float32 taşan
+pikseller reddedilir; yeniden örnekleme yapılmaz. Asimetrik ve ters sıralı
+sentetik testler vardır. Üretilmiş `bytes` daha sonra ilk dizinin değiştirilmesi
+ile değişmez; **kopyalama sırasında eşzamanlı mutasyon, kaynak gerçekliği ve
+bağımsız parser doğruluğu çözülmemiştir**. Deneysel sınırlar toplam bellek tavanı
+değildir; ağ/worker/çıkarıma bağlı değil ve klinik doğrulama sayılmaz.
+
 **Sıradaki güvenli bağlantı taslağı (uygulanmadı):**
 - Karşılaştırmanın boolean sonucu başka bir zamanda değiştirilebilir hacim için
   yetki sayılmamalı. Doğrulama ve tüketimin aynı, özel sahiplikteki veri
