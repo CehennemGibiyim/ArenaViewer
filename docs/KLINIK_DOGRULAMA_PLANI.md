@@ -196,6 +196,15 @@ ile değişmez; **kopyalama sırasında eşzamanlı mutasyon, kaynak gerçekliğ
 bağımsız parser doğruluğu çözülmemiştir**. Deneysel sınırlar toplam bellek tavanı
 değildir; ağ/worker/çıkarıma bağlı değil ve klinik doğrulama sayılmaz.
 
+**Deneysel maske dönüşü:** `knee_mask_snapshot.py` yalnız sınırlı,
+sıkıştırılmamış NIfTI-1 baytları için başlık/boyut ön kontrolü, referans–maske
+ızgara denetimi ve 0–9 tamsayı etiket kontrolü yapar; eşleşirse C sıralı maske
+baytları ve boyut döner. Sentetik testler farklı yön/orijin, tutarsız başlık,
+bozuk/büyük girdi ve geçersiz etiketleri reddeder. Bu yol model çalıştırmaz ve
+çıkarıma/ölçüme bağlı değildir; aynı yanlış başlıklar yine eşleşebilir, hasta
+kimliği veya kaynak gerçekliği kanıtlanmaz. Sınırlar bir süreç bellek tavanı
+veya kötü niyetli dosyaya karşı tam koruma değildir.
+
 **Sıradaki güvenli bağlantı taslağı (uygulanmadı):**
 - Karşılaştırmanın boolean sonucu başka bir zamanda değiştirilebilir hacim için
   yetki sayılmamalı. Doğrulama ve tüketimin aynı, özel sahiplikteki veri
