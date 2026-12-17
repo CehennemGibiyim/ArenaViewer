@@ -107,9 +107,26 @@ async function main(): Promise<void> {
     // ilk piksel: değer kaba yuvarlanmış int16 LE
     const first = raw[0] | (raw[1] << 8);
     const origFirst = Math.round(kneeSeries().slices[0][0]);
-    ok(first === (origFirst > 32767 ? 32767 : origFirst), "piksel değerleri int16 olarak serileştirilir");
+    ok(first === origFirst, "piksel değerleri int16 olarak serileştirilir");
   }
   ok((await packMrVolume(kneeSeries({ modality: "CT" }))) !== null, "paketleyici modalite denetlemez (uygunluk çağıranın işi); CT hacmi de paketlenir");
+  for (const v of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 32768, -32769]) {
+    const invalid = kneeSeries(); invalid.slices[3][4] = v;
+    ok((await packMrVolume(invalid)) === null, `geçersiz/int16 dışı piksel reddedilir: ${v}`);
+  }
+  const edge = kneeSeries(); edge.slices[0][0] = -32768; edge.slices[0][1] = 32767; edge.slices[0][2] = 12.4;
+  const edgePacked = await packMrVolume(edge);
+  if (!edgePacked) { failed++; console.error("FAIL int16 sınır değerleri paketlenmeli"); }
+  else {
+    const raw = gunzipSync(edgePacked.bytes);
+    const pixels = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+    ok(pixels.getInt16(0, true) === -32768 && pixels.getInt16(2, true) === 32767 && pixels.getInt16(4, true) === 12, "sınır değerleri ve mevcut kesir yuvarlaması korunur");
+  }
+  for (const width of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    ok((await packMrVolume(kneeSeries({ width }))) === null, `geçersiz hacim boyutu reddedilir: ${width}`);
+    ok(kneeSegEligible(kneeSeries({ width })) !== null, `uygunluk geçersiz boyutu reddeder: ${width}`);
+  }
+
 
   // ── işçi yanıtı sözleşmesi (sahte ağ ve sentetik maske) ──
   const oldFetch = globalThis.fetch;
@@ -120,6 +137,13 @@ async function main(): Promise<void> {
         status: 200, headers: dims === null ? {} : { "x-dims": dims },
       });
     };
+    respond("14,5,6", bytes);
+    const invalid = kneeSeries(); invalid.slices[0][0] = Number.NaN;
+    let fetchInvoked = false;
+    globalThis.fetch = async () => { fetchInvoked = true; throw new Error("beklenmeyen worker isteği"); };
+    let inputRejected = false;
+    try { await kneeScan(invalid); } catch { inputRejected = true; }
+    ok(inputRejected && !fetchInvoked, "geçersiz piksel worker'a gönderilmez");
     respond("14,5,6", bytes);
     const result = await kneeScan(kneeSeries());
     ok(result.dims.join(",") === "14,5,6" && result.labels[4] === 5, "uyumlu worker yanıtı kabul edilir");

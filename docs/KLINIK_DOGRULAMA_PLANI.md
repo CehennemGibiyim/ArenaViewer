@@ -114,6 +114,10 @@ Raw-data track ve onun maskesi ayrı yoldur. Echo seçimi veya birleşimi,
 boyutların dönüşümü, NIfTI geometrisi ve maske eşlemesi önceden tanımlanıp
 fiziksel uzayda kontrol edilmedikçe veri bağdaştırıcısı hazır değildir.
 
+Diz istemcisi paketleme sırasında sonlu olmayan ve int16 aralığı dışındaki
+pikselleri sessizce sıfırlamak veya kırpmak yerine reddeder. Mevcut int16
+protokolü kesirli pikselleri yine yuvarlar; tam yoğunluk korunumu değildir.
+
 Worker maske yanıtında eksik/geçersiz boyut başlığı, girdiyle eksen bazında
 uyuşmazlık istemcide gövde açılmadan, 0–9 dışı etiketler gzip açıldıktan sonra
 reddedilir. Diz worker yanıtının sıkıştırılmış boyutu proxy ve istemcide,
