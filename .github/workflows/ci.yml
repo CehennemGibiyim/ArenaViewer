@@ -48,6 +48,9 @@ jobs:
       - name: Diz maskesi şekil güvenlik testi
         run: python3 ai-worker/test_knee_geometry.py
 
+      - name: Sentetik diz istemci yanıt denetimi
+        run: npm run test:knee-seg
+
       - name: Sentetik diz kaynak piksel karşılaştırması
         run: npm run test:knee-source-verification
 
