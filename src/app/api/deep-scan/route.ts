@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { audit } from "@/lib/server/audit";
 import { authorize } from "@/lib/server/auth";
 import { kneeCompressedLimit, readKneeUpstream } from "@/lib/kneeMaskStream";
+import { readKneeRequest, readKneeWorkerError } from "@/lib/kneeRequestStream";
 
 export const dynamic = "force-dynamic";
 
@@ -61,7 +62,16 @@ export async function POST(req: NextRequest) {
     } catch { return err("Diz hacim boyutları geçersiz veya sınırı aşıyor"); }
   }
 
-  const body = Buffer.from(await req.arrayBuffer());
+  let body: Buffer;
+  if (protocol === "knee") {
+    try {
+      body = Buffer.from(await readKneeRequest(req, dims.split(",").map(Number)));
+    } catch {
+      return err("Diz istek gövdesi çok büyük veya okunamadı", 413);
+    }
+  } else {
+    body = Buffer.from(await req.arrayBuffer());
+  }
   if (body.length < 8) return err("Boş veya çok küçük veri");
   if (body.length > 700 * 1024 * 1024) return err("Veri çok büyük (700 MB sınırı)", 413);
 
@@ -80,8 +90,7 @@ export async function POST(req: NextRequest) {
   // Diz MR segmentasyonu ikili maske hacmi döner: gzip(uint8) + x-dims/x-elapsed-ms.
   if (protocol === "knee") {
     if (!upstream.ok) {
-      const data = (await upstream.json().catch(() => null)) as { error?: string } | null;
-      return err(data?.error ?? `Diz segmentasyonu worker hatası (${upstream.status})`, 502);
+      return err(await readKneeWorkerError(upstream), 502);
     }
     const inputDims = dims.split(",").map(Number);
     const outDims = upstream.headers.get("x-dims") ?? "";

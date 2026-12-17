@@ -52,6 +52,7 @@ import model_lib  # noqa: E402
 import brain_lib  # noqa: E402
 import cxr_lib  # noqa: E402
 import knee_lib  # noqa: E402
+from knee_request import decode_knee_body, knee_expected_bytes, knee_max_encoded_bytes  # noqa: E402
 
 _infer_lock = threading.Lock()
 _load_lock = threading.Lock()
@@ -110,6 +111,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
+        if self.close_connection:
+            self.send_header("Connection", "close")
         self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
         self.wfile.write(data)
@@ -158,11 +161,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):  # noqa: N802
         parsed = urlparse(self.path)
         if parsed.path != "/infer":
+            self.close_connection = True  # okunmamış gövde yeni HTTP isteği sayılmasın
             self._send({"error": "not found"}, 404)
             return
         qs = parse_qs(parsed.query)
         protocol = (qs.get("protocol") or ["ct-chest"])[0].strip().lower()
         if protocol not in ("ct-chest", "ct-head", "cxr", "knee"):
+            self.close_connection = True
             self._send({"error": f"Bilinmeyen protocol: {protocol}"}, 400)
             return
         try:
@@ -171,18 +176,43 @@ class Handler(BaseHTTPRequestHandler):
             if len(dims) != 3 or len(spacing) != 3:
                 raise ValueError("dims/spacing 3 elemanlı olmalı")
         except Exception as e:  # noqa: BLE001
+            self.close_connection = True
             self._send({"error": f"Geçersiz parametre: {e}"}, 400)
             return
 
-        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            self.close_connection = True
+            self._send({"error": "Geçersiz gövde boyutu"}, 400)
+            return
         if length <= 0 or length > MAX_BODY:
+            self.close_connection = True
             self._send({"error": f"Geçersiz gövde boyutu ({length})"}, 400)
             return
+        if protocol == "knee":
+            try:
+                knee_expected = knee_expected_bytes(dims)
+                if length > knee_max_encoded_bytes(knee_expected):
+                    raise ValueError("Diz istek gövdesi çok büyük")
+            except ValueError as e:
+                self.close_connection = True
+                self._send({"error": str(e)}, 400)
+                return
         raw = self.rfile.read(length)
-        try:
-            buf = gzip.decompress(raw)
-        except Exception:  # noqa: BLE001 — sıkıştırılmamış gönderime de izin ver
-            buf = raw
+        if protocol == "knee":
+            try:
+                if len(raw) != length:
+                    raise ValueError("Diz istek gövdesi eksik")
+                buf = decode_knee_body(raw, knee_expected)
+            except ValueError as e:
+                self._send({"error": str(e)}, 400)
+                return
+        else:
+            try:
+                buf = gzip.decompress(raw)
+            except Exception:  # noqa: BLE001 — diğer protokollerde eski davranış korunur
+                buf = raw
         z, y, x = dims
 
         # ───── CXR: akciğer grafisi sınıflandırma (tek kare, serbest ölçekli gri) ─────
