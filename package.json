@@ -415,7 +415,7 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "4.3.5",
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "@types/pg": "8.23.1",
     "@types/qrcode": "1.5.6",
     "@types/react": "19.3.3",
