@@ -119,8 +119,10 @@ uyuşmazlık istemcide gövde açılmadan, 0–9 dışı etiketler gzip açıld�
 reddedilir. Diz worker yanıtının sıkıştırılmış boyutu proxy ve istemcide,
 açılmış boyutu istemcide akış sırasında sınırlandırılır. Tarayıcıda gzip
 DecompressionStream desteği yoksa işlem reddedilir. Bu sınırlar tek taşıma
-parçası, iç tamponlar ve kopyalar nedeniyle kesin süreç bellek tavanı değildir;
-girdi istek gövdesi ve worker hata gövdeleri bu değişiklik kapsamında değildir. Şekil kapısı ve sahte model/array kullanan sentetik işlev testi eklendi. Model
+parçası, iç tamponlar ve kopyalar nedeniyle kesin süreç bellek tavanı değildir.
+Diz protokolü için proxy istek ve worker hata gövdeleri de sınırlandırılır;
+diğer protokoller bu kapsamda değildir. Şekil kapısı ve sahte model/array
+kullanan sentetik işlev testi eklendi. Model
 çıktısındaki NaN, sonsuz, kesirli veya 0–9 dışı etiketler artık yuvarlanıp
 kırpılmak yerine reddedilir; sentetik NumPy testleri vardır. Bu kontroller
 aynı boyuttaki yanlış yönelimi veya fiziksel hizalamayı saptamaz ve model
@@ -210,6 +212,16 @@ bozuk/büyük girdi ve geçersiz etiketleri reddeder. Bu yol model çalıştırm
 çıkarıma/ölçüme bağlı değildir; aynı yanlış başlıklar yine eşleşebilir, hasta
 kimliği veya kaynak gerçekliği kanıtlanmaz. Sınırlar bir süreç bellek tavanı
 veya kötü niyetli dosyaya karşı tam koruma değildir.
+
+**Diz işçisi girdi sınırı:** Diz protokolünün boyutları gövde okunmadan önce
+doğrulanır; gzip açılması beklenen int16 bayt sayısı + 1
+ile sınırlanır, bozuk gzip ve boyut uyuşmazlığı reddedilir. Ham int16 uyumluluğu
+korunur, fakat gzip sihirli baytıyla başlayan ham girdi güvenlik nedeniyle artık
+reddedilebilir. Sentetik HTTP testinde reddedilen gövdeler model fonksiyonuna
+ulaşmaz. Proxy diz istek gövdesini boyuta göre, worker hata yanıtını 64 KiB ile
+sınırlar; yardımcı işlevler sentetik testlerle sınanmıştır. Sınırlar kesin süreç
+bellek tavanı değildir; yavaş istemciler ve diğer protokollerin gzip okuması bu
+kapsamda değildir. Bu işlem fiziksel geometri ya da klinik doğrulama sağlamaz.
 
 **Sıradaki güvenli bağlantı taslağı (uygulanmadı):**
 - Karşılaştırmanın boolean sonucu başka bir zamanda değiştirilebilir hacim için

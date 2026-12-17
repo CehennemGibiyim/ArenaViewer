@@ -1,0 +1,44 @@
+"""Diz işçisi için boyutu sınırlı istek gövdesi; klinik/geometri kontrolü değildir."""
+import gzip
+import io
+import zlib
+
+MAX_KNEE_VOXELS = 120_000_000
+
+
+def knee_expected_bytes(dims):
+    if len(dims) != 3 or any(isinstance(n, bool) or not isinstance(n, int) or n <= 0 for n in dims):
+        raise ValueError("Diz boyutları üç pozitif tamsayı olmalı")
+    z, y, x = dims
+    if z < 4:
+        raise ValueError("Diz segmentasyonu için en az 4 kesit gerekir")
+    voxels = z * y * x
+    if voxels > MAX_KNEE_VOXELS:
+        raise ValueError("Diz hacmi 120 milyon voksel sınırını aşıyor")
+    return voxels * 2
+
+
+def knee_max_encoded_bytes(expected):
+    # Ham int16 veya gzip için geniş pay; kesin süreç bellek sınırı değildir.
+    return expected * 2 + 65_536
+
+
+def decode_knee_body(raw, expected):
+    """Gzip'i en fazla beklenen bayt + 1 okuyarak sınırla; eski ham formatı koru.
+
+    Gzip sihirli baytlarıyla başlayan bozuk gövde ham veriye dönüştürülmez.
+    Bu yüzden aynı iki baytla başlayan eski ham girdiler artık reddedilebilir.
+    """
+    if not isinstance(raw, bytes) or len(raw) > knee_max_encoded_bytes(expected):
+        raise ValueError("Diz istek gövdesi çok büyük veya geçersiz")
+    if raw.startswith(b"\x1f\x8b"):
+        try:
+            with gzip.GzipFile(fileobj=io.BytesIO(raw), mode="rb") as stream:
+                decoded = stream.read(expected + 1)
+        except (OSError, EOFError, zlib.error) as exc:
+            raise ValueError("Diz gzip gövdesi bozuk veya eksik") from exc
+    else:
+        decoded = raw
+    if len(decoded) != expected:
+        raise ValueError("Diz hacim bayt boyutu uyuşmuyor")
+    return decoded
