@@ -219,8 +219,10 @@ ile sınırlanır, bozuk gzip ve boyut uyuşmazlığı reddedilir. Ham int16 uyu
 korunur, fakat gzip sihirli baytıyla başlayan ham girdi güvenlik nedeniyle artık
 reddedilebilir. Sentetik HTTP testinde reddedilen gövdeler model fonksiyonuna
 ulaşmaz. Proxy diz istek gövdesini boyuta göre, worker hata yanıtını 64 KiB ile
-sınırlar; yardımcı işlevler sentetik testlerle sınanmıştır. Sınırlar kesin süreç
-bellek tavanı değildir; yavaş istemciler ve diğer protokollerin gzip okuması bu
+sınırlar. Yardımcı testlerin yanı sıra atılabilir PostgreSQL ve gerçek yetkili
+proxy rotası ile sahte worker entegrasyon testi; oturum/rol, boyut ve hata
+durumlarını sınar. Test append-only denetim kaydı yazdığından kullanıcı verisi
+olan veritabanında çalıştırılmamalıdır. Sınırlar kesin süreç bellek tavanı değildir; yavaş istemciler ve diğer protokollerin gzip okuması bu
 kapsamda değildir. Bu işlem fiziksel geometri ya da klinik doğrulama sağlamaz.
 
 **Sıradaki güvenli bağlantı taslağı (uygulanmadı):**
