@@ -9,10 +9,18 @@ kaynaktan indirilir; bildirimi burada tutulur.
 | Kaynak | https://huggingface.co/aagatti/nnunet_knee |
 | Lisans | **MIT** (model kartında beyan edilir; depoda ayrıca LICENSE dosyası yoktur) |
 | Sürüm | 1.0 (model kartı, 2025) |
-| SHA (indirme anı) | `6ccfbd6c5756c8f203f8f0170305cfb0d7bb3221` (2026-11-26 listelendi) |
+| Sabit depo revizyonu | `6ccfbd6c5756c8f203f8f0170305cfb0d7bb3221` (daha önce 2026-11-26 tarihinde listelendiği kaydedildi; bu değişiklikte kaynaktan yeniden doğrulanmadı) |
 | Checkpoint'ler | yalnız `Dataset500_KneeMRI/…3d_lowres/fold_1/checkpoint_final.pth` ve `…3d_cascade_fullres/fold_1/checkpoint_final.pth` indirilir (≈1,6 GB: 816.722.566 + 816.083.685 bayt; `3d_fullres` atlanır) |
 | Eğitim verisi | OAI-ZIB (yalnız akademik/araştırma erişimli; kullanıcı indirdiğinde ayrı şartlara tabidir) |
 | Çerçeve | nnU-Net v2 (Apache-2.0) — `requirements.txt` üzerinden kurulur |
+
+Kurulum betiği yukarıdaki revizyonu indirme isteğine açıkça geçirir. Bu, tek
+başına dosya bütünlüğünü veya kaynağın özgünlüğünü doğrulamaz: bağımsız ve
+güvenilir SHA-256 değerleri henüz belirlenmedi; yerel önbellekteki dosyalar
+sonradan değişebilir ve çıkarımda bunlar yeniden doğrulanmaz. Kurulum ve çalışma
+ortamı bağımlılıkları da tam sabitlenmiş değildir. Bu nedenle tekrarlanabilirlik
+veya klinik doğrulama iddiası değildir. Revizyonun halen erişilebilirliği ve
+kaynak koşulları yetkili kullanıcı tarafından ayrıca doğrulanmalıdır.
 
 ## Atıf
 

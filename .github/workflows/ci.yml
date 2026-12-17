@@ -41,6 +41,9 @@ jobs:
       - name: Next.js tip üretimi
         run: npx next typegen
 
+      - name: Diz modeli indirme sözleşmesi (sahte kaynak)
+        run: python3 ai-worker/test_setup_knee_model.py
+
       # Sentetik test: şekil uyuşmazlığı reddedilir; gerçek geometri/model doğrulaması değil.
       - name: Diz maskesi şekil güvenlik testi
         run: python3 ai-worker/test_knee_geometry.py
