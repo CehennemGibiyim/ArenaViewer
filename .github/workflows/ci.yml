@@ -195,6 +195,10 @@ jobs:
           MODEL_APPROVAL_INTEGRATION: "1"
         run: npm run test:model-approval-integration
 
+      # Atılabilir PostgreSQL ve gerçek yetkilendirmeli rota, worker sentetiktir.
+      - name: PostgreSQL diz proxy sınır ve yetki entegrasyonu
+        run: npm run test:knee-proxy-integration
+
       # Gerçek PostgreSQL ve rota; nesne deposu sahte, gerçek kurtarma değildir.
       - name: PostgreSQL yedek denetimi eksik dosya testi
         run: npm run test:backup-drill-integration
