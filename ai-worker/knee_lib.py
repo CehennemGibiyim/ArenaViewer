@@ -31,7 +31,7 @@ import time
 
 import numpy as np
 
-from knee_geometry import require_matching_shape
+from knee_geometry import require_matching_shape, validate_knee_labels
 
 # Docker/konteyner için ATIK_KNEE_DIR ile değiştirilebilir.
 CACHE_DIR = os.environ.get(
@@ -141,13 +141,13 @@ def run_knee_inference(vol_zyx: np.ndarray, spacing) -> dict:
                 "nnU-Net çıkarımı başarısız (kod %s): %s"
                 % (proc.returncode, " | ".join(tail) or "çıktı dosyası üretilmedi")
             )
-        lab = np.rint(np.asanyarray(nib.load(out_path).dataobj)).astype(np.int16)
+        lab = np.asanyarray(nib.load(out_path).dataobj)
         if lab.ndim == 4 and lab.shape[-1] == 1:  # (Z,Y,X,1) olası yazım
             lab = lab[..., 0]
         # Şekil uyuşmazlığı yalnız boyuta bakarak güvenle onarılamaz. Fiziksel
         # yön, orijin ve referans geometri bilinmediği için sessiz resampling yok.
         require_matching_shape(lab.shape, vol.shape)
-        labels = np.clip(lab, 0, 9).astype(np.uint8)
+        labels = validate_knee_labels(lab)
 
     elapsed = int((time.time() - t0) * 1000)
     _state["lastRun"] = time.time()

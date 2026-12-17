@@ -114,7 +114,9 @@ Raw-data track ve onun maskesi ayrı yoldur. Echo seçimi veya birleşimi,
 boyutların dönüşümü, NIfTI geometrisi ve maske eşlemesi önceden tanımlanıp
 fiziksel uzayda kontrol edilmedikçe veri bağdaştırıcısı hazır değildir.
 
-Şekil kapısı ve sahte model/array kullanan sentetik işlev testi eklendi; bunlar
+Şekil kapısı ve sahte model/array kullanan sentetik işlev testi eklendi. Model
+çıktısındaki NaN, sonsuz, kesirli veya 0–9 dışı etiketler artık yuvarlanıp
+kırpılmak yerine reddedilir; sentetik NumPy testleri vardır. Bu kontroller
 aynı boyuttaki yanlış yönelimi veya fiziksel hizalamayı saptamaz ve model
 performansını ölçmez. Hasta koordinatlarına dayalı uçtan uca çözüm bekliyor.
 
@@ -171,6 +173,18 @@ kaynağını, sırasını, Frame of Reference ve her kesitin meta verisini doğr
 bağlaması, uygunluk, modelin beklediği oryantasyon, etiket/afinin geri dönüşü ve
 SEG/RTSTRUCT fiziksel çıktısı uçtan uca doğrulanmalıdır. Bu testler gerçek MRI,
 model çıkarımı, klinik kabul veya hasta verisi üzerinde doğrulama değildir.
+
+**Deneysel çıktı ızgarası karşılaştırması:** `knee_spatial_check.py` aynı
+boyuttaki 3B referans ve çıktı ızgaralarının RAS mm afinlerini ve köşe voksel
+merkezlerini karşılaştırır; kayma, eksen çevrimi ve bozuk afinleri reddeder.
+Varsayılan 0,01 mm yalnız teknik test toleransıdır. Asimetrik sentetik afinler
+ve NIfTI kaydetme/okuma testleri vardır. Çıkarım veya değerlendirmeye bağlı
+değildir. Başlıkların doğru olduğunu, aynı görüntüye ait olduğunu, model
+oryantasyonunu veya sağ/sol doğruluğunu kanıtlamaz; yeniden örnekleme yapmaz.
+`knee_nifti_preflight.py` ayrıca 3B boyut, açık mm birimi, qform/sform
+kodları ve çelişkili matrisler için deneysel başlık kontrolü sağlar. Aynı kod
+ve matrisler hasta/seri kimliğini veya başlığın doğruluğunu kanıtlamaz; bu
+kontrol de çıkarım ve değerlendirmeye bağlanmamıştır.
 
 **Sıradaki güvenli bağlantı taslağı (uygulanmadı):**
 - Karşılaştırmanın boolean sonucu başka bir zamanda değiştirilebilir hacim için
