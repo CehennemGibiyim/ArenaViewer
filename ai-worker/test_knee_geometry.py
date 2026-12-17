@@ -56,7 +56,8 @@ class KneeInferenceShapeIntegrationTest(unittest.TestCase):
                 out = cmd[cmd.index("-o") + 1]
                 open(os.path.join(out, "case.nii.gz"), "wb").close()
                 return types.SimpleNamespace(returncode=0, stderr="", stdout="")
-            with patch.object(knee_lib, "model_files_ready", return_value=True), \
+            with patch.object(knee_lib, "validate_knee_labels", side_effect=lambda labels: labels), \
+                 patch.object(knee_lib, "model_files_ready", return_value=True), \
                  patch.object(knee_lib, "_device", return_value="cpu"), \
                  patch.object(knee_lib.subprocess, "run", side_effect=fake_predict):
                 return knee_lib.run_knee_inference(Array((4, 6, 9)), (3, 1, 1))
