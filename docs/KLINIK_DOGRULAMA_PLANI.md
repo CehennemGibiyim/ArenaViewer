@@ -156,10 +156,11 @@ bağımsız teyidi, seri içindeki görüntü uygunluğu ve model bağlantısı 
 her keside karşılık bir yerel dosya varsa bunları yeniden ayrıştırır; DICOM
 kimlikleri, sıra, geometri ve çözümlenen piksel değerlerini mevcut seriyle
 karşılaştırır. Eksik/ek kaynak, uyarı, uyumsuz kimlik veya piksel reddedilir;
-sentetik dosyalarla değişen piksel ve dosya testleri vardır. 512 kesit, 1 GB
-kaynak ve 120 milyon voksel üst sınırı vardır; ZIP girdi reddedilir. Bu sınırlar kod
+sentetik dosyalarla değişen piksel ve dosya testleri vardır. 512 kesit, dosya
+başına 64 MiB, toplam 1 GiB kaynak ve 120 milyon voksel üst sınırı vardır; ZIP girdi reddedilir. Bu sınırlar kod
 çözücüdeki olası yüksek bellek kullanımına tam bir koruma değildir; iptal,
-senkron ayrıştırma veya piksel karşılaştırmasını anında kesemez. Bu, aynı
+senkron ayrıştırma veya piksel karşılaştırmasını anında kesemez; bekleyen dosya
+okuma işlemini de fiziksel olarak durdurduğu garanti değildir. Bu, aynı
 uygulama ayrıştırıcısıyla
 çift okuma olduğundan dosyanın özgünlüğünü veya ayrıştırıcının doğruluğunu
 kanıtlamaz; doğrulama sonrası mutable dizi değişebilir (TOCTOU). Hedef çıkarım
@@ -170,6 +171,16 @@ kaynağını, sırasını, Frame of Reference ve her kesitin meta verisini doğr
 bağlaması, uygunluk, modelin beklediği oryantasyon, etiket/afinin geri dönüşü ve
 SEG/RTSTRUCT fiziksel çıktısı uçtan uca doğrulanmalıdır. Bu testler gerçek MRI,
 model çıkarımı, klinik kabul veya hasta verisi üzerinde doğrulama değildir.
+
+**Sıradaki güvenli bağlantı taslağı (uygulanmadı):**
+- Karşılaştırmanın boolean sonucu başka bir zamanda değiştirilebilir hacim için
+  yetki sayılmamalı. Doğrulama ve tüketimin aynı, özel sahiplikteki veri
+  kopyasına bağlanması; aktarım ve worker tarafında kimlik/boyut kontrolleri
+  tasarlanmalı ve mutasyon/yarış testleriyle sınanmalıdır.
+- Dosya boyutu, açılmış piksel boyutunu sınırlamaz. Kod çözmeden önce güvenilir
+  sınır denetimi ve mümkünse ayrılmış worker/sonlandırma mekanizması ayrıca
+  incelenmeli; mevcut sınırlar bellek tavanı veya kötü niyetli dosya koruması
+  değildir. Bu ön koşullar çözülmeden üretim çıkarımına bağlanmamalıdır.
 
 **Ölçümden önce teknik kapılar (öneri, henüz uygulanmadı):**
 1. Girdi sözleşmesini, DICOM hasta koordinatları ile NIfTI koordinatları arasındaki
