@@ -47,7 +47,7 @@ export function kneeSegEligible(s: SeriesData): string | null {
   if (s.isColor || s.rgbaSlices) return "renkli/görüntü serisi değil";
   if (s.slices.length < 12) return `seri çok kısa (${s.slices.length} kesit; en az 12 gerekli)`;
   const Y = s.height, X = s.width;
-  if (!Y || !X) return "kesit boyutları bilinmiyor";
+  if (!Number.isSafeInteger(Y) || !Number.isSafeInteger(X) || Y < 1 || X < 1) return "kesit boyutları geçersiz";
   for (const sl of s.slices) {
     if (!sl || sl.length !== Y * X) return "kesit boyutları tutarsız";
   }
@@ -64,18 +64,21 @@ export interface PackedKnee {
 /** Seriyi ham MR yoğunluk hacmine paketler (gzip dahil). Uygun değilse null. */
 export async function packMrVolume(s: SeriesData): Promise<PackedKnee | null> {
   const Z = s.slices.length, Y = s.height, X = s.width;
-  if (!Z || !Y || !X) return null;
+  if (!Number.isSafeInteger(Z) || !Number.isSafeInteger(Y) || !Number.isSafeInteger(X) || Z < 1 || Y < 1 || X < 1) return null;
+  const voxelCount = Z * Y * X;
+  if (!Number.isSafeInteger(voxelCount) || voxelCount > MAX_VOXELS) return null;
   if (s.slices.some((sl) => !sl || sl.length !== Y * X)) return null;
-  if (Z * Y * X > MAX_VOXELS) return null;
 
-  const vol = new Int16Array(Z * Y * X);
+  const vol = new Int16Array(voxelCount);
   let o = 0;
   for (let z = 0; z < Z; z++) {
     const sl = s.slices[z];
     for (let i = 0; i < sl.length; i++) {
       const v = sl[i];
-      // Ham MR sinyali: işaretli/işaretsiz aralık ne olursa olsun int16'ya kırp.
-      vol[o++] = v < -32768 ? -32768 : v > 32767 ? 32767 : Math.round(v);
+      // Geçersiz değerleri veya int16 aralığı dışını sessizce 0/kırpma yapma.
+      // Mevcut protokol kesirli değerleri hâlâ en yakın tamsayıya yuvarlar.
+      if (!Number.isFinite(v) || v < -32768 || v > 32767) return null;
+      vol[o++] = Math.round(v);
     }
   }
 
@@ -111,7 +114,7 @@ export async function kneeScan(s: SeriesData, signal?: AbortSignal): Promise<Kne
     );
   }
   const packed = await packMrVolume(s);
-  if (!packed) throw new Error("MR hacmi paketlenemedi (boyut sınırı/tutarsız kesit)");
+  if (!packed) throw new Error("MR hacmi paketlenemedi (geçersiz boyut veya sonlu olmayan/int16 aralığı dışı piksel)");
 
   const res = await fetch("/api/deep-scan?protocol=knee", {
     method: "POST",
