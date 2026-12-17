@@ -52,25 +52,28 @@ export default function KneeSegPanel({ series, onClose, onAddToFindings, toast }
 
   const [busy, setBusy] = useState(true);
   const [err, setErr] = useState("");
-  const [stats, setStats] = useState<KneeVolumeStat[] | null>(null);
+  const [storedStats, setStats] = useState<KneeVolumeStat[] | null>(null);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [model, setModel] = useState("");
-  const [masks, setMasks] = useState<Map<number, SegMask> | null>(null);
+  const [storedMasks, setMasks] = useState<Map<number, SegMask> | null>(null);
+  const [resultSeries, setResultSeries] = useState<SeriesData | null>(null);
   const [cardOpen, setCardOpen] = useState(false);
   const [sending, setSending] = useState(false);
   useEscapeKey(onClose);
 
-  const pxMm = series.pixelSpacingX && series.pixelSpacingX > 0 ? series.pixelSpacingX : series.pixelSpacing > 0 ? series.pixelSpacing : 1;
-  const pyMm = series.pixelSpacing > 0 ? series.pixelSpacing : pxMm;
-  const dz = (series.sliceSpacing && series.sliceSpacing > 0 ? series.sliceSpacing : series.sliceThickness) > 0
-    ? (series.sliceSpacing && series.sliceSpacing > 0 ? series.sliceSpacing : series.sliceThickness)
-    : 1;
-  const spacing: [number, number, number] = [dz, pyMm, pxMm];
+  // Başlık ve hacim hesabı yalnızca bu çıkarım için işçiye gerçekten
+  // gönderilen aralıkları kullanır. Bu, geometrinin doğru olduğunu kanıtlamaz.
+  const [storedSpacing, setSpacing] = useState<[number, number, number] | null>(null);
+  const spacing = resultSeries === series ? storedSpacing : null;
+  const masks = resultSeries === series ? storedMasks : null;
+  const stats = resultSeries === series ? storedStats : null;
+  const [dz, pyMm, pxMm] = spacing ?? [0, 0, 0];
   const canExport = !!series.sopUids && series.sopUids.length > 0 && !!series.seriesUid && !!series.sopClassUid;
 
   useEffect(() => {
     let cancelled = false;
     const t = setTimeout(() => {
+      setBusy(true); setErr(""); setStats(null); setMasks(null); setSpacing(null);
       void (async () => {
         try {
           const reason = kneeSegEligible(series);
@@ -78,8 +81,10 @@ export default function KneeSegPanel({ series, onClose, onAddToFindings, toast }
           const out = await kneeScan(series);
           if (cancelled) return;
           const m = splitKneeLabels(out.labels, out.dims);
+          setResultSeries(series);
           setMasks(m);
-          setStats(kneeVolumeStats(m, spacing));
+          setSpacing(out.spacing);
+          setStats(kneeVolumeStats(m, out.spacing));
           setElapsedMs(out.elapsedMs);
           setModel(out.model);
           setBusy(false);
@@ -92,8 +97,6 @@ export default function KneeSegPanel({ series, onClose, onAddToFindings, toast }
       })();
     }, 30);
     return () => { cancelled = true; clearTimeout(t); };
-    // series kimliği açılışta sabittir; spacing ondan türetilir.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [series]);
 
   const buildSegments = (ms: Map<number, SegMask>) =>
@@ -102,7 +105,7 @@ export default function KneeSegPanel({ series, onClose, onAddToFindings, toast }
       .map((st) => ({ def: makeSegmentDef(st.id, st.tr, "AUTOMATIC"), mask: ms.get(st.id)! }));
 
   const exportSeg = async (kind: "seg" | "rtstruct", destination: "download" | "pacs" = "download") => {
-    if (!masks || !canExport) {
+    if (!masks || !spacing || !canExport) {
       toast?.("Bu seride SOP Instance UID bilgisi yok; SEG/RTSTRUCT yalnızca gerçek DICOM serileri için üretilir.", 7000);
       return;
     }
@@ -113,7 +116,7 @@ export default function KneeSegPanel({ series, onClose, onAddToFindings, toast }
       studyUid: series.studyUid, studyDate: series.studyDate, institution: series.institution,
       source: { seriesUid: series.seriesUid!, sopClassUid: series.sopClassUid!, sopUids: series.sopUids! },
       frameOfReferenceUid: series.frameOfRef,
-      geometry: { pxMm: pxMm > 0 ? pxMm : 1, pyMm: pyMm > 0 ? pyMm : 1, dz: dz > 0 ? dz : 1, origin: (series.ipp?.[0] ?? [0, 0, 0]) as [number, number, number] },
+      geometry: { pxMm, pyMm, dz, origin: (series.ipp?.[0] ?? [0, 0, 0]) as [number, number, number] },
       width: series.width, height: series.height,
     };
     const bytes = kind === "seg"
@@ -146,7 +149,7 @@ export default function KneeSegPanel({ series, onClose, onAddToFindings, toast }
           <div>
             <div className="text-sm font-bold text-[var(--ac-amber300)]">🦴 Diz MR segmentasyonu — araştırma amaçlı</div>
             <div className="text-[10px] text-[var(--sl500)]">
-              {series.description || series.modality} · {series.slices.length} kesit · {pxMm.toFixed(2)}×{pyMm.toFixed(2)}×{dz.toFixed(2)} mm · nnU-Net v2 cascade (MIT)
+              {series.description || series.modality} · {series.slices.length} kesit · {spacing ? `${pxMm.toFixed(4)}×${pyMm.toFixed(4)}×${dz.toFixed(4)} mm (işçiye gönderilen)` : "aralık bekleniyor"} · nnU-Net v2 cascade (MIT)
             </div>
           </div>
           <div className="flex items-center gap-2">

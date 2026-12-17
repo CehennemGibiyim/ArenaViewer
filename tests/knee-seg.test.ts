@@ -147,6 +147,21 @@ async function main(): Promise<void> {
     respond("14,5,6", bytes);
     const result = await kneeScan(kneeSeries());
     ok(result.dims.join(",") === "14,5,6" && result.labels[4] === 5, "uyumlu worker yanıtı kabul edilir");
+    let sentSpacing = "";
+    globalThis.fetch = async (_url, init) => {
+      sentSpacing = new Headers(init?.headers).get("x-spacing") ?? "";
+      return new Response(gzipSync(bytes), { headers: { "x-dims": "14,5,6" } });
+    };
+    const different = kneeSeries({ slicePositions: [10, 12.123456], sliceSpacing: 8, pixelSpacing: 0.456789, pixelSpacingX: 0.789123 });
+    const matched = await kneeScan(different);
+    ok(sentSpacing === "2.1235,0.4568,0.7891" && matched.spacing.join(",") === sentSpacing.split(",").map(Number).join(","), "çıktı, kesit konumundan türetilip işçiye yuvarlanarak gönderilen aralığı taşır");
+    const m = splitKneeLabels(matched.labels, matched.dims);
+    ok(Math.abs(kneeVolumeStats(m, matched.spacing)[4].ml - 2.1235 * 0.4568 * 0.7891 / 1000) < 1e-12, "hacim işçiye gönderilen aralıkla hesaplanır");
+    let invalidSpacingSent = false;
+    globalThis.fetch = async () => { invalidSpacingSent = true; throw new Error("beklenmeyen worker isteği"); };
+    let invalidSpacingRejected = false;
+    try { await kneeScan(kneeSeries({ pixelSpacing: 0.00001 })); } catch { invalidSpacingRejected = true; }
+    ok(invalidSpacingRejected && !invalidSpacingSent, "başlıkta sıfıra yuvarlanan aralık gönderilmez");
     for (const dims of [null, "", "14x,5,6", "6,5,14", "14,5,7", "0,5,6"]) {
       respond(dims, bytes);
       let rejected = false;

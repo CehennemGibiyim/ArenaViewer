@@ -118,6 +118,12 @@ Diz istemcisi paketleme sırasında sonlu olmayan ve int16 aralığı dışında
 pikselleri sessizce sıfırlamak veya kırpmak yerine reddeder. Mevcut int16
 protokolü kesirli pikselleri yine yuvarlar; tam yoğunluk korunumu değildir.
 
+Diz panelinde hacim ve dışa aktarma aralıkları, bağımsız bir seri alanı
+önceliği yerine o çıkarımda işçiye gönderilmiş dört ondalıklı aralıklarla
+hesaplanır. Bu tutarlılık, aralıkların kaynak geometriyi doğru temsil ettiğini
+veya dışa aktarılan maskenin fiziksel hizalamasını kanıtlamaz; varsayılan
+aralıklar ve ilk iki kesitten çıkarılan aralık hâlâ doğrulanmamış olabilir.
+
 Worker maske yanıtında eksik/geçersiz boyut başlığı, girdiyle eksen bazında
 uyuşmazlık istemcide gövde açılmadan, 0–9 dışı etiketler gzip açıldıktan sonra
 reddedilir. Diz worker yanıtının sıkıştırılmış boyutu proxy ve istemcide,
