@@ -8,12 +8,13 @@
 import {
   KNEE_STRUCTURES,
   kneeSegEligible,
+  kneeScan,
   kneeSegSummaryText,
   kneeVolumeStats,
   packMrVolume,
   splitKneeLabels,
 } from "../src/lib/kneeSeg";
-import { gunzipSync } from "fflate";
+import { gzipSync, gunzipSync } from "fflate";
 import type { SeriesData } from "../src/lib/types";
 
 let failed = 0;
@@ -109,6 +110,37 @@ async function main(): Promise<void> {
     ok(first === (origFirst > 32767 ? 32767 : origFirst), "piksel değerleri int16 olarak serileştirilir");
   }
   ok((await packMrVolume(kneeSeries({ modality: "CT" }))) !== null, "paketleyici modalite denetlemez (uygunluk çağıranın işi); CT hacmi de paketlenir");
+
+  // ── işçi yanıtı sözleşmesi (sahte ağ ve sentetik maske) ──
+  const oldFetch = globalThis.fetch;
+  try {
+    const bytes = new Uint8Array(14 * 5 * 6); bytes[4] = 5;
+    const respond = (dims: string | null, labels: Uint8Array) => {
+      globalThis.fetch = async () => new Response(gzipSync(labels) as Uint8Array<ArrayBuffer>, {
+        status: 200, headers: dims === null ? {} : { "x-dims": dims },
+      });
+    };
+    respond("14,5,6", bytes);
+    const result = await kneeScan(kneeSeries());
+    ok(result.dims.join(",") === "14,5,6" && result.labels[4] === 5, "uyumlu worker yanıtı kabul edilir");
+    for (const dims of [null, "", "14x,5,6", "6,5,14", "14,5,7", "0,5,6"]) {
+      respond(dims, bytes);
+      let rejected = false;
+      try { await kneeScan(kneeSeries()); } catch { rejected = true; }
+      ok(rejected, `worker boyutları reddedilir: ${String(dims)}`);
+    }
+    const badLabels = bytes.slice(); badLabels[5] = 10;
+    respond("14,5,6", badLabels);
+    let badRejected = false;
+    try { await kneeScan(kneeSeries()); } catch { badRejected = true; }
+    ok(badRejected, "geçersiz worker maske etiketi reddedilir");
+    respond("14,5,6", bytes.slice(1));
+    let sizeRejected = false;
+    try { await kneeScan(kneeSeries()); } catch { sizeRejected = true; }
+    ok(sizeRejected, "eksik worker maske baytı reddedilir");
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
 
   // ── etiket bölme ──
   const masks = splitFixture();

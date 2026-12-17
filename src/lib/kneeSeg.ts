@@ -127,6 +127,16 @@ export async function kneeScan(s: SeriesData, signal?: AbortSignal): Promise<Kne
     const data = (await res.json().catch(() => null)) as { error?: string } | null;
     throw new Error(data?.error ?? `yerel AI worker hatası (${res.status})`);
   }
+  // Worker başlığının eksik, kısmi veya aynı çarpımlı farklı eksenleri sessizce
+  // kabul edilmemeli. Eşit boyutlar fiziksel hizalama kanıtı değildir.
+  const dimsHeader = res.headers.get("x-dims");
+  if (!dimsHeader || !/^\d+,\d+,\d+$/.test(dimsHeader)) {
+    throw new Error("worker boyut başlığı eksik veya geçersiz (Z,Y,X bekleniyor)");
+  }
+  const parsedDims = dimsHeader.split(",").map(Number);
+  if (parsedDims.some((n, i) => !Number.isSafeInteger(n) || n < 1 || n !== packed.dims[i])) {
+    throw new Error("worker maske boyutları girdiyle uyuşmuyor");
+  }
   const buf = new Uint8Array(await res.arrayBuffer());
   let labels: Uint8Array;
   try {
@@ -134,14 +144,12 @@ export async function kneeScan(s: SeriesData, signal?: AbortSignal): Promise<Kne
   } catch {
     throw new Error("worker yanıtı çözülemedi (gzip bekleniyordu)");
   }
-  const [Z, Y, X] = packed.dims;
-  const dimsHdr = (res.headers.get("x-dims") ?? "").split(",").map((v) => parseInt(v, 10));
-  const dims: [number, number, number] =
-    dimsHdr.length === 3 && dimsHdr.every((n) => Number.isFinite(n))
-      ? [dimsHdr[0], dimsHdr[1], dimsHdr[2]]
-      : [Z, Y, X];
+  const dims = packed.dims;
   if (labels.length !== dims[0] * dims[1] * dims[2]) {
     throw new Error(`worker etiket hacmi boyutu tutmuyor (${labels.length} != ${dims.join("×")})`);
+  }
+  if (labels.some((label) => label > 9)) {
+    throw new Error("worker maskesi desteklenmeyen etiket içeriyor (0–9 bekleniyor)");
   }
   return {
     labels,

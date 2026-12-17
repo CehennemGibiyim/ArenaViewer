@@ -114,7 +114,10 @@ Raw-data track ve onun maskesi ayrı yoldur. Echo seçimi veya birleşimi,
 boyutların dönüşümü, NIfTI geometrisi ve maske eşlemesi önceden tanımlanıp
 fiziksel uzayda kontrol edilmedikçe veri bağdaştırıcısı hazır değildir.
 
-Şekil kapısı ve sahte model/array kullanan sentetik işlev testi eklendi. Model
+Worker maske yanıtında eksik/geçersiz boyut başlığı, girdiyle eksen bazında
+uyuşmazlık istemcide gövde açılmadan, 0–9 dışı etiketler gzip açıldıktan sonra
+reddedilir. Bu kontroller sıkıştırılmış veya açılmış yanıtın bellek kullanımına
+tam bir sınır getirmez. Şekil kapısı ve sahte model/array kullanan sentetik işlev testi eklendi. Model
 çıktısındaki NaN, sonsuz, kesirli veya 0–9 dışı etiketler artık yuvarlanıp
 kırpılmak yerine reddedilir; sentetik NumPy testleri vardır. Bu kontroller
 aynı boyuttaki yanlış yönelimi veya fiziksel hizalamayı saptamaz ve model
