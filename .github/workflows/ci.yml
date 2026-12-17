@@ -62,6 +62,7 @@ jobs:
           "$RUNNER_TEMP/knee-geometry-venv/bin/python" ai-worker/test_knee_labels.py
           "$RUNNER_TEMP/knee-geometry-venv/bin/python" ai-worker/test_knee_spatial_check.py
           "$RUNNER_TEMP/knee-geometry-venv/bin/python" ai-worker/test_knee_nifti_preflight.py
+          "$RUNNER_TEMP/knee-geometry-venv/bin/python" ai-worker/test_knee_nifti_snapshot.py
           "$RUNNER_TEMP/knee-geometry-venv/bin/python" ai-worker/test_knee_affine.py
           "$RUNNER_TEMP/knee-geometry-venv/bin/python" ai-worker/test_knee_affine_nifti.py
 
