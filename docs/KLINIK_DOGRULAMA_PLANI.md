@@ -192,8 +192,9 @@ model çıkarımı, klinik kabul veya hasta verisi üzerinde doğrulama değildi
    veya açıkça doğrulanmış referans-geometri resampling politikası belirleyin.
 3. İzinli örneklerde görüntü/maskenin yerleşimini yetkili uzman gözle incelesin;
    model dosyaları, konfigürasyon, kaynak revizyonu ve checksum sabitlensin.
-   Mevcut indirme betiği kaynak revizyonunu sabitlemez; NOTICE kaydındaki SHA,
-   çalıştırmada indirileni tek başına kanıtlamaz.
+   İndirme betiği NOTICE'daki tarihsel depo revizyonunu ister; bağımsız dosya
+   özetleri doğrulanmaz ve yerel dosyaların sonradan değişmesi engellenmez.
+   Bu nedenle istenen revizyon çalıştırılan modeli tek başına kanıtlamaz.
 4. Altı yumuşak doku etiketini sürümlü tabloyla eşleyin; üç kemik için SKM-TEA
    referansı yoktur. Uyumsuz sekans, başarısız vaka ve boş maske kararlarını,
    Dice ve HD95 tanımlarını ve dağılım özetini önceden kaydedin. Sentetik

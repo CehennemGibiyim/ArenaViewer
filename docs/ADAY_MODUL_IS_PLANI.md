@@ -133,7 +133,9 @@ kaynakları. Kayıt açma veya sözleşme kabulü yetkili kullanıcıya aittir.
 **Teknik ön koşul (2026-12-10):** kaynak incelemesinde mevcut diz çıkarımına
 hasta yönelimi/orijini aktarılmadığı ve yalnız aralıkla afin üretildiği görüldü;
 bu nedenle geometri, sağ/sol ve çıktı hizalaması kanıtlanmış değildir. Aralık
-varsayımları ve model revizyonunun indirmede sabitlenmemesi de kontrol gerektirir.
+varsayımları ve indirilen modelin dosya bütünlüğü de kontrol gerektirir.
+İndirme artık tarihsel depo revizyonunu açıkça ister; bu, dosya özetlerinin
+bağımsız doğrulaması veya çalıştırılan modelin kanıtı değildir.
 Çıkarım çıktısının şekli uyuşmadığında otomatik yeniden örnekleme artık
 reddedilir; bu, fiziksel geometriyi doğrulamaz. Ayrıntılı sentetik geometri
 kapıları ve resmi HDF5/maske ayrımı için

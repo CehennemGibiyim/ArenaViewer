@@ -37,6 +37,9 @@ CACHE_DIR = os.environ.get(
     os.path.join(os.path.expanduser("~"), ".cache", "atikviewer-ai", "knee"),
 )
 REPO_ID = "aagatti/nnunet_knee"
+# NOTICE'da daha önce kaydedilen depo revizyonu. Bu değer bağımsız olarak
+# doğrulanmış dosya SHA-256 özeti veya model güvenliği kanıtı değildir.
+REPO_REVISION = "6ccfbd6c5756c8f203f8f0170305cfb0d7bb3221"
 
 ALLOW_PATTERNS = [
     "models/Dataset500_KneeMRI/nnUNetTrainer__nnUNetResEncUNetMPlans__3d_lowres/**",
@@ -71,7 +74,8 @@ def main() -> int:
 
     print(f"nnU-Net diz MR ağırlıkları indiriliyor → {CACHE_DIR}", flush=True)
     print(f"Kaynak: huggingface.co/{REPO_ID} (MIT; OAI-ZIB; ≈1,6 GB)", flush=True)
-    snapshot_download(repo_id=REPO_ID, local_dir=CACHE_DIR, allow_patterns=ALLOW_PATTERNS)
+    print(f"Sabit depo revizyonu: {REPO_REVISION}", flush=True)
+    snapshot_download(repo_id=REPO_ID, revision=REPO_REVISION, local_dir=CACHE_DIR, allow_patterns=ALLOW_PATTERNS)
 
     missing = [p for p in EXPECTED_CKPTS if not os.path.isfile(p)]
     if missing:
@@ -84,6 +88,7 @@ def main() -> int:
         mb = os.path.getsize(p) / (1024 * 1024)
         print(f"  ✓ checkpoint: {os.path.basename(os.path.dirname(os.path.dirname(p)))} ({mb:.0f} MB)")
     print()
+    print("UYARI: Dosya özetleri bağımsız doğrulanmadı; mevcut yerel dosyalar değişmiş olabilir.")
     print("Kurulum tamam. Atıf (model kartı isteği):")
     print("  Goyal, A. vd. (2025). medRxiv 2025.02.21.25322094 — doi:10.1101/2025.02.21.25322094")
     print("UYARI: çıktı yalnız yapı sınırıdır; yırtık/dejenerasyon tanısı konmaz. Araştırma amaçlıdır.")
