@@ -200,6 +200,10 @@ jobs:
       - name: PostgreSQL diz proxy sınır ve yetki entegrasyonu
         run: npm run test:knee-proxy-integration
 
+      # Üretim Next sunucusu, atılabilir PostgreSQL oturumu ve yerel sahte worker.
+      - name: Diz proxy gerçek HTTP bağlantı iptali
+        run: npm run test:knee-proxy-http
+
       # Gerçek PostgreSQL ve rota; nesne deposu sahte, gerçek kurtarma değildir.
       - name: PostgreSQL yedek denetimi eksik dosya testi
         run: npm run test:backup-drill-integration

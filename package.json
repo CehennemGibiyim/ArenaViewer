@@ -314,6 +314,7 @@
     "test:knee-source-verification": "tsx tests/knee-source-verification.test.ts",
     "test:knee-geometry-ingest": "tsx tests/knee-geometry-ingest.test.ts",
     "test:knee-proxy-integration": "KNEE_PROXY_INTEGRATION=1 tsx tests/knee-proxy.integration.ts",
+    "test:knee-proxy-http": "KNEE_HTTP_INTEGRATION=1 tsx tests/knee-proxy-http.integration.ts",
     "test:knee-request-stream": "tsx tests/knee-request-stream.test.ts",
     "test:knee-mask-stream": "tsx tests/knee-mask-stream.test.ts",
     "test:knee-seg": "tsx tests/knee-seg.test.ts",
