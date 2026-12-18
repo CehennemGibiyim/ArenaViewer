@@ -109,7 +109,7 @@ export const DEEP_KNEE_MODEL_CARD: ModelCard = {
   name: "nnU-Net Knee MRI Segmentation (yerel nnUNetv2) — diz MR",
   version: "MIT · OAI-ZIB · Goyal et al., medRxiv 2025.02.21.25322094",
   intendedUse:
-    "T2 ağırlıklı sagittal diz MR'da 9 anatomik yapının (medial/lateral menisküs, 4 kıkırdak bölgesi, femur/tibia/patella kemiği) SEGMENTASYONUNU yaparak hacim (mL) ölçümü ve DICOM SEG/RTSTRUCT dışa aktarımı sağlamak. Yırtık veya dejenerasyon derecesi SINIFLAMASI YAPMAZ; tanı koymaz; klinik karar için kullanılamaz.",
+    "T2 ağırlıklı sagittal diz MR'da 9 anatomik yapının (medial/lateral menisküs, 4 kıkırdak bölgesi, femur/tibia/patella kemiği) SEGMENTASYONUNU yaparak araştırma amaçlı hacim (mL) tahmini sağlamak. Diz maskesi DICOM SEG/RTSTRUCT dışa aktarımı fiziksel geometri doğrulanmadığından kapalıdır. Yırtık veya dejenerasyon derecesi SINIFLAMASI YAPMAZ; tanı koymaz; klinik karar için kullanılamaz.",
   method:
     "nnU-Net v2 cascade (3d_lowres → 3d_cascade_fullres, fold 1, ResEncUNetM); girdi T2 diz MR hacmidir (.nii.gz'e dönüştürülerek), nnU-Net kendi yoğunluk normalizasyonu ve yeniden örneklemesini yapar. Çıkarım ayrı bir süreçte (nnUNetv2_predict) koşar; hasta verisi dışarı gönderilmez, ücret yoktur. Çıktı etiket maskesidir; hacimler voksel × spacing³ ile istemcide hesaplanır.",
   limitations: [

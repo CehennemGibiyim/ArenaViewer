@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import MirrorView from "../src/components/MirrorView";
+import KneeDicomExportNotice from "../src/components/KneeDicomExportNotice";
 import RefPanel from "../src/components/RefPanel";
 import CurvedMprPanel from "../src/components/CurvedMprPanel";
 import SegEditor from "../src/components/SegEditor";
@@ -25,6 +26,12 @@ import CalciumPanel from "../src/components/CalciumPanel";
 import IndicationCatalogPanel from "../src/components/IndicationCatalogPanel";
 import LayoutPicker from "../src/components/LayoutPicker";
 import type { SeriesData } from "../src/lib/types";
+
+const kneeExport = renderToStaticMarkup(<KneeDicomExportNotice />);
+assert.equal((kneeExport.match(/<button[^>]*disabled=""/g) ?? []).length, 4, "diz SEG/RTSTRUCT indirme ve PACS düğmeleri kapalı");
+for (const label of ["SEG indir", "RTSTRUCT indir", "SEG → PACS", "RTSTRUCT → PACS"]) assert.ok(kneeExport.includes(label), `kapalı diz seçeneği bildirilmeli: ${label}`);
+assert.ok(kneeExport.includes("geometrisi doğrulanmadığı"), "diz dışa aktarımının kapalı olma nedeni açıklanır");
+console.log("PASS diz dışa aktarım seçenekleri devre dışı render edilir.");
 
 const mirror = renderToStaticMarkup(<MirrorView />);
 assert.ok(mirror.includes("İKİNCİ EKRAN"), "ikinci ekran başlığı render edilir");

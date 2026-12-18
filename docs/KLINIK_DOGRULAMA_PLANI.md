@@ -118,11 +118,12 @@ Diz istemcisi paketleme sırasında sonlu olmayan ve int16 aralığı dışında
 pikselleri sessizce sıfırlamak veya kırpmak yerine reddeder. Mevcut int16
 protokolü kesirli pikselleri yine yuvarlar; tam yoğunluk korunumu değildir.
 
-Diz panelinde hacim ve dışa aktarma aralıkları, bağımsız bir seri alanı
-önceliği yerine o çıkarımda işçiye gönderilmiş dört ondalıklı aralıklarla
-hesaplanır. Bu tutarlılık, aralıkların kaynak geometriyi doğru temsil ettiğini
-veya dışa aktarılan maskenin fiziksel hizalamasını kanıtlamaz; varsayılan
-aralıklar ve ilk iki kesitten çıkarılan aralık hâlâ doğrulanmamış olabilir.
+Diz panelinde hacim tahmini, o çıkarımda işçiye gönderilmiş dört ondalıklı
+aralıklarla hesaplanır. Bu tutarlılık kaynak geometrisinin doğru olduğunu
+kanıtlamaz; varsayılan aralıklar ve ilk iki kesitten çıkarılan aralık hâlâ
+doğrulanmamış olabilir. Diz panelindeki SEG/RTSTRUCT indirme ve PACS gönderimi,
+maske ve kaynak fiziksel geometrisi doğrulanmadığından kapalıdır. Bu kapı
+diğer segmentasyon/dışa aktarım yollarını kapsamıyor.
 
 Deneysel düzlem içi aralık karşılaştırması (`kneeSpacingAudit`), işçiye
 gönderilen dört ondalıklı satır/sütun aralıklarını her kesitin ham DICOM

@@ -122,12 +122,12 @@ async function main(): Promise<void> {
     assert.ok(route.includes(marker), `rota "${marker}" içermeli`);
   }
   for (const marker of ["SEG → PACS", "RTSTRUCT → PACS"]) {
-    for (const file of ["src/components/ExportMenu.tsx", "src/components/SegEditor.tsx", "src/components/KneeSegPanel.tsx"]) {
+    for (const file of ["src/components/ExportMenu.tsx", "src/components/SegEditor.tsx", "src/components/KneeDicomExportNotice.tsx"]) {
       const srcText = fs.readFileSync(path.join(__dirname, "..", file), "utf8");
       assert.ok(srcText.includes(marker), `${file} "${marker}" içermeli`);
     }
   }
-  console.log("PASS uç + üç arayüz sözleşme denetimi");
+  console.log("PASS uç + arayüz etiketleri (diz aktarımı kapalı) sözleşme denetimi");
   console.log("Tüm seg-stow testleri geçti.");
 }
 
