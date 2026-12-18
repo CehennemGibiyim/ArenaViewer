@@ -41,6 +41,10 @@ jobs:
           docker compose version
           npm run test:compose-posture
 
+      # Gerçek Docker port yayını; uygulama yerine geçici sentetik HTTP servisi.
+      - name: Compose loopback ağ testi (sentetik)
+        run: bash scripts/ci/compose-loopback-probe.sh
+
       - name: Veritabanı şemasını uygula
         run: npx drizzle-kit push --config=drizzle.config.ts --force
 

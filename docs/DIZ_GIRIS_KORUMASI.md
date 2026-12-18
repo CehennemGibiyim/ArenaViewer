@@ -30,6 +30,11 @@ ters vekili, başka sürümü ya da gerçek dağıtımı doğrulamaz.
    IPv6, Docker direct routing, başka port yayınları ve ağ politikaları ayrıca
    değerlendirilmelidir. Bu seçenek tek başına bypass engeli veya TLS, yetki,
    toplam yükleme süresi/boyut koruması değildir.
+   CI'daki sentetik Docker ağ denemesi, genel yayınla pozitif kontrol ardından
+   loopback yayının hosttan erişimini ve ayrı bridge'den host gateway'e erişim
+   reddini sınar (`scripts/ci/compose-loopback-probe.sh`). Bu yalnız CI hostu,
+   Docker sürümü ve test edilen ağ yoludur; gerçek kurum topolojisi veya başka
+   erişim yolları için kanıt değildir.
 2. Kullanılan her ürün/sürüm için belgelenmiş **gövde başından tamamlanmasına
    toplam süre** ve kodlanmış gövde boyutu sınırlarını belirleyin. Salt
    okuma-arası/boşta kalma zaman aşımı toplam süre değildir: saldırgan aralıklarla

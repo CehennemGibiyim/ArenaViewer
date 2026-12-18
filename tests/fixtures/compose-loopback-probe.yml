@@ -1,0 +1,9 @@
+# Yalnız CI ağ sınaması: gerçek uygulama/görüntü/PACS/DB çalıştırılmaz.
+services:
+  app:
+    image: node:22-alpine
+    entrypoint:
+      - node
+      - -e
+      - 'require("node:http").createServer((req,res)=>res.end("compose-bind-probe")).listen(3000,"0.0.0.0")'
+    command: []
