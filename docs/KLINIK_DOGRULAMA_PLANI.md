@@ -124,6 +124,13 @@ hesaplanır. Bu tutarlılık, aralıkların kaynak geometriyi doğru temsil etti
 veya dışa aktarılan maskenin fiziksel hizalamasını kanıtlamaz; varsayılan
 aralıklar ve ilk iki kesitten çıkarılan aralık hâlâ doğrulanmamış olabilir.
 
+Deneysel düzlem içi aralık karşılaştırması (`kneeSpacingAudit`), işçiye
+gönderilen dört ondalıklı satır/sütun aralıklarını her kesitin ham DICOM
+PixelSpacing değeriyle karşılaştırır; eksikleri ve farkları ayrı bildirir.
+Çıkarım hattına bağlı değildir ve eşleşme kaynak özgünlüğünü, kesit aralığını,
+yönelim veya geometri doğruluğunu kanıtlamaz. Aynı parser kullanılır; pozitif
+varsayılan seri aralığı eksik ham veri yerine geçmez.
+
 Worker maske yanıtında eksik/geçersiz boyut başlığı, girdiyle eksen bazında
 uyuşmazlık istemcide gövde açılmadan, 0–9 dışı etiketler gzip açıldıktan sonra
 reddedilir. Diz worker yanıtının sıkıştırılmış boyutu proxy ve istemcide,
