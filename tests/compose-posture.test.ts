@@ -10,6 +10,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { spawnSync } from "node:child_process";
 
 let failed = 0;
 const ok = (cond: boolean, msg: string) => {
@@ -71,7 +72,31 @@ ok(/nosuperuser nobypassrls/.test(roleScript), "rol betiği: NOSUPERUSER NOBYPAS
 ok(/rolsuper as s, rolbypassrls as b/.test(roleScript), "rol betiği: kurulum sonrası doğrular");
 ok(/alter default privileges/.test(roleScript), "rol betiği: sonraki tablolar için varsayılan haklar");
 
-// 5) İmaj kurulum betiklerini içerir (compose içinde çalışabilsin).
+// 5) Açık varsayılanı koru; aynı host vekili için loopback seçeneği.
+ok(/\$\{APP_BIND_ADDRESS:-\}\$\{APP_PORT:-3000\}:3000/.test(app),
+  "app: Docker varsayılan yayını korunur, APP_BIND_ADDRESS ile değiştirilebilir");
+
+// Compose kuruluysa gerçek birleştirilmiş config'i de doğrula; daemon gerekmez.
+const docker = spawnSync("docker", ["compose", "version"], { encoding: "utf8" });
+if (docker.status === 0) {
+  for (const host of ["", "127.0.0.1"]) {
+    const result = spawnSync("docker", ["compose", "-f", join(root, "docker-compose.yml"), "config", "--format", "json"], {
+      cwd: root, encoding: "utf8", env: { ...process.env, APP_BIND_ADDRESS: host ? `${host}:` : "", APP_PORT: "3000" },
+    });
+    let matched = false;
+    if (result.status === 0) {
+      try {
+        const config = JSON.parse(result.stdout) as { services?: { app?: { ports?: Array<{ host_ip?: string; target?: number; published?: string | number }> } } };
+        matched = config.services?.app?.ports?.some((p) => (!host || p.host_ip === host) && Number(p.target) === 3000 && Number(p.published) === 3000) ?? false;
+      } catch { /* geçersiz çıktı test hatasıdır */ }
+    }
+    ok(matched, `compose config: uygulama portu ${host || "varsayılan"} adresine bağlanır`);
+  }
+} else {
+  console.log("ATLANDI compose config: Docker Compose CLI yok (statik kontrol çalıştı)");
+}
+
+// 6) İmaj kurulum betiklerini içerir (compose içinde çalışabilsin).
 ok(/scripts\/rls-setup\.ts/.test(dockerfile), "Dockerfile: rls-setup.ts imajda");
 ok(/scripts\/docker/.test(dockerfile), "Dockerfile: rol kurulum betikleri imajda");
 ok(/src\/lib\/tenantRlsSql\.ts/.test(dockerfile), "Dockerfile: politika SQL'inin tek kaynağı imajda");

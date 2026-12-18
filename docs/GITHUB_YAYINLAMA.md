@@ -49,7 +49,10 @@ docker compose up --build -d
 - İlk açılışta veritabanı şeması otomatik uygulanır.
 - Şifreleme anahtarı üretmek için:
   `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`
-- HTTPS için sunucunun önüne Nginx/Caddy ters vekil sunucu koyun.
+- HTTPS için sunucunun önüne ters vekil kurun; yalnız vekil eklemek 3000
+  portuna doğrudan erişimi kapatmaz. Aynı hosttaki vekil için isteğe bağlı
+  `APP_BIND_ADDRESS=127.0.0.1:` ve doğrulama adımları `docs/DIZ_GIRIS_KORUMASI.md`
+  içindedir. TLS, ağ yolu ve yükleme sınırları ayrıca yapılandırılmalıdır.
 
 ### Seçenek B — Render.com (en kolay, ücretsiz başlangıç)
 

@@ -35,6 +35,12 @@ jobs:
 
       - run: npm ci
 
+      # docker compose config daemon gerektirmez; skip yerine CLI varlığını zorunlu kıl.
+      - name: Compose host portu yapılandırması
+        run: |
+          docker compose version
+          npm run test:compose-posture
+
       - name: Veritabanı şemasını uygula
         run: npx drizzle-kit push --config=drizzle.config.ts --force
 
