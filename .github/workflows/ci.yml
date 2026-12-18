@@ -425,6 +425,9 @@ jobs:
       - name: Sentetik diz maskesi gzip akışı (Chromium)
         run: node tests/knee-mask-browser.cjs
 
+      - name: Diz dışa aktarım kilidi bileşeni (Chromium)
+        run: npx tsx tests/knee-export-browser.test.tsx
+
       - name: Üretim derlemesi
         run: npm run build
 
