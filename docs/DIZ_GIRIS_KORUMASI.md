@@ -32,9 +32,11 @@ ters vekili, başka sürümü ya da gerçek dağıtımı doğrulamaz.
    toplam yükleme süresi/boyut koruması değildir.
    CI'daki sentetik Docker ağ denemesi, genel yayınla pozitif kontrol ardından
    loopback yayının hosttan erişimini ve ayrı bridge'den host gateway'e erişim
-   reddini sınar (`scripts/ci/compose-loopback-probe.sh`). Bu yalnız CI hostu,
-   Docker sürümü ve test edilen ağ yoludur; gerçek kurum topolojisi veya başka
-   erişim yolları için kanıt değildir.
+   reddini sınar. Aynı zamanda aynı Compose ağına bağlı ayrı bir konteynerin
+   uygulamaya servis adıyla doğrudan erişebildiğini gösterir
+   (`scripts/ci/compose-loopback-probe.sh`). Host portu bağlaması konteynerler
+   arası erişim denetimi değildir. Test yalnız CI hostu, Docker sürümü ve bu
+   ağ yollarıdır; gerçek kurum topolojisi veya başka yollar için kanıt değildir.
 2. Kullanılan her ürün/sürüm için belgelenmiş **gövde başından tamamlanmasına
    toplam süre** ve kodlanmış gövde boyutu sınırlarını belirleyin. Salt
    okuma-arası/boşta kalma zaman aşımı toplam süre değildir: saldırgan aralıklarla
