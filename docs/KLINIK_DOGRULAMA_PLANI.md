@@ -159,8 +159,10 @@ chunked gövde rota zamanlayıcısı başlamadan beklemiş; gövde tamamlanınca
 ulaşmıştır. Dolayısıyla bu katmanda 15 dakikalık süre, rota öncesi tamponlama
 ve yavaş istemciye karşı koruma sağlamaz. Ön katmanda gövde boyutu/yükleme
 süresi ve kaynak sınırları ayrıca tasarlanıp gerçek dağıtımda doğrulanmalıdır;
-böyle bir korumanın burada kurulduğu iddia edilmez. Sayaç olay döngüsüne de
-bağlıdır; kesin süreç belleği/süre veya model iptali garantisi değildir.
+böyle bir korumanın burada kurulduğu iddia edilmez. Giriş katmanı tasarım ve
+yalıtılmış kabul kontrol listesi: `docs/DIZ_GIRIS_KORUMASI.md`. Sayaç olay
+döngüsüne de bağlıdır; kesin süreç belleği/süre veya model iptali garantisi
+değildir.
 
 Worker maske yanıtında eksik/geçersiz boyut başlığı, girdiyle eksen bazında
 uyuşmazlık istemcide gövde açılmadan, 0–9 dışı etiketler gzip açıldıktan sonra

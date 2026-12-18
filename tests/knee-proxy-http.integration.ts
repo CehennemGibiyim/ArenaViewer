@@ -118,8 +118,12 @@ async function main() {
       });
       // Erken ağ hatası olursa bekleme aralığında yakalanmamış ret üretme.
       void slowResponse.catch(() => {});
-      slow.write(Buffer.alloc(8));
-      await new Promise<void>((resolve) => setTimeout(resolve, 1_500));
+      // Parçalar 300 ms arayla gelir: boşta kalma sınırından farklı olarak
+      // toplam süre 500 ms'lik test deadline'ını aşar (yavaş trickle).
+      for (let i = 0; i < 5 && earlyStatus === undefined; i++) {
+        slow.write(Buffer.alloc(8));
+        await new Promise<void>((resolve) => setTimeout(resolve, 300));
+      }
       assert.equal(workerCalls, 1, "tamamlanmamış gövde worker'a ulaşmamalı");
       if (earlyStatus === 408) {
         // İleride ön katman bu gövdeyi sınırlarsa güvenli davranış da geçerlidir.
@@ -127,7 +131,7 @@ async function main() {
       } else {
         assert.equal(earlyStatus, undefined, "beklenmeyen erken yanıt");
         assert.equal(timerCount(), timersBeforeSlow, "route zamanlayıcısı tamamlanmamış yüklemede başlamadı");
-        slow.end(Buffer.alloc(40));
+        slow.end(Buffer.alloc(8));
         const slowStatus = await waitWithin(slowResponse, 10_000, "tamamlanan yavaş gövdeye HTTP yanıtı gelmedi");
         assert.equal(slowStatus, 200);
         await waitForTimerCount(timersBeforeSlow + 1);
