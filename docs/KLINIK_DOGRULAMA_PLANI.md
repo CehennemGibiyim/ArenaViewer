@@ -151,11 +151,16 @@ entegrasyon testi bunu yalnızca yerel Next.js üretim sunucusunda, gerçek HTTP
 bağlantısı ve sahte worker ile sınar; ters vekil veya diğer dağıtımlar için kanıt
 değildir. Test yalnız atılabilir PostgreSQL'de çalıştırılmalıdır: append-only
 denetim kaydı üretir. Ağ isteğinde 25 dakikalık zaman aşımı kullanıcı iptali
-verilse de korunur. Diz istek gövdesinin okunması, yetkilendirme ve başlık
-kontrollerinden sonra 15 dakikalık toplam süreyle sınırlıdır; yavaş veya büyük
-yüklemeler 408 ile reddedilebilir. Sayaç olay döngüsünün çalışmasına bağlıdır;
-bu kesin süre veya bellek tavanı, diğer protokoller için koruma ya da model
-iptali garantisi değildir.
+verilse de korunur. Diz rotasının gövde okuması, yetkilendirme ve başlık
+kontrollerinden sonra 15 dakikayla sınırlıdır; rota okuması süresi aşılırsa 408
+döner. **Bu, istemcinin yükleme süresinin sınırlandığı anlamına gelmez.** Yerel
+Next.js 16 üretim sunucusuyla yapılan sentetik HTTP testinde, tamamlanmamış
+chunked gövde rota zamanlayıcısı başlamadan beklemiş; gövde tamamlanınca rotaya
+ulaşmıştır. Dolayısıyla bu katmanda 15 dakikalık süre, rota öncesi tamponlama
+ve yavaş istemciye karşı koruma sağlamaz. Ön katmanda gövde boyutu/yükleme
+süresi ve kaynak sınırları ayrıca tasarlanıp gerçek dağıtımda doğrulanmalıdır;
+böyle bir korumanın burada kurulduğu iddia edilmez. Sayaç olay döngüsüne de
+bağlıdır; kesin süreç belleği/süre veya model iptali garantisi değildir.
 
 Worker maske yanıtında eksik/geçersiz boyut başlığı, girdiyle eksen bazında
 uyuşmazlık istemcide gövde açılmadan, 0–9 dışı etiketler gzip açıldıktan sonra

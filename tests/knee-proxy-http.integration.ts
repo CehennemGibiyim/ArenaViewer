@@ -8,6 +8,7 @@ import http from "node:http";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import { gzipSync, gunzipSync } from "node:zlib";
 import { eq, inArray } from "drizzle-orm";
 
@@ -64,6 +65,14 @@ async function main() {
   });
   let app: ChildProcess | undefined;
   let logs = "";
+  let notifyTimer: (() => void) | undefined;
+  const timerCount = () => (logs.match(/KNEE_TEST_TIMER_HIT/g) ?? []).length;
+  const waitForTimerCount = async (count: number) => {
+    if (timerCount() >= count) return;
+    try {
+      await waitWithin(new Promise<void>((resolve) => { notifyTimer = () => { if (timerCount() >= count) resolve(); }; }), 5_000, "test zamanlayıcısı görülmedi");
+    } finally { notifyTimer = undefined; }
+  };
   try {
     worker.listen(0, "127.0.0.1");
     await once(worker, "listening");
@@ -77,10 +86,12 @@ async function main() {
     assert.ok(cookie);
     const env: NodeJS.ProcessEnv = { ...process.env, AUTH_MODE: "hesap", AI_WORKER_URL: `http://127.0.0.1:${workerPort}`, NEXT_TELEMETRY_DISABLED: "1" };
     delete env.ACCESS_TOKEN;
+    // Ayrı test sürecinde 15 dk zamanlayıcısını 500 ms yap; üretim yapılandırmasını değiştirme.
+    env.NODE_OPTIONS = [env.NODE_OPTIONS, `--require=${path.resolve("tests/fixtures/knee-short-body-timer.cjs")}`].filter(Boolean).join(" ");
     app = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", String(appPort)], { env, stdio: ["ignore", "pipe", "pipe"] });
     const running = app;
     const ready = new Promise<void>((resolve, reject) => {
-      const onData = (chunk: Buffer) => { logs = (logs + chunk.toString()).slice(-20_000); if (/ready/i.test(logs)) resolve(); };
+      const onData = (chunk: Buffer) => { logs = (logs + chunk.toString()).slice(-20_000); notifyTimer?.(); if (/ready/i.test(logs)) resolve(); };
       running.stdout?.on("data", onData);
       running.stderr?.on("data", onData);
       running.once("error", reject);
@@ -93,6 +104,40 @@ async function main() {
     assert.equal(good.status, 200);
     assert.deepEqual(gunzipSync(Buffer.from(await good.arrayBuffer())), labelBytes);
 
+    // Next proxy'nin gövdeyi route'a ne zaman teslim ettiğini gözlemleriz:
+    // ara bekleme, testteki 500 ms deadline'dan daha uzundur.
+    await waitForTimerCount(1);
+    const timersBeforeSlow = timerCount();
+    let expectedWorkerCalls = 2; // normal istek ve aşağıdaki iptal denemesi
+    const slow = http.request(url, { method: "POST", headers });
+    try {
+      let earlyStatus: number | undefined;
+      const slowResponse = new Promise<number>((resolve, reject) => {
+        slow.once("response", (res) => { res.resume(); earlyStatus = res.statusCode ?? 0; resolve(earlyStatus); });
+        slow.once("error", reject);
+      });
+      // Erken ağ hatası olursa bekleme aralığında yakalanmamış ret üretme.
+      void slowResponse.catch(() => {});
+      slow.write(Buffer.alloc(8));
+      await new Promise<void>((resolve) => setTimeout(resolve, 1_500));
+      assert.equal(workerCalls, 1, "tamamlanmamış gövde worker'a ulaşmamalı");
+      if (earlyStatus === 408) {
+        // İleride ön katman bu gövdeyi sınırlarsa güvenli davranış da geçerlidir.
+        console.log("Yavaş gövde tamamlanmadan 408 ile sınırlandı");
+      } else {
+        assert.equal(earlyStatus, undefined, "beklenmeyen erken yanıt");
+        assert.equal(timerCount(), timersBeforeSlow, "route zamanlayıcısı tamamlanmamış yüklemede başlamadı");
+        slow.end(Buffer.alloc(40));
+        const slowStatus = await waitWithin(slowResponse, 10_000, "tamamlanan yavaş gövdeye HTTP yanıtı gelmedi");
+        assert.equal(slowStatus, 200);
+        await waitForTimerCount(timersBeforeSlow + 1);
+        assert.ok(timerCount() > timersBeforeSlow, "route zamanlayıcısı gövde tamamlandıktan sonra çalıştırıldı");
+        assert.equal(workerCalls, 2);
+        expectedWorkerCalls++;
+        console.log("Yavaş gövde rota öncesinde bekledi; rota zaman sınırı yüklemeyi kapsamıyor");
+      }
+    } finally { slow.destroy(); }
+
     pending = true;
     const started = new Promise<void>((resolve) => { notifyStarted = resolve; });
     const closed = new Promise<void>((resolve) => { notifyClosed = resolve; });
@@ -102,7 +147,7 @@ async function main() {
     controller.abort();
     assert.equal(await waitWithin(response, 5_000, "istemci isteği iptal edilmedi"), true);
     await waitWithin(closed, 10_000, "Next istemci iptalini worker bağlantısına iletmedi");
-    assert.equal(workerCalls, 2);
+    assert.equal(workerCalls, expectedWorkerCalls);
     console.log("Diz proxy HTTP iptali: PASS (yerel Next + izole PostgreSQL + sahte worker)");
   } finally {
     app?.kill("SIGTERM");
