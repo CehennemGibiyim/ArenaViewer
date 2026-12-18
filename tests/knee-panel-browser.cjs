@@ -15,14 +15,26 @@ async function main() {
     page.setDefaultTimeout(20000);
     const errors = [];
     let inferenceRequests = 0, pacsRequests = 0, downloads = 0, sentSpacing = "";
+    let releaseSecond;
+    const secondResponse = new Promise((resolve) => { releaseSecond = resolve; });
     await page.addInitScript(() => {
       Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text) => { window.__kneeTestClipboard = text; } } });
+      const originalFetch = window.fetch.bind(window);
+      window.fetch = (input, init) => {
+        if (typeof input === "string" && input === "/api/deep-scan?protocol=knee") window.__kneeTestSignal = init?.signal;
+        return originalFetch(input, init);
+      };
     });
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("download", () => { downloads++; });
     await page.route(/\/api\/pacs\/stow(?:\?.*)?$/, async (route) => { pacsRequests++; await route.abort(); });
     await page.route(/\/api\/deep-scan\?protocol=knee$/, async (route) => {
       inferenceRequests++;
+      if (inferenceRequests === 2) {
+        await secondResponse;
+        await route.abort().catch(() => {});
+        return;
+      }
       const dims = route.request().headers()["x-dims"] || "";
       sentSpacing = route.request().headers()["x-spacing"] || "";
       assert.match(dims, /^\d+,\d+,\d+$/);
@@ -54,6 +66,13 @@ async function main() {
     assert.ok(report.includes(`Gönderilen aralık (z, y, x): ${sentSpacing.split(",").join(", ")} mm`), "özette işçiye gönderilen aralık yer alır");
     assert.match(report, /Fiziksel geometri ve maske hizalaması doğrulanmadı/);
     assert.match(report, /tahmini .* mL/);
+    await panel.getByRole("button", { name: "Kapat" }).click();
+    await page.evaluate(() => { window.__kneeTestSignal = null; });
+    await page.locator('button[data-help-id="diz-panel"]').click();
+    await page.waitForFunction(() => window.__kneeTestSignal && !window.__kneeTestSignal.aborted);
+    await page.getByTestId("knee-seg-panel").getByRole("button", { name: "Kapat" }).click();
+    await page.waitForFunction(() => window.__kneeTestSignal?.aborted === true);
+    releaseSecond();
     assert.equal(pacsRequests, 0, "kilitli panel PACS isteği başlatmaz");
     assert.equal(downloads, 0, "kilitli panel indirme başlatmaz");
     assert.deepEqual(errors, []);
