@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { prepareKneeGeometry } from "../src/lib/kneeGeometryInput";
+import { auditKneeInPlaneSpacing } from "../src/lib/kneeSpacingAudit";
 import { loadMedicalFiles } from "../src/lib/dicom";
 import { concat, str, uidEl, us, el, enc } from "../src/lib/dicomWrite";
 import { mergeSeriesData } from "../src/lib/dicomIngest";
@@ -56,6 +57,24 @@ async function main() {
   assert.deepEqual(multi.sliceGeometry, [null, null], "çok kare için üst düzey geometri kareye kopyalanmaz");
   // Gerçek DICOM parser → kimlik kapısı → Python saf afin fonksiyonu (HTTP/model yok).
   const [valid] = await loadMedicalFiles([file(2), file(0), file(1)]);
+  assert.deepEqual(auditKneeInPlaneSpacing(valid, [1, 0.5, 0.8]), { unavailable: [], different: [] });
+  assert.deepEqual(auditKneeInPlaneSpacing(series, [1, 0.5, 0.8]), { unavailable: [], different: [2] }, "daha sonraki kesitteki aralık farklılığı saptanır");
+  assert.deepEqual(auditKneeInPlaneSpacing(invalid, [1, invalid.pixelSpacing, invalid.pixelSpacingX!]), { unavailable: [0], different: [] }, "parser varsayılanı ham DS yerine kanıt sayılmaz");
+  assert.deepEqual(auditKneeInPlaneSpacing(multi, [1, 0.5, 0.8]), { unavailable: [0, 1], different: [] }, "çok kare ham geometri yoksa karşılaştırılamaz");
+  assert.deepEqual(auditKneeInPlaneSpacing({ ...valid, sliceGeometry: valid.sliceGeometry?.slice(0, 1) }, [1, 0.5, 0.8]), { unavailable: [1, 2], different: [] });
+  const partial = valid.sliceGeometry!.map((g) => g ? { ...g } : null);
+  partial[0]!.pixelSpacing = [0, 0.8];
+  partial[1]!.pixelSpacing = [0.5, 0.9];
+  partial[2]!.pixelSpacing = [Number.POSITIVE_INFINITY, 0.8];
+  assert.deepEqual(auditKneeInPlaneSpacing({ ...valid, sliceGeometry: partial }, [1, 0.5, 0.8]), { unavailable: [0, 2], different: [1] }, "eksik/geçersiz değerler farklardan ayrı bildirilir");
+  assert.deepEqual(auditKneeInPlaneSpacing(valid, [99, 0.8, 0.5]).different, [0, 1, 2], "satır ve sütun eksenleri karıştırılmaz; z bu denetimin kapsamı dışındadır");
+  partial[0]!.pixelSpacing = new Array<number>(2);
+  assert.deepEqual(auditKneeInPlaneSpacing({ ...valid, sliceGeometry: partial }, [1, 0.5, 0.8]).unavailable, [0, 2], "seyrek dizi geçerli sayılmaz");
+  assert.throws(() => auditKneeInPlaneSpacing(valid, [1, 0, 0.8]));
+  assert.throws(() => auditKneeInPlaneSpacing(valid, new Array<number>(3)));
+  assert.throws(() => auditKneeInPlaneSpacing({ ...valid, slices: [] }, [1, 0.5, 0.8]));
+  const [rounded] = await loadMedicalFiles([file(0, { spacing: "0.500041\\0.800049" })]);
+  assert.deepEqual(auditKneeInPlaneSpacing(rounded, [1, 0.5, 0.8]), { unavailable: [], different: [] }, "karşılaştırma protokolün dört ondalığını kullanır");
   const prepared = prepareKneeGeometry(valid);
   assert.ok(prepared.ok, prepared.ok ? "" : prepared.reason);
   const py = `import sys,json
