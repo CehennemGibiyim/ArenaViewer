@@ -98,6 +98,8 @@ export interface KneeScanOutput {
   /** Z*Y*X boyutunda etiket hacmi (0 arka plan, 1..9 KNEE_STRUCTURES). */
   labels: Uint8Array;
   dims: [number, number, number];
+  /** İşçiye gönderilen yuvarlanmış aralıklar; fiziksel doğrulama değildir. */
+  spacing: [number, number, number];
   elapsedMs: number;
   model: string;
 }
@@ -116,12 +118,18 @@ export async function kneeScan(s: SeriesData, signal?: AbortSignal): Promise<Kne
   const packed = await packMrVolume(s);
   if (!packed) throw new Error("MR hacmi paketlenemedi (geçersiz boyut veya sonlu olmayan/int16 aralığı dışı piksel)");
 
+  const spacingHeader = packed.spacing.map((v) => v.toFixed(4)).join(",");
+  const wireSpacing = spacingHeader.split(",").map(Number);
+  if (wireSpacing.some((v) => !Number.isFinite(v) || v <= 0) || !/^\d+\.\d{4},\d+\.\d{4},\d+\.\d{4}$/.test(spacingHeader)) {
+    throw new Error("işçiye gönderilecek voksel aralığı geçersiz");
+  }
+
   const res = await fetch("/api/deep-scan?protocol=knee", {
     method: "POST",
     headers: {
       "Content-Type": "application/octet-stream",
       "X-Dims": packed.dims.join(","),
-      "X-Spacing": packed.spacing.map((v) => v.toFixed(4)).join(","),
+      "X-Spacing": spacingHeader,
       "X-Protocol": "knee",
     },
     body: packed.bytes.buffer as ArrayBuffer, // fflate taze tampon döndürür
@@ -146,6 +154,7 @@ export async function kneeScan(s: SeriesData, signal?: AbortSignal): Promise<Kne
   return {
     labels,
     dims,
+    spacing: [wireSpacing[0], wireSpacing[1], wireSpacing[2]],
     elapsedMs: Number(res.headers.get("x-elapsed-ms")) || 0,
     model: "nnU-Net Knee MRI (aagatti/nnunet_knee, MIT)",
   };
