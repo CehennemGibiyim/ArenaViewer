@@ -2,7 +2,7 @@
 import { checkContentLength, kneeCompressedLimit, readBytesBounded } from "./kneeMaskStream";
 
 const MAX_WORKER_ERROR_BYTES = 65_536;
-/** Diz gövdesi için toplam okuma süresi; büyük/yavaş yüklemeler aşılırsa reddedilir. */
+/** Yalnız rotanın gövde okuma süresi; Next veya ters vekildeki önceki tamponlamayı sınırlamaz. */
 export const KNEE_BODY_TIMEOUT_MS = 15 * 60_000;
 
 export class KneeBodyTimeoutError extends Error {
