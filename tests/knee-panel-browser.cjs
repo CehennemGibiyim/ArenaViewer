@@ -14,13 +14,17 @@ async function main() {
     const page = await context.newPage();
     page.setDefaultTimeout(20000);
     const errors = [];
-    let inferenceRequests = 0, pacsRequests = 0, downloads = 0;
+    let inferenceRequests = 0, pacsRequests = 0, downloads = 0, sentSpacing = "";
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text) => { window.__kneeTestClipboard = text; } } });
+    });
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("download", () => { downloads++; });
     await page.route(/\/api\/pacs\/stow(?:\?.*)?$/, async (route) => { pacsRequests++; await route.abort(); });
     await page.route(/\/api\/deep-scan\?protocol=knee$/, async (route) => {
       inferenceRequests++;
       const dims = route.request().headers()["x-dims"] || "";
+      sentSpacing = route.request().headers()["x-spacing"] || "";
       assert.match(dims, /^\d+,\d+,\d+$/);
       const [z, y, x] = dims.split(",").map(Number);
       assert.ok(z >= 12 && z * y * x <= 10_000_000);
@@ -44,6 +48,12 @@ async function main() {
     assert.equal(await actions.count(), 4);
     for (let i = 0; i < 4; i++) assert.equal(await actions.nth(i).isDisabled(), true);
     await notice.evaluate((el) => el.querySelectorAll("button").forEach((b) => b.click()));
+    await panel.getByRole("button", { name: "Rapora ekle" }).click();
+    await page.waitForFunction(() => typeof window.__kneeTestClipboard === "string");
+    const report = await page.evaluate(() => window.__kneeTestClipboard);
+    assert.ok(report.includes(`Gönderilen aralık (z, y, x): ${sentSpacing.split(",").join(", ")} mm`), "özette işçiye gönderilen aralık yer alır");
+    assert.match(report, /Fiziksel geometri ve maske hizalaması doğrulanmadı/);
+    assert.match(report, /tahmini .* mL/);
     assert.equal(pacsRequests, 0, "kilitli panel PACS isteği başlatmaz");
     assert.equal(downloads, 0, "kilitli panel indirme başlatmaz");
     assert.deepEqual(errors, []);

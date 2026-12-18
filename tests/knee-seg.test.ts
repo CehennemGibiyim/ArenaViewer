@@ -200,14 +200,27 @@ async function main(): Promise<void> {
   ok(med.slices === 1 && stats.find((s) => s.id === 1)!.voxels === 0, "kıkırdağın hiç vokseli yok → 0");
   ok(stats.length === 9, "istatistik 9 yapı döner");
 
+  for (const spacing of [[0, 1, 1], [-1, 1, 1], [NaN, 1, 1], [Infinity, 1, 1], [1e-300, 1e-300, 1], [Number.MIN_VALUE, 1, 1], [1e300, 1e300, 1]] as [number, number, number][]) {
+    let rejected = false;
+    try { kneeVolumeStats(masks, spacing); } catch { rejected = true; }
+    ok(rejected, `geçersiz/hesaplanamayan hacim aralığı reddedilir: ${spacing}`);
+  }
+  let overflowRejected = false;
+  try { kneeVolumeStats(masks, [1e308, 1, 1]); } catch { overflowRejected = true; }
+  ok(overflowRejected, "voksel sayısı ile çarpım taşması reddedilir");
+
   // ── rapor satırı ──
   const reportStats = kneeVolumeStats(new Map(), [1, 1, 1]);
-  const text = kneeSegSummaryText(reportStats, { elapsedMs: 61_200, model: "nnU-Net Knee MRI (test)" });
+  let unroundedReportRejected = false;
+  try { kneeSegSummaryText(reportStats, { elapsedMs: 0, model: "test", spacing: [1.23456, 1, 1] }); } catch { unroundedReportRejected = true; }
+  ok(unroundedReportRejected, "gönderilmiş başlık hassasiyetinde olmayan rapor aralığı reddedilir");
+  const text = kneeSegSummaryText(reportStats, { elapsedMs: 61_200, model: "nnU-Net Knee MRI (test)", spacing: [3, 0.4, 0.8] });
   ok(text.includes("araştırma amaçlı"), "rapor satırı araştırma etiketini taşır");
   ok(text.includes("yırtık"), "yırtık tanısı konmadığı yazılı");
   ok(text.includes("nnU-Net"), "model adı yazılı");
   ok(text.includes("Fiziksel geometri ve maske hizalaması doğrulanmadı"), "rapora taşınan özet geometri sınırını korur");
-  ok(text.split("\n").length === 12, "başlık + 9 yapı + geometri uyarısı + meta = 12 satır");
+  ok(text.includes("Gönderilen aralık (z, y, x): 3.0000, 0.4000, 0.8000 mm") && text.includes("tahmini"), "rapor gönderilen aralığı ve tahmin niteliğini taşır");
+  ok(text.split("\n").length === 13, "başlık + aralık + 9 yapı + geometri uyarısı + meta = 13 satır");
 }
 
 main().then(() => {

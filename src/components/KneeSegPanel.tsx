@@ -93,9 +93,9 @@ export default function KneeSegPanel({ series, onClose, onAddToFindings }: Props
             </div>
           </div>
           <div className="flex items-center gap-2">
-            {stats && onAddToFindings && (
+            {stats && spacing && onAddToFindings && (
               <button
-                onClick={() => onAddToFindings(kneeSegSummaryText(stats, { elapsedMs, model }))}
+                onClick={() => onAddToFindings(kneeSegSummaryText(stats, { elapsedMs, model, spacing }))}
                 className="cursor-pointer rounded border border-cyan-400/50 px-2 py-0.5 text-[var(--ac-cyan200)] hover:bg-cyan-400/10"
               >
                 Rapora ekle
@@ -107,7 +107,7 @@ export default function KneeSegPanel({ series, onClose, onAddToFindings }: Props
 
         <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
           <div className="rounded border border-amber-400/50 bg-amber-400/10 px-2 py-1.5 text-[11px] leading-snug text-[var(--ac-amber200)]">
-            ⚠ <b>Yırtık tanısı konmaz.</b> Bu araç yalnız anatomik yapıların (menisküs/kıkırdak/kemik) sınırlarını çizer ve hacim verir.
+            ⚠ <b>Yırtık tanısı konmaz.</b> Bu araç yalnız anatomik yapıların (menisküs/kıkırdak/kemik) sınırlarını çizer ve tahmini hacim verir.
             Tıbbi cihaz değildir; klinik karar için kullanılamaz. Hasta yönelimi ve fiziksel geometri çıkarımda doğrulanmamıştır;
             maske konumu ve hacimler hatalı olabilir. Araştırma çıktısını bağımsız geometri incelemesi olmadan kullanmayın.
           </div>
@@ -121,7 +121,7 @@ export default function KneeSegPanel({ series, onClose, onAddToFindings }: Props
                 <thead>
                   <tr className="text-left text-[var(--sl500)]">
                     <th className="border-b border-[var(--t25)] py-1 pr-2">Yapı</th>
-                    <th className="border-b border-[var(--t25)] py-1 pr-2 text-right">Hacim</th>
+                    <th className="border-b border-[var(--t25)] py-1 pr-2 text-right">Tahmini hacim</th>
                     <th className="border-b border-[var(--t25)] py-1 pr-2 text-right">Voksel</th>
                     <th className="border-b border-[var(--t25)] py-1 text-right">Kesit</th>
                   </tr>
