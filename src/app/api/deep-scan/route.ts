@@ -62,13 +62,18 @@ export async function POST(req: NextRequest) {
     } catch { return err("Diz hacim boyutları geçersiz veya sınırı aşıyor"); }
   }
 
+  const kneeCancelled = () => err("Diz isteği istemci tarafından iptal edildi", 499);
+  if (protocol === "knee" && req.signal.aborted) return kneeCancelled();
+
   let body: Buffer;
   if (protocol === "knee") {
     try {
       body = Buffer.from(await readKneeRequest(req, dims.split(",").map(Number)));
     } catch {
+      if (req.signal.aborted) return kneeCancelled();
       return err("Diz istek gövdesi çok büyük veya okunamadı", 413);
     }
+    if (req.signal.aborted) return kneeCancelled();
   } else {
     body = Buffer.from(await req.arrayBuffer());
   }
@@ -81,16 +86,26 @@ export async function POST(req: NextRequest) {
       method: "POST",
       headers: { "Content-Type": "application/octet-stream" },
       body: new Uint8Array(body),
-      signal: AbortSignal.timeout(upstreamTimeout), // CPU çıkarımı uzun sürebilir
+      // Diz yolunda istemci sinyali upstream bağlantısına da taşınır; bu,
+      // worker'da başlamış model hesabının durduğu anlamına gelmez.
+      signal: protocol === "knee"
+        ? AbortSignal.any([req.signal, AbortSignal.timeout(upstreamTimeout)])
+        : AbortSignal.timeout(upstreamTimeout),
     });
   } catch {
+    if (protocol === "knee" && req.signal.aborted) return kneeCancelled();
     return err("Yerel AI worker'a ulaşılamadı (127.0.0.1:8787). Yerel çıkarım için ai-worker başlatılmalı.", 502);
   }
 
   // Diz MR segmentasyonu ikili maske hacmi döner: gzip(uint8) + x-dims/x-elapsed-ms.
   if (protocol === "knee") {
+    if (req.signal.aborted) {
+      void upstream.body?.cancel().catch(() => {});
+      return kneeCancelled();
+    }
     if (!upstream.ok) {
-      return err(await readKneeWorkerError(upstream), 502);
+      const message = await readKneeWorkerError(upstream);
+      return req.signal.aborted ? kneeCancelled() : err(message, 502);
     }
     const inputDims = dims.split(",").map(Number);
     const outDims = upstream.headers.get("x-dims") ?? "";
@@ -98,14 +113,17 @@ export async function POST(req: NextRequest) {
     try {
       buf = await readKneeUpstream(upstream, inputDims);
     } catch {
+      if (req.signal.aborted) return kneeCancelled();
       return err("Worker maske boyutları veya yanıt gövdesi geçersiz", 502);
     }
+    if (req.signal.aborted) return kneeCancelled();
     const elapsed = upstream.headers.get("x-elapsed-ms") ?? "";
     try {
       await audit(a.user, "ai.knee_seg", "study", (req.headers.get("x-study-uid") ?? "").slice(0, 64), {
         dims, protocol, bytes: buf.length,
       });
     } catch { /* denetim kaydı zorunlu değil */ }
+    if (req.signal.aborted) return kneeCancelled();
     return new NextResponse(new Uint8Array(buf), {
       status: 200,
       headers: {

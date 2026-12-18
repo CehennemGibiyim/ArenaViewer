@@ -143,8 +143,10 @@ kanıtlamaz; bu karşılaştırma da üretim çıkarımına bağlı değildir.
 Diz paneli kapandığında veya seri değiştiğinde istemci isteği iptal edilir;
 paketleme sırasında iptal daha önce başlamış gzip işlemini zorunlu olarak
 durdurmaz, ancak tamamlandığında ağ isteği açılmaz. İptal sunucuda veya
-worker'da başlamış hesaplamanın durduğunu garanti etmez. Ağ isteğinde 25
-dakikalık zaman aşımı kullanıcı iptali verilse de korunur.
+worker'da başlamış hesaplamanın durduğunu garanti etmez. Diz proxy'si istek
+sinyalini upstream fetch'e de aktarır; bu yalnızca platformun bağlantı
+kesilmesini request sinyaline yansıttığı durumlarda etkili olabilir. Ağ
+isteğinde 25 dakikalık zaman aşımı kullanıcı iptali verilse de korunur.
 
 Worker maske yanıtında eksik/geçersiz boyut başlığı, girdiyle eksen bazında
 uyuşmazlık istemcide gövde açılmadan, 0–9 dışı etiketler gzip açıldıktan sonra
