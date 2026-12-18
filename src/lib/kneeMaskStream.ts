@@ -17,15 +17,19 @@ export function checkContentLength(value: string | null, limit: number): void {
 }
 
 /** Sınırı okuma sırasında denetler; tek bir gelen chunk/taşıma tamponu yine bellekte olabilir. */
-export async function readBytesBounded(stream: ReadableStream<Uint8Array> | null, limit: number): Promise<Uint8Array> {
+export async function readBytesBounded(stream: ReadableStream<Uint8Array> | null, limit: number, signal?: AbortSignal): Promise<Uint8Array> {
   if (!stream) throw new Error("Worker yanıt gövdesi yok");
   if (!Number.isSafeInteger(limit) || limit < 0) throw new Error("Geçersiz akış sınırı");
   const reader = stream.getReader();
+  const cancelOnAbort = () => { void reader.cancel(signal?.reason).catch(() => {}); };
+  signal?.addEventListener("abort", cancelOnAbort, { once: true });
   let buffer = new Uint8Array(0);
   let total = 0;
   try {
+    signal?.throwIfAborted();
     for (;;) {
       const { value, done } = await reader.read();
+      signal?.throwIfAborted();
       if (done) break;
       if (value.byteLength === 0) continue;
       const next = total + value.byteLength;
@@ -46,6 +50,7 @@ export async function readBytesBounded(stream: ReadableStream<Uint8Array> | null
     void reader.cancel().catch(() => {});
     throw error;
   } finally {
+    signal?.removeEventListener("abort", cancelOnAbort);
     reader.releaseLock();
   }
 }

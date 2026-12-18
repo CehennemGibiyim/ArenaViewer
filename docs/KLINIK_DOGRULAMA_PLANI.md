@@ -144,7 +144,8 @@ Diz paneli kapandığında veya seri değiştiğinde istemci isteği iptal edili
 paketleme sırasında iptal daha önce başlamış gzip işlemini zorunlu olarak
 durdurmaz, ancak tamamlandığında ağ isteği açılmaz. İptal sunucuda veya
 worker'da başlamış hesaplamanın durduğunu garanti etmez. Diz proxy'si istek
-sinyalini upstream fetch'e de aktarır; bu yalnızca platformun bağlantı
+sinyalini upstream fetch'e ve bekleyen istek gövdesi okumasına da aktarır;
+bu yalnızca platformun bağlantı
 kesilmesini request sinyaline yansıttığı durumlarda etkili olabilir. Sentetik
 entegrasyon testi bunu yalnızca yerel Next.js üretim sunucusunda, gerçek HTTP
 bağlantısı ve sahte worker ile sınar; ters vekil veya diğer dağıtımlar için kanıt

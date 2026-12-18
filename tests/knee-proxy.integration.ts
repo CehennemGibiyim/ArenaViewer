@@ -110,6 +110,28 @@ async function main() {
     const preCancelled = new AbortController(); preCancelled.abort();
     assert.equal((await POST(req(radiologist, new Uint8Array(48), "4,2,3", preCancelled.signal))).status, 499);
     assert.equal(calls, priorCalls, "önceden iptal edilmiş istek worker'a ulaşmaz");
+    const bodyController = new AbortController();
+    let bodyCanceled = 0;
+    let startBody!: () => void;
+    const bodyReading = new Promise<void>((resolve) => { startBody = resolve; });
+    const incoming = new ReadableStream<Uint8Array>({ pull() { startBody(); }, cancel() { bodyCanceled++; } }, { highWaterMark: 0 });
+    const streamingInit = {
+      method: "POST", headers: { cookie: radiologist, "x-dims": "4,2,3", "x-spacing": "1,1,1" },
+      body: incoming, signal: bodyController.signal, duplex: "half" as const,
+    };
+    const streaming = new NextRequest("http://local.test/api/deep-scan?protocol=knee", streamingInit);
+    const streamingResult = POST(streaming);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([bodyReading, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("gövde okunmaya başlamadı")), 10_000); })]);
+      bodyController.abort();
+      assert.equal((await streamingResult).status, 499);
+      assert.equal(bodyCanceled, 1, "istemci gövdesi okunurken iptal edilirse akış kapatılır");
+      assert.equal(calls, priorCalls, "yarıda iptal edilen gövde worker'a iletilmez");
+    } finally {
+      if (timer) clearTimeout(timer);
+      bodyController.abort();
+    }
     mode = "pending";
     const started = new Promise<void>((resolve) => { notifyPending = resolve; });
     const controller = new AbortController();
@@ -120,10 +142,10 @@ async function main() {
     assert.equal(workerAborted, true, "istemci iptali sahte worker fetch sinyaline taşınır");
     mode = "pending-body"; workerAborted = false;
     const bodyStarted = new Promise<void>((resolve) => { notifyPending = resolve; });
-    const bodyController = new AbortController();
-    const pendingBody = POST(req(radiologist, new Uint8Array(48), "4,2,3", bodyController.signal));
+    const responseController = new AbortController();
+    const pendingBody = POST(req(radiologist, new Uint8Array(48), "4,2,3", responseController.signal));
     await bodyStarted;
-    bodyController.abort();
+    responseController.abort();
     assert.equal((await pendingBody).status, 499);
     assert.equal(workerAborted, true, "yanıt akışı okunurken de upstream sinyali iptal edilir");
     console.log("Diz proxy entegrasyonu: PASS (PostgreSQL + gerçek rota; sahte worker)");
