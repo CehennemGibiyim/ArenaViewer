@@ -132,6 +132,21 @@ print(json.dumps(dicom_zyx_to_ras_affine(x["positions"],x["orientations"],x["pix
     const output = await kneeScan(differentSpacing);
     assert.deepEqual(output.spacing, header.split(",").map(Number), "karşılaştırma gerçek istemci başlığını kullanır");
     assert.deepEqual(auditKneeInPlaneSpacing(differentSpacing, output.spacing), { unavailable: [], different: [1] }, "ilk kesitin aralığı gönderilirken sonraki kesit farkı saptanır");
+    const match = await kneeScan(valid);
+    const compareScript = `import json,sys
+sys.path.insert(0,"ai-worker")
+from knee_spacing_audit import compare_slice_spacing
+x=json.load(sys.stdin)
+g=x["geometry"]
+print(json.dumps(compare_slice_spacing(g["positions"],g["orientations"],g["pixelSpacings"],x["spacing"])))`;
+    const compare = (spacing: number[]) => spawnSync("python3", ["-c", compareScript], { input: JSON.stringify({ geometry: prepared.geometry, spacing }), encoding: "utf8" });
+    const matchedZ = compare(match.spacing);
+    assert.equal(matchedZ.status, 0, matchedZ.stderr);
+    assert.equal(JSON.parse(matchedZ.stdout).within_wire_rounding, true, "gerçek istemci kesit aralığı deneysel afinle karşılaştırılır");
+    const changed = await kneeScan({ ...valid, slicePositions: [0, 2, 4] });
+    const mismatchedZ = compare(changed.spacing);
+    assert.equal(mismatchedZ.status, 0, mismatchedZ.stderr);
+    assert.equal(JSON.parse(mismatchedZ.stdout).within_wire_rounding, false, "istemci konumları ham IPP'den farklıysa kesit aralığı farkı saptanır");
     const [mixedMissing] = await loadMedicalFiles([file(0), file(1, { spacing: "0x1\\1" }), file(2)]);
     const outputMissing = await kneeScan(mixedMissing);
     assert.deepEqual(auditKneeInPlaneSpacing(mixedMissing, outputMissing.spacing), { unavailable: [1], different: [] }, "işçi girdisi pozitif olsa bile ham meta veri eksikliği korunur");
