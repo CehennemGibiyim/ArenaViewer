@@ -19,7 +19,7 @@ export async function readKneeRequest(request: Request, dims: readonly number[])
   try {
     const limit = kneeRequestLimit(dims);
     checkContentLength(request.headers.get("content-length"), limit);
-    return await readBytesBounded(request.body, limit);
+    return await readBytesBounded(request.body, limit, request.signal);
   } catch (error) {
     cancelUnused(request.body);
     throw error;
