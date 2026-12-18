@@ -2,6 +2,12 @@
 import { checkContentLength, kneeCompressedLimit, readBytesBounded } from "./kneeMaskStream";
 
 const MAX_WORKER_ERROR_BYTES = 65_536;
+/** Diz gövdesi için toplam okuma süresi; büyük/yavaş yüklemeler aşılırsa reddedilir. */
+export const KNEE_BODY_TIMEOUT_MS = 15 * 60_000;
+
+export class KneeBodyTimeoutError extends Error {
+  constructor() { super("Diz istek gövdesi okuma süresi doldu"); this.name = "KneeBodyTimeoutError"; }
+}
 
 function cancelUnused(body: ReadableStream<Uint8Array> | null): void {
   if (body && !body.locked) void body.cancel().catch(() => {});
@@ -15,14 +21,21 @@ export function kneeRequestLimit(dims: readonly number[]): number {
   return voxels * 4 + 65_536;
 }
 
-export async function readKneeRequest(request: Request, dims: readonly number[]): Promise<Uint8Array> {
+export async function readKneeRequest(request: Request, dims: readonly number[], timeoutMs = KNEE_BODY_TIMEOUT_MS): Promise<Uint8Array> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
+    if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2_147_483_647) throw new Error("Geçersiz gövde zaman aşımı");
     const limit = kneeRequestLimit(dims);
     checkContentLength(request.headers.get("content-length"), limit);
-    return await readBytesBounded(request.body, limit, request.signal);
+    const timeout = new AbortController();
+    timer = setTimeout(() => timeout.abort(new KneeBodyTimeoutError()), timeoutMs);
+    const signal = AbortSignal.any([request.signal, timeout.signal]);
+    return await readBytesBounded(request.body, limit, signal);
   } catch (error) {
     cancelUnused(request.body);
     throw error;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 

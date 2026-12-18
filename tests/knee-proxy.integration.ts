@@ -132,6 +132,20 @@ async function main() {
       if (timer) clearTimeout(timer);
       bodyController.abort();
     }
+    // Üretim 15 dakika; yalnız bu sentetik testte timer kısaltılır.
+    const realSetTimeout = globalThis.setTimeout;
+    let timedOutCancel = 0;
+    const slowBody = new ReadableStream<Uint8Array>({ cancel() { timedOutCancel++; } }, { highWaterMark: 0 });
+    const timedInit = { method: "POST", headers: { cookie: radiologist, "x-dims": "4,2,3", "x-spacing": "1,1,1" }, body: slowBody, duplex: "half" as const };
+    try {
+      globalThis.setTimeout = new Proxy(realSetTimeout, { apply(target, thisArg, args) {
+        return Reflect.apply(target, thisArg, args[1] === 900_000 ? [args[0], 50, ...args.slice(2)] : args);
+      } });
+      const timeoutResponse = await POST(new NextRequest("http://local.test/api/deep-scan?protocol=knee", timedInit));
+      assert.equal(timeoutResponse.status, 408);
+      assert.equal(timedOutCancel, 1, "zaman aşımında bekleyen istek gövdesi iptal edilir");
+      assert.equal(calls, priorCalls, "zaman aşımına uğrayan gövde worker'a gitmez");
+    } finally { globalThis.setTimeout = realSetTimeout; }
     mode = "pending";
     const started = new Promise<void>((resolve) => { notifyPending = resolve; });
     const controller = new AbortController();
