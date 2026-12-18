@@ -151,7 +151,11 @@ entegrasyon testi bunu yalnızca yerel Next.js üretim sunucusunda, gerçek HTTP
 bağlantısı ve sahte worker ile sınar; ters vekil veya diğer dağıtımlar için kanıt
 değildir. Test yalnız atılabilir PostgreSQL'de çalıştırılmalıdır: append-only
 denetim kaydı üretir. Ağ isteğinde 25 dakikalık zaman aşımı kullanıcı iptali
-verilse de korunur.
+verilse de korunur. Diz istek gövdesinin okunması, yetkilendirme ve başlık
+kontrollerinden sonra 15 dakikalık toplam süreyle sınırlıdır; yavaş veya büyük
+yüklemeler 408 ile reddedilebilir. Sayaç olay döngüsünün çalışmasına bağlıdır;
+bu kesin süre veya bellek tavanı, diğer protokoller için koruma ya da model
+iptali garantisi değildir.
 
 Worker maske yanıtında eksik/geçersiz boyut başlığı, girdiyle eksen bazında
 uyuşmazlık istemcide gövde açılmadan, 0–9 dışı etiketler gzip açıldıktan sonra
