@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { audit } from "@/lib/server/audit";
 import { authorize } from "@/lib/server/auth";
 import { kneeCompressedLimit, readKneeUpstream } from "@/lib/kneeMaskStream";
-import { readKneeRequest, readKneeWorkerError } from "@/lib/kneeRequestStream";
+import { KneeBodyTimeoutError, readKneeRequest, readKneeWorkerError } from "@/lib/kneeRequestStream";
 
 export const dynamic = "force-dynamic";
 
@@ -69,8 +69,9 @@ export async function POST(req: NextRequest) {
   if (protocol === "knee") {
     try {
       body = Buffer.from(await readKneeRequest(req, dims.split(",").map(Number)));
-    } catch {
+    } catch (error) {
       if (req.signal.aborted) return kneeCancelled();
+      if (error instanceof KneeBodyTimeoutError) return err("Diz istek gövdesi okuma süresi doldu", 408);
       return err("Diz istek gövdesi çok büyük veya okunamadı", 413);
     }
     if (req.signal.aborted) return kneeCancelled();

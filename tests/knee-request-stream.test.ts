@@ -1,6 +1,6 @@
 /** Sentetik proxy sınır testleri; gerçek worker/klinik doğrulama değildir. */
 import assert from "node:assert/strict";
-import { kneeRequestLimit, readKneeRequest, readKneeWorkerError } from "../src/lib/kneeRequestStream";
+import { KneeBodyTimeoutError, kneeRequestLimit, readKneeRequest, readKneeWorkerError } from "../src/lib/kneeRequestStream";
 
 function request(bytes: Uint8Array, headers: HeadersInit = {}): Request {
   return new Request("http://example.invalid/", { method: "POST", body: bytes as Uint8Array<ArrayBuffer>, headers });
@@ -40,6 +40,21 @@ async function main() {
   assert.deepEqual(await readKneeRequest(finishedRequest, dims), new Uint8Array([7]));
   finishedAbort.abort();
   assert.equal(finishedCanceled, 0, "başarılı okuma sonrası iptal dinleyicisi kaldırılmıştır");
+  let deadlineCanceled = 0;
+  const stalledBody = new ReadableStream<Uint8Array>({ cancel() { deadlineCanceled++; } });
+  const stalledRequest = new Request("http://example.invalid/", { method: "POST", body: stalledBody, duplex: "half" } as RequestInit & { duplex: "half" });
+  await assert.rejects(readKneeRequest(stalledRequest, dims, 20), KneeBodyTimeoutError);
+  assert.equal(deadlineCanceled, 1, "zaman aşımı bekleyen okumayı iptal eder");
+  let pieces = 0, interval: ReturnType<typeof setInterval> | undefined;
+  const slowBody = new ReadableStream<Uint8Array>({
+    start(c) { interval = setInterval(() => { pieces++; c.enqueue(new Uint8Array([1])); }, 5); },
+    cancel() { if (interval) clearInterval(interval); },
+  });
+  const slowRequest = new Request("http://example.invalid/", { method: "POST", body: slowBody, duplex: "half" } as RequestInit & { duplex: "half" });
+  try { await assert.rejects(readKneeRequest(slowRequest, dims, 40), KneeBodyTimeoutError); }
+  finally { if (interval) clearInterval(interval); }
+  assert.ok(pieces > 0, "parça akışı devam etse de toplam zaman aşımı uygulanır");
+  await assert.rejects(readKneeRequest(request(new Uint8Array([1])), dims, 0), /zaman aşımı/);
   assert.equal(await readKneeWorkerError(reply('{"error":"sentetik hata"}')), "sentetik hata");
   assert.equal(await readKneeWorkerError(reply("invalid")), "Diz segmentasyonu worker hatası (500)");
   assert.equal(await readKneeWorkerError(reply(JSON.stringify({ error: 42 }))), "Diz segmentasyonu worker hatası (500)");
