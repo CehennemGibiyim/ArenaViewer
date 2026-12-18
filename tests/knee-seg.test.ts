@@ -132,6 +132,44 @@ async function main(): Promise<void> {
   const oldFetch = globalThis.fetch;
   try {
     const bytes = new Uint8Array(14 * 5 * 6); bytes[4] = 5;
+    let abortFetches = 0;
+    globalThis.fetch = async () => { abortFetches++; throw new Error("iptalden sonra fetch"); };
+    const alreadyAborted = new AbortController(); alreadyAborted.abort();
+    let preAbort = false;
+    try { await kneeScan(kneeSeries(), alreadyAborted.signal); } catch (e) { preAbort = e instanceof Error && e.name === "AbortError"; }
+    ok(preAbort && abortFetches === 0, "önceden iptal paketleme ve isteği başlatmaz");
+    const packingAbort = new AbortController();
+    const packingTask = kneeScan(kneeSeries(), packingAbort.signal); packingAbort.abort();
+    let packingRejected = false;
+    try { await packingTask; } catch (e) { packingRejected = e instanceof Error && e.name === "AbortError"; }
+    ok(packingRejected && abortFetches === 0, "paketleme sırasında iptal ağ isteğini önler");
+    let started!: () => void;
+    const requestStarted = new Promise<void>((resolve) => { started = resolve; });
+    globalThis.fetch = async (_url, init) => {
+      started();
+      const requestSignal = init?.signal;
+      if (!requestSignal) throw new Error("istek sinyali eksik");
+      return await new Promise<Response>((_resolve, reject) => {
+        if (requestSignal.aborted) reject(requestSignal.reason);
+        else requestSignal.addEventListener("abort", () => reject(requestSignal.reason), { once: true });
+      });
+    };
+    const pendingAbort = new AbortController();
+    const pendingTask = kneeScan(kneeSeries(), pendingAbort.signal);
+    await requestStarted;
+    pendingAbort.abort();
+    let pendingRejected = false;
+    try { await pendingTask; } catch (e) { pendingRejected = e instanceof Error && e.name === "AbortError"; }
+    ok(pendingRejected, "ağ isteğine iptal sinyali iletilir");
+    const realTimeout = globalThis.setTimeout;
+    try {
+      globalThis.setTimeout = new Proxy(realTimeout, { apply(target, thisArg, args) {
+        return Reflect.apply(target, thisArg, args[1] === 1_500_000 ? [args[0], 0, ...args.slice(2)] : args);
+      } });
+      let timeoutRejected = false;
+      try { await kneeScan(kneeSeries(), new AbortController().signal); } catch (e) { timeoutRejected = e instanceof Error && e.name === "TimeoutError"; }
+      ok(timeoutRejected, "harici iptal sinyali varsa ağ zaman aşımı da etkindir");
+    } finally { globalThis.setTimeout = realTimeout; }
     const respond = (dims: string | null, labels: Uint8Array) => {
       globalThis.fetch = async () => new Response(gzipSync(labels) as Uint8Array<ArrayBuffer>, {
         status: 200, headers: dims === null ? {} : { "x-dims": dims },

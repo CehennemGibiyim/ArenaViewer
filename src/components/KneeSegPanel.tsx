@@ -54,13 +54,14 @@ export default function KneeSegPanel({ series, onClose, onAddToFindings }: Props
 
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
     const t = setTimeout(() => {
       setBusy(true); setErr(""); setStats(null); setSpacing(null);
       void (async () => {
         try {
           const reason = kneeSegEligible(series);
           if (reason) { if (!cancelled) { setErr(`Uygun değil: ${reason}`); setBusy(false); } return; }
-          const out = await kneeScan(series);
+          const out = await kneeScan(series, controller.signal);
           if (cancelled) return;
           const m = splitKneeLabels(out.labels, out.dims);
           setResultSeries(series);
@@ -77,7 +78,7 @@ export default function KneeSegPanel({ series, onClose, onAddToFindings }: Props
         }
       })();
     }, 30);
-    return () => { cancelled = true; clearTimeout(t); };
+    return () => { cancelled = true; clearTimeout(t); controller.abort(); };
   }, [series]);
 
   const totalMl = stats?.reduce((a, s) => a + s.ml, 0) ?? 0;

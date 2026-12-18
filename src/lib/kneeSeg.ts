@@ -115,7 +115,10 @@ export async function kneeScan(s: SeriesData, signal?: AbortSignal): Promise<Kne
       "statik web sürümünde yerel derin AI modeli çalışmaz — diz segmentasyonu için Windows (ai-worker) veya Docker/Render sürümünü kullanın",
     );
   }
+  signal?.throwIfAborted();
   const packed = await packMrVolume(s);
+  // Paketleme başlatılmışsa sıkıştırma tamamlanabilir; iptal edilmişse ağ isteği açma.
+  signal?.throwIfAborted();
   if (!packed) throw new Error("MR hacmi paketlenemedi (geçersiz boyut veya sonlu olmayan/int16 aralığı dışı piksel)");
 
   const spacingHeader = packed.spacing.map((v) => v.toFixed(4)).join(",");
@@ -124,40 +127,54 @@ export async function kneeScan(s: SeriesData, signal?: AbortSignal): Promise<Kne
     throw new Error("işçiye gönderilecek voksel aralığı geçersiz");
   }
 
-  const res = await fetch("/api/deep-scan?protocol=knee", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/octet-stream",
-      "X-Dims": packed.dims.join(","),
-      "X-Spacing": spacingHeader,
-      "X-Protocol": "knee",
-    },
-    body: packed.bytes.buffer as ArrayBuffer, // fflate taze tampon döndürür
-    signal: signal ?? AbortSignal.timeout(1_500_000), // nnU-Net CPU'da dk'lar sürebilir
-  });
-  if (!res.ok) {
-    const data = (await res.json().catch(() => null)) as { error?: string } | null;
-    throw new Error(data?.error ?? `yerel AI worker hatası (${res.status})`);
+  const requestController = new AbortController();
+  const forwardAbort = () => requestController.abort(signal?.reason);
+  signal?.addEventListener("abort", forwardAbort, { once: true });
+  // Kullanıcı iptali verildiğinde de 25 dakikalık ağ süresi korunur.
+  const timer = setTimeout(() => requestController.abort(new DOMException("Diz isteği zaman aşımına uğradı", "TimeoutError")), 1_500_000);
+  try {
+    if (signal?.aborted) forwardAbort();
+    const res = await fetch("/api/deep-scan?protocol=knee", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "X-Dims": packed.dims.join(","),
+        "X-Spacing": spacingHeader,
+        "X-Protocol": "knee",
+      },
+      body: packed.bytes.buffer as ArrayBuffer, // fflate taze tampon döndürür
+      signal: requestController.signal, // nnU-Net CPU'da dk'lar sürebilir
+    });
+    requestController.signal.throwIfAborted();
+    if (!res.ok) {
+      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      requestController.signal.throwIfAborted();
+      throw new Error(data?.error ?? `yerel AI worker hatası (${res.status})`);
+    }
+    // Worker başlığının eksik, kısmi veya aynı çarpımlı farklı eksenleri sessizce
+    // kabul edilmemeli. Eşit boyutlar fiziksel hizalama kanıtı değildir.
+    const dimsHeader = res.headers.get("x-dims");
+    if (!dimsHeader || !/^\d+,\d+,\d+$/.test(dimsHeader)) {
+      throw new Error("worker boyut başlığı eksik veya geçersiz (Z,Y,X bekleniyor)");
+    }
+    const parsedDims = dimsHeader.split(",").map(Number);
+    if (parsedDims.some((n, i) => !Number.isSafeInteger(n) || n < 1 || n !== packed.dims[i])) {
+      throw new Error("worker maske boyutları girdiyle uyuşmuyor");
+    }
+    const dims = packed.dims;
+    const labels = await decodeKneeMask(res, dims[0] * dims[1] * dims[2]);
+    requestController.signal.throwIfAborted();
+    return {
+      labels,
+      dims,
+      spacing: [wireSpacing[0], wireSpacing[1], wireSpacing[2]],
+      elapsedMs: Number(res.headers.get("x-elapsed-ms")) || 0,
+      model: "nnU-Net Knee MRI (aagatti/nnunet_knee, MIT)",
+    };
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", forwardAbort);
   }
-  // Worker başlığının eksik, kısmi veya aynı çarpımlı farklı eksenleri sessizce
-  // kabul edilmemeli. Eşit boyutlar fiziksel hizalama kanıtı değildir.
-  const dimsHeader = res.headers.get("x-dims");
-  if (!dimsHeader || !/^\d+,\d+,\d+$/.test(dimsHeader)) {
-    throw new Error("worker boyut başlığı eksik veya geçersiz (Z,Y,X bekleniyor)");
-  }
-  const parsedDims = dimsHeader.split(",").map(Number);
-  if (parsedDims.some((n, i) => !Number.isSafeInteger(n) || n < 1 || n !== packed.dims[i])) {
-    throw new Error("worker maske boyutları girdiyle uyuşmuyor");
-  }
-  const dims = packed.dims;
-  const labels = await decodeKneeMask(res, dims[0] * dims[1] * dims[2]);
-  return {
-    labels,
-    dims,
-    spacing: [wireSpacing[0], wireSpacing[1], wireSpacing[2]],
-    elapsedMs: Number(res.headers.get("x-elapsed-ms")) || 0,
-    model: "nnU-Net Knee MRI (aagatti/nnunet_knee, MIT)",
-  };
 }
 
 /** Etiket hacmini yapı başına binary SegMask'lara böler (boş yapılar dahil edilmez). */
