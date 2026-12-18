@@ -442,6 +442,9 @@ jobs:
           done
           echo "sunucu 120 sn içinde hazır olmadı"; tail -50 server.log; exit 1
 
+      - name: Diz paneli dışa aktarım kilidi (sentetik MR ve sahte worker)
+        run: node tests/knee-panel-browser.cjs
+
       - name: Menü etkileşim testleri (16 kontrol)
         run: |
           set -o pipefail
