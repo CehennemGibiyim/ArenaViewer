@@ -103,9 +103,10 @@ NIfTI girdisini yalnız aralıklardan oluşan köşegen afinle yazar. Eskiden ş
 farklıysa SimpleITK ile yeniden örnekleme deneniyordu; şimdi uyuşmazlık hata
 verir ve otomatik yeniden örnekleme yapılmaz. Eşit şekiller de orijinal fiziksel geometrinin,
 sağ/sol yönünün veya model giriş düzeninin doğru korunduğunu **kanıtlamaz**.
-Ayrıca paneldeki hacim aralığı ve worker'a gönderilen aralık farklı kaynaklardan
-hesaplanabilir. Bu, gerçek bir vakada yanlışlık gösterilmiş demek değildir;
-çıkarım, hacim ve SEG/RTSTRUCT konumu için çözülmesi gereken risktir.
+Önceki sürümlerde panelin hacim aralığı ve worker'a gönderilen aralık farklı
+kaynaklardan hesaplanabiliyordu; artık panel gönderilen değeri kullanır. Bu,
+kaynak geometrinin doğruluğunu göstermez; çıkarım ve hacim için risk sürer.
+Diz panelinin SEG/RTSTRUCT indirme ve PACS gönderimi bu nedenle kapalıdır.
 
 [SKM-TEA resmi veri belgesi](https://github.com/StanfordMIMI/skm-tea/blob/main/DATASET.md)
 DICOM hattında `image_files` HDF5 içinde `echo1`, `echo2` ve altı kanallı
@@ -119,7 +120,8 @@ pikselleri sessizce sıfırlamak veya kırpmak yerine reddeder. Mevcut int16
 protokolü kesirli pikselleri yine yuvarlar; tam yoğunluk korunumu değildir.
 
 Diz panelinde hacim tahmini, o çıkarımda işçiye gönderilmiş dört ondalıklı
-aralıklarla hesaplanır. Bu tutarlılık kaynak geometrisinin doğru olduğunu
+aralıklarla hesaplanır; rapor özeti de bu aralığı ve tahmin niteliğini taşır.
+Geçersiz sayısal aralıklar uydurma 1 mm³ hacme dönüştürülmez. Bu tutarlılık kaynak geometrisinin doğru olduğunu
 kanıtlamaz; varsayılan aralıklar ve ilk iki kesitten çıkarılan aralık hâlâ
 doğrulanmamış olabilir. Diz panelindeki SEG/RTSTRUCT indirme ve PACS gönderimi,
 maske ve kaynak fiziksel geometrisi doğrulanmadığından kapalıdır. Bu kapı

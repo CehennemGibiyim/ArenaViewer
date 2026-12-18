@@ -191,10 +191,19 @@ export interface KneeVolumeStat {
   slices: number;
 }
 
-/** Voksel × voksel hacmi → mL. spacing [dz, dy, dx] (mm). */
+/** Teknik sayısal denetim; aralıkların fiziksel olarak doğru olduğunu doğrulamaz. */
+function kneeVoxelVolumeMm3(spacing: [number, number, number]): number {
+  if (spacing.length !== 3 || [spacing[0], spacing[1], spacing[2]].some((v) => !Number.isFinite(v) || v <= 0)) {
+    throw new Error("Hacim hesabı için üç pozitif sonlu aralık gerekli");
+  }
+  const mm3 = spacing[0] * spacing[1] * spacing[2];
+  if (!Number.isFinite(mm3) || mm3 <= 0) throw new Error("Voksel hacmi hesaplanamıyor");
+  return mm3;
+}
+
+/** Voksel × voksel hacmi → tahmini mL. spacing [dz, dy, dx] (mm). */
 export function kneeVolumeStats(masks: Map<number, SegMask>, spacing: [number, number, number]): KneeVolumeStat[] {
-  const [dz, dy, dx] = spacing;
-  const mm3 = Math.abs(dz * dy * dx) || 1;
+  const mm3 = kneeVoxelVolumeMm3(spacing);
   return KNEE_STRUCTURES.map((st) => {
     let voxels = 0;
     const m = masks.get(st.id);
@@ -206,17 +215,22 @@ export function kneeVolumeStats(masks: Map<number, SegMask>, spacing: [number, n
         slices += any;
       }
     }
-    return { id: st.id, label: st.tr, voxels, ml: (voxels * mm3) / 1000, slices };
+    const ml = (voxels * mm3) / 1000;
+    if (!Number.isFinite(ml) || (voxels > 0 && ml === 0)) throw new Error("Yapı hacmi hesaplanamıyor");
+    return { id: st.id, label: st.tr, voxels, ml, slices };
   });
 }
 
 /** Rapor/akış satırı — araştırma amaçlı etiketi zorunlu olarak içerir. */
-export function kneeSegSummaryText(stats: KneeVolumeStat[], meta: { elapsedMs: number; model: string }): string {
+export function kneeSegSummaryText(stats: KneeVolumeStat[], meta: { elapsedMs: number; model: string; spacing: [number, number, number] }): string {
+  kneeVoxelVolumeMm3(meta.spacing);
+  if (meta.spacing.some((v) => Number(v.toFixed(4)) !== v)) throw new Error("Rapor aralığı gönderilen dört ondalıklı değer olmalı");
   const lines = [
     "DİZ MR SEGMENTASYONU — nnU-Net Knee MRI (araştırma amaçlı; yırtık tanısı KONULMAZ; klinik karar için kullanılamaz):",
   ];
+  lines.push(`  Gönderilen aralık (z, y, x): ${meta.spacing.map((v) => v.toFixed(4)).join(", ")} mm (kaynak geometri doğrulanmadı).`);
   for (const st of stats) {
-    lines.push(`  ${st.label}: ${st.ml.toFixed(2)} mL (${st.voxels} voksel, ${st.slices} kesitte)`);
+    lines.push(`  ${st.label}: tahmini ${st.ml.toFixed(2)} mL (${st.voxels} voksel, ${st.slices} kesitte)`);
   }
   lines.push("  UYARI: Fiziksel geometri ve maske hizalaması doğrulanmadı; konum ve hacim hatalı olabilir.");
   lines.push(`  Model: ${meta.model} · süre: ${(meta.elapsedMs / 1000).toFixed(1)} sn · Dice kendini bildirilen ≈ 0,84 (menisküs) / 0,906 (ortalama); prospektif doğrulama YOK.`);
