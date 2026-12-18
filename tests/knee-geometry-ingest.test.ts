@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { prepareKneeGeometry } from "../src/lib/kneeGeometryInput";
 import { auditKneeInPlaneSpacing } from "../src/lib/kneeSpacingAudit";
+import { kneeScan } from "../src/lib/kneeSeg";
+import { gzipSync } from "fflate";
 import { loadMedicalFiles } from "../src/lib/dicom";
 import { concat, str, uidEl, us, el, enc } from "../src/lib/dicomWrite";
 import { mergeSeriesData } from "../src/lib/dicomIngest";
@@ -118,6 +120,24 @@ print(json.dumps(dicom_zyx_to_ras_affine(x["positions"],x["orientations"],x["pix
   const badSpacing = prepareKneeGeometry(irregular);
   assert.ok(badSpacing.ok);
   assert.notEqual(run(badSpacing.geometry).status, 0, "Python düzensiz IPP reddeder");
+  // Gerçek istemci paketleme/başlığı + sahte worker. Denetim hâlâ çıkarım
+  // hattının parçası değildir; burada yalnız sözleşme uçtan uca denenir.
+  const oldFetch = globalThis.fetch;
+  try {
+    let header = "";
+    globalThis.fetch = async (_url, init) => {
+      header = new Headers(init?.headers).get("x-spacing") ?? "";
+      return new Response(gzipSync(new Uint8Array(3 * 2 * 2)), { headers: { "x-dims": "3,2,2" } });
+    };
+    const output = await kneeScan(differentSpacing);
+    assert.deepEqual(output.spacing, header.split(",").map(Number), "karşılaştırma gerçek istemci başlığını kullanır");
+    assert.deepEqual(auditKneeInPlaneSpacing(differentSpacing, output.spacing), { unavailable: [], different: [1] }, "ilk kesitin aralığı gönderilirken sonraki kesit farkı saptanır");
+    const [mixedMissing] = await loadMedicalFiles([file(0), file(1, { spacing: "0x1\\1" }), file(2)]);
+    const outputMissing = await kneeScan(mixedMissing);
+    assert.deepEqual(auditKneeInPlaneSpacing(mixedMissing, outputMissing.spacing), { unavailable: [1], different: [] }, "işçi girdisi pozitif olsa bile ham meta veri eksikliği korunur");
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
   console.log("Sentetik DICOM geometri alımı: PASS (çıkarım/klinik doğrulama değildir)");
 }
 main().catch((e) => { console.error(e); process.exitCode = 1; });
