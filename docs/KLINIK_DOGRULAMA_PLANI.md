@@ -145,8 +145,12 @@ paketleme sırasında iptal daha önce başlamış gzip işlemini zorunlu olarak
 durdurmaz, ancak tamamlandığında ağ isteği açılmaz. İptal sunucuda veya
 worker'da başlamış hesaplamanın durduğunu garanti etmez. Diz proxy'si istek
 sinyalini upstream fetch'e de aktarır; bu yalnızca platformun bağlantı
-kesilmesini request sinyaline yansıttığı durumlarda etkili olabilir. Ağ
-isteğinde 25 dakikalık zaman aşımı kullanıcı iptali verilse de korunur.
+kesilmesini request sinyaline yansıttığı durumlarda etkili olabilir. Sentetik
+entegrasyon testi bunu yalnızca yerel Next.js üretim sunucusunda, gerçek HTTP
+bağlantısı ve sahte worker ile sınar; ters vekil veya diğer dağıtımlar için kanıt
+değildir. Test yalnız atılabilir PostgreSQL'de çalıştırılmalıdır: append-only
+denetim kaydı üretir. Ağ isteğinde 25 dakikalık zaman aşımı kullanıcı iptali
+verilse de korunur.
 
 Worker maske yanıtında eksik/geçersiz boyut başlığı, girdiyle eksen bazında
 uyuşmazlık istemcide gövde açılmadan, 0–9 dışı etiketler gzip açıldıktan sonra
