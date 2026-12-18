@@ -14,6 +14,22 @@ ters vekili, başka sürümü ya da gerçek dağıtımı doğrulamaz.
    erişimi ağ politikasıyla engelleyin; sağlık ve yönetim erişimi için ayrı,
    yetkili yolları belirleyin. Varsayılan Compose uygulama portunu yayımlar;
    salt bir vekil eklemek tek başına bu portu gizlemez.
+
+   Aynı hostta çalışan bir vekil için isteğe bağlı Compose ayarı:
+   `.env` dosyasında `APP_BIND_ADDRESS=127.0.0.1:`, ardından
+   `docker compose up -d app` (sondaki `:` gereklidir). Boş varsayılan önceki
+   Docker yayın davranışını korur; bu ayar host portunu loopback'e bağlar,
+   portu kaldırmaz. Vekil ayrı
+   konteyner/host üzerindeyse `127.0.0.1` onun loopback'idir; gerekli ağ yolu
+   ayrı tasarlanmalıdır. `docker compose config` ile birleşik yapılandırmayı,
+   `docker compose port app 3000` ve harici istemciden bağlantı denemesiyle
+   gerçekten uygulanan yayını kontrol edin. Docker sürümü ve host ağ/güvenlik
+   duvarı davranışını doğrulayın: Docker Engine 28 öncesinde aynı L2 ağındaki
+   makineler localhost'a yayımlanmış portlara erişebilir. Host üzerindeki diğer
+   süreçler ve yetkili Docker ağı/konteynerleri de uygulamaya erişebilir;
+   IPv6, Docker direct routing, başka port yayınları ve ağ politikaları ayrıca
+   değerlendirilmelidir. Bu seçenek tek başına bypass engeli veya TLS, yetki,
+   toplam yükleme süresi/boyut koruması değildir.
 2. Kullanılan her ürün/sürüm için belgelenmiş **gövde başından tamamlanmasına
    toplam süre** ve kodlanmış gövde boyutu sınırlarını belirleyin. Salt
    okuma-arası/boşta kalma zaman aşımı toplam süre değildir: saldırgan aralıklarla

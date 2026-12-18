@@ -1400,6 +1400,14 @@ politikası + denetim) ve `app` (`TENANT_RLS=force`, `RLS_STRICT_START=1`) çal�
 denetim kırılırsa uygulama başlamaz. Durum: `http://localhost:3000/api/health`,
 ayrıntı: `docs/KURULUM_VE_KULLANIM.md` §3.4.
 
+Varsayılan Compose uygulama portunu Docker varsayılan adresinde yayımlar (genellikle
+tüm arayüzler). Aynı hostta
+ters vekil kullanıyorsanız `.env` içinde `APP_BIND_ADDRESS=127.0.0.1:` seçip servisi
+yeniden oluşturabilirsiniz. Bu, portu yalnız host loopback'e bağlama tercihidir;
+vekili, TLS'i veya yükleme korumasını kurmaz ve tüm ağ yollarını kapattığının
+kanıtı değildir. Uyumlu Docker sürümü/ağ topolojisinde gerçek erişimi sınayın;
+ayrıntı ve kısıtlar: `docs/DIZ_GIRIS_KORUMASI.md`.
+
 Yerel derin AI (MONAI akciğer + ICH beyin + diz MR segmentasyonu modelleri) **ayrı bir servis**tir:
 
 ```bash

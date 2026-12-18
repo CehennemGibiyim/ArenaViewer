@@ -74,7 +74,8 @@ services:
       migrate:
         condition: service_completed_successfully
     ports:
-      - "${APP_PORT:-3000}:3000"
+      # Yerel ters vekil için APP_BIND_ADDRESS=127.0.0.1: seçilebilir; varsayılan açıktır.
+      - "${APP_BIND_ADDRESS:-}${APP_PORT:-3000}:3000"
     environment:
       DATABASE_URL: postgresql://${APP_DB_ROLE:-arena_app}:${APP_DB_PASSWORD:-app}@db:5432/app_db
       # RLS zorunlu: politika FORCE'lı, bağlantı rolü sahip değil, atlayan yetki yok.
