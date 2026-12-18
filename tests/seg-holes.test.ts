@@ -159,7 +159,7 @@ const exportMenu = readFileSync(path.join(__dirname, "..", "src/components/Expor
 const knee = readFileSync(path.join(__dirname, "..", "src/components/KneeSegPanel.tsx"), "utf8");
 ok(/sliceSopUids: sliceSopMap\(series\.sopUids\)/.test(segEditor), "SegEditor RTSTRUCT'a kesit referansını veriyor");
 ok(/sliceSopUids: sliceSopMap\(series\.sopUids\)/.test(exportMenu), "ExportMenu RTSTRUCT'a kesit referansını veriyor");
-ok(/sliceSopUids: sliceSopMap\(series\.sopUids\)/.test(knee), "KneeSegPanel RTSTRUCT'a kesit referansını veriyor");
+ok(!/buildRtStruct|buildSegDocument|sendDerivedToPacs/.test(knee), "Diz paneli doğrulanmamış maskeyi DICOM oluşturucu veya PACS'e göndermez");
 
 console.log(`\nseg-holes: ${fail === 0 ? "PASS" : "FAIL"} (${pass} geçti, ${fail} kaldı)`);
 process.exit(fail === 0 ? 0 : 1);

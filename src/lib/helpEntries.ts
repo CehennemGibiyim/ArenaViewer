@@ -751,7 +751,7 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
     title: "Diz MR segmentasyonu (araştırma amaçlı)",
     area: "ai",
     summary:
-      "T2 diz MR'da menisküs/kıkırdak/kemik maskesi üretir, mL hacim istatistiği verir ve DICOM SEG/RTSTRUCT dışa aktarır. **Yırtık/dejenerasyon sınıflaması yapmaz**; araştırma etiketi zorunludur, klinik karar için kullanılamaz.",
+      "T2 diz MR'da menisküs/kıkırdak/kemik maskesi üretir, mL hacim tahmini verir. Diz maskesinin DICOM SEG/RTSTRUCT indirme ve PACS aktarımı, fiziksel geometri doğrulanmadığı için kapalıdır. **Yırtık/dejenerasyon sınıflaması yapmaz**; araştırma etiketi zorunludur, klinik karar için kullanılamaz.",
     when: "Araştırma/validasyon çalışmasında dizi yapılarını ölçerken.",
     target: { section: "ai", step: "Adayları incele", menu: "Bölge 6 — Segmentasyon · Dışa aktar · Tam ekran · İkinci ekran" },
     source: "src/components/KneeSegPanel.tsx",

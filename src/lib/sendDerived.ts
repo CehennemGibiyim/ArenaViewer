@@ -2,7 +2,7 @@
  * İstemcide üretilen SEG / RTSTRUCT DICOM baytlarını PACS'e STOW-RS ile gönderir.
  * `/api/pacs/stow` (kind="seg"|"rtstruct") sunucuda yeniden doğrulanır
  * (DICM + SOP Class + Study UID) ve audit'e yazılır; bu yalnız taşıma yardımcısıdır.
- * Üç arayüzden (Dışa aktar menüsü, Segmentasyon editörü, Diz MR paneli) paylaşılır.
+ * Dışa aktar menüsü ve Segmentasyon editörünce paylaşılır; Diz MR panelinde aktarım kapalıdır.
  */
 import { apiFetch } from "./csrfClient";
 import type { DerivedKind } from "./derivedStow";

@@ -5,19 +5,16 @@
  *
  * Yerel nnU-Net modeli (aagatti/nnunet_knee, MIT) ile 9 yapının (medial/
  * lateral menisküs, 4 kıkırdak, femur/tibia/patella kemiği) maskesini üretir:
- * mL hacimleri, rapor satırı ve DICOM SEG / RTSTRUCT dışa aktarımı.
+ * mL hacimleri ve araştırma amaçlı rapor satırı. Diz DICOM dışa aktarımı kapalıdır.
  * **Yırtık tanısı konmaz.** Tıbbi cihaz değildir; radyoloji uzmanı onayı olmadan
  * klinik olarak kullanılamaz.
  */
 import { useEffect, useState, useRef } from "react";
 import type { SeriesData } from "@/lib/types";
 import { useEscapeKey } from "@/lib/useEscapeKey";
-import { buildRtStruct, buildSegDocument, sliceSopMap } from "@/lib/dicomSeg";
-import { sendDerivedToPacs } from "@/lib/sendDerived";
-import { makeSegmentDef } from "@/lib/segmentation";
+import KneeDicomExportNotice from "./KneeDicomExportNotice";
 import { DEEP_KNEE_MODEL_CARD } from "@/lib/modelCards";
 import {
-  KNEE_STRUCTURES,
   kneeSegEligible,
   kneeSegSummaryText,
   kneeScan,
@@ -25,7 +22,6 @@ import {
   splitKneeLabels,
   type KneeVolumeStat,
 } from "@/lib/kneeSeg";
-import type { SegMask } from "@/lib/segmentation";
 import { useFocusTrap } from "@/lib/useFocusTrap";
 
 interface Props {
@@ -36,17 +32,7 @@ interface Props {
   toast?: (m: string, ms?: number) => void;
 }
 
-function download(blob: Blob, name: string) {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-}
-
-export default function KneeSegPanel({ series, onClose, onAddToFindings, toast }: Props) {
+export default function KneeSegPanel({ series, onClose, onAddToFindings }: Props) {
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(dialogRef);
 
@@ -55,25 +41,21 @@ export default function KneeSegPanel({ series, onClose, onAddToFindings, toast }
   const [storedStats, setStats] = useState<KneeVolumeStat[] | null>(null);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [model, setModel] = useState("");
-  const [storedMasks, setMasks] = useState<Map<number, SegMask> | null>(null);
   const [resultSeries, setResultSeries] = useState<SeriesData | null>(null);
   const [cardOpen, setCardOpen] = useState(false);
-  const [sending, setSending] = useState(false);
   useEscapeKey(onClose);
 
   // Başlık ve hacim hesabı yalnızca bu çıkarım için işçiye gerçekten
   // gönderilen aralıkları kullanır. Bu, geometrinin doğru olduğunu kanıtlamaz.
   const [storedSpacing, setSpacing] = useState<[number, number, number] | null>(null);
   const spacing = resultSeries === series ? storedSpacing : null;
-  const masks = resultSeries === series ? storedMasks : null;
   const stats = resultSeries === series ? storedStats : null;
   const [dz, pyMm, pxMm] = spacing ?? [0, 0, 0];
-  const canExport = !!series.sopUids && series.sopUids.length > 0 && !!series.seriesUid && !!series.sopClassUid;
 
   useEffect(() => {
     let cancelled = false;
     const t = setTimeout(() => {
-      setBusy(true); setErr(""); setStats(null); setMasks(null); setSpacing(null);
+      setBusy(true); setErr(""); setStats(null); setSpacing(null);
       void (async () => {
         try {
           const reason = kneeSegEligible(series);
@@ -82,7 +64,6 @@ export default function KneeSegPanel({ series, onClose, onAddToFindings, toast }
           if (cancelled) return;
           const m = splitKneeLabels(out.labels, out.dims);
           setResultSeries(series);
-          setMasks(m);
           setSpacing(out.spacing);
           setStats(kneeVolumeStats(m, out.spacing));
           setElapsedMs(out.elapsedMs);
@@ -98,47 +79,6 @@ export default function KneeSegPanel({ series, onClose, onAddToFindings, toast }
     }, 30);
     return () => { cancelled = true; clearTimeout(t); };
   }, [series]);
-
-  const buildSegments = (ms: Map<number, SegMask>) =>
-    KNEE_STRUCTURES
-      .filter((st) => (ms.get(st.id)?.slices.size ?? 0) > 0)
-      .map((st) => ({ def: makeSegmentDef(st.id, st.tr, "AUTOMATIC"), mask: ms.get(st.id)! }));
-
-  const exportSeg = async (kind: "seg" | "rtstruct", destination: "download" | "pacs" = "download") => {
-    if (!masks || !spacing || !canExport) {
-      toast?.("Bu seride SOP Instance UID bilgisi yok; SEG/RTSTRUCT yalnızca gerçek DICOM serileri için üretilir.", 7000);
-      return;
-    }
-    const segments = buildSegments(masks);
-    if (!segments.length) { toast?.("Hiçbir yapı segmentlenemedi; dışa aktarılacak maske yok.", 6000); return; }
-    const base = {
-      patientName: series.patientName, patientId: series.patientId, patientSex: series.patientSex,
-      studyUid: series.studyUid, studyDate: series.studyDate, institution: series.institution,
-      source: { seriesUid: series.seriesUid!, sopClassUid: series.sopClassUid!, sopUids: series.sopUids! },
-      frameOfReferenceUid: series.frameOfRef,
-      geometry: { pxMm, pyMm, dz, origin: (series.ipp?.[0] ?? [0, 0, 0]) as [number, number, number] },
-      width: series.width, height: series.height,
-    };
-    const bytes = kind === "seg"
-      ? buildSegDocument({ ...base, segments })
-      : buildRtStruct({ ...base, rois: segments, sliceSopUids: sliceSopMap(series.sopUids) });
-    const ext = kind === "seg" ? "SEG" : "RTSTRUCT";
-    const filename = `${ext}-MR-diz-${series.slices.length}-kesit.dcm`;
-    if (destination === "pacs") {
-      if (!series.studyUid) { toast?.("Çalışma UID'si yok; PACS'e gönderilemez.", 6000); return; }
-      setSending(true);
-      try {
-        const out = await sendDerivedToPacs(kind, bytes, series.studyUid, filename);
-        if (out.ok) toast?.(`${ext} PACS'e gönderildi — ${out.stored} nesne (${out.pacs ?? "PACS"}). Araştırma amaçlıdır; PACS kabulü kurumunuza bağlıdır.`, 8000);
-        else toast?.(`PACS'e gönderilemedi: ${out.error}${out.queued ? ` — ${out.queued} nesne yeniden deneme kuyruğuna alındı (Dışa aktar ▾ → ⏳ Kuyruk)` : ""}`, 9000);
-      } finally {
-        setSending(false);
-      }
-      return;
-    }
-    download(new Blob([bytes.slice().buffer as ArrayBuffer], { type: "application/dicom" }), filename);
-    toast?.(`${ext} indirildi (${segments.length} segment). Araştırma amaçlıdır; klinik doğrulama yapılmamıştır.`, 8000);
-  };
 
   const totalMl = stats?.reduce((a, s) => a + s.ml, 0) ?? 0;
 
@@ -213,46 +153,10 @@ export default function KneeSegPanel({ series, onClose, onAddToFindings, toast }
                 Süre: {(elapsedMs / 1000).toFixed(1)} sn · Model: {model || "nnU-Net Knee MRI (MIT)"} · Kendini bildirilen Dice ≈ 0,84 (menisküs) / 0,906 (ortalama); prospektif doğrulama YOKTUR.
               </div>
 
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <button
-                  onClick={() => void exportSeg("seg")}
-                  disabled={!canExport || sending}
-                  title={canExport ? "9 segmentli DICOM SEG üretir" : "Gerçek DICOM serisi gerekli (SOP Instance UID yok)"}
-                  className="cursor-pointer rounded border border-emerald-400/50 bg-emerald-400/10 px-2 py-1 text-[var(--ac-emerald200)] enabled:hover:bg-emerald-400/20 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  🧩 SEG indir
-                </button>
-                <button
-                  onClick={() => void exportSeg("rtstruct")}
-                  disabled={!canExport || sending}
-                  title={canExport ? "9 ROI'li RT Structure Set üretir" : "Gerçek DICOM serisi gerekli (SOP Instance UID yok)"}
-                  className="cursor-pointer rounded border border-emerald-400/50 bg-emerald-400/10 px-2 py-1 text-[var(--ac-emerald200)] enabled:hover:bg-emerald-400/20 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  🗂️ RTSTRUCT indir
-                </button>
-                <button
-                  onClick={() => void exportSeg("seg", "pacs")}
-                  disabled={!canExport || sending}
-                  title="Üretilen 9 segmentli DICOM SEG'i PACS'e STOW-RS ile geri yazar"
-                  className="cursor-pointer rounded border border-cyan-400/50 bg-cyan-400/10 px-2 py-1 text-[var(--ac-cyan200)] enabled:hover:bg-cyan-400/20 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  ☁ SEG → PACS
-                </button>
-                <button
-                  onClick={() => void exportSeg("rtstruct", "pacs")}
-                  disabled={!canExport || sending}
-                  title="Üretilen 9 ROI'li RT Structure Set'i PACS'e STOW-RS ile geri yazar"
-                  className="cursor-pointer rounded border border-cyan-400/50 bg-cyan-400/10 px-2 py-1 text-[var(--ac-cyan200)] enabled:hover:bg-cyan-400/20 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  ☁ RTSTRUCT → PACS
-                </button>
-                <button onClick={() => setCardOpen((v) => !v)} className="cursor-pointer rounded border border-[var(--t39)] px-2 py-1 text-[var(--sl300)] hover:bg-[var(--t26)]">
-                  {cardOpen ? "Model kartını gizle" : "Model kartını göster"}
-                </button>
-              </div>
-              {!canExport && (
-                <div className="mt-1 text-[10.5px] text-[var(--ac-amber300)]/90">Bu seri gerçek DICOM değil (UID yok); SEG/RTSTRUCT üretilemez — mL istatistikleri yine de kullanılabilir.</div>
-              )}
+              <KneeDicomExportNotice />
+              <button onClick={() => setCardOpen((v) => !v)} className="mt-2 cursor-pointer rounded border border-[var(--t39)] px-2 py-1 text-[var(--sl300)] hover:bg-[var(--t26)]">
+                {cardOpen ? "Model kartını gizle" : "Model kartını göster"}
+              </button>
               {cardOpen && (
                 <div className="mt-2 rounded border border-[var(--t25)] bg-[var(--t45)] p-2">
                   <div className="font-bold text-[var(--sl200)]">{DEEP_KNEE_MODEL_CARD.name}</div>
