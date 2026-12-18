@@ -25,7 +25,9 @@ async function main() {
   const originalFetch = globalThis.fetch;
   const ids: number[] = [];
   let calls = 0;
-  let mode: "good" | "mismatch" | "oversized" | "error" | "error-oversized" = "good";
+  let mode: "good" | "mismatch" | "oversized" | "error" | "error-oversized" | "pending" | "pending-body" = "good";
+  let notifyPending: (() => void) | undefined;
+  let workerAborted = false;
   const mask = new Uint8Array(24); mask[5] = 7;
   const packed = gzipSync(mask);
 
@@ -37,6 +39,29 @@ async function main() {
     assert.equal(url.searchParams.get("protocol"), "knee");
     assert.equal(init?.method, "POST");
     calls++;
+    if (mode === "pending") {
+      const workerSignal = init?.signal;
+      assert.ok(workerSignal, "worker isteğinde iptal sinyali gerekli");
+      notifyPending?.();
+      return await new Promise<Response>((_resolve, reject) => {
+        const aborted = () => { workerAborted = true; reject(workerSignal.reason); };
+        if (workerSignal.aborted) aborted();
+        else workerSignal.addEventListener("abort", aborted, { once: true });
+      });
+    }
+    if (mode === "pending-body") {
+      const workerSignal = init?.signal;
+      assert.ok(workerSignal);
+      const stream = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          notifyPending?.();
+          const aborted = () => { workerAborted = true; controller.error(workerSignal.reason); };
+          if (workerSignal.aborted) aborted();
+          else workerSignal.addEventListener("abort", aborted, { once: true });
+        },
+      });
+      return new Response(stream, { status: 200, headers: { "x-dims": "4,2,3" } });
+    }
     if (mode === "error") return new Response(JSON.stringify({ error: "sentetik worker hatası" }), { status: 500 });
     if (mode === "error-oversized") return new Response("x".repeat(65_537), { status: 500 });
     const data = mode === "oversized" ? new Uint8Array(2 * 24 + 65_537) : packed;
@@ -52,9 +77,9 @@ async function main() {
     assert.ok(cookie);
     return `${SESSION_COOKIE}=${cookie}`;
   };
-  const req = (cookie = "", bytes = new Uint8Array(48), dims = "4,2,3") => new NextRequest("http://local.test/api/deep-scan?protocol=knee", {
+  const req = (cookie = "", bytes = new Uint8Array(48), dims = "4,2,3", signal?: AbortSignal) => new NextRequest("http://local.test/api/deep-scan?protocol=knee", {
     method: "POST", headers: { cookie, "x-dims": dims, "x-spacing": "1,1,1", "content-type": "application/octet-stream" },
-    body: bytes as Uint8Array<ArrayBuffer>,
+    body: bytes as Uint8Array<ArrayBuffer>, signal,
   });
   try {
     const radiologist = await makeUser("radyolog");
@@ -81,6 +106,26 @@ async function main() {
     failed = await POST(req(radiologist));
     assert.equal(failed.status, 502);
     assert.equal((await failed.json()).error, "Diz segmentasyonu worker hatası (500)");
+    const priorCalls = calls;
+    const preCancelled = new AbortController(); preCancelled.abort();
+    assert.equal((await POST(req(radiologist, new Uint8Array(48), "4,2,3", preCancelled.signal))).status, 499);
+    assert.equal(calls, priorCalls, "önceden iptal edilmiş istek worker'a ulaşmaz");
+    mode = "pending";
+    const started = new Promise<void>((resolve) => { notifyPending = resolve; });
+    const controller = new AbortController();
+    const pending = POST(req(radiologist, new Uint8Array(48), "4,2,3", controller.signal));
+    await started;
+    controller.abort();
+    assert.equal((await pending).status, 499);
+    assert.equal(workerAborted, true, "istemci iptali sahte worker fetch sinyaline taşınır");
+    mode = "pending-body"; workerAborted = false;
+    const bodyStarted = new Promise<void>((resolve) => { notifyPending = resolve; });
+    const bodyController = new AbortController();
+    const pendingBody = POST(req(radiologist, new Uint8Array(48), "4,2,3", bodyController.signal));
+    await bodyStarted;
+    bodyController.abort();
+    assert.equal((await pendingBody).status, 499);
+    assert.equal(workerAborted, true, "yanıt akışı okunurken de upstream sinyali iptal edilir");
     console.log("Diz proxy entegrasyonu: PASS (PostgreSQL + gerçek rota; sahte worker)");
   } finally {
     globalThis.fetch = originalFetch;
