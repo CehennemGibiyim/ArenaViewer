@@ -25,6 +25,16 @@ ortamı bağımlılıkları da tam sabitlenmiş değildir. Bu nedenle tekrarlana
 veya klinik doğrulama iddiası değildir. Revizyonun halen erişilebilirliği ve
 kaynak koşulları yetkili kullanıcı tarafından ayrıca doğrulanmalıdır.
 
+**Çevrimdışı gözlem:** `python ai-worker/knee_model_fingerprint.py`, mevcut iki
+checkpoint dosyasını bloklar halinde okuyup bayt sayıları ve SHA-256 özetlerini
+JSON olarak stdout'a yazar. Dosya indirmez veya ağa veri göndermez; dosya
+adlarını/yerel yolları çıktıya eklemez. Betikteki depo/revizyon yalnız beklenen
+kurulum yapılandırmasıdır, dosyaların o kaynaktan geldiğinin kanıtı değildir.
+Özetler güvenilir bağımsız değerlerle karşılaştırılmaz, model yüklenmez ve
+klinik doğrulama yapılmaz. Bazı eşzamanlı değişiklikler tespit edilip reddedilir;
+bu, tüm dosya yarışı ve sahteciliğe karşı güvence değildir. Gerçek model
+özeti bu depoda kaydedilmedi; yalnız güvenli kurum kayıtlarına konmalıdır.
+
 ## Atıf
 
     Goyal, A., Belibi, F., Sahani, V., Pedersen, R., Vainberg, Y., Williams, A.,
