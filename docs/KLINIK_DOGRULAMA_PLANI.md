@@ -118,6 +118,16 @@ değildir. Gerçek nnU-Net çıktı başlığı bu testlerle incelenmedi; uyumsu
 çıktıları üretimde reddedilir. Başlık eşleşmesi gerçek hasta geometrisini, modelin
 veriyi doğru eksen sırasıyla işlediğini veya klinik uygunluğu kanıtlamaz.
 
+Ek sentetik uyumluluk testinde nibabel girdisi SimpleITK 2.5.3 ile okunur;
+sahte etiket dizisi girişin spacing, origin ve direction bilgileriyle NIfTI
+olarak yazılır, worker kapısı ve işaretli voksel konumu sınanır. Kaydırılmış
+orijin reddedilir. Bu köprü, incelenen [nnU-Net SimpleITK okuma/yazma yaklaşımını](https://github.com/MIC-DKFZ/nnUNet/blob/4a0a0b54731f74a0b67fe85bef111ea09d47f7b2/nnunetv2/imageio/simpleitk_reader_writer.py)
+yalnızca basitleştirilmiş biçimde taklit eder: nnU-Net çalıştırılmaz, gerçek
+modelin hangi okuyucuyu kullandığı veya başlık çıktısı doğrulanmaz. Model
+revizyonu ve ağırlıkları bu ortamda mevcut değildir; kaynak sunucuya erişim de
+bu ortamda kısıtlıdır. Gerçek modelle sentetik girdi üzerinde ayrıca çalışma,
+sürüm ve ağırlık kaydı hâlâ gereklidir.
+
 [SKM-TEA resmi veri belgesi](https://github.com/StanfordMIMI/skm-tea/blob/main/DATASET.md)
 DICOM hattında `image_files` HDF5 içinde `echo1`, `echo2` ve altı kanallı
 `seg` (X,Y,Z,6) bildirir; `dicoms/` görselleştirme için işaretlenmiştir.
