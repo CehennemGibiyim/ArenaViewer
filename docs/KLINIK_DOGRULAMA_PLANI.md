@@ -164,6 +164,11 @@ yalıtılmış kabul kontrol listesi: `docs/DIZ_GIRIS_KORUMASI.md`. Sayaç olay
 döngüsüne de bağlıdır; kesin süreç belleği/süre veya model iptali garantisi
 değildir.
 
+Diz proxy ve worker girişleri pozitif ve sonlu olmayan sayısal aralıkları,
+proxy ayrıca dört kesitten kısa hacimleri, rota/worker gövdesini okumadan
+reddeder. Bu doğrulama Next veya ters vekildeki önceki tamponlamayı önlemez;
+birimleri, kaynak DICOM doğruluğunu veya fiziksel hizalamayı kanıtlamaz.
+
 Worker maske yanıtında eksik/geçersiz boyut başlığı, girdiyle eksen bazında
 uyuşmazlık istemcide gövde açılmadan, 0–9 dışı etiketler gzip açıldıktan sonra
 reddedilir. Diz worker yanıtının sıkıştırılmış boyutu proxy ve istemcide,

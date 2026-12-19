@@ -77,8 +77,8 @@ async function main() {
     assert.ok(cookie);
     return `${SESSION_COOKIE}=${cookie}`;
   };
-  const req = (cookie = "", bytes = new Uint8Array(48), dims = "4,2,3", signal?: AbortSignal) => new NextRequest("http://local.test/api/deep-scan?protocol=knee", {
-    method: "POST", headers: { cookie, "x-dims": dims, "x-spacing": "1,1,1", "content-type": "application/octet-stream" },
+  const req = (cookie = "", bytes = new Uint8Array(48), dims = "4,2,3", signal?: AbortSignal, spacing = "1,1,1") => new NextRequest("http://local.test/api/deep-scan?protocol=knee", {
+    method: "POST", headers: { cookie, "x-dims": dims, "x-spacing": spacing, "content-type": "application/octet-stream" },
     body: bytes as Uint8Array<ArrayBuffer>, signal,
   });
   try {
@@ -88,6 +88,19 @@ async function main() {
     assert.equal((await POST(req(readOnly))).status, 403);
     assert.equal(calls, 0);
     assert.equal((await POST(req(radiologist, new Uint8Array(48), "0,2,3"))).status, 400);
+    assert.equal((await POST(req(radiologist, new Uint8Array(48), "3,2,3"))).status, 400);
+    for (const spacing of ["0,1,1", "1,0.0,1", `${"9".repeat(310)},1,1`, `0.${"0".repeat(330)}1,1,1`]) {
+      assert.equal((await POST(req(radiologist, new Uint8Array(48), "4,2,3", undefined, spacing))).status, 400, spacing);
+    }
+    let invalidPulls = 0;
+    const invalidBody = new ReadableStream<Uint8Array>({ pull() { invalidPulls++; } }, { highWaterMark: 0 });
+    const invalidRequest = new NextRequest("http://local.test/api/deep-scan?protocol=knee", {
+      method: "POST", headers: { cookie: radiologist, "x-dims": "4,2,3", "x-spacing": "0,1,1" },
+      body: invalidBody, duplex: "half" as const,
+    });
+    assert.equal((await POST(invalidRequest)).status, 400);
+    assert.equal(invalidPulls, 0, "geçersiz aralıkta rota gövdeyi okumamalı");
+    await invalidBody.cancel();
     assert.equal((await POST(req(radiologist, new Uint8Array(24 * 4 + 65_537)))).status, 413);
     assert.equal(calls, 0, "geçersiz istekler worker'a ulaşmaz");
     const ok = await POST(req(radiologist));

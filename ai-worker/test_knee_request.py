@@ -8,7 +8,7 @@ import threading
 import types
 import unittest
 from unittest.mock import patch
-from knee_request import decode_knee_body, knee_expected_bytes, knee_max_encoded_bytes
+from knee_request import decode_knee_body, knee_expected_bytes, knee_max_encoded_bytes, validate_knee_spacing
 
 
 class KneeRequestTest(unittest.TestCase):
@@ -33,6 +33,13 @@ class KneeRequestTest(unittest.TestCase):
             with self.subTest(dims=dims), self.assertRaises(ValueError):
                 knee_expected_bytes(dims)
 
+    def test_spacing_validation(self):
+        validate_knee_spacing((1.2, 0.5, 3.0))
+        for spacing in ((0, 1, 1), (-1, 1, 1), (float("nan"), 1, 1),
+                        (float("inf"), 1, 1), (1, 1), (1, 1, 1, 1)):
+            with self.subTest(spacing=spacing), self.assertRaises(ValueError):
+                validate_knee_spacing(spacing)
+
     def test_http_path_with_fake_model(self):
         class FakeArray:
             def reshape(self, *args): return self
@@ -54,9 +61,9 @@ class KneeRequestTest(unittest.TestCase):
             thread = threading.Thread(target=httpd.serve_forever, daemon=True)
             thread.start()
             try:
-                def post(data, dims="4,2,3"):
+                def post(data, dims="4,2,3", spacing="1,1,1"):
                     conn = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=3)
-                    conn.request("POST", f"/infer?dims={dims}&spacing=1,1,1&protocol=knee", data)
+                    conn.request("POST", f"/infer?dims={dims}&spacing={spacing}&protocol=knee", data)
                     response = conn.getresponse()
                     status, body = response.status, response.read()
                     conn.close()
@@ -74,6 +81,20 @@ class KneeRequestTest(unittest.TestCase):
                 self.assertEqual(rejected.status, 400)
                 self.assertEqual(rejected.getheader("Connection"), "close")
                 rejected.read(); conn.close()
+                # İşçi tüm gövdeyi beklemeden geçersiz aralığı reddedip bağlantıyı kapatır.
+                conn = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=3)
+                conn.putrequest("POST", "/infer?dims=4,2,3&spacing=0,1,1&protocol=knee")
+                conn.putheader("Content-Length", "48")
+                conn.endheaders()
+                rejected = conn.getresponse()
+                self.assertEqual(rejected.status, 400)
+                self.assertEqual(rejected.getheader("Connection"), "close")
+                rejected.read(); conn.close()
+                for invalid_spacing in ("0,1,1", "-1,1,1", "nan,1,1", "inf,1,1", "1e-999,1,1"):
+                    with self.subTest(spacing=invalid_spacing):
+                        status, body = post(bytes(48), spacing=invalid_spacing)
+                        self.assertEqual(status, 400)
+                        self.assertIn("aralık", json.loads(body)["error"])
                 self.assertEqual(post(gzip.compress(bytes(48))[:-2])[0], 400)
                 self.assertEqual(post(bytes(knee_max_encoded_bytes(48) + 1))[0], 400)
                 self.assertEqual(len(calls), 2, "reddedilen girdiler model fonksiyonuna ulaşmaz")
