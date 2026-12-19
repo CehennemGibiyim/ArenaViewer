@@ -56,6 +56,7 @@ jobs:
           python3 ai-worker/test_setup_knee_model.py
           python3 ai-worker/test_knee_model_files.py
           python3 ai-worker/test_knee_model_fingerprint.py
+          python3 ai-worker/test_knee_cascade_plan_audit.py
 
       # Sentetik test: şekil uyuşmazlığı reddedilir; gerçek geometri/model doğrulaması değil.
       - name: Diz işçisi istek boyutu testi (sentetik HTTP)

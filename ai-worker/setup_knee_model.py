@@ -3,8 +3,7 @@
 Kullanım:
     python ai-worker/setup_knee_model.py
 
-İndirilenler (yalnız gerekenler; `3d_fullres` atlanır çünkü çıkarım cascade
-iledir): models/Dataset500_KneeMRI/…3d_lowres + …3d_cascade_fullres
+İndirilenler (`3d_fullres` atlanır; gerçek cascade uyumluluğu doğrulanmadı): models/Dataset500_KneeMRI/…3d_lowres + …3d_cascade_fullres
 (fold_1, checkpoint_final.pth) + küçük yapılandırma dosyaları ve iki örnek
 test dosyası atlanır (test_image.nii.gz ≈307 MB). Toplam ≈1,6 GB (yalnız iki
 checkpoint_final.pth; deponun tamamı ≈7,6 GB). Hedef dizin ATIK_KNEE_DIR

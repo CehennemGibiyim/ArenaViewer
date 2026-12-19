@@ -244,6 +244,14 @@ kırpılmak yerine reddedilir; sentetik NumPy testleri vardır. Bu kontroller
 aynı boyuttaki yanlış yönelimi veya fiziksel hizalamayı saptamaz ve model
 performansını ölçmez. Hasta koordinatlarına dayalı uçtan uca çözüm bekliyor.
 
+**Cascade sözleşmesi açık riski:** Mevcut worker tek `3d_cascade_fullres`
+komutu çalıştırır; `3d_lowres` aşaması veya `-prev_stage_predictions` geçişi
+yoktur. İncelenen nnU-Net v2.4.2, seçili plan bir önceki aşama tanımlıyorsa
+bu maskeleri zorunlu tutar. Gerçek model planı ve çalışması henüz incelenmediği
+için sonuç bilinmiyor; iki dosyanın varlığı çıkarım başarısı kanıtı değildir.
+Yerel ve sentetik ön inceleme aracı ile kaynak bağlantısı için
+`ai-worker/models/NOTICE-KNEE.md` → cascade bölümü.
+
 **Deneysel hazırlık:** `ai-worker/knee_affine.py`, her kesitin IPP, IOP ve
 PixelSpacing değerlerini girdide isteyerek (z,y,x) indisinden NIfTI RAS mm'ye
 afin üretir. Aynı geometride ileri veya ters kesit sırası korunur; eksik,

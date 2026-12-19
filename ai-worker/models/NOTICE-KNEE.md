@@ -35,6 +35,26 @@ klinik doğrulama yapılmaz. Bazı eşzamanlı değişiklikler tespit edilip red
 bu, tüm dosya yarışı ve sahteciliğe karşı güvence değildir. Gerçek model
 özeti bu depoda kaydedilmedi; yalnız güvenli kurum kayıtlarına konmalıdır.
 
+## Önemli: cascade çalıştırma sözleşmesi henüz doğrulanmadı
+
+Worker yalnız `3d_cascade_fullres` için tek `nnUNetv2_predict` komutu çağırır;
+`3d_lowres` aşamasını çalıştırmaz ve `-prev_stage_predictions` vermez. İncelenen
+[nnU-Net v2.4.2 kaynak kodunda](https://github.com/MIC-DKFZ/nnUNet/blob/v2.4.2/nnunetv2/inference/predict_from_raw_data.py),
+planın seçili konfigürasyonu `previous_stage` gerektiriyorsa önceki aşama
+maskelerinin klasörü zorunludur. Depodaki bağımlılık `nnunetv2>=2.2` olarak
+sabitlenmemiştir; gerçek model planına ve ağırlıklara bu ortamda erişilmedi.
+Dolayısıyla gerçek çalışmanın nasıl sonuçlanacağı **bilinmiyor**; iki checkpoint
+varlığı başarılı veya doğru cascade çıkarımı göstermez.
+
+`python ai-worker/knee_cascade_plan_audit.py` yerel cascade `plans.json` içindeki
+konfigürasyon kalıtımında `previous_stage` alanını sınırlı biçimde inceler.
+Plan yoksa veya çözümlenemezse hata verir; önceki aşama beyanı varsa mevcut
+worker'ın bunu sağlamadığını bildirir. Beyan yoksa uyumluluk **belirsiz** kalır.
+Bu araç bağımsız plan doğrulaması veya nnU-Net çalıştırması değildir; worker
+komutu değiştiğinde sabit durum açıklaması da güncellenmelidir. Önce gerçek
+plan, seçili nnU-Net sürümü, iki aşamanın ızgara/etiket sözleşmesi ve kaynak
+izinleri doğrulanmalı; ardından sentetik ve gerçek modelle test edilmelidir.
+
 ## Atıf
 
     Goyal, A., Belibi, F., Sahani, V., Pedersen, R., Vainberg, Y., Williams, A.,
