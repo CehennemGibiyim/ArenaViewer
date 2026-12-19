@@ -238,7 +238,9 @@ performansını ölçmez. Hasta koordinatlarına dayalı uçtan uca çözüm bek
 **Deneysel hazırlık:** `ai-worker/knee_affine.py`, her kesitin IPP, IOP ve
 PixelSpacing değerlerini girdide isteyerek (z,y,x) indisinden NIfTI RAS mm'ye
 afin üretir. Aynı geometride ileri veya ters kesit sırası korunur; eksik,
-değişken, yinelenmiş, düzensiz ve kaymalı ızgaralar reddedilir. Eşikler yalnız
+değişken, yinelenmiş, düzensiz ve kaymalı ızgaralar reddedilir. Sonlu
+uç değerler aritmetik taşmaya yol açarsa sonlu olmayan ara değerler ve afin de
+reddedilir; bu fiziksel olarak makul aralık kontrolü değildir. Eşikler yalnız
 teknik ön elemedir. Asimetrik ve eğik sentetik testler ile gerçek nibabel üzerinde
 sentetik NIfTI kaydetme/okuma ve ters koordinat dönüşümü testleri eklendi.
 DICOM hasta koordinatlarının tanımı için [DICOM PS3.3 C.7.6.2](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.7.6.2.html).

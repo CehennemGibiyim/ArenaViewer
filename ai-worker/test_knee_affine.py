@@ -44,6 +44,28 @@ class KneeAffineTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     dicom_zyx_to_ras_affine(positions, directions, [spacing] * len(positions))
 
+    def test_reject_arithmetic_overflow_despite_finite_inputs(self):
+        orientation = [(1, 0, 0, 0, 1, 0)]
+        for positions in (
+            [(0, 0, -1e308), (0, 0, 1e308)],  # IPP subtraction overflows
+            [(0, 0, 0), (0, 0, 1e308), (0, 0, 1e308)],  # extrapolation overflows
+            [(-1e308, 0, 0), (1e308, 0, 1)],  # off-plane difference overflows
+        ):
+            with self.subTest(positions=positions), self.assertRaises(ValueError):
+                dicom_zyx_to_ras_affine(positions, orientation * len(positions), [(1, 1)] * len(positions))
+
+    def test_reject_overflow_in_projection_of_finite_displacement(self):
+        q = math.sqrt(0.5)
+        iop = (q, -q, 0, 0, 0, 1)
+        positions = [(0, 0, 0), (1.7e308, 1.7e308, 0)]
+        with self.assertRaises(ValueError):
+            dicom_zyx_to_ras_affine(positions, [iop] * 2, [(1, 1)] * 2)
+
+    def test_large_finite_residual_is_not_silently_accepted(self):
+        positions = [(0, 0, 0), (0, 0, 1), (1e200, 0, 2)]
+        with self.assertRaises(ValueError):
+            dicom_zyx_to_ras_affine(positions, [(1, 0, 0, 0, 1, 0)] * 3, [(1, 1)] * 3)
+
     def test_reject_inconsistent_pixel_spacing(self):
         p = [(0, 0, 0), (0, 0, 1)]
         iop = [(1, 0, 0, 0, 1, 0)] * 2

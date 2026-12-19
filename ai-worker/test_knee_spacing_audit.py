@@ -40,6 +40,11 @@ class SliceSpacingAuditTest(unittest.TestCase):
         pos = [(5 + z * 2 * q, 6 - z * 2 * q, 7) for z in range(3)]
         self.assertTrue(self.audit(positions=pos, orientations=orientation)["within_wire_rounding"])
 
+    def test_finite_input_overflow_does_not_report_spacing_match(self):
+        positions = [(0, 0, -1e308), (0, 0, 1e308)]
+        with self.assertRaises(ValueError):
+            self.audit(positions=positions, orientations=self.ori[:2], pixel=self.pixel[:2])
+
     def test_reject_invalid_wire_and_geometry(self):
         for wire in [(), (2, 1), (0, 1, 1), (2, math.nan, 1), (math.inf, 1, 1), (True, 1, 1), ("2", 1, 1), None]:
             with self.subTest(wire=wire), self.assertRaises(ValueError):
