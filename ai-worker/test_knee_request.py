@@ -5,6 +5,7 @@ import importlib
 import json
 import sys
 import threading
+import time
 import types
 import unittest
 from unittest.mock import patch
@@ -95,9 +96,46 @@ class KneeRequestTest(unittest.TestCase):
                         status, body = post(bytes(48), spacing=invalid_spacing)
                         self.assertEqual(status, 400)
                         self.assertIn("aralık", json.loads(body)["error"])
+                # Süre yalnız sentetik testte kısaltılır; sürekli küçük parça
+                # göndermek toplam deadline'ı sıfırlamamalıdır.
+                with patch.object(server, "KNEE_BODY_TIMEOUT_SECONDS", 1.0):
+                    for trickle in (False, True):
+                        with self.subTest(trickle=trickle):
+                            conn = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=3)
+                            conn.putrequest("POST", "/infer?dims=4,2,3&spacing=1,1,1&protocol=knee")
+                            conn.putheader("Content-Length", "48")
+                            conn.endheaders()
+                            if trickle:
+                                for i in range(7):
+                                    if i:
+                                        time.sleep(0.12)
+                                    conn.send(b"x")
+                                # Son parça üzerinden bir tam idle süresi geçmeden
+                                # yanıt gelmeli: süre her parçada sıfırlanmamalı.
+                                conn.sock.settimeout(0.65)
+                            rejected = conn.getresponse()
+                            self.assertEqual(rejected.status, 408)
+                            self.assertEqual(rejected.getheader("Connection"), "close")
+                            rejected.read(); conn.close()
+                # Başarılı parça parça yükleme ve aynı bağlantının yeniden
+                # kullanımı, soket zaman aşımının geri alındığını sınar.
+                with patch.object(server, "KNEE_BODY_TIMEOUT_SECONDS", 1.0):
+                    conn = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=3)
+                    conn.putrequest("POST", "/infer?dims=4,2,3&spacing=1,1,1&protocol=knee")
+                    conn.putheader("Content-Length", "48")
+                    conn.endheaders()
+                    for _ in range(6):
+                        conn.send(bytes(8))
+                    response = conn.getresponse()
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(gzip.decompress(response.read()), bytes(24))
+                    conn.request("POST", "/infer?dims=4,2,3&spacing=1,1,1&protocol=knee", bytes(48))
+                    response = conn.getresponse()
+                    self.assertEqual(response.status, 200)
+                    response.read(); conn.close()
                 self.assertEqual(post(gzip.compress(bytes(48))[:-2])[0], 400)
                 self.assertEqual(post(bytes(knee_max_encoded_bytes(48) + 1))[0], 400)
-                self.assertEqual(len(calls), 2, "reddedilen girdiler model fonksiyonuna ulaşmaz")
+                self.assertEqual(len(calls), 4, "reddedilen girdiler model fonksiyonuna ulaşmaz")
             finally:
                 httpd.shutdown()
                 httpd.server_close()

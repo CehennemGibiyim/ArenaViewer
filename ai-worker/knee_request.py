@@ -2,6 +2,7 @@
 import gzip
 import io
 import math
+import time
 import zlib
 
 MAX_KNEE_VOXELS = 120_000_000
@@ -28,6 +29,30 @@ def validate_knee_spacing(spacing):
 def knee_max_encoded_bytes(expected):
     # Ham int16 veya gzip için geniş pay; kesin süreç bellek sınırı değildir.
     return expected * 2 + 65_536
+
+
+def read_knee_body(stream, connection, length, timeout_seconds):
+    """Worker'da gövdeyi toplam süreyle oku; başlıkları veya diğer uçları kapsamaz.
+
+    `read1` her seferinde en fazla bir soket okuması yapar; süre her parçada
+    yeniden hesaplanır. Zaman aşımı sonrası çağıran bağlantıyı kapatmalıdır.
+    """
+    deadline = time.monotonic() + timeout_seconds
+    original_timeout = connection.gettimeout()
+    data = bytearray()
+    try:
+        while len(data) < length:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("Diz istek gövdesi okuma süresi doldu")
+            connection.settimeout(remaining)
+            chunk = stream.read1(min(length - len(data), 65_536))
+            if not chunk:
+                break
+            data.extend(chunk)
+        return bytes(data)
+    finally:
+        connection.settimeout(original_timeout)
 
 
 def decode_knee_body(raw, expected):
