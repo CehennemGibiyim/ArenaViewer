@@ -112,6 +112,11 @@ gövde okunmadan reddeder. Bu, sayısal biçim sınırıdır; kabul edilen aral�
 fiziksel makullüğünü, yeterli hassasiyetini veya model uyumunu doğrulamaz.
 Diz panelinin SEG/RTSTRUCT indirme ve PACS gönderimi bu nedenle kapalıdır.
 
+Worker model sürecini başlatmadan, kaydettiği yapay NIfTI girdisini tekrar
+başlık olarak açıp amaçlanan yapay afin ve boyutla karşılaştırır. Sonlu ama
+sayısal olarak kararsız veya yazım sonucu teknik toleransı aşan başlıklar bu
+noktada reddedilir; hasta geometrisi yine doğrulanmış olmaz.
+
 Worker ayrıca model çıktı NIfTI başlığındaki kodlu qform/sform ızgarasını,
 kendi yarattığı yapay giriş afinine ve şekline karşılaştırır; fark varsa etiketleri
 okumadan reddeder. Kodlu iki form varsa kodları ve ızgaraları birbirleriyle de

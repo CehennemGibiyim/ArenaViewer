@@ -100,7 +100,14 @@ def run_knee_inference(vol_zyx: np.ndarray, spacing) -> dict:
         outdir = os.path.join(td, "out")
         os.makedirs(indir, exist_ok=True)
         os.makedirs(outdir, exist_ok=True)
-        nib.save(nib.Nifti1Image(vol, affine), os.path.join(indir, "case_0000.nii.gz"))
+        input_path = os.path.join(indir, "case_0000.nii.gz")
+        nib.save(nib.Nifti1Image(vol, affine), input_path)
+        # Diske yazılan NIfTI başlığı, daha model süreci başlatılmadan,
+        # yapay girdinin istenen sayısal ızgarasını korumalıdır.
+        try:
+            require_worker_model_grid(vol.shape, affine, nib.load(input_path))
+        except Exception as exc:
+            raise RuntimeError("Diz model girdi NIfTI ızgarası yapay girdiye uymuyor") from exc
 
         env = os.environ.copy()
         env["nnUNet_raw"] = os.path.join(td, "raw")
