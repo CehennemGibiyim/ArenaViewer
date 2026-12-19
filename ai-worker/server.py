@@ -160,6 +160,43 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.end_headers()
 
+    def _handle_knee(self, dims, spacing, length, expected):
+        """Tek etkin diz isteği; çağıran kilidi gövde okumadan önce almıştır."""
+        try:
+            raw = read_knee_body(self.rfile, self.connection, length, KNEE_BODY_TIMEOUT_SECONDS)
+        except TimeoutError:
+            self.close_connection = True
+            self._send({"error": "Diz istek gövdesi okuma süresi doldu"}, 408)
+            return
+        try:
+            if len(raw) != length:
+                self.close_connection = True
+                raise ValueError("Diz istek gövdesi eksik")
+            buf = decode_knee_body(raw, expected)
+        except ValueError as e:
+            self._send({"error": str(e)}, 400)
+            return
+        z, y, x = dims
+        hu = np.frombuffer(buf, dtype="<i2").reshape(z, y, x).astype(np.float32)
+        try:
+            out = knee_lib.run_knee_inference(hu, spacing)
+        except RuntimeError as e:
+            self._send({"error": str(e)}, 503)
+            return
+        except Exception as e:  # noqa: BLE001
+            self._send({"error": f"Diz segmentasyonu hatası: {e}"}, 500)
+            return
+        labels_gz = gzip.compress(out["labels"], 6)
+        self._send_bytes(
+            labels_gz,
+            200,
+            {
+                "x-dims": ",".join(str(v) for v in out["dims"]),
+                "x-elapsed-ms": out["elapsedMs"],
+                "x-knee-model": out["model"],
+            },
+        )
+
     def do_POST(self):  # noqa: N802
         parsed = urlparse(self.path)
         if parsed.path != "/infer":
@@ -203,25 +240,23 @@ class Handler(BaseHTTPRequestHandler):
                 self._send({"error": str(e)}, 400)
                 return
         if protocol == "knee":
-            try:
-                raw = read_knee_body(self.rfile, self.connection, length, KNEE_BODY_TIMEOUT_SECONDS)
-            except TimeoutError:
+            # Gövde ve float32 hacmi model kilidinden önce birikmesin.
+            # Kilit süreç başınadır; fazla istek kuyruğa alınmaz.
+            if not _knee_lock.acquire(blocking=False):
                 self.close_connection = True
-                self._send({"error": "Diz istek gövdesi okuma süresi doldu"}, 408)
+                self._send({"error": "Diz worker meşgul; daha sonra tekrar deneyin"}, 503)
                 return
             try:
-                if len(raw) != length:
-                    raise ValueError("Diz istek gövdesi eksik")
-                buf = decode_knee_body(raw, knee_expected)
-            except ValueError as e:
-                self._send({"error": str(e)}, 400)
-                return
-        else:
-            raw = self.rfile.read(length)
-            try:
-                buf = gzip.decompress(raw)
-            except Exception:  # noqa: BLE001 — diğer protokollerde eski davranış korunur
-                buf = raw
+                self._handle_knee(dims, spacing, length, knee_expected)
+            finally:
+                _knee_lock.release()
+            return
+
+        raw = self.rfile.read(length)
+        try:
+            buf = gzip.decompress(raw)
+        except Exception:  # noqa: BLE001 — diğer protokollerde eski davranış korunur
+            buf = raw
         z, y, x = dims
 
         # ───── CXR: akciğer grafisi sınıflandırma (tek kare, serbest ölçekli gri) ─────
@@ -251,32 +286,6 @@ class Handler(BaseHTTPRequestHandler):
             self._send({"error": f"Veri boyutu tutmuyor: {len(buf)} != {expected}"}, 400)
             return
         hu = np.frombuffer(buf, dtype="<i2").reshape(z, y, x).astype(np.float32)
-
-        # ───── Diz MR: nnU-Net segmentasyonu (araştırma amaçlı) ─────
-        if protocol == "knee":
-            if z < 4:
-                self._send({"error": f"Diz segmentasyonu için en az 4 kesit gerekir; gelen Z={z}"}, 400)
-                return
-            try:
-                with _knee_lock:
-                    out = knee_lib.run_knee_inference(hu, spacing)
-            except RuntimeError as e:
-                self._send({"error": str(e)}, 503)
-                return
-            except Exception as e:  # noqa: BLE001
-                self._send({"error": f"Diz segmentasyonu hatası: {e}"}, 500)
-                return
-            labels_gz = gzip.compress(out["labels"], 6)
-            self._send_bytes(
-                labels_gz,
-                200,
-                {
-                    "x-dims": ",".join(str(v) for v in out["dims"]),
-                    "x-elapsed-ms": out["elapsedMs"],
-                    "x-knee-model": out["model"],
-                },
-            )
-            return
 
         # ───── BT beyin: yerel ICH derin öğrenme modeli ─────
         if protocol == "ct-head":

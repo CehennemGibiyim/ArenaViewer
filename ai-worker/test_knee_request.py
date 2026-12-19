@@ -73,6 +73,63 @@ class KneeRequestTest(unittest.TestCase):
                 self.assertEqual(status, 200)
                 self.assertEqual(gzip.decompress(body), bytes(24))
                 self.assertEqual(post(bytes(48))[0], 200, "eski ham int16 girdisi korunur")
+                # İlk gövde okunurken ikinci istek, gövdesini göndermeden
+                # 503 alır; slot ilk isteğin bitmesiyle tekrar kullanılabilir.
+                reading = threading.Event()
+                original_read = server.read_knee_body
+                def observe_read(*args):
+                    reading.set()
+                    return original_read(*args)
+                with patch.object(server, "read_knee_body", observe_read):
+                    first = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=3)
+                    first.putrequest("POST", "/infer?dims=4,2,3&spacing=1,1,1&protocol=knee")
+                    first.putheader("Content-Length", "48")
+                    first.endheaders()
+                    self.assertTrue(reading.wait(3), "ilk istek gövde okumasına başlamalı")
+                    second = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=3)
+                    second.putrequest("POST", "/infer?dims=4,2,3&spacing=1,1,1&protocol=knee")
+                    second.putheader("Content-Length", "48")
+                    second.endheaders()
+                    busy = second.getresponse()
+                    self.assertEqual(busy.status, 503)
+                    self.assertEqual(busy.getheader("Connection"), "close")
+                    self.assertIn("meşgul", json.loads(busy.read())["error"])
+                    second.close()
+                    first.send(bytes(48))
+                    response = first.getresponse()
+                    self.assertEqual(response.status, 200)
+                    response.read(); first.close()
+                self.assertEqual(post(bytes(48))[0], 200, "tamamlanan isteğin slotu bırakılmalı")
+
+                # Model çalışırken de sonraki istek gövdeyi okuyarak beklemez.
+                model_started, model_release = threading.Event(), threading.Event()
+                def blocked_inference(*args):
+                    calls.append(True)
+                    model_started.set()
+                    if not model_release.wait(5):
+                        raise RuntimeError("sentetik model bekleme süresi doldu")
+                    return {"labels": bytes(24), "dims": [4, 2, 3], "elapsedMs": 1, "model": "synthetic"}
+                result = []
+                def run_first():
+                    try:
+                        result.append(post(bytes(48))[0])
+                    except Exception as exc:  # test thread'i istisnayı ana thread'e taşır
+                        result.append(exc)
+                with patch.object(modules["knee_lib"], "run_knee_inference", blocked_inference):
+                    first_thread = threading.Thread(target=run_first)
+                    first_thread.start()
+                    try:
+                        self.assertTrue(model_started.wait(3))
+                        self.assertEqual(post(bytes(48))[0], 503)
+                    finally:
+                        model_release.set()
+                        first_thread.join(timeout=6)
+                    self.assertFalse(first_thread.is_alive())
+                    self.assertEqual(result, [200])
+                with patch.object(modules["knee_lib"], "run_knee_inference", side_effect=RuntimeError("sentetik model hatası")):
+                    self.assertEqual(post(bytes(48))[0], 503)
+                self.assertEqual(post(bytes(48))[0], 200, "model hatasından sonra slot bırakılmalı")
+
                 status, body = post(gzip.compress(bytes(1_000_000)))
                 self.assertEqual(status, 400)
                 self.assertIn("boyutu", json.loads(body)["error"])
@@ -135,7 +192,7 @@ class KneeRequestTest(unittest.TestCase):
                     response.read(); conn.close()
                 self.assertEqual(post(gzip.compress(bytes(48))[:-2])[0], 400)
                 self.assertEqual(post(bytes(knee_max_encoded_bytes(48) + 1))[0], 400)
-                self.assertEqual(len(calls), 4, "reddedilen girdiler model fonksiyonuna ulaşmaz")
+                self.assertEqual(len(calls), 8, "reddedilen girdiler model fonksiyonuna ulaşmaz")
             finally:
                 httpd.shutdown()
                 httpd.server_close()
