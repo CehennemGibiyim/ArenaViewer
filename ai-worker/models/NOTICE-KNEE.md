@@ -47,8 +47,12 @@ Dolayısıyla gerçek çalışmanın nasıl sonuçlanacağı **bilinmiyor**; iki
 varlığı başarılı veya doğru cascade çıkarımı göstermez. Worker artık yerel
 cascade `plans.json` okunamazsa veya önceki aşama gerektiriyorsa model sürecini
 başlatmadan hata verir. Beyan yoksa devam etmesi model uyumluluğu kanıtı
-değildir. Denetimle nnU-Net'in planı okuması arasındaki değişiklik engellenmez;
-health `modelFile` alanı hâlâ yalnız iki checkpoint'in dosya durumunu gösterir.
+değildir. Denetim ve komut aynı veri kümesi, eğitici, plan, yapılandırma ve
+fold kimliklerini kullanır; checkpoint yolu bunların oluşturduğu beklenen yolla
+uyuşmazsa reddedilir. CLI'ya sayısal kimlik yerine `Dataset500_KneeMRI` tam adı
+verilir. Bu, dosyaların gerçekliğini veya nnU-Net'in ne yüklediğini kanıtlamaz;
+sembolik bağlantılar, modül arama yolu ve denetimle okuma arasındaki değişiklik
+kontrol edilmez. Health `modelFile` yalnız iki checkpoint'in dosya durumudur.
 
 İncelenen nnU-Net v2.4.2 CLI varsayılanı `nnUNetPlans`, ancak kurulumdaki model
 klasörü `nnUNetResEncUNetMPlans` adını taşır; worker artık `-p` ve `-tr`
