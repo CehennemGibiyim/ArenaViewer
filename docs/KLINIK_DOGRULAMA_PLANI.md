@@ -176,8 +176,10 @@ edip diğerlerini reddettirebilir; kurum giriş politikası yine gereklidir.
 Diz model alt sürecinin stdout ve stderr akışları ayrı ayrı boşaltılır ve her
 biri için yalnız son 64 KiB worker belleğinde tutulur; hata mesajı ayrıca
 kısaltılır. Bu, model/worker toplam belleği veya süreç ağacı sınırı değildir.
-Model timeout'u yalnız doğrudan alt süreci öldürür; torun süreçler ve onların
-miras aldığı borular için temizlenme garantisi yoktur. Sentetik alt süreç testleri
+Model timeout'unda doğrudan çocuk hâlâ çalışıyorsa POSIX'te ayrı süreç grubuna
+SIGKILL gönderilmesi denenir; Windows'ta yalnız doğrudan alt süreç öldürülür.
+Çocuğun normal/erken çıkışından sonra kalanlar, gruptan ayrılan torunlar, sinyal
+hataları ve miras alınan borular için temizlenme garantisi yoktur. Sentetik alt süreç testleri
 gerçek model çalışması veya klinik doğrulama değildir.
 
 Diz worker'ının ikili maske yanıtını sokete yazması da toplam 15 dakika ile
