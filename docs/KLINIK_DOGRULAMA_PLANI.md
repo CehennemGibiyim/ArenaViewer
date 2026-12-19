@@ -167,8 +167,8 @@ değildir.
 Diz worker'ı bir süreçte gövde okumadan yanıt yazımı bitene kadar yalnız bir
 aktif diz isteğini kabul eder; yeni istekler kuyruğa alınmadan 503 ile ve
 gövdeleri okunmadan bağlantı kapatılarak reddedilir. Diz proxy'si worker 503
-yanıtını alabilirse şimdilik mesajı koruyarak 502'ye çevirir; yükleme sırasında
-bağlantı koparsa genel bağlantı hatası da görülebilir. Bu sınır süreçler/örnekler arasında
+yanıtını alabilirse 503 durumunu ve sınırlı hata mesajını iletir; yükleme
+sırasında bağlantı koparsa genel 502 bağlantı hatası da görülebilir. Bu sınır süreçler/örnekler arasında
 paylaşılmaz; başlıkları bekleyen bağlantıları, diğer protokolleri, belleği veya
 model hesabı/yanıt yazımı süresini sınırlamaz. Yavaş bir istemci slotu meşgul
 edip diğerlerini reddettirebilir; kurum giriş politikası yine gereklidir.

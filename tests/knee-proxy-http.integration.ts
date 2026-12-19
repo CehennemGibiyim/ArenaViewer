@@ -41,6 +41,7 @@ async function main() {
   const ids: number[] = [];
   const labelBytes = Buffer.alloc(24); labelBytes[5] = 7;
   let pending = false;
+  let busy = false;
   let notifyStarted: (() => void) | undefined;
   let notifyClosed: (() => void) | undefined;
   let workerCalls = 0;
@@ -49,6 +50,12 @@ async function main() {
     const url = new URL(req.url ?? "/", "http://localhost");
     if (req.method !== "POST" || url.pathname !== "/infer" || url.searchParams.get("dims") !== "4,2,3" || url.searchParams.get("protocol") !== "knee") {
       res.writeHead(400).end(); return;
+    }
+    if (busy) {
+      res.writeHead(503, { "content-type": "application/json", connection: "close" });
+      res.end(JSON.stringify({ error: "Diz worker meşgul; daha sonra tekrar deneyin" }));
+      req.resume();
+      return;
     }
     const chunks: Buffer[] = [];
     req.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -141,6 +148,14 @@ async function main() {
         console.log("Yavaş gövde rota öncesinde bekledi; rota zaman sınırı yüklemeyi kapsamıyor");
       }
     } finally { slow.destroy(); }
+
+    busy = true;
+    try {
+      const rejected = await fetch(url, { method: "POST", headers, body: Buffer.alloc(48), signal: AbortSignal.timeout(10_000) });
+      assert.equal(rejected.status, 503);
+      assert.equal((await rejected.json()).error, "Diz worker meşgul; daha sonra tekrar deneyin");
+      expectedWorkerCalls++;
+    } finally { busy = false; }
 
     pending = true;
     const started = new Promise<void>((resolve) => { notifyStarted = resolve; });

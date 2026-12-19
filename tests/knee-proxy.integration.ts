@@ -25,7 +25,7 @@ async function main() {
   const originalFetch = globalThis.fetch;
   const ids: number[] = [];
   let calls = 0;
-  let mode: "good" | "mismatch" | "oversized" | "error" | "error-oversized" | "pending" | "pending-body" = "good";
+  let mode: "good" | "mismatch" | "oversized" | "error" | "error-oversized" | "busy" | "busy-oversized" | "pending" | "pending-body" = "good";
   let notifyPending: (() => void) | undefined;
   let workerAborted = false;
   const mask = new Uint8Array(24); mask[5] = 7;
@@ -62,6 +62,8 @@ async function main() {
       });
       return new Response(stream, { status: 200, headers: { "x-dims": "4,2,3" } });
     }
+    if (mode === "busy") return new Response(JSON.stringify({ error: "Diz worker meşgul; daha sonra tekrar deneyin" }), { status: 503 });
+    if (mode === "busy-oversized") return new Response("x".repeat(65_537), { status: 503 });
     if (mode === "error") return new Response(JSON.stringify({ error: "sentetik worker hatası" }), { status: 500 });
     if (mode === "error-oversized") return new Response("x".repeat(65_537), { status: 500 });
     const data = mode === "oversized" ? new Uint8Array(2 * 24 + 65_537) : packed;
@@ -115,6 +117,14 @@ async function main() {
     let failed = await POST(req(radiologist));
     assert.equal(failed.status, 502);
     assert.equal((await failed.json()).error, "sentetik worker hatası");
+    mode = "busy";
+    failed = await POST(req(radiologist));
+    assert.equal(failed.status, 503);
+    assert.equal((await failed.json()).error, "Diz worker meşgul; daha sonra tekrar deneyin");
+    mode = "busy-oversized";
+    failed = await POST(req(radiologist));
+    assert.equal(failed.status, 503);
+    assert.equal((await failed.json()).error, "Diz segmentasyonu worker hatası (503)");
     mode = "error-oversized";
     failed = await POST(req(radiologist));
     assert.equal(failed.status, 502);
