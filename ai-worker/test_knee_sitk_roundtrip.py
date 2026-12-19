@@ -36,6 +36,7 @@ class KneeSimpleITKRoundTripTest(unittest.TestCase):
             return types.SimpleNamespace(returncode=0, stdout='', stderr='')
 
         with patch.object(knee_lib, 'model_files_ready', return_value=True), \
+             patch.object(knee_lib, 'require_current_cascade_plan'), \
              patch.object(knee_lib, '_device', return_value='cpu'), \
              patch.object(knee_lib.subprocess, 'Popen', side_effect=AssertionError('gerçek model çalıştırılmamalı')), \
              patch.object(knee_lib, 'run_bounded', side_effect=predict):

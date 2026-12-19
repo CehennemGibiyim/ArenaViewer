@@ -63,6 +63,7 @@ class KneeInferenceShapeIntegrationTest(unittest.TestCase):
                 return types.SimpleNamespace(returncode=0, stderr="", stdout="")
             with patch.object(knee_lib, "validate_knee_labels", side_effect=lambda labels: labels), \
                  patch.object(knee_lib, "model_files_ready", return_value=True), \
+                 patch.object(knee_lib, "require_current_cascade_plan"), \
                  patch.object(knee_lib, "_device", return_value="cpu"), \
                  patch.object(knee_lib, "require_worker_model_grid"), \
                  patch.object(knee_lib, "run_bounded", side_effect=fake_predict):

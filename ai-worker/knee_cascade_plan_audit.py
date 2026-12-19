@@ -9,8 +9,6 @@ import re
 import stat
 import sys
 
-from setup_knee_model import EXPECTED_CKPTS
-
 MAX_PLAN_BYTES = 2 * 1024 * 1024
 MAX_CONFIG_CHAIN = 128
 CONFIG_NAME = "3d_cascade_fullres"
@@ -87,7 +85,24 @@ def inspect_plan_file(path):
     }
 
 
+def require_current_cascade_plan(checkpoint_path):
+    """Mevcut tek aşamalı komutun karşılamadığı planları erken reddet.
+
+    Okuma ile modelin planı kullanması arasındaki dosya değişimini önlemez.
+    Önceki aşama bulunmaması model uyumluluğu veya doğruluk kanıtı değildir.
+    """
+    path = os.path.join(os.path.dirname(os.path.dirname(checkpoint_path)), "plans.json")
+    try:
+        result = inspect_plan_file(path)
+    except ValueError as exc:
+        raise RuntimeError("Diz model cascade planı okunamadı veya denetlenemedi") from exc
+    if result["declared_previous_stage"] is not None:
+        raise RuntimeError("Diz model planı önceki aşama maskesi gerektiriyor; mevcut worker bunu üretmiyor")
+
+
 def main():
+    # Komut satırı dışında import, kurulum betiğinin konsol yan etkilerini doğurmasın.
+    from setup_knee_model import EXPECTED_CKPTS
     # nnU-Net eğitim çıktısında plans.json, fold_1/checkpoint üst dizinindedir.
     path = os.path.join(os.path.dirname(os.path.dirname(EXPECTED_CKPTS[1])), "plans.json")
     try:
