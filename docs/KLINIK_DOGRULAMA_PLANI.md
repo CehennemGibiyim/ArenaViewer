@@ -108,6 +108,16 @@ kaynaklardan hesaplanabiliyordu; artık panel gönderilen değeri kullanır. Bu,
 kaynak geometrinin doğruluğunu göstermez; çıkarım ve hacim için risk sürer.
 Diz panelinin SEG/RTSTRUCT indirme ve PACS gönderimi bu nedenle kapalıdır.
 
+Worker ayrıca model çıktı NIfTI başlığındaki kodlu qform/sform ızgarasını,
+kendi yarattığı yapay giriş afinine ve şekline karşılaştırır; fark varsa etiketleri
+okumadan reddeder. Kodlu iki form varsa kodları ve ızgaraları birbirleriyle de
+uyumlu olmalıdır. 3B veya son ekseni tek öğeli 4B desteklenir. Köşe merkezlerinde
+0,01 mm sayısal eşik klinik tolerans değildir. Açık mm yanında mevcut yapay
+girdi/nnU-Net uyumluluğu için `unknown` birim kabul edilir; bu birim doğrulaması
+değildir. Gerçek nnU-Net çıktı başlığı bu testlerle incelenmedi; uyumsuz model
+çıktıları üretimde reddedilir. Başlık eşleşmesi gerçek hasta geometrisini, modelin
+veriyi doğru eksen sırasıyla işlediğini veya klinik uygunluğu kanıtlamaz.
+
 [SKM-TEA resmi veri belgesi](https://github.com/StanfordMIMI/skm-tea/blob/main/DATASET.md)
 DICOM hattında `image_files` HDF5 içinde `echo1`, `echo2` ve altı kanallı
 `seg` (X,Y,Z,6) bildirir; `dicoms/` görselleştirme için işaretlenmiştir.

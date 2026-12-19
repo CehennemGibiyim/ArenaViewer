@@ -43,6 +43,7 @@ class KneeLabelTest(unittest.TestCase):
              patch.object(knee_lib, "model_files_ready", return_value=True), \
              patch.object(knee_lib, "_device", return_value="cpu"), \
              patch.object(knee_lib.subprocess, "Popen", side_effect=AssertionError("sentetik test alt süreç açmamalı")), \
+             patch.object(knee_lib, "require_worker_model_grid"), \
              patch.object(knee_lib, "run_bounded", side_effect=predict):
             result = knee_lib.run_knee_inference(np.zeros((2, 3, 4)), (1, 1, 1))
         np.testing.assert_array_equal(np.frombuffer(result["labels"], dtype=np.uint8).reshape(output.shape), output)
@@ -64,6 +65,7 @@ class KneeLabelTest(unittest.TestCase):
                  patch.object(knee_lib, "model_files_ready", return_value=True), \
                  patch.object(knee_lib, "_device", return_value="cpu"), \
                  patch.object(knee_lib.subprocess, "Popen", side_effect=AssertionError("sentetik test alt süreç açmamalı")), \
+                 patch.object(knee_lib, "require_worker_model_grid"), \
                  patch.object(knee_lib, "run_bounded", side_effect=predict), \
                  self.assertRaisesRegex(RuntimeError, "Diz maskesi"):
                 knee_lib.run_knee_inference(np.zeros((2, 3, 4)), (1, 1, 1))

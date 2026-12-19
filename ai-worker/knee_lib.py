@@ -32,6 +32,7 @@ import time
 import numpy as np
 
 from knee_geometry import require_matching_shape, validate_knee_labels
+from knee_model_grid import require_worker_model_grid
 from knee_process import run_bounded
 
 # Docker/konteyner için ATIK_KNEE_DIR ile değiştirilebilir.
@@ -89,8 +90,8 @@ def run_knee_inference(vol_zyx: np.ndarray, spacing) -> dict:
 
     dz, dy, dx = (float(v) for v in spacing)
     vol = np.ascontiguousarray(np.asarray(vol_zyx, dtype=np.float32))
-    # NIfTI afinine yalnız aralık yazılır; yönelim nnU-Net tarafından voxel
-    # uzayında korunur, çıktı girişle aynı voksel düzenindedir.
+    # Yalnız gönderilen aralıklardan yapay afin üretilir; gerçek DICOM yönelimi
+    # veya modelin voksel sırasını koruduğu bu işlemle kanıtlanmaz.
     affine = np.diag([dz, dy, dx, 1.0]).astype(np.float64)
 
     t0 = time.time()
@@ -139,7 +140,11 @@ def run_knee_inference(vol_zyx: np.ndarray, spacing) -> dict:
                 "nnU-Net çıkarımı başarısız (kod %s): %s"
                 % (proc.returncode, " | ".join(tail)[-4096:] or "çıktı dosyası üretilmedi")
             )
-        lab = np.asanyarray(nib.load(out_path).dataobj)
+        output = nib.load(out_path)
+        # Etiket verisini açmadan yapay girdi ve çıktı başlıkları uyumunu sınar;
+        # eşleşme hastaya veya modele ait fiziksel doğruluk kanıtı değildir.
+        require_worker_model_grid(vol.shape, affine, output)
+        lab = np.asanyarray(output.dataobj)
         if lab.ndim == 4 and lab.shape[-1] == 1:  # (Z,Y,X,1) olası yazım
             lab = lab[..., 0]
         # Şekil uyuşmazlığı yalnız boyuta bakarak güvenle onarılamaz. Fiziksel

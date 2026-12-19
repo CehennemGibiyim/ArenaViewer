@@ -85,6 +85,8 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/knee-geometry-venv"
           "$RUNNER_TEMP/knee-geometry-venv/bin/python" -m pip install numpy==2.2.6 nibabel==5.3.2
           "$RUNNER_TEMP/knee-geometry-venv/bin/python" ai-worker/test_knee_labels.py
+          # Üretim başlık kapısı: sentetik NIfTI ve sahte predictor, gerçek model yok.
+          "$RUNNER_TEMP/knee-geometry-venv/bin/python" ai-worker/test_knee_model_grid.py
           "$RUNNER_TEMP/knee-geometry-venv/bin/python" ai-worker/test_knee_spatial_check.py
           "$RUNNER_TEMP/knee-geometry-venv/bin/python" ai-worker/test_knee_nifti_preflight.py
           "$RUNNER_TEMP/knee-geometry-venv/bin/python" ai-worker/test_knee_nifti_snapshot.py
