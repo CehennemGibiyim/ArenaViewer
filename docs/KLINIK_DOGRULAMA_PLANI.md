@@ -170,8 +170,14 @@ gövdeleri okunmadan bağlantı kapatılarak reddedilir. Diz proxy'si worker 503
 yanıtını alabilirse 503 durumunu ve sınırlı hata mesajını iletir; yükleme
 sırasında bağlantı koparsa genel 502 bağlantı hatası da görülebilir. Bu sınır süreçler/örnekler arasında
 paylaşılmaz; başlıkları bekleyen bağlantıları, diğer protokolleri, belleği veya
-model hesabı/yanıt yazımı süresini sınırlamaz. Yavaş bir istemci slotu meşgul
+model hesabı süresini sınırlamaz. Yavaş bir istemci slotu meşgul
 edip diğerlerini reddettirebilir; kurum giriş politikası yine gereklidir.
+
+Diz worker'ının ikili maske yanıtını sokete yazması da toplam 15 dakika ile
+sınırlıdır; aşımda bağlantı kapatılır ve slot bırakılır. Başlıklar gönderilmiş
+olabileceği için yeni hata yanıtı garanti edilmez. Bu süre sıkıştırma, model
+hesabı veya dış katmanların istemciye yazımını kapsamaz; yavaş alıcılarda
+meşru yanıtlar kesilebilir. İşletim sistemi/süreç zamanlamasına bağlıdır.
 
 Doğrudan diz worker'ında gövde okuması ayrıca toplam 15 dakika ile sınırlıdır;
 süre dolarsa bağlantı kapatılıp mümkünse 408 döndürülür. Başlık okuması, diğer

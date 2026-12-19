@@ -3,6 +3,7 @@ import gzip
 import http.client
 import importlib
 import json
+import socket
 import sys
 import threading
 import time
@@ -130,6 +131,35 @@ class KneeRequestTest(unittest.TestCase):
                     self.assertEqual(post(bytes(48))[0], 503)
                 self.assertEqual(post(bytes(48))[0], 200, "model hatasından sonra slot bırakılmalı")
 
+                # İstemci yanıtı okumazsa büyük sentetik çıktının soket yazımı
+                # süre aşımına uğrar ve kabul slotu yeniden kullanılabilir.
+                sending, sent = threading.Event(), threading.Event()
+                original_send = server.Handler._send_bytes
+                original_gzip = gzip.compress
+                def observe_send(handler, *args):
+                    sending.set()
+                    try:
+                        return original_send(handler, *args)
+                    finally:
+                        sent.set()
+                with patch.object(server, "KNEE_RESPONSE_TIMEOUT_SECONDS", 1.0), \
+                     patch.object(server.Handler, "_send_bytes", observe_send), \
+                     patch.object(server.gzip, "compress", side_effect=[bytes(16 * 1024 * 1024), original_gzip(bytes(24))]):
+                    slow = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                    slow.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+                    slow.settimeout(3)
+                    try:
+                        slow.connect(("127.0.0.1", httpd.server_port))
+                        slow.sendall(b"POST /infer?dims=4,2,3&spacing=1,1,1&protocol=knee HTTP/1.1\r\nHost: localhost\r\nContent-Length: 48\r\n\r\n" + bytes(48))
+                        self.assertTrue(sending.wait(3))
+                        self.assertEqual(post(bytes(48))[0], 503, "yavaş yanıt slotu tutarken yeni istek reddedilmeli")
+                        self.assertTrue(sent.wait(5), "okunmayan yanıtın yazımı zamanında bitmeli")
+                        self.assertTrue(server._knee_lock.acquire(timeout=3), "yazım hatası sonrası slot bırakılmalı")
+                        server._knee_lock.release()
+                        self.assertEqual(post(bytes(48))[0], 200, "yanıt zaman aşımı sonrasında yeni istek başarılı olmalı")
+                    finally:
+                        slow.close()
+
                 status, body = post(gzip.compress(bytes(1_000_000)))
                 self.assertEqual(status, 400)
                 self.assertIn("boyutu", json.loads(body)["error"])
@@ -192,7 +222,7 @@ class KneeRequestTest(unittest.TestCase):
                     response.read(); conn.close()
                 self.assertEqual(post(gzip.compress(bytes(48))[:-2])[0], 400)
                 self.assertEqual(post(bytes(knee_max_encoded_bytes(48) + 1))[0], 400)
-                self.assertEqual(len(calls), 8, "reddedilen girdiler model fonksiyonuna ulaşmaz")
+                self.assertEqual(len(calls), 10, "reddedilen girdiler model fonksiyonuna ulaşmaz")
             finally:
                 httpd.shutdown()
                 httpd.server_close()
