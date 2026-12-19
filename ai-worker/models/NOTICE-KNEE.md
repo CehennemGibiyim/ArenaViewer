@@ -44,7 +44,18 @@ planın seçili konfigürasyonu `previous_stage` gerektiriyorsa önceki aşama
 maskelerinin klasörü zorunludur. Depodaki bağımlılık `nnunetv2>=2.2` olarak
 sabitlenmemiştir; gerçek model planına ve ağırlıklara bu ortamda erişilmedi.
 Dolayısıyla gerçek çalışmanın nasıl sonuçlanacağı **bilinmiyor**; iki checkpoint
-varlığı başarılı veya doğru cascade çıkarımı göstermez.
+varlığı başarılı veya doğru cascade çıkarımı göstermez. Worker artık yerel
+cascade `plans.json` okunamazsa veya önceki aşama gerektiriyorsa model sürecini
+başlatmadan hata verir. Beyan yoksa devam etmesi model uyumluluğu kanıtı
+değildir. Denetimle nnU-Net'in planı okuması arasındaki değişiklik engellenmez;
+health `modelFile` alanı hâlâ yalnız iki checkpoint'in dosya durumunu gösterir.
+
+İncelenen nnU-Net v2.4.2 CLI varsayılanı `nnUNetPlans`, ancak kurulumdaki model
+klasörü `nnUNetResEncUNetMPlans` adını taşır; worker artık `-p` ve `-tr`
+seçeneklerini açık verir. CLI PATH'te yoksa ilgili Python giriş fonksiyonu
+çağrılır; `python -m ...predict_from_raw_data` bazı nnU-Net sürümlerinde CLI
+olmayıp örnek çalıştırdığı için kullanılmaz. PATH'te bulunan CLI farklı bir
+ortama ait olabilir; seçilen sürüm ve gerçek modelle uyumluluk doğrulanmalıdır.
 
 `python ai-worker/knee_cascade_plan_audit.py` yerel cascade `plans.json` içindeki
 konfigürasyon kalıtımında `previous_stage` alanını sınırlı biçimde inceler.

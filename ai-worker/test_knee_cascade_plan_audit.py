@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 import knee_cascade_plan_audit as audit
+import setup_knee_model as setup
 
 
 class CascadePlanAuditTest(unittest.TestCase):
@@ -52,11 +53,26 @@ class CascadePlanAuditTest(unittest.TestCase):
             with open(os.path.join(folder, "plans.json"), "w", encoding="utf-8") as stream:
                 json.dump({"configurations": {"3d_cascade_fullres": {"previous_stage": "3d_lowres"}}}, stream)
             out = io.StringIO()
-            with patch.object(audit, "EXPECTED_CKPTS", ["unused", os.path.join(fold, "checkpoint")]), \
+            with patch.object(setup, "EXPECTED_CKPTS", ["unused", os.path.join(fold, "checkpoint")]), \
                  contextlib.redirect_stdout(out):
                 self.assertEqual(audit.main(), 0)
             self.assertEqual(json.loads(out.getvalue())["assessment"], "declared-stage-not-supplied")
             self.assertNotIn(folder, out.getvalue())
+
+    def test_worker_gate_rejects_missing_invalid_and_previous_stage(self):
+        with tempfile.TemporaryDirectory() as folder:
+            checkpoint = os.path.join(folder, "fold_1", "checkpoint.pth")
+            plans = os.path.join(folder, "plans.json")
+            with self.assertRaisesRegex(RuntimeError, "planı okunamadı"):
+                audit.require_current_cascade_plan(checkpoint)
+            for config in ({"previous_stage": "3d_lowres"}, {"inherits_from": "base"}):
+                with open(plans, "w", encoding="utf-8") as stream:
+                    json.dump({"configurations": {"3d_cascade_fullres": config, "base": {"previous_stage": "3d_lowres"}}}, stream)
+                with self.assertRaisesRegex(RuntimeError, "önceki aşama"):
+                    audit.require_current_cascade_plan(checkpoint)
+            with open(plans, "w", encoding="utf-8") as stream:
+                json.dump({"configurations": {"3d_cascade_fullres": {}}}, stream)
+            audit.require_current_cascade_plan(checkpoint)  # uyumluluk kanıtı değil
 
     def test_inheritance_chain_limit(self):
         configs = {"3d_cascade_fullres": {"inherits_from": "stage0"}}
@@ -68,7 +84,7 @@ class CascadePlanAuditTest(unittest.TestCase):
     def test_main_missing_file_has_no_partial_or_local_path_output(self):
         out, err = io.StringIO(), io.StringIO()
         with tempfile.TemporaryDirectory() as folder, \
-             patch.object(audit, "EXPECTED_CKPTS", ["unused", os.path.join(folder, "fold_1", "checkpoint")]), \
+             patch.object(setup, "EXPECTED_CKPTS", ["unused", os.path.join(folder, "fold_1", "checkpoint")]), \
              contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             self.assertEqual(audit.main(), 1)
             self.assertEqual(out.getvalue(), "")

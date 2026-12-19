@@ -249,6 +249,11 @@ komutu çalıştırır; `3d_lowres` aşaması veya `-prev_stage_predictions` ge�
 yoktur. İncelenen nnU-Net v2.4.2, seçili plan bir önceki aşama tanımlıyorsa
 bu maskeleri zorunlu tutar. Gerçek model planı ve çalışması henüz incelenmediği
 için sonuç bilinmiyor; iki dosyanın varlığı çıkarım başarısı kanıtı değildir.
+Plan okunamadığında veya önceki aşama gerektirdiğinde worker artık modeli
+başlatmadan hata verir; plan denetimiyle modelin okuması arasındaki dosya
+değişikliği engellenmez. Önceki aşama beyan edilmemiş olması gerçek uyumluluk
+kanıtı değildir. Model klasörü için plan/eğitici kimlikleri açık seçilir ve
+CLI yoksa Python CLI giriş fonksiyonu çağrılır; gerçek model test edilmemiştir.
 Yerel ve sentetik ön inceleme aracı ile kaynak bağlantısı için
 `ai-worker/models/NOTICE-KNEE.md` → cascade bölümü.
 

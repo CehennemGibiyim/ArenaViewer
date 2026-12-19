@@ -36,6 +36,7 @@ import time
 import numpy as np
 
 from knee_geometry import require_matching_shape, validate_knee_labels
+from knee_cascade_plan_audit import require_current_cascade_plan
 from knee_model_grid import require_worker_model_grid
 from knee_model_files import nonempty_regular_file
 from knee_process import run_bounded
@@ -48,6 +49,8 @@ CACHE_DIR = os.environ.get(
 MODELS_DIR = os.path.join(CACHE_DIR, "models")  # nnUNet_results kökü
 MODEL_REPO = "aagatti/nnunet_knee"
 DATASET_ID = "500"                 # models/Dataset500_KneeMRI
+PLANS_IDENTIFIER = "nnUNetResEncUNetMPlans"
+TRAINER_IDENTIFIER = "nnUNetTrainer"
 CONFIG = "3d_cascade_fullres"      # düşük-çözünürlük → fullres cascade
 FOLD = "1"                         # depoda yalnız fold_1 var
 LOWRES_CKPT = os.path.join(
@@ -88,6 +91,9 @@ def run_knee_inference(vol_zyx: np.ndarray, spacing) -> dict:
             f"Diz modeli bulunamadı veya boş/geçersiz ({LOWRES_CKPT} ve {CASCADE_CKPT}). "
             "Kurulum: python ai-worker/setup_knee_model.py (≈1,6 GB, MIT lisans)."
         )
+    # Plan önceki aşama gerektiriyorsa mevcut tek komut bunu sağlayamaz.
+    # Bu kontrol ile nnU-Net'in dosyayı okuması arasında değişiklik önlenmez.
+    require_current_cascade_plan(CASCADE_CKPT)
     try:
         import nibabel as nib
     except ImportError as e:  # pragma: no cover
@@ -123,12 +129,14 @@ def run_knee_inference(vol_zyx: np.ndarray, spacing) -> dict:
         if predict:
             cmd = [predict]
         else:
-            # venv bin dizini PATH'te değilse modül yoluyla çağır.
-            cmd = [sys.executable, "-m", "nnunetv2.inference.predict_from_raw_data"]
+            # Modülün __main__ bloğu bazı sürümlerde örnektir, CLI değildir.
+            cmd = [sys.executable, "-c", "from nnunetv2.inference.predict_from_raw_data import predict_entry_point; predict_entry_point()"]
         cmd += [
             "-i", indir,
             "-o", outdir,
             "-d", DATASET_ID,
+            "-p", PLANS_IDENTIFIER,
+            "-tr", TRAINER_IDENTIFIER,
             "-c", CONFIG,
             "-f", FOLD,
             "-chk", "checkpoint_final.pth",

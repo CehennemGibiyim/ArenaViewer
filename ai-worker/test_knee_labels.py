@@ -41,6 +41,7 @@ class KneeLabelTest(unittest.TestCase):
 
         with patch.dict(sys.modules, {"nibabel": fake_nib}), \
              patch.object(knee_lib, "model_files_ready", return_value=True), \
+             patch.object(knee_lib, "require_current_cascade_plan"), \
              patch.object(knee_lib, "_device", return_value="cpu"), \
              patch.object(knee_lib.subprocess, "Popen", side_effect=AssertionError("sentetik test alt süreç açmamalı")), \
              patch.object(knee_lib, "require_worker_model_grid"), \
@@ -63,6 +64,7 @@ class KneeLabelTest(unittest.TestCase):
             fake_nib.load = lambda _path: types.SimpleNamespace(dataobj=output)
             with self.subTest(value=value), patch.dict(sys.modules, {"nibabel": fake_nib}), \
                  patch.object(knee_lib, "model_files_ready", return_value=True), \
+             patch.object(knee_lib, "require_current_cascade_plan"), \
                  patch.object(knee_lib, "_device", return_value="cpu"), \
                  patch.object(knee_lib.subprocess, "Popen", side_effect=AssertionError("sentetik test alt süreç açmamalı")), \
                  patch.object(knee_lib, "require_worker_model_grid"), \
