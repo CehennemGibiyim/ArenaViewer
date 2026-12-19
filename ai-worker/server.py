@@ -164,7 +164,7 @@ class Handler(BaseHTTPRequestHandler):
                 "knee": {
                     "modelFile": knee_lib.model_files_ready(),
                     "modelLoaded": False,  # her çağrıda ayrı süreç (nnUNetv2_predict) koşar
-                    "note": "ayrı süreçte çalışır; ilk çağrı model yükleme dahil uzun sürebilir",
+                    "note": "yalnız iki boş olmayan checkpoint dosyası kontrol edilir; plan, bütünlük ve çıkarım uyumluluğu doğrulanmaz",
                 },
                 "cxr": {"modelFile": cxr_lib.model_ready(), "modelLoaded": cxr_lib.STATE["session"] is not None},
             })
@@ -401,7 +401,7 @@ def main():
             flush=True,
         )
     if knee_lib.model_files_ready():
-        print(f"Diz MR (nnU-Net) modeli hazır: {knee_lib.MODELS_DIR} · her çağrıda ayrı süreçte koşar.", flush=True)
+        print("Diz MR checkpoint dosyaları var; plan, bütünlük ve modelin çalışabilirliği doğrulanmadı.", flush=True)
     else:
         print(
             f"UYARI: diz MR modeli yok ({knee_lib.LOWRES_CKPT}); /infer?protocol=knee 503 döner. "

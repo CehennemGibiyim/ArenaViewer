@@ -60,8 +60,13 @@ jobs:
           python3 ai-worker/test_knee_runtime_info.py
 
       # Sentetik test: şekil uyuşmazlığı reddedilir; gerçek geometri/model doğrulaması değil.
-      - name: Diz işçisi istek boyutu testi (sentetik HTTP)
-        run: python3 ai-worker/test_knee_request.py
+      - name: Diz işçisi istek boyutu ve sağlık durumu (sentetik HTTP)
+        run: |
+          python3 ai-worker/test_knee_request.py
+          python3 ai-worker/test_knee_health.py
+
+      - name: Diz worker dosya durumu bileşeni (sentetik render)
+        run: npx tsx tests/ai-worker-knee-status.test.tsx
 
       - name: Diz maskesi şekil güvenlik testi
         run: python3 ai-worker/test_knee_geometry.py
@@ -485,6 +490,9 @@ jobs:
 
       - name: Diz paneli dışa aktarım kilidi (sentetik MR ve sahte worker)
         run: node tests/knee-panel-browser.cjs
+
+      - name: Diz worker dosya durumu (tarayıcı + sahte sağlık yanıtı)
+        run: node tests/ai-worker-status-browser.cjs
 
       - name: Menü etkileşim testleri (16 kontrol)
         run: |
