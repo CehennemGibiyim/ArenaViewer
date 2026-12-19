@@ -100,6 +100,25 @@ class KneeModelGridTest(unittest.TestCase):
              patch.object(knee_lib, "run_bounded", side_effect=predict):
             return knee_lib.run_knee_inference(volume, (3.0, 0.5, 0.75))
 
+    def test_inference_rejects_invalid_saved_input_before_predicting(self):
+        volume = np.zeros(self.shape, dtype=np.float32)
+        original_save = nib.save
+
+        def save_with_shift(image, path):
+            affine = image.affine.copy(); affine[0, 3] += 1
+            original_save(nib.Nifti1Image(np.asanyarray(image.dataobj), affine), path)
+
+        for mode, spacing in (("shifted", (3.0, 0.5, 0.75)),
+                              ("ill-conditioned", (1e-45, 1, 1)),
+                              ("precision-loss", (1_000_000.03, 0.5, 0.75))):
+            with self.subTest(mode=mode), \
+                 patch.object(knee_lib, "model_files_ready", return_value=True), \
+                 patch.object(knee_lib, "run_bounded", side_effect=AssertionError("predictor çalışmamalı")) as predict, \
+                 patch.object(nib, "save", side_effect=save_with_shift if mode == "shifted" else original_save), \
+                 self.assertRaisesRegex(RuntimeError, "girdi NIfTI ızgarası"):
+                knee_lib.run_knee_inference(volume, spacing)
+            predict.assert_not_called()
+
     def test_inference_path_accepts_matching_and_singleton(self):
         for mode in ("ok", "4d"):
             with self.subTest(mode=mode):
