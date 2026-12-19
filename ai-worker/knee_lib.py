@@ -33,6 +33,7 @@ import numpy as np
 
 from knee_geometry import require_matching_shape, validate_knee_labels
 from knee_model_grid import require_worker_model_grid
+from knee_model_files import nonempty_regular_file
 from knee_process import run_bounded
 
 # Docker/konteyner için ATIK_KNEE_DIR ile değiştirilebilir.
@@ -59,8 +60,8 @@ _state = {"lastRun": None, "lastError": None}
 
 
 def model_files_ready() -> bool:
-    """nnU-Net checkpoint'leri yerelde mevcut mu? (setup tamamlanmış mı)"""
-    return os.path.isfile(LOWRES_CKPT) and os.path.isfile(CASCADE_CKPT)
+    """İki dolu normal dosya var mı? Bu model bütünlüğü kanıtı değildir."""
+    return nonempty_regular_file(LOWRES_CKPT) and nonempty_regular_file(CASCADE_CKPT)
 
 
 def _device() -> str:
@@ -80,7 +81,7 @@ def run_knee_inference(vol_zyx: np.ndarray, spacing) -> dict:
     """
     if not model_files_ready():
         raise RuntimeError(
-            f"Diz modeli bulunamadı ({LOWRES_CKPT} ve {CASCADE_CKPT}). "
+            f"Diz modeli bulunamadı veya boş/geçersiz ({LOWRES_CKPT} ve {CASCADE_CKPT}). "
             "Kurulum: python ai-worker/setup_knee_model.py (≈1,6 GB, MIT lisans)."
         )
     try:

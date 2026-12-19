@@ -52,7 +52,9 @@ jobs:
         run: npx next typegen
 
       - name: Diz modeli indirme sözleşmesi (sahte kaynak)
-        run: python3 ai-worker/test_setup_knee_model.py
+        run: |
+          python3 ai-worker/test_setup_knee_model.py
+          python3 ai-worker/test_knee_model_files.py
 
       # Sentetik test: şekil uyuşmazlığı reddedilir; gerçek geometri/model doğrulaması değil.
       - name: Diz işçisi istek boyutu testi (sentetik HTTP)

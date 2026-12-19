@@ -26,10 +26,13 @@ class SetupKneeTest(unittest.TestCase):
                 with open(paths[0], "wb") as checkpoint:
                     checkpoint.write(b"synthetic, not a real model")
                 self.assertEqual(setup.main(), 1)
+                with open(paths[1], "wb"):
+                    pass
+                self.assertEqual(setup.main(), 1, "boş checkpoint başarı sayılmaz")
                 with open(paths[1], "wb") as checkpoint:
                     checkpoint.write(b"synthetic, not a real model")
                 self.assertEqual(setup.main(), 0)
-        self.assertEqual(len(calls), 3)
+        self.assertEqual(len(calls), 4)
         for call in calls:
             self.assertEqual(call["repo_id"], "aagatti/nnunet_knee")
             self.assertEqual(call["revision"], "6ccfbd6c5756c8f203f8f0170305cfb0d7bb3221")

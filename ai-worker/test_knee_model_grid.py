@@ -1,5 +1,6 @@
 """Sentetik NIfTI ve sahte predictor; gerçek model/hasta/geometri testi değildir."""
 import os
+import tempfile
 import types
 import unittest
 from unittest.mock import patch
@@ -20,6 +21,25 @@ class KneeModelGridTest(unittest.TestCase):
     def image(self, affine=None, shape=None):
         return nib.Nifti1Image(np.zeros(shape or self.shape, dtype=np.uint8),
                                self.affine if affine is None else affine)
+
+    def test_empty_checkpoint_is_not_ready_or_used_for_inference(self):
+        with tempfile.TemporaryDirectory() as folder:
+            low = os.path.join(folder, "low.pth")
+            full = os.path.join(folder, "full.pth")
+            with open(low, "wb") as stream:
+                stream.write(b"not a real checkpoint")
+            with open(full, "wb"):
+                pass
+            with patch.object(knee_lib, "LOWRES_CKPT", low), \
+                 patch.object(knee_lib, "CASCADE_CKPT", full), \
+                 patch.object(knee_lib, "run_bounded", side_effect=AssertionError("predictor çalışmamalı")) as predict:
+                self.assertFalse(knee_lib.model_files_ready())
+                with self.assertRaisesRegex(RuntimeError, "boş/geçersiz"):
+                    knee_lib.run_knee_inference(np.zeros(self.shape), (1, 1, 1))
+                predict.assert_not_called()
+                with open(full, "wb") as stream:
+                    stream.write(b"not a real checkpoint")
+                self.assertTrue(knee_lib.model_files_ready())  # içerik kanıtı değil
 
     def test_worker_nifti1_representation_boundaries(self):
         # Dosya formatı sınırları; bu değerlerin fiziksel makullüğü sınanmaz.
