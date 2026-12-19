@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import patch
 import importlib
 import os
+import subprocess
 import sys
 import types
 
@@ -25,7 +26,7 @@ class KneeShapeGuardTest(unittest.TestCase):
 class KneeInferenceShapeIntegrationTest(unittest.TestCase):
     """Çıkarım işlevini sahte nnU-Net/NIfTI/array ile sınar; gerçek model yok."""
 
-    def run_with_output(self, shape):
+    def run_with_output(self, shape, mode="normal"):
         class Array:
             ndim = 3
             def __init__(self, array_shape):
@@ -53,13 +54,17 @@ class KneeInferenceShapeIntegrationTest(unittest.TestCase):
             sys.modules.pop("knee_lib", None)
             knee_lib = importlib.import_module("knee_lib")
             def fake_predict(cmd, **_kwargs):
+                if mode == "error":
+                    return types.SimpleNamespace(returncode=7, stderr="x" * 10000 + "MARKER", stdout="")
+                if mode == "timeout":
+                    raise subprocess.TimeoutExpired(cmd, 0.2)
                 out = cmd[cmd.index("-o") + 1]
                 open(os.path.join(out, "case.nii.gz"), "wb").close()
                 return types.SimpleNamespace(returncode=0, stderr="", stdout="")
             with patch.object(knee_lib, "validate_knee_labels", side_effect=lambda labels: labels), \
                  patch.object(knee_lib, "model_files_ready", return_value=True), \
                  patch.object(knee_lib, "_device", return_value="cpu"), \
-                 patch.object(knee_lib.subprocess, "run", side_effect=fake_predict):
+                 patch.object(knee_lib, "run_bounded", side_effect=fake_predict):
                 return knee_lib.run_knee_inference(Array((4, 6, 9)), (3, 1, 1))
 
     def test_same_shape_can_return(self):
@@ -68,6 +73,16 @@ class KneeInferenceShapeIntegrationTest(unittest.TestCase):
     def test_mismatched_shape_stops_actual_inference_path(self):
         with self.assertRaisesRegex(RuntimeError, "otomatik yeniden örnekleme yapılmadı"):
             self.run_with_output((9, 6, 4))
+
+    def test_subprocess_error_tail_is_bounded(self):
+        with self.assertRaises(RuntimeError) as ctx:
+            self.run_with_output((4, 6, 9), mode="error")
+        self.assertIn("MARKER", str(ctx.exception))
+        self.assertLess(len(str(ctx.exception)), 4300)
+
+    def test_subprocess_timeout_is_reported(self):
+        with self.assertRaisesRegex(RuntimeError, "zaman aşımı"):
+            self.run_with_output((4, 6, 9), mode="timeout")
 
 
 if __name__ == "__main__":
