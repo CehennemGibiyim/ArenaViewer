@@ -110,7 +110,8 @@ export async function POST(req: NextRequest) {
     }
     if (!upstream.ok) {
       const message = await readKneeWorkerError(upstream);
-      return req.signal.aborted ? kneeCancelled() : err(message, 502);
+      // Worker meşgul veya model kullanılamıyor: genel ağ geçidi hatasıyla karıştırma.
+      return req.signal.aborted ? kneeCancelled() : err(message, upstream.status === 503 ? 503 : 502);
     }
     const inputDims = dims.split(",").map(Number);
     const outDims = upstream.headers.get("x-dims") ?? "";
