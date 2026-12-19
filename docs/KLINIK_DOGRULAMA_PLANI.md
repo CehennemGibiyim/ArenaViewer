@@ -178,7 +178,9 @@ biri için yalnız son 64 KiB worker belleğinde tutulur; hata mesajı ayrıca
 kısaltılır. Bu, model/worker toplam belleği veya süreç ağacı sınırı değildir.
 Model timeout'unda doğrudan çocuk hâlâ çalışıyorsa POSIX'te ayrı süreç grubuna
 SIGKILL gönderilmesi denenir; Windows'ta yalnız doğrudan alt süreç öldürülür.
-Çocuğun normal/erken çıkışından sonra kalanlar, gruptan ayrılan torunlar, sinyal
+Windows CI'daki sentetik test yalnız çıktı sınırı ve doğrudan çocuk timeout'unu
+sınamak üzere tanımlıdır; başarı için ilgili CI sonucu incelenmelidir. Torun
+temizliğini sınamaz. Çocuğun normal/erken çıkışından sonra kalanlar, gruptan ayrılan torunlar, sinyal
 hataları ve miras alınan borular için temizlenme garantisi yoktur. Sentetik alt süreç testleri
 gerçek model çalışması veya klinik doğrulama değildir.
 

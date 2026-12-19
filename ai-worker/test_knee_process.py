@@ -51,6 +51,22 @@ class KneeProcessTest(unittest.TestCase):
         self.assertIsNotNone(spawned[0].poll(), "doğrudan çocuk sonlandırılmış olmalı")
         self.assertLess(time.monotonic() - started, 5)
 
+    @unittest.skipUnless(os.name == "posix", "POSIX sinyal geri dönüş testi")
+    def test_group_signal_failure_falls_back_to_direct_child(self):
+        spawned = []
+        original_popen = subprocess.Popen
+        def observe_popen(*args, **kwargs):
+            child = original_popen(*args, **kwargs)
+            spawned.append(child)
+            return child
+        with patch("knee_process.subprocess.Popen", side_effect=observe_popen), \
+             patch("knee_process.os.killpg", side_effect=PermissionError("sentetik sinyal hatası")) as kill_group:
+            with self.assertRaises(subprocess.TimeoutExpired):
+                self.run_child("import time;time.sleep(10)", timeout=0.2)
+        self.assertEqual(len(spawned), 1)
+        kill_group.assert_called_once_with(spawned[0].pid, signal.SIGKILL)
+        self.assertIsNotNone(spawned[0].poll(), "grup sinyali başarısız olsa da doğrudan çocuk bitmeli")
+
     @unittest.skipUnless(os.name == "posix", "POSIX süreç grubu testi")
     def test_process_group_is_separate_from_worker(self):
         result = self.run_child("import os;print(os.getpid(),os.getpgrp(),os.getsid(0))")

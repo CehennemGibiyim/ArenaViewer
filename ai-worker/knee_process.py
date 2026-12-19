@@ -42,8 +42,8 @@ def run_bounded(cmd, *, env, timeout, tail_bytes=TAIL_BYTES):
     """Çıktı borularını eşzamanlı boşalt, her birinin yalnız son baytlarını tut.
 
     POSIX'te hata/zaman aşımında doğrudan çocuk hâlâ çalışıyorsa yeni süreç
-    grubuna SIGKILL denenir; gruptan ayrılan torunlar veya başarısız sinyal kalabilir. Windows'ta yalnız doğrudan
-    çocuk öldürülür. Pipe tutan torunlar okuyucuları arkada bırakabilir; bu
+    grubuna SIGKILL denenir; gruptan ayrılan torunlar veya başarısız sinyal
+    kalabilir. Windows'ta yalnız doğrudan çocuk öldürülür. Pipe tutan torunlar okuyucuları arkada bırakabilir; bu
     işlev süreç ağacı temizliği garantisi vermez.
     """
     if not isinstance(tail_bytes, int) or isinstance(tail_bytes, bool) or tail_bytes < 1:
