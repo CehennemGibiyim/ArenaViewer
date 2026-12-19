@@ -114,8 +114,11 @@ jobs:
       - name: Toplu içe aktarma worker imajı derlemesi
         run: docker build --target worker -t atikviewer-worker:ci .
 
+      - name: Birim test tanısı sarmalayıcı testi
+        run: node tests/ci-unit-report.cjs
+
       - name: Birim testleri
-        run: npm test
+        run: bash scripts/ci/unit-tests.sh
 
       # f-batch: worker pod dağıtımı sözleşmesi (Dockerfile worker hedefi +
       # ops/k8s CronJob/Job). Küme gerektirmez: tanım ↔ betik tutarlılığını denetler.
