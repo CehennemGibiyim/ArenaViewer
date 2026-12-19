@@ -52,13 +52,15 @@ import model_lib  # noqa: E402
 import brain_lib  # noqa: E402
 import cxr_lib  # noqa: E402
 import knee_lib  # noqa: E402
-from knee_request import decode_knee_body, knee_expected_bytes, knee_max_encoded_bytes, validate_knee_spacing  # noqa: E402
+from knee_request import decode_knee_body, knee_expected_bytes, knee_max_encoded_bytes, read_knee_body, validate_knee_spacing  # noqa: E402
 
 _infer_lock = threading.Lock()
 _load_lock = threading.Lock()
 _brain_lock = threading.Lock()
 _cxr_lock = threading.Lock()
 _knee_lock = threading.Lock()
+# Yalnız doğrudan worker'da diz gövdesi: proxy/başlık/diğer protokoller hariç.
+KNEE_BODY_TIMEOUT_SECONDS = 15 * 60
 
 
 def _ensure_model():
@@ -200,8 +202,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.close_connection = True
                 self._send({"error": str(e)}, 400)
                 return
-        raw = self.rfile.read(length)
         if protocol == "knee":
+            try:
+                raw = read_knee_body(self.rfile, self.connection, length, KNEE_BODY_TIMEOUT_SECONDS)
+            except TimeoutError:
+                self.close_connection = True
+                self._send({"error": "Diz istek gövdesi okuma süresi doldu"}, 408)
+                return
             try:
                 if len(raw) != length:
                     raise ValueError("Diz istek gövdesi eksik")
@@ -210,6 +217,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send({"error": str(e)}, 400)
                 return
         else:
+            raw = self.rfile.read(length)
             try:
                 buf = gzip.decompress(raw)
             except Exception:  # noqa: BLE001 — diğer protokollerde eski davranış korunur

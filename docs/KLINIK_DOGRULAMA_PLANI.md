@@ -164,6 +164,12 @@ yalıtılmış kabul kontrol listesi: `docs/DIZ_GIRIS_KORUMASI.md`. Sayaç olay
 döngüsüne de bağlıdır; kesin süreç belleği/süre veya model iptali garantisi
 değildir.
 
+Doğrudan diz worker'ında gövde okuması ayrıca toplam 15 dakika ile sınırlıdır;
+süre dolarsa bağlantı kapatılıp mümkünse 408 döndürülür. Başlık okuması, diğer
+protokoller, ön katman ve eşzamanlı bağlantı sayısı kapsam dışındadır. Süre
+sistem zamanlamasına bağlıdır; kesin kaynak sınırı veya başlamış model hesabının
+iptali değildir. Çok yavaş meşru yüklemeler reddedilebilir.
+
 Diz proxy ve worker girişleri pozitif ve sonlu olmayan sayısal aralıkları,
 proxy ayrıca dört kesitten kısa hacimleri, rota/worker gövdesini okumadan
 reddeder. Bu doğrulama Next veya ters vekildeki önceki tamponlamayı önlemez;
