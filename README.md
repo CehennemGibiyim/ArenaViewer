@@ -1535,7 +1535,8 @@ python ai-worker/server.py          # worker'ı başlatır (CPU'da da çalışı
   için doğrulanmamıştır. Kendini bildirilen Dice ≈ 0,84 (menisküs) / 0,906 (ortalama); prospektif
   doğrulama yoktur. Ağırlıklar depoda gömülü değildir — `python ai-worker/setup_knee_model.py` ile indirilir.
   **Cascade uyumluluğu açık risk:** Worker yalnız full-resolution komutu çalıştırır; önceki aşama maskesini
-  sağlamaz. Gerçek model planı ve çalışması henüz doğrulanmadığından çıkarımın başarısı bilinmiyor.
+  sağlamaz. Plan okunamazsa veya önceki aşama gerektirirse worker çıkarımı başlatmadan reddeder.
+  Gerçek model planı ve çalışması henüz doğrulanmadığından çıkarımın başarısı bilinmiyor.
   Ayrıntılar ve çevrimdışı plan incelemesi: `ai-worker/models/NOTICE-KNEE.md`.
 - Akciğer grafisi (CXR) modeli: repoda `ai-worker/models/cxr_densenet121_medx_320.onnx`
   (Medical_X DenseNet121, Apache-2.0, 28 MB). Öncelik sırası:
