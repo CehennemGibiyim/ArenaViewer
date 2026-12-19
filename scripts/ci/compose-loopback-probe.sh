@@ -51,3 +51,18 @@ printf 'PASS bridge üzerinden genel port pozitif kontrolü\n'
 start_service '127.0.0.1:'
 probe_gateway deny
 printf 'PASS host loopback erişilebilir; ayrı bridge üzerinden host gateway erişimi reddedildi\n'
+
+# Host yayınının kısıtlanması Docker iç ağındaki doğrudan erişimi kısıtlamaz.
+# Ayrı bir konteyner, Compose servis DNS adıyla gerçek konteyner portuna gider.
+docker run --rm --network "${project}_default" node:22-alpine node -e '
+  const http = require("node:http");
+  const req = http.get({host:"app",port:3000,path:"/",timeout:3000}, res => {
+    let data=""; res.on("data", c => data += c); res.on("end", () => {
+      if (res.statusCode === 200 && data === "compose-bind-probe") process.exit(0);
+      console.error("İç ağ yanıtı beklenenden farklı", res.statusCode); process.exit(1);
+    });
+  });
+  req.on("timeout", () => req.destroy(new Error("timeout")));
+  req.on("error", err => { console.error("İç ağ isteği başarısız", err.code); process.exit(1); });
+'
+printf 'PASS aynı Compose ağındaki ayrı konteyner uygulamaya doğrudan erişiyor (ağ izolasyonu değil)\n'
