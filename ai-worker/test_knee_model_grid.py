@@ -9,6 +9,7 @@ import numpy as np
 
 import knee_lib
 from knee_model_grid import require_worker_model_grid
+from knee_request import knee_expected_bytes, validate_knee_spacing
 
 
 class KneeModelGridTest(unittest.TestCase):
@@ -19,6 +20,21 @@ class KneeModelGridTest(unittest.TestCase):
     def image(self, affine=None, shape=None):
         return nib.Nifti1Image(np.zeros(shape or self.shape, dtype=np.uint8),
                                self.affine if affine is None else affine)
+
+    def test_worker_nifti1_representation_boundaries(self):
+        # Dosya formatı sınırları; bu değerlerin fiziksel makullüğü sınanmaz.
+        shape = (4, 1, 32767)
+        self.assertEqual(knee_expected_bytes(shape), 2 * np.prod(shape))
+        image = nib.Nifti1Image(np.zeros(shape, dtype=np.uint8), np.diag([1.25, 0.5, 0.75, 1]))
+        self.assertEqual(image.header.get_data_shape(), shape)
+        validate_knee_spacing((1.25, 0.5, 0.75))
+        np.testing.assert_allclose(image.header.get_zooms(), (1.25, 0.5, 0.75))
+        for shape in ((4, 1, 32768), (32768, 1, 4)):
+            with self.subTest(shape=shape), self.assertRaises(ValueError):
+                knee_expected_bytes(shape)
+        for spacing in (1e-50, 1e39):
+            with self.subTest(spacing=spacing), self.assertRaises(ValueError):
+                validate_knee_spacing((spacing, 1, 1))
 
     def test_matching_and_single_channel_headers(self):
         require_worker_model_grid(self.shape, self.affine, self.image())

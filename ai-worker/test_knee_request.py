@@ -31,14 +31,17 @@ class KneeRequestTest(unittest.TestCase):
             decode_knee_body(b"\x1f\x8b" + bytes(expected - 2), expected)
 
     def test_shape_validation(self):
-        for dims in ((0, 1, 1), (3, 1, 1), (4, -1, 2), (True, 1, 1), (4, 1), (4, 40000, 40000)):
+        for dims in ((0, 1, 1), (3, 1, 1), (4, -1, 2), (True, 1, 1), (4, 1), (4, 40000, 40000), (4, 1, 32768), (32768, 1, 4)):
             with self.subTest(dims=dims), self.assertRaises(ValueError):
                 knee_expected_bytes(dims)
 
     def test_spacing_validation(self):
         validate_knee_spacing((1.2, 0.5, 3.0))
+        self.assertEqual(knee_expected_bytes((4, 1, 32767)), 4 * 32767 * 2)
+        validate_knee_spacing((1e-45, 1, 1))
         for spacing in ((0, 1, 1), (-1, 1, 1), (float("nan"), 1, 1),
-                        (float("inf"), 1, 1), (1, 1), (1, 1, 1, 1)):
+                        (float("inf"), 1, 1), (1e-50, 1, 1), (1e39, 1, 1),
+                        (1, 1), (1, 1, 1, 1)):
             with self.subTest(spacing=spacing), self.assertRaises(ValueError):
                 validate_knee_spacing(spacing)
 
@@ -178,7 +181,18 @@ class KneeRequestTest(unittest.TestCase):
                 self.assertEqual(rejected.status, 400)
                 self.assertEqual(rejected.getheader("Connection"), "close")
                 rejected.read(); conn.close()
-                for invalid_spacing in ("0,1,1", "-1,1,1", "nan,1,1", "inf,1,1", "1e-999,1,1"):
+                # NIfTI-1 temsil sınırını aşan geometri gövde okunmadan reddedilir.
+                for query in ("dims=4,1,32768&spacing=1,1,1", "dims=4,2,3&spacing=1e-50,1,1", "dims=4,2,3&spacing=1e39,1,1"):
+                    with self.subTest(query=query):
+                        conn = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=3)
+                        conn.putrequest("POST", f"/infer?{query}&protocol=knee")
+                        conn.putheader("Content-Length", "48")
+                        conn.endheaders()
+                        response = conn.getresponse()
+                        self.assertEqual(response.status, 400)
+                        self.assertEqual(response.getheader("Connection"), "close")
+                        response.read(); conn.close()
+                for invalid_spacing in ("0,1,1", "-1,1,1", "nan,1,1", "inf,1,1", "1e-999,1,1", "1e-50,1,1", "1e39,1,1"):
                     with self.subTest(spacing=invalid_spacing):
                         status, body = post(bytes(48), spacing=invalid_spacing)
                         self.assertEqual(status, 400)

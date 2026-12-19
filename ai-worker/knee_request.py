@@ -2,16 +2,21 @@
 import gzip
 import io
 import math
+import struct
 import time
 import zlib
 
 MAX_KNEE_VOXELS = 120_000_000
+# Worker, NIfTI-1 başlığı oluşturur; her uzamsal dim int16 ile saklanır.
+MAX_NIFTI1_DIM = 32_767
 
 
 def knee_expected_bytes(dims):
     if len(dims) != 3 or any(isinstance(n, bool) or not isinstance(n, int) or n <= 0 for n in dims):
         raise ValueError("Diz boyutları üç pozitif tamsayı olmalı")
     z, y, x = dims
+    if any(n > MAX_NIFTI1_DIM for n in dims):
+        raise ValueError("Diz boyutu NIfTI-1 başlık sınırını aşıyor")
     if z < 4:
         raise ValueError("Diz segmentasyonu için en az 4 kesit gerekir")
     voxels = z * y * x
@@ -21,9 +26,19 @@ def knee_expected_bytes(dims):
 
 
 def validate_knee_spacing(spacing):
-    """Sayısal geçerlilik; DICOM kaynağı veya fiziksel hizalama kanıtı değildir."""
+    """Sayısal geçerlilik; DICOM kaynağı veya fiziksel hizalama kanıtı değildir.
+
+    NIfTI-1, pixdim/sform adımlarını float32 saklar. Sıfıra veya sonsuza
+    yuvarlanan değerler kabul edilmez; bu fiziksel makullük eşiği değildir.
+    """
     if len(spacing) != 3 or any(not math.isfinite(value) or value <= 0 for value in spacing):
         raise ValueError("Diz aralıkları sonlu ve pozitif olmalı")
+    try:
+        float32_spacing = [struct.unpack("<f", struct.pack("<f", value))[0] for value in spacing]
+    except (OverflowError, struct.error) as exc:
+        raise ValueError("Diz aralıkları NIfTI-1 float32 biçiminde temsil edilebilmeli") from exc
+    if any(not math.isfinite(value) or value <= 0 for value in float32_spacing):
+        raise ValueError("Diz aralıkları NIfTI-1 float32 biçiminde temsil edilebilmeli")
 
 
 def knee_max_encoded_bytes(expected):

@@ -106,6 +106,10 @@ sağ/sol yönünün veya model giriş düzeninin doğru korunduğunu **kanıtlam
 Önceki sürümlerde panelin hacim aralığı ve worker'a gönderilen aralık farklı
 kaynaklardan hesaplanabiliyordu; artık panel gönderilen değeri kullanır. Bu,
 kaynak geometrinin doğruluğunu göstermez; çıkarım ve hacim için risk sürer.
+Worker ayrıca NIfTI-1 başlığında temsil edilemeyecek eksen boyutlarını
+(32767 üstü) ve float32 yazımında sıfır veya sonsuza dönüşen pozitif aralıkları
+gövde okunmadan reddeder. Bu, sayısal biçim sınırıdır; kabul edilen aralıkların
+fiziksel makullüğünü, yeterli hassasiyetini veya model uyumunu doğrulamaz.
 Diz panelinin SEG/RTSTRUCT indirme ve PACS gönderimi bu nedenle kapalıdır.
 
 Worker ayrıca model çıktı NIfTI başlığındaki kodlu qform/sform ızgarasını,
