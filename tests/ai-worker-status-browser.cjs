@@ -20,7 +20,8 @@ async function main() {
         knee: fileState === null ? {} : { modelFile: fileState },
       }) });
     });
-    await page.goto(`${base}/paketler`);
+    const response = await page.goto(`${base}/paketler`);
+    assert.equal(response.status(), 200, `paketler HTTP: ${page.url()}`);
     const worker = page.getByTestId("ai-worker-status");
     const knee = worker.getByTestId("knee-worker-file-status");
     const verify = async (label) => {
@@ -30,7 +31,13 @@ async function main() {
       assert.match(text, /çıkarım uyumluluğu doğrulanmaz/i);
       assert.match(text, /önceki aşama gerektiren cascade uyumluluğu doğrulanmadı/i);
     };
-    await verify("VAR");
+    try {
+      await verify("VAR");
+    } catch (error) {
+      console.error("Sayfa:", page.url(), "Worker sayısı:", await worker.count(), "Sayfa hataları:", errors);
+      if (await worker.count()) console.error("Worker metni:", await worker.innerText());
+      throw error;
+    }
     assert.match(await worker.innerText(), /Worker erişilebilir/);
     assert.doesNotMatch(await worker.innerText(), /Çıkarım bu makinede çalışıyor/);
     fileState = false;
