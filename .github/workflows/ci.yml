@@ -295,6 +295,18 @@ jobs:
         run: npm run test:key-rotate
 
 
+  # Gerçek Windows'ta sentetik alt süreç/pipe ve doğrudan çocuk timeout testi.
+  # POSIX süreç grubu testleri Windows'ta atlanır; torun temizliği iddia edilmez.
+  knee-process-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Diz alt süreç çıktısı ve timeout (sentetik)
+        run: python ai-worker/test_knee_process.py
+
   # Pages yalnız main'e dağıtılır; PR'da aynı statik derleme dağıtımsız sınanır.
   pages-build:
     if: github.event_name == 'pull_request'
