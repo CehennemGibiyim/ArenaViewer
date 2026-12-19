@@ -25,6 +25,8 @@ YOKTUR. Araştırma amaçlıdır; klinik karar için kullanılamaz.
 import os
 import sys
 
+from knee_model_files import nonempty_regular_file
+
 # Windows konsolları varsayılan olarak UTF-8 değil; Türkçe çıktı bozulmasın.
 for _stream in (sys.stdout, sys.stderr):
     try:
@@ -77,9 +79,9 @@ def main() -> int:
     print(f"Sabit depo revizyonu: {REPO_REVISION}", flush=True)
     snapshot_download(repo_id=REPO_ID, revision=REPO_REVISION, local_dir=CACHE_DIR, allow_patterns=ALLOW_PATTERNS)
 
-    missing = [p for p in EXPECTED_CKPTS if not os.path.isfile(p)]
+    missing = [p for p in EXPECTED_CKPTS if not nonempty_regular_file(p)]
     if missing:
-        print("İNDİRME EKSİK — şu dosyalar yok:", file=sys.stderr)
+        print("İNDİRME EKSİK — şu dosyalar yok, boş veya geçersiz:", file=sys.stderr)
         for p in missing:
             print(f"  {p}", file=sys.stderr)
         return 1

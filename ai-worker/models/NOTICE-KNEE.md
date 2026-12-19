@@ -17,7 +17,10 @@ kaynaktan indirilir; bildirimi burada tutulur.
 Kurulum betiği yukarıdaki revizyonu indirme isteğine açıkça geçirir. Bu, tek
 başına dosya bütünlüğünü veya kaynağın özgünlüğünü doğrulamaz: bağımsız ve
 güvenilir SHA-256 değerleri henüz belirlenmedi; yerel önbellekteki dosyalar
-sonradan değişebilir ve çıkarımda bunlar yeniden doğrulanmaz. Kurulum ve çalışma
+sonradan değişebilir ve çıkarımda bunlar yeniden doğrulanmaz. Kurulum ve worker
+hazırlık denetimi yalnız iki checkpoint'in boş olmayan normal dosya olduğunu
+kontrol eder; bunun özet, kaynak, içerik, okunabilirlik veya kullanım anında
+aynı dosya olduğu konusunda güvencesi yoktur. Kurulum ve çalışma
 ortamı bağımlılıkları da tam sabitlenmiş değildir. Bu nedenle tekrarlanabilirlik
 veya klinik doğrulama iddiası değildir. Revizyonun halen erişilebilirliği ve
 kaynak koşulları yetkili kullanıcı tarafından ayrıca doğrulanmalıdır.
