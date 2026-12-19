@@ -6,7 +6,7 @@ varsayar ve doğrulayamadığı geometriyi reddeder. Bu fiziksel dönüşüm mod
 beklediği yönü, veri haklarını veya klinik uygunluğunu doğrulamaz.
 """
 
-from math import isfinite, sqrt
+from math import hypot, isfinite
 
 
 def _vector(value, size, label):
@@ -24,7 +24,7 @@ def _dot(a, b):
 
 
 def _norm(a):
-    return sqrt(_dot(a, a))
+    return hypot(*a)
 
 
 def dicom_zyx_to_ras_affine(positions, orientations, pixel_spacings):
@@ -58,17 +58,26 @@ def dicom_zyx_to_ras_affine(positions, orientations, pixel_spacings):
         raise ValueError("IOP birim ve dik yön vektörleri içermeli")
     normal = (col[1]*row[2] - col[2]*row[1], col[2]*row[0] - col[0]*row[2], col[0]*row[1] - col[1]*row[0])
     initial_delta = tuple(pos[1][i] - pos[0][i] for i in range(3))
+    if not all(isfinite(v) for v in initial_delta):
+        raise ValueError("Kesitler arası fark sonlu olmalı")
     signed_step = _dot(initial_delta, normal)
-    if abs(signed_step) < 1e-3:
-        raise ValueError("Kesit aralığı sıfır veya belirsiz")
+    if not isfinite(signed_step) or abs(signed_step) < 1e-3:
+        raise ValueError("Kesit aralığı sıfır, sonlu değil veya belirsiz")
     step = tuple(signed_step * n for n in normal)
     tolerance = 0.01 + abs(signed_step) * 0.001
+    if not all(isfinite(v) for v in step) or not isfinite(tolerance):
+        raise ValueError("Kesit adımı sonlu olmalı")
     for index, point in enumerate(pos):
         expected = tuple(pos[0][i] + index * step[i] for i in range(3))
-        if _norm(tuple(point[i] - expected[i] for i in range(3))) > tolerance:
+        delta = tuple(point[i] - expected[i] for i in range(3))
+        distance = _norm(delta)
+        if not all(isfinite(v) for v in expected + delta) or not isfinite(distance) or distance > tolerance:
             raise ValueError("IPP sırası düzensiz, eğik kaymalı veya yinelenmiş")
     # z adımı, y satır, x sütun. DICOM LPS → NIfTI RAS: X,Y işaret değişimi.
-    return tuple(
+    affine = tuple(
         tuple(sign * v for v in (step[i], row[i] * row_mm, col[i] * col_mm, pos[0][i]))
         for i, sign in enumerate((-1, -1, 1))
     ) + ((0.0, 0.0, 0.0, 1.0),)
+    if not all(isfinite(v) for row in affine for v in row):
+        raise ValueError("Hesaplanan afin sonlu olmalı")
+    return affine
