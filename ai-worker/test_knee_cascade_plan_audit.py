@@ -59,20 +59,39 @@ class CascadePlanAuditTest(unittest.TestCase):
             self.assertEqual(json.loads(out.getvalue())["assessment"], "declared-stage-not-supplied")
             self.assertNotIn(folder, out.getvalue())
 
-    def test_worker_gate_rejects_missing_invalid_and_previous_stage(self):
-        with tempfile.TemporaryDirectory() as folder:
-            checkpoint = os.path.join(folder, "fold_1", "checkpoint.pth")
+    def test_worker_gate_rejects_missing_invalid_previous_and_path_drift(self):
+        with tempfile.TemporaryDirectory() as root:
+            args = {"model_root": root, "dataset": "Dataset500_KneeMRI", "trainer": "nnUNetTrainer",
+                    "plans": "nnUNetResEncUNetMPlans", "configuration": "3d_cascade_fullres", "fold": "1"}
+            folder = os.path.join(root, args["dataset"], f"{args['trainer']}__{args['plans']}__{args['configuration']}")
+            os.makedirs(folder)
+            checkpoint = os.path.join(folder, "fold_1", "checkpoint_final.pth")
             plans = os.path.join(folder, "plans.json")
             with self.assertRaisesRegex(RuntimeError, "planı okunamadı"):
-                audit.require_current_cascade_plan(checkpoint)
+                audit.require_current_cascade_plan(checkpoint, **args)
             for config in ({"previous_stage": "3d_lowres"}, {"inherits_from": "base"}):
                 with open(plans, "w", encoding="utf-8") as stream:
                     json.dump({"configurations": {"3d_cascade_fullres": config, "base": {"previous_stage": "3d_lowres"}}}, stream)
                 with self.assertRaisesRegex(RuntimeError, "önceki aşama"):
-                    audit.require_current_cascade_plan(checkpoint)
+                    audit.require_current_cascade_plan(checkpoint, **args)
             with open(plans, "w", encoding="utf-8") as stream:
                 json.dump({"configurations": {"3d_cascade_fullres": {}}}, stream)
-            audit.require_current_cascade_plan(checkpoint)  # uyumluluk kanıtı değil
+            audit.require_current_cascade_plan(checkpoint, **args)  # uyumluluk kanıtı değil
+            for key, value in (("dataset", "Dataset501_Other"), ("plans", "OtherPlans"),
+                               ("trainer", "OtherTrainer"), ("configuration", "other_config"),
+                               ("fold", "2"), ("model_root", os.path.join(root, "other"))):
+                with self.subTest(key=key), self.assertRaisesRegex(RuntimeError, "yolu ile komut"):
+                    audit.require_current_cascade_plan(checkpoint, **{**args, key: value})
+            for bad in ("../other", "", "x/y", "x" * 129):
+                with self.subTest(bad=bad), self.assertRaisesRegex(RuntimeError, "kimlikleri geçersiz"):
+                    audit.require_current_cascade_plan(checkpoint, **{**args, "configuration": bad})
+
+    def test_audit_selects_requested_configuration_not_default(self):
+        plan = {"configurations": {"3d_cascade_fullres": {}, "other_config": {"previous_stage": "3d_lowres"}}}
+        self.assertIsNone(audit.previous_stage_from_plans(plan))
+        self.assertEqual(audit.previous_stage_from_plans(plan, "other_config"), "3d_lowres")
+        with self.assertRaises(ValueError):
+            audit.previous_stage_from_plans(plan, "missing")
 
     def test_inheritance_chain_limit(self):
         configs = {"3d_cascade_fullres": {"inherits_from": "stage0"}}

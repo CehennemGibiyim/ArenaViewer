@@ -21,6 +21,11 @@ class KneeModelGridTest(unittest.TestCase):
         self.shape = (4, 6, 9)
         self.affine = np.diag([3.0, 0.5, 0.75, 1.0])
 
+    def model_folder(self, root):
+        folder = os.path.join(root, "Dataset500_KneeMRI", "nnUNetTrainer__nnUNetResEncUNetMPlans__3d_cascade_fullres")
+        os.makedirs(folder)
+        return folder
+
     def image(self, affine=None, shape=None):
         return nib.Nifti1Image(np.zeros(shape or self.shape, dtype=np.uint8),
                                self.affine if affine is None else affine)
@@ -46,8 +51,9 @@ class KneeModelGridTest(unittest.TestCase):
 
     def test_inference_stops_for_missing_invalid_or_previous_stage_plan(self):
         with tempfile.TemporaryDirectory() as folder:
-            checkpoint = os.path.join(folder, "fold_1", "checkpoint_final.pth")
-            plan_path = os.path.join(folder, "plans.json")
+            model_folder = self.model_folder(folder)
+            checkpoint = os.path.join(model_folder, "fold_1", "checkpoint_final.pth")
+            plan_path = os.path.join(model_folder, "plans.json")
             for mode in ("missing", "malformed", "previous", "inherited"):
                 if mode == "malformed":
                     with open(plan_path, "w", encoding="utf-8") as stream: stream.write("{")
@@ -58,6 +64,7 @@ class KneeModelGridTest(unittest.TestCase):
                 with self.subTest(mode=mode), \
                      patch.object(knee_lib, "model_files_ready", return_value=True), \
                      patch.object(knee_lib, "CASCADE_CKPT", checkpoint), \
+                     patch.object(knee_lib, "MODELS_DIR", folder), \
                      patch.object(knee_lib, "run_bounded", side_effect=AssertionError("predictor çalışmamalı")) as predict, \
                      patch.object(nib, "save", side_effect=AssertionError("girdi yazılmamalı")) as save, \
                      self.assertRaises(RuntimeError):
@@ -67,18 +74,29 @@ class KneeModelGridTest(unittest.TestCase):
 
     def test_command_selects_expected_plans_and_worker_interpreter(self):
         with tempfile.TemporaryDirectory() as folder:
-            checkpoint = os.path.join(folder, "fold_1", "checkpoint_final.pth")
-            with open(os.path.join(folder, "plans.json"), "w", encoding="utf-8") as stream:
+            model_folder = self.model_folder(folder)
+            checkpoint = os.path.join(model_folder, "fold_1", "checkpoint_final.pth")
+            with open(os.path.join(model_folder, "plans.json"), "w", encoding="utf-8") as stream:
                 json.dump({"configurations": {"3d_cascade_fullres": {}}}, stream)
             commands = []
+            original_guard = knee_lib.require_current_cascade_plan
+            def guard_then_change_config(*args, **kwargs):
+                original_guard(*args, **kwargs)
+                # Model komutu, kontrolden sonra değişen global yerine kontrol
+                # edilen yerel konfigürasyon snapshot'ını kullanmalı.
+                knee_lib.CONFIG = "different_after_check"
             def predict(cmd, **kwargs):
                 commands.append(cmd)
+                self.assertEqual(kwargs["env"]["nnUNet_results"], folder)
                 source = nib.load(os.path.join(cmd[cmd.index("-i") + 1], "case_0000.nii.gz"))
                 output = nib.Nifti1Image(np.zeros(self.shape, dtype=np.uint8), source.affine)
                 nib.save(output, os.path.join(cmd[cmd.index("-o") + 1], "case.nii.gz"))
                 return types.SimpleNamespace(returncode=0, stdout="", stderr="")
             with patch.object(knee_lib, "model_files_ready", return_value=True), \
                  patch.object(knee_lib, "CASCADE_CKPT", checkpoint), \
+                 patch.object(knee_lib, "MODELS_DIR", folder), \
+                 patch.object(knee_lib, "CONFIG", "3d_cascade_fullres"), \
+                 patch.object(knee_lib, "require_current_cascade_plan", side_effect=guard_then_change_config), \
                  patch.object(knee_lib, "_device", return_value="cpu"), \
                  patch.object(knee_lib, "run_bounded", side_effect=predict):
                 knee_lib.run_knee_inference(np.zeros(self.shape), (3, 0.5, 0.75))
@@ -86,6 +104,7 @@ class KneeModelGridTest(unittest.TestCase):
             args = cmd[3:]
             self.assertEqual(cmd[:2], [sys.executable, "-c"])
             self.assertIn("predict_entry_point()", cmd[2])
+            self.assertEqual(args[args.index("-d") + 1], "Dataset500_KneeMRI")
             self.assertEqual(args[args.index("-p") + 1], "nnUNetResEncUNetMPlans")
             self.assertEqual(args[args.index("-tr") + 1], "nnUNetTrainer")
             self.assertEqual(args[args.index("-c") + 1], "3d_cascade_fullres")
@@ -105,6 +124,21 @@ class KneeModelGridTest(unittest.TestCase):
             env = dict(os.environ, PYTHONPATH=folder, PATH=folder + os.pathsep + os.environ.get("PATH", ""))
             proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=10, check=True)
             self.assertEqual(json.loads(proc.stdout), cmd[3:])
+
+    def test_worker_rejects_config_path_mismatch_before_predictor(self):
+        with tempfile.TemporaryDirectory() as folder:
+            model_folder = self.model_folder(folder)
+            checkpoint = os.path.join(model_folder, "fold_1", "checkpoint_final.pth")
+            with open(os.path.join(model_folder, "plans.json"), "w", encoding="utf-8") as stream:
+                json.dump({"configurations": {"3d_cascade_fullres": {}, "other": {"previous_stage": "3d_lowres"}}}, stream)
+            with patch.object(knee_lib, "model_files_ready", return_value=True), \
+                 patch.object(knee_lib, "MODELS_DIR", folder), \
+                 patch.object(knee_lib, "CASCADE_CKPT", checkpoint), \
+                 patch.object(knee_lib, "CONFIG", "other"), \
+                 patch.object(knee_lib, "run_bounded", side_effect=AssertionError("predictor çalışmamalı")) as predict, \
+                 self.assertRaisesRegex(RuntimeError, "yolu ile komut"):
+                knee_lib.run_knee_inference(np.zeros(self.shape), (1, 1, 1))
+            predict.assert_not_called()
 
     def test_worker_nifti1_representation_boundaries(self):
         # Dosya formatı sınırları; bu değerlerin fiziksel makullüğü sınanmaz.

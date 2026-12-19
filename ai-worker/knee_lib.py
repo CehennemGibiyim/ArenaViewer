@@ -47,7 +47,7 @@ CACHE_DIR = os.environ.get(
 )
 MODELS_DIR = os.path.join(CACHE_DIR, "models")  # nnUNet_results kökü
 MODEL_REPO = "aagatti/nnunet_knee"
-DATASET_ID = "500"                 # models/Dataset500_KneeMRI
+DATASET_NAME = "Dataset500_KneeMRI"  # nnU-Net için tam veri kümesi adı
 PLANS_IDENTIFIER = "nnUNetResEncUNetMPlans"
 TRAINER_IDENTIFIER = "nnUNetTrainer"
 CONFIG = "3d_cascade_fullres"      # düşük-çözünürlük → fullres cascade
@@ -90,9 +90,12 @@ def run_knee_inference(vol_zyx: np.ndarray, spacing) -> dict:
             f"Diz modeli bulunamadı veya boş/geçersiz ({LOWRES_CKPT} ve {CASCADE_CKPT}). "
             "Kurulum: python ai-worker/setup_knee_model.py (≈1,6 GB, MIT lisans)."
         )
-    # Plan önceki aşama gerektiriyorsa mevcut tek komut bunu sağlayamaz.
+    # Plan denetimi ve süreç komutu aynı yerel kimlik snapshot'ını kullanır.
     # Bu kontrol ile nnU-Net'in dosyayı okuması arasında değişiklik önlenmez.
-    require_current_cascade_plan(CASCADE_CKPT)
+    model_root, dataset = MODELS_DIR, DATASET_NAME
+    trainer, plans, configuration, fold = TRAINER_IDENTIFIER, PLANS_IDENTIFIER, CONFIG, FOLD
+    require_current_cascade_plan(CASCADE_CKPT, model_root=model_root, dataset=dataset,
+                                 trainer=trainer, plans=plans, configuration=configuration, fold=fold)
     try:
         import nibabel as nib
     except ImportError as e:  # pragma: no cover
@@ -122,7 +125,7 @@ def run_knee_inference(vol_zyx: np.ndarray, spacing) -> dict:
         env = os.environ.copy()
         env["nnUNet_raw"] = os.path.join(td, "raw")
         env["nnUNet_preprocessed"] = os.path.join(td, "pre")
-        env["nnUNet_results"] = MODELS_DIR
+        env["nnUNet_results"] = model_root
 
         # PATH'teki farklı bir ortamın CLI dosyası yerine worker yorumlayıcısı.
         # Modülün __main__ bloğu bazı sürümlerde örnektir, CLI değildir.
@@ -130,11 +133,11 @@ def run_knee_inference(vol_zyx: np.ndarray, spacing) -> dict:
         cmd += [
             "-i", indir,
             "-o", outdir,
-            "-d", DATASET_ID,
-            "-p", PLANS_IDENTIFIER,
-            "-tr", TRAINER_IDENTIFIER,
-            "-c", CONFIG,
-            "-f", FOLD,
+            "-d", dataset,
+            "-p", plans,
+            "-tr", trainer,
+            "-c", configuration,
+            "-f", fold,
             "-chk", "checkpoint_final.pth",
             "-device", _device(),
         ]

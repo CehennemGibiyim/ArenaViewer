@@ -27,7 +27,7 @@ def _reject_constant(_value):
     raise ValueError("Planda sonlu olmayan JSON sayısı var")
 
 
-def previous_stage_from_plans(plan):
+def previous_stage_from_plans(plan, configuration=CONFIG_NAME):
     """Basit nnU-Net konfigürasyon kalıtımında previous_stage alanını çöz.
 
     Tam nnU-Net PlansManager uygulaması değildir; sonuç model uyumluluğu kanıtı
@@ -37,7 +37,7 @@ def previous_stage_from_plans(plan):
         raise ValueError("Plan yapılandırmaları eksik veya geçersiz")
     configs = plan["configurations"]
     visited = set()
-    current = CONFIG_NAME
+    current = configuration
     found = False
     previous = None
     while current is not None:
@@ -61,7 +61,7 @@ def previous_stage_from_plans(plan):
     return previous
 
 
-def inspect_plan_file(path):
+def inspect_plan_file(path, configuration=CONFIG_NAME):
     try:
         flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
         descriptor = os.open(path, flags)
@@ -73,27 +73,34 @@ def inspect_plan_file(path):
         if not raw or len(raw) > MAX_PLAN_BYTES:
             raise ValueError("Plan boş veya boyut sınırını aşıyor")
         plan = json.loads(raw, object_pairs_hook=_object_without_duplicates, parse_constant=_reject_constant)
-        previous = previous_stage_from_plans(plan)
+        previous = previous_stage_from_plans(plan, configuration)
     except (OSError, UnicodeError, json.JSONDecodeError, RecursionError) as exc:
         raise ValueError("Plan okunamadı veya ayrıştırılamadı") from exc
     return {
         "kind": "local-plan-observation-not-verification",
-        "configuration": CONFIG_NAME,
+        "configuration": configuration,
         "declared_previous_stage": previous,
         "current_worker_passes_previous_stage": False,
         "assessment": "declared-stage-not-supplied" if previous is not None else "compatibility-undetermined",
     }
 
 
-def require_current_cascade_plan(checkpoint_path):
-    """Mevcut tek aşamalı komutun karşılamadığı planları erken reddet.
+def require_current_cascade_plan(checkpoint_path, *, model_root, dataset, trainer, plans, configuration, fold):
+    """Komutla aynı model yolundaki ve konfigürasyondaki planı incele.
 
-    Okuma ile modelin planı kullanması arasındaki dosya değişimini önlemez.
-    Önceki aşama bulunmaması model uyumluluğu veya doğruluk kanıtı değildir.
+    Yalnızca ad/yol sözleşmesidir; dosya yarışı, modül yolu veya nnU-Net'in
+    gerçekte ne yüklediğini doğrulamaz. Önceki aşama bulunmaması model
+    uyumluluğu veya doğruluk kanıtı değildir.
     """
+    identifiers = (dataset, trainer, plans, configuration, fold)
+    if any(not isinstance(item, str) or not re.fullmatch(r"[A-Za-z0-9_]{1,128}", item) for item in identifiers):
+        raise RuntimeError("Diz model komutu kimlikleri geçersiz")
+    expected = os.path.join(model_root, dataset, f"{trainer}__{plans}__{configuration}", f"fold_{fold}", "checkpoint_final.pth")
+    if os.path.normcase(os.path.abspath(checkpoint_path)) != os.path.normcase(os.path.abspath(expected)):
+        raise RuntimeError("Diz model checkpoint yolu ile komut kimlikleri uyuşmuyor")
     path = os.path.join(os.path.dirname(os.path.dirname(checkpoint_path)), "plans.json")
     try:
-        result = inspect_plan_file(path)
+        result = inspect_plan_file(path, configuration)
     except ValueError as exc:
         raise RuntimeError("Diz model cascade planı okunamadı veya denetlenemedi") from exc
     if result["declared_previous_stage"] is not None:

@@ -252,8 +252,10 @@ için sonuç bilinmiyor; iki dosyanın varlığı çıkarım başarısı kanıt�
 Plan okunamadığında veya önceki aşama gerektirdiğinde worker artık modeli
 başlatmadan hata verir; plan denetimiyle modelin okuması arasındaki dosya
 değişikliği engellenmez. Önceki aşama beyan edilmemiş olması gerçek uyumluluk
-kanıtı değildir. Model klasörü için plan/eğitici kimlikleri açık seçilir ve
-worker Python yorumlayıcısının CLI giriş fonksiyonu çağrılır; PATH'teki farklı
+kanıtı değildir. İncelenen checkpoint yolu, tam veri kümesi adı, plan/eğitici,
+konfigürasyon ve fold ile kurulan beklenen yolla karşılaştırılır; aynı kimlikler
+model komutuna verilir. Bu ad eşleşmesi dosya özgünlüğünü veya sonradan aynı
+verinin okunmasını kanıtlamaz. Worker Python yorumlayıcısının CLI giriş fonksiyonu çağrılır; PATH'teki farklı
 ortamın CLI'sı seçilmez. Modül arama yolu ve bağımlılıklar tam sabit değildir;
 gerçek model test edilmemiştir. Çevrimdışı dağıtım sürüm meta verisi gözlemi
 `ai-worker/knee_runtime_info.py` ile alınabilir; bu kilit veya doğrulama değildir.
