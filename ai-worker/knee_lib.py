@@ -9,6 +9,10 @@ ile indirilir (≈1,6 GB; yalnız gereken checkpoint'ler). Çıkarım nnunetv2'n
 kendi CLI'sı (`nnUNetv2_predict`) ile **ayrı bir süreçte** koşar: model belleği
 işlem bitince serbest kalır, worker belleği şişmez.
 
+ÖNEMLİ: Mevcut worker yalnız 3d_cascade_fullres komutunu çağırır; 3d_lowres
+çıkarımı yapmaz ve -prev_stage_predictions sağlamaz. Gerçek plan önceki aşama
+gerektiriyorsa bu çağrı uyumsuzdur. Gerçek model/plan burada test edilmedi.
+
 ÇIKTI 9 YAPININ MASKESİDİR: patella/femur/medial+lateral tibia kıkırdağı,
 medial/lateral menisküs, femur/tibia/patella kemiği (etiket 1..9, 0 arka plan).
 **Yırtık veya dejenerasyon derecesi sınıflaması YAPILMAZ.** Çıktı araştırma

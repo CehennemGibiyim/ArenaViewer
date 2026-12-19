@@ -1529,12 +1529,14 @@ python ai-worker/server.py          # worker'ı başlatır (CPU'da da çalışı
 - Beyin (ICH) modeli: `~/.cache/atikviewer-ai/brain` (7 × `.safetensors`, MIT/RSNA).
 - Diz MR segmentasyonu: `~/.cache/atikviewer-ai/knee` (nnU-Net v2 cascade, `aagatti/nnunet_knee`, MIT, OAI-ZIB;
   yalnız fold_1 3d_lowres + 3d_cascade_fullres indirilir; `ATIK_KNEE_DIR` ile değiştirilebilir).
-  T2 sagittal diz MR'da 9 yapı (medial/lateral menisküs, 4 kıkırdak, femur/tibia/patella kemiği) maskesi +
-  mL hacim ölçümü + DICOM SEG/RTSTRUCT dışa aktarımı. **Yırtık/dejenerasyon sınıflaması YOKTUR**; araştırma
-  amaçlıdır, radyoloji uzmanı onayı olmadan klinik olarak kullanılamaz. Kendini bildirilen Dice ≈ 0,84
-  (menisküs) / 0,906 (ortalama); prospektif doğrulama yoktur. Ağırlıklar depoda gömülü değildir —
-  `python ai-worker/setup_knee_model.py` ilk kurulumda gereklidir. Çıkarım `nnUNetv2_predict` ile ayrı
-  süreçte koşar; ilk çağrı model yükleme dahil uzun sürebilir (CPU'da ≈80 sn/hacim).
+  T2 sagittal diz MR için 9 yapı (medial/lateral menisküs, 4 kıkırdak, femur/tibia/patella kemiği) maskesi ve
+  tahmini mL hacmi amaçlanır. **Diz panelinde SEG/RTSTRUCT indirme ve PACS gönderimi geometri doğrulanana
+  kadar kapalıdır.** Yırtık/dejenerasyon sınıflaması yoktur; sonuçlar araştırma amaçlıdır, klinik kullanım
+  için doğrulanmamıştır. Kendini bildirilen Dice ≈ 0,84 (menisküs) / 0,906 (ortalama); prospektif
+  doğrulama yoktur. Ağırlıklar depoda gömülü değildir — `python ai-worker/setup_knee_model.py` ile indirilir.
+  **Cascade uyumluluğu açık risk:** Worker yalnız full-resolution komutu çalıştırır; önceki aşama maskesini
+  sağlamaz. Gerçek model planı ve çalışması henüz doğrulanmadığından çıkarımın başarısı bilinmiyor.
+  Ayrıntılar ve çevrimdışı plan incelemesi: `ai-worker/models/NOTICE-KNEE.md`.
 - Akciğer grafisi (CXR) modeli: repoda `ai-worker/models/cxr_densenet121_medx_320.onnx`
   (Medical_X DenseNet121, Apache-2.0, 28 MB). Öncelik sırası:
   `CXR_MODEL_PATH` → `~/.cache/atikviewer-ai/cxr/` (`ATIK_CXR_DIR`) → depodaki dosya.
