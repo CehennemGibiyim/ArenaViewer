@@ -164,6 +164,15 @@ yalıtılmış kabul kontrol listesi: `docs/DIZ_GIRIS_KORUMASI.md`. Sayaç olay
 döngüsüne de bağlıdır; kesin süreç belleği/süre veya model iptali garantisi
 değildir.
 
+Diz worker'ı bir süreçte gövde okumadan yanıt yazımı bitene kadar yalnız bir
+aktif diz isteğini kabul eder; yeni istekler kuyruğa alınmadan 503 ile ve
+gövdeleri okunmadan bağlantı kapatılarak reddedilir. Diz proxy'si worker 503
+yanıtını alabilirse şimdilik mesajı koruyarak 502'ye çevirir; yükleme sırasında
+bağlantı koparsa genel bağlantı hatası da görülebilir. Bu sınır süreçler/örnekler arasında
+paylaşılmaz; başlıkları bekleyen bağlantıları, diğer protokolleri, belleği veya
+model hesabı/yanıt yazımı süresini sınırlamaz. Yavaş bir istemci slotu meşgul
+edip diğerlerini reddettirebilir; kurum giriş politikası yine gereklidir.
+
 Doğrudan diz worker'ında gövde okuması ayrıca toplam 15 dakika ile sınırlıdır;
 süre dolarsa bağlantı kapatılıp mümkünse 408 döndürülür. Başlık okuması, diğer
 protokoller, ön katman ve eşzamanlı bağlantı sayısı kapsam dışındadır. Süre
