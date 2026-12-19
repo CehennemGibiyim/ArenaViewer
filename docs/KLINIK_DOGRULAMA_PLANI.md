@@ -173,6 +173,13 @@ paylaşılmaz; başlıkları bekleyen bağlantıları, diğer protokolleri, bell
 model hesabı süresini sınırlamaz. Yavaş bir istemci slotu meşgul
 edip diğerlerini reddettirebilir; kurum giriş politikası yine gereklidir.
 
+Diz model alt sürecinin stdout ve stderr akışları ayrı ayrı boşaltılır ve her
+biri için yalnız son 64 KiB worker belleğinde tutulur; hata mesajı ayrıca
+kısaltılır. Bu, model/worker toplam belleği veya süreç ağacı sınırı değildir.
+Model timeout'u yalnız doğrudan alt süreci öldürür; torun süreçler ve onların
+miras aldığı borular için temizlenme garantisi yoktur. Sentetik alt süreç testleri
+gerçek model çalışması veya klinik doğrulama değildir.
+
 Diz worker'ının ikili maske yanıtını sokete yazması da toplam 15 dakika ile
 sınırlıdır; aşımda bağlantı kapatılır ve slot bırakılır. Başlıklar gönderilmiş
 olabileceği için yeni hata yanıtı garanti edilmez. Bu süre sıkıştırma, model

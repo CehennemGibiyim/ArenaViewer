@@ -32,6 +32,7 @@ import time
 import numpy as np
 
 from knee_geometry import require_matching_shape, validate_knee_labels
+from knee_process import run_bounded
 
 # Docker/konteyner için ATIK_KNEE_DIR ile değiştirilebilir.
 CACHE_DIR = os.environ.get(
@@ -121,13 +122,10 @@ def run_knee_inference(vol_zyx: np.ndarray, spacing) -> dict:
             "-device", _device(),
         ]
         try:
-            proc = subprocess.run(
+            proc = run_bounded(
                 cmd,
                 env=env,
-                capture_output=True,
-                text=True,
                 timeout=int(os.environ.get("ATIK_KNEE_TIMEOUT", "1500")),
-                check=False,
             )
         except subprocess.TimeoutExpired as e:
             raise RuntimeError(
@@ -139,7 +137,7 @@ def run_knee_inference(vol_zyx: np.ndarray, spacing) -> dict:
             tail = (proc.stderr or proc.stdout or "").strip().splitlines()[-8:]
             raise RuntimeError(
                 "nnU-Net çıkarımı başarısız (kod %s): %s"
-                % (proc.returncode, " | ".join(tail) or "çıktı dosyası üretilmedi")
+                % (proc.returncode, " | ".join(tail)[-4096:] or "çıktı dosyası üretilmedi")
             )
         lab = np.asanyarray(nib.load(out_path).dataobj)
         if lab.ndim == 4 and lab.shape[-1] == 1:  # (Z,Y,X,1) olası yazım

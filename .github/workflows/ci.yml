@@ -61,6 +61,9 @@ jobs:
       - name: Diz maskesi şekil güvenlik testi
         run: python3 ai-worker/test_knee_geometry.py
 
+      - name: Diz model alt süreç günlük sınırı (sentetik)
+        run: python3 ai-worker/test_knee_process.py
+
       - name: Sentetik diz proxy istek ve hata akışı
         run: npm run test:knee-request-stream
 
