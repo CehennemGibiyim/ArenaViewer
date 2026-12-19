@@ -52,7 +52,7 @@ import model_lib  # noqa: E402
 import brain_lib  # noqa: E402
 import cxr_lib  # noqa: E402
 import knee_lib  # noqa: E402
-from knee_request import decode_knee_body, knee_expected_bytes, knee_max_encoded_bytes  # noqa: E402
+from knee_request import decode_knee_body, knee_expected_bytes, knee_max_encoded_bytes, validate_knee_spacing  # noqa: E402
 
 _infer_lock = threading.Lock()
 _load_lock = threading.Lock()
@@ -193,6 +193,7 @@ class Handler(BaseHTTPRequestHandler):
         if protocol == "knee":
             try:
                 knee_expected = knee_expected_bytes(dims)
+                validate_knee_spacing(spacing)
                 if length > knee_max_encoded_bytes(knee_expected):
                     raise ValueError("Diz istek gövdesi çok büyük")
             except ValueError as e:

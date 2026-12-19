@@ -1,6 +1,7 @@
 """Diz işçisi için boyutu sınırlı istek gövdesi; klinik/geometri kontrolü değildir."""
 import gzip
 import io
+import math
 import zlib
 
 MAX_KNEE_VOXELS = 120_000_000
@@ -16,6 +17,12 @@ def knee_expected_bytes(dims):
     if voxels > MAX_KNEE_VOXELS:
         raise ValueError("Diz hacmi 120 milyon voksel sınırını aşıyor")
     return voxels * 2
+
+
+def validate_knee_spacing(spacing):
+    """Sayısal geçerlilik; DICOM kaynağı veya fiziksel hizalama kanıtı değildir."""
+    if len(spacing) != 3 or any(not math.isfinite(value) or value <= 0 for value in spacing):
+        raise ValueError("Diz aralıkları sonlu ve pozitif olmalı")
 
 
 def knee_max_encoded_bytes(expected):

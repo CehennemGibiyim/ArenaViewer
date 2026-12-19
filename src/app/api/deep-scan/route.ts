@@ -57,9 +57,13 @@ export async function POST(req: NextRequest) {
   if (protocol === "knee") {
     const values = dims.split(",").map(Number);
     try {
-      if (values.some((n) => !Number.isSafeInteger(n) || n < 1)) throw new Error("dims");
+      if (values.some((n) => !Number.isSafeInteger(n) || n < 1) || values[0] < 4) throw new Error("dims");
       kneeCompressedLimit(values[0] * values[1] * values[2]);
     } catch { return err("Diz hacim boyutları geçersiz veya sınırı aşıyor"); }
+    // Pozitif ve sonlu olmak, kaynak DICOM doğruluğu/fiziksel hizalama kanıtı değildir.
+    if (spacing.split(",").some((part) => !Number.isFinite(Number(part)) || Number(part) <= 0)) {
+      return err("Diz aralıkları sonlu ve pozitif olmalı");
+    }
   }
 
   const kneeCancelled = () => err("Diz isteği istemci tarafından iptal edildi", 499);
