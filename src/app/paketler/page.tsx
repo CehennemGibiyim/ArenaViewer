@@ -5,6 +5,10 @@ import Link from "next/link";
 import AiWorkerStatus from "@/components/AiWorkerStatus";
 import { APP_VERSION } from "@/lib/version";
 
+// Proxy her istekte yeni CSP nonce üretir; statik HTML bu nonce'u taşıyamaz ve
+// istemci bileşenleri hydrate olmaz. Sayfayı istek sırasında oluştur.
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "ATIKVIEWER — Kurulum Paketleri (Windows · Linux · macOS)",
   description:
@@ -277,15 +281,14 @@ export default function PaketlerPage() {
             </span>
             <h2 className="text-base font-black text-[var(--sl100)]">Ücretsiz yerel yapay zekâ — gerçek çıkarım</h2>
             <span className="rounded border border-emerald-400/50 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-[var(--ac-emerald200)]">
-              ÜCRET YOK · VERİ ÇIKMAZ
+              WORKER KONUMU DAĞITIM AYARINA BAĞLIDIR
             </span>
           </div>
           <p className="mt-2 max-w-4xl text-[12px] leading-relaxed text-[var(--sl400)]">
-            Derin öğrenme çıkarımı <strong className="text-[var(--sl200)]">yalnızca bu makinede</strong> çalışır: BT toraks
-            serileri gerçek HU hacmi olarak MONAI <code className="text-[var(--ac-cyan300)]">lung_nodule_ct_detection</code>
-            (LUNA16 eğitimli) modeline, BT beyin serileri{" "}
-            <code className="text-[var(--ac-cyan300)]">ct-head-hemorrhage-detection</code> (MIT/RSNA) modeline gönderilir.
-            Harici bulut servisi, API anahtarı veya ödeme <strong className="text-[var(--sl200)]">yoktur</strong>.
+            Derin öğrenme istekleri yapılandırılmış worker’a gönderilir; worker’ın konumu ve veri akışı dağıtımda doğrulanmalıdır.
+            BT toraks serileri MONAI <code className="text-[var(--ac-cyan300)]">lung_nodule_ct_detection</code>
+            (LUNA16 eğitimli), BT beyin serileri{" "}
+            <code className="text-[var(--ac-cyan300)]">ct-head-hemorrhage-detection</code> (MIT/RSNA) modelini kullanabilir.
             Worker kapalıysa kural tabanlı motor devreye girer ve bu durum ekranda açıkça yazılır —
             <strong className="text-[var(--sl200)]"> sahte bulgu üretilmez</strong>.
           </p>

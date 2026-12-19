@@ -106,6 +106,12 @@ sağ/sol yönünün veya model giriş düzeninin doğru korunduğunu **kanıtlam
 Önceki sürümlerde panelin hacim aralığı ve worker'a gönderilen aralık farklı
 kaynaklardan hesaplanabiliyordu; artık panel gönderilen değeri kullanır. Bu,
 kaynak geometrinin doğruluğunu göstermez; çıkarım ve hacim için risk sürer.
+Worker `/health` içindeki diz `modelFile`, yalnız checkpoint dosyalarının
+boş olmayan normal dosya olup olmadığıdır; plan, bütünlük, ortam veya çıkarım
+uyumluluğunu doğrulamaz. Durum ekranı bunu dosya varlığı olarak gösterir;
+worker erişilebilirliği de model çalışabilirliği veya veri konumu kanıtı değildir.
+Eski worker sürümleri dosya kontrolünü farklı yapabilir.
+
 Worker ayrıca NIfTI-1 başlığında temsil edilemeyecek eksen boyutlarını
 (32767 üstü) ve float32 yazımında sıfır veya sonsuza dönüşen pozitif aralıkları
 gövde okunmadan reddeder. Bu, sayısal biçim sınırıdır; kabul edilen aralıkların

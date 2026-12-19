@@ -21,7 +21,7 @@ interface WorkerHealth {
   knee?: { modelFile?: boolean; modelLoaded?: boolean };
 }
 
-const Badge = ({ on, label }: { on: boolean | null; label: string }) => (
+const Badge = ({ on, label, positive = "HAZIR" }: { on: boolean | null; label: string; positive?: string }) => (
   <span
     className={`rounded px-1.5 py-0.5 text-[10px] font-black ${
       on === null
@@ -31,9 +31,22 @@ const Badge = ({ on, label }: { on: boolean | null; label: string }) => (
           : "bg-amber-500/20 text-[var(--ac-amber200)]"
     }`}
   >
-    {label}: {on === null ? "?" : on ? "HAZIR" : "YOK"}
+    {label}: {on === null ? "?" : on ? positive : "YOK"}
   </span>
 );
+
+/** Dosya varlığı planın, ortamın veya model çıkarımının doğrulanması değildir. */
+export function KneeCheckpointStatus({ on }: { on: boolean | null }) {
+  return (
+    <div data-testid="knee-worker-file-status">
+      <Badge on={on} positive="VAR" label="Diz MR checkpoint dosyaları" />
+      <p className="mt-1 text-[10px] leading-relaxed text-[var(--sl400)]">
+        Gösterge yalnız worker’ın dosya kontrolüdür; plan, model bütünlüğü ve çıkarım uyumluluğu doğrulanmaz.
+        Önceki aşama gerektiren cascade uyumluluğu doğrulanmadı.
+      </p>
+    </div>
+  );
+}
 
 export default function AiWorkerStatus() {
   const [data, setData] = useState<WorkerHealth | null>(null);
@@ -80,13 +93,13 @@ export default function AiWorkerStatus() {
           }`}
           aria-hidden
         />
-        <h3 className="text-sm font-black text-[var(--sl100)]">Yerel derin AI worker</h3>
+        <h3 className="text-sm font-black text-[var(--sl100)]">Derin AI worker durumu</h3>
         <span
           className={`rounded border px-2 py-0.5 font-mono text-[10px] font-bold ${
             up ? "border-emerald-400/50 bg-emerald-500/10 text-[var(--ac-emerald200)]" : "border-amber-400/50 bg-amber-500/10 text-[var(--ac-amber200)]"
           }`}
         >
-          {state === "loading" ? "sorgulanıyor…" : up ? "127.0.0.1:8787 · çalışıyor" : "kapalı"}
+          {state === "loading" ? "sorgulanıyor…" : up ? "worker erişilebilir" : "kapalı"}
         </span>
         <button
           onClick={() => reloadRef.current()}
@@ -102,7 +115,7 @@ export default function AiWorkerStatus() {
         <Badge on={up ? data?.modelLoaded ?? null : null} label="Akciğer modeli bellekte" />
         <Badge on={up ? data?.brain?.modelFile ?? null : null} label="Beyin modeli dosyası (ICH · MIT/RSNA)" />
         <Badge on={up ? data?.brain?.modelLoaded ?? null : null} label="Beyin modeli bellekte" />
-        <Badge on={up ? data?.knee?.modelFile ?? null : null} label="Diz MR modeli dosyası (nnU-Net · MIT)" />
+        <KneeCheckpointStatus on={up ? data?.knee?.modelFile ?? null : null} />
       </div>
 
       <div className="mt-3 rounded-lg border border-[var(--t25)] bg-[var(--t04)] p-3 font-mono text-[11px] leading-relaxed text-[var(--sl400)]">
@@ -113,7 +126,7 @@ export default function AiWorkerStatus() {
             </div>
             {data?.roi && <div className="text-[var(--sl500)]"># ROI (Z,Y,X): {data.roi.join("×")}</div>}
             <div className="text-[var(--ac-emerald300)]">
-              ✓ Çıkarım bu makinede çalışıyor — hasta verisi dışarı çıkmaz, ücretli servis kullanılmaz.
+              ✓ Worker erişilebilir. Bu durum herhangi bir modelin çıkarım yapabildiğini veya verinin konumunu doğrulamaz.
             </div>
             <div className="text-[var(--sl500)]">
               Uçlar: POST /api/deep-scan?protocol=ct-chest | ct-head (gzip int16 HU) · cxr (gzip float32) · knee (gzip int16, T2 diz MR)
@@ -139,9 +152,8 @@ export default function AiWorkerStatus() {
       </div>
 
       <p className="mt-2.5 text-[10px] leading-relaxed text-[var(--sl500)]">
-        Çıkarım <strong className="text-[var(--sl400)]">yerel ve ücretsizdir</strong>; harici bulut AI API’si, API anahtarı veya
-        abonelik <strong className="text-[var(--sl400)]">kullanılmaz</strong>. Model kartı, sınırlılıklar ve doğrulama durumu
-        görüntüleyicinin AI panelinde ve rapor çıktısında yer alır.{" "}
+        Worker bağlantısının hedefi dağıtım ayarlarına bağlıdır; erişilebilirlik veri konumu veya klinik uygunluk kanıtı değildir.
+        Model kartı ve sınırlılıklar görüntüleyicinin AI panelinde ve rapor çıktısında yer alır.{" "}
         <strong className="text-[var(--ac-amber300)]">Tüm bulgular radyoloji uzmanı onayı gerektirir.</strong>
       </p>
     </div>
