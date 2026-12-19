@@ -492,7 +492,13 @@ jobs:
         run: node tests/knee-panel-browser.cjs
 
       - name: Diz worker dosya durumu (tarayıcı + sahte sağlık yanıtı)
-        run: node tests/ai-worker-status-browser.cjs
+        run: |
+          set -o pipefail
+          node tests/ai-worker-status-browser.cjs 2>&1 | tee /tmp/ai-worker-status-test.log || {
+            message=$(tail -40 /tmp/ai-worker-status-test.log | sed -e 's/%/%25/g' -e ':a;N;$!ba;s/\n/%0A/g' -e 's/\r/%0D/g')
+            echo "::error title=Diz worker durum tarayıcı testi::$message"
+            exit 1
+          }
 
       - name: Menü etkileşim testleri (16 kontrol)
         run: |
