@@ -61,6 +61,8 @@ _cxr_lock = threading.Lock()
 _knee_lock = threading.Lock()
 # Yalnız doğrudan worker'da diz gövdesi: proxy/başlık/diğer protokoller hariç.
 KNEE_BODY_TIMEOUT_SECONDS = 15 * 60
+# Yalnız diz maskesi yanıtının sokete yazılması; model hesabını kapsamaz.
+KNEE_RESPONSE_TIMEOUT_SECONDS = 15 * 60
 
 
 def _ensure_model():
@@ -120,15 +122,31 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def _send_bytes(self, payload: bytes, status: int, headers: dict):
-        self.send_response(status)
-        self.send_header("Content-Type", "application/octet-stream")
-        self.send_header("Content-Length", str(len(payload)))
-        for k, v in headers.items():
-            self.send_header(k, str(v))
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Expose-Headers", "x-dims,x-elapsed-ms,x-knee-model")
-        self.end_headers()
-        self.wfile.write(payload)
+        # Bu yöntem yalnız dizin ikili yanıtında kullanılır. Başlık ve gövde
+        # aynı toplam süreyi paylaşır; sendall soket zaman aşımına uyar.
+        original_timeout = self.connection.gettimeout()
+        deadline = time.monotonic() + KNEE_RESPONSE_TIMEOUT_SECONDS
+        try:
+            self.connection.settimeout(KNEE_RESPONSE_TIMEOUT_SECONDS)
+            self.send_response(status)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(payload)))
+            for k, v in headers.items():
+                self.send_header(k, str(v))
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Expose-Headers", "x-dims,x-elapsed-ms,x-knee-model")
+            self.end_headers()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("Diz yanıtı yazma süresi doldu")
+            self.connection.settimeout(remaining)
+            self.wfile.write(payload)
+        except OSError:
+            # Başlık gönderilmiş olabilir; yeni HTTP yanıtı üretmeye çalışma.
+            self.close_connection = True
+            raise
+        finally:
+            self.connection.settimeout(original_timeout)
 
     def do_GET(self):  # noqa: N802
         path = urlparse(self.path).path
