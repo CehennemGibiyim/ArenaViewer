@@ -64,6 +64,7 @@ class KneeInferenceShapeIntegrationTest(unittest.TestCase):
             with patch.object(knee_lib, "validate_knee_labels", side_effect=lambda labels: labels), \
                  patch.object(knee_lib, "model_files_ready", return_value=True), \
                  patch.object(knee_lib, "_device", return_value="cpu"), \
+                 patch.object(knee_lib, "require_worker_model_grid"), \
                  patch.object(knee_lib, "run_bounded", side_effect=fake_predict):
                 return knee_lib.run_knee_inference(Array((4, 6, 9)), (3, 1, 1))
 

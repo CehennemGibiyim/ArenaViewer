@@ -1,0 +1,101 @@
+"""Sentetik NIfTI ve sahte predictor; gerçek model/hasta/geometri testi değildir."""
+import os
+import types
+import unittest
+from unittest.mock import patch
+
+import nibabel as nib
+import numpy as np
+
+import knee_lib
+from knee_model_grid import require_worker_model_grid
+
+
+class KneeModelGridTest(unittest.TestCase):
+    def setUp(self):
+        self.shape = (4, 6, 9)
+        self.affine = np.diag([3.0, 0.5, 0.75, 1.0])
+
+    def image(self, affine=None, shape=None):
+        return nib.Nifti1Image(np.zeros(shape or self.shape, dtype=np.uint8),
+                               self.affine if affine is None else affine)
+
+    def test_matching_and_single_channel_headers(self):
+        require_worker_model_grid(self.shape, self.affine, self.image())
+        require_worker_model_grid(self.shape, self.affine, self.image(shape=(*self.shape, 1)))
+        qform_only = self.image()
+        qform_only.set_qform(self.affine, code=1)
+        qform_only.set_sform(None, code=0)
+        require_worker_model_grid(self.shape, self.affine, qform_only)
+        tiny_shift = self.affine.copy(); tiny_shift[0, 3] = 0.005
+        require_worker_model_grid(self.shape, self.affine, self.image(tiny_shift))
+
+    def test_same_shape_wrong_affine_rejected(self):
+        shifted = self.affine.copy(); shifted[0, 3] = 1.0
+        flipped = self.affine.copy(); flipped[1, 1] *= -1
+        for affine in (shifted, flipped):
+            with self.subTest(affine=affine), self.assertRaisesRegex(RuntimeError, "ızgarası"):
+                require_worker_model_grid(self.shape, self.affine, self.image(affine))
+
+    def test_missing_conflicting_forms_and_units_rejected(self):
+        missing = self.image(); missing.set_qform(None, code=0); missing.set_sform(None, code=0)
+        conflict = self.image(); conflict.set_qform(self.affine, code=1)
+        shifted = self.affine.copy(); shifted[0, 3] = 1
+        conflict.set_sform(shifted, code=1)
+        wrong_codes = self.image(); wrong_codes.set_qform(self.affine, code=1); wrong_codes.set_sform(self.affine, code=2)
+        wrong_units = self.image(); wrong_units.header.set_xyzt_units("meter")
+        wrong_shape = self.image(shape=(9, 6, 4))
+        for output in (missing, conflict, wrong_codes, wrong_units, wrong_shape, self.image(shape=(*self.shape, 2))):
+            with self.subTest(shape=output.shape), self.assertRaisesRegex(RuntimeError, "ızgarası"):
+                require_worker_model_grid(self.shape, self.affine, output)
+
+    def test_header_guard_does_not_read_data(self):
+        image = self.image()
+        class HeaderOnly:
+            shape = image.shape
+            header = image.header
+            get_qform = image.get_qform
+            get_sform = image.get_sform
+            @property
+            def dataobj(self):
+                raise AssertionError("başlık denetimi pikselleri okumamalı")
+        require_worker_model_grid(self.shape, self.affine, HeaderOnly())
+
+    def run_fake_inference(self, mode):
+        volume = np.zeros(self.shape, dtype=np.float32)
+        def predict(cmd, **_kwargs):
+            source = nib.load(os.path.join(cmd[cmd.index("-i") + 1], "case_0000.nii.gz"))
+            labels = np.zeros((*self.shape, 1) if mode == "4d" else self.shape, dtype=np.uint8)
+            labels[1, 2, 3] = 7
+            affine = source.affine.copy()
+            if mode == "shift": affine[0, 3] += 1
+            if mode == "flip": affine[1, 1] *= -1
+            output = nib.Nifti1Image(labels, affine)
+            if mode == "conflict":
+                output.set_qform(source.affine, code=1)
+                wrong = source.affine.copy(); wrong[0, 3] = 1
+                output.set_sform(wrong, code=1)
+            if mode == "missing": output.set_qform(None, code=0); output.set_sform(None, code=0)
+            nib.save(output, os.path.join(cmd[cmd.index("-o") + 1], "case.nii.gz"))
+            return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        with patch.object(knee_lib, "model_files_ready", return_value=True), \
+             patch.object(knee_lib, "_device", return_value="cpu"), \
+             patch.object(knee_lib.subprocess, "Popen", side_effect=AssertionError("gerçek model açılmamalı")), \
+             patch.object(knee_lib, "run_bounded", side_effect=predict):
+            return knee_lib.run_knee_inference(volume, (3.0, 0.5, 0.75))
+
+    def test_inference_path_accepts_matching_and_singleton(self):
+        for mode in ("ok", "4d"):
+            with self.subTest(mode=mode):
+                result = self.run_fake_inference(mode)
+                self.assertEqual(tuple(result["dims"]), self.shape)
+                self.assertEqual(np.frombuffer(result["labels"], dtype=np.uint8).reshape(self.shape)[1, 2, 3], 7)
+
+    def test_inference_path_rejects_invalid_output_before_return(self):
+        for mode in ("shift", "flip", "conflict", "missing"):
+            with self.subTest(mode=mode), self.assertRaisesRegex(RuntimeError, "ızgarası"):
+                self.run_fake_inference(mode)
+
+
+if __name__ == "__main__":
+    unittest.main()
