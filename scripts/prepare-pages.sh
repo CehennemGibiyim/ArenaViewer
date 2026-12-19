@@ -17,6 +17,9 @@ set -euo pipefail
 # /sifre-sifirla jetonu `?token=` ile alır (force-dynamic) — statik dışa aktarımda
 # derlenemez; giriş sayfası da statik demoda olmadığı için bağlantısı da yoktur.
 rm -rf src/app/api src/app/yonetim src/app/giris src/proxy.ts src/app/paylas src/app/ayna src/app/sifre-sifirla
+# Proxy/CSP nonce olmayan statik demoda istek zamanlı render gerekmez ve
+# output: export bunu desteklemez. Yalnız geçici Pages çalışma kopyasını değiştir.
+node -e 'const fs = require("fs"); const f = "src/app/paketler/page.tsx"; const s = fs.readFileSync(f, "utf8"); const marker = "export const dynamic = \"force-dynamic\";"; if (!s.includes(marker)) throw new Error("Paketler dynamic bildirimi bulunamadı"); fs.writeFileSync(f, s.replace(marker, ""));'
 # API entegrasyon testleri silinen sunucu uçlarını içe aktarabilir. Statik
 # kopyanın TypeScript denetiminden testleri çıkar; gerçek CI testleri korunur.
 node -e 'const fs = require("fs"); const p = JSON.parse(fs.readFileSync("tsconfig.json", "utf8")); p.exclude = [...new Set([...(p.exclude || []), "tests"])]; fs.writeFileSync("tsconfig.json", JSON.stringify(p, null, 2) + "\n");'
