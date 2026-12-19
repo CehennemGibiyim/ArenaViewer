@@ -73,7 +73,7 @@ jobs:
 
       - name: Derleme çıktılarını sakla (elle çalıştırmada)
         if: github.ref_type != 'tag'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ATIKVIEWER-${{ env.VERSION }}-windows
           path: dist/*
@@ -122,7 +122,7 @@ jobs:
 
       - name: Derleme çıktılarını sakla (elle çalıştırmada)
         if: github.ref_type != 'tag'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ATIKVIEWER-${{ env.VERSION }}-linux
           path: dist/*
@@ -164,7 +164,7 @@ jobs:
 
       - name: Derleme çıktılarını sakla (elle çalıştırmada)
         if: github.ref_type != 'tag'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ATIKVIEWER-${{ env.VERSION }}-macos
           path: dist/*
