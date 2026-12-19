@@ -26,7 +26,6 @@ doğrulama YOKTUR).
 
 import gzip
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -125,12 +124,9 @@ def run_knee_inference(vol_zyx: np.ndarray, spacing) -> dict:
         env["nnUNet_preprocessed"] = os.path.join(td, "pre")
         env["nnUNet_results"] = MODELS_DIR
 
-        predict = shutil.which("nnUNetv2_predict")
-        if predict:
-            cmd = [predict]
-        else:
-            # Modülün __main__ bloğu bazı sürümlerde örnektir, CLI değildir.
-            cmd = [sys.executable, "-c", "from nnunetv2.inference.predict_from_raw_data import predict_entry_point; predict_entry_point()"]
+        # PATH'teki farklı bir ortamın CLI dosyası yerine worker yorumlayıcısı.
+        # Modülün __main__ bloğu bazı sürümlerde örnektir, CLI değildir.
+        cmd = [sys.executable, "-c", "from nnunetv2.inference.predict_from_raw_data import predict_entry_point; predict_entry_point()"]
         cmd += [
             "-i", indir,
             "-o", outdir,

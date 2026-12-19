@@ -65,7 +65,7 @@ class KneeModelGridTest(unittest.TestCase):
                 predict.assert_not_called()
                 save.assert_not_called()
 
-    def test_command_selects_expected_plans_and_safe_fallback(self):
+    def test_command_selects_expected_plans_and_worker_interpreter(self):
         with tempfile.TemporaryDirectory() as folder:
             checkpoint = os.path.join(folder, "fold_1", "checkpoint_final.pth")
             with open(os.path.join(folder, "plans.json"), "w", encoding="utf-8") as stream:
@@ -77,38 +77,34 @@ class KneeModelGridTest(unittest.TestCase):
                 output = nib.Nifti1Image(np.zeros(self.shape, dtype=np.uint8), source.affine)
                 nib.save(output, os.path.join(cmd[cmd.index("-o") + 1], "case.nii.gz"))
                 return types.SimpleNamespace(returncode=0, stdout="", stderr="")
-            for executable in (None, "/synthetic/nnUNetv2_predict"):
-                with self.subTest(executable=executable), \
-                     patch.object(knee_lib, "model_files_ready", return_value=True), \
-                     patch.object(knee_lib, "CASCADE_CKPT", checkpoint), \
-                     patch.object(knee_lib, "_device", return_value="cpu"), \
-                     patch.object(knee_lib.shutil, "which", return_value=executable), \
-                     patch.object(knee_lib, "run_bounded", side_effect=predict):
-                    knee_lib.run_knee_inference(np.zeros(self.shape), (3, 0.5, 0.75))
-                cmd = commands[-1]
-                args = cmd[3:] if executable is None else cmd[1:]
-                self.assertEqual(args[args.index("-p") + 1], "nnUNetResEncUNetMPlans")
-                self.assertEqual(args[args.index("-tr") + 1], "nnUNetTrainer")
-                self.assertEqual(args[args.index("-c") + 1], "3d_cascade_fullres")
-                self.assertNotIn("-prev_stage_predictions", args)
-                if executable is None:
-                    self.assertEqual(cmd[:2], [sys.executable, "-c"])
-                    self.assertIn("predict_entry_point()", cmd[2])
-                    self.assertNotIn("-m", cmd)
-                else:
-                    self.assertEqual(cmd[0], executable)
+            with patch.object(knee_lib, "model_files_ready", return_value=True), \
+                 patch.object(knee_lib, "CASCADE_CKPT", checkpoint), \
+                 patch.object(knee_lib, "_device", return_value="cpu"), \
+                 patch.object(knee_lib, "run_bounded", side_effect=predict):
+                knee_lib.run_knee_inference(np.zeros(self.shape), (3, 0.5, 0.75))
+            cmd = commands[-1]
+            args = cmd[3:]
+            self.assertEqual(cmd[:2], [sys.executable, "-c"])
+            self.assertIn("predict_entry_point()", cmd[2])
+            self.assertEqual(args[args.index("-p") + 1], "nnUNetResEncUNetMPlans")
+            self.assertEqual(args[args.index("-tr") + 1], "nnUNetTrainer")
+            self.assertEqual(args[args.index("-c") + 1], "3d_cascade_fullres")
+            self.assertNotIn("-prev_stage_predictions", args)
             # Gerçek Python alt süreci ama tamamen sahte, yerel nnU-Net modülü:
-            # fallback CLI fonksiyonunu argümanlarla çağırmalı; __main__ değil.
-            fallback = commands[0]
+            # PATH'te başka CLI bulunsa da worker yorumlayıcısını kullanır.
             package = os.path.join(folder, "nnunetv2", "inference")
             os.makedirs(package)
             for file in (os.path.join(folder, "nnunetv2", "__init__.py"), os.path.join(package, "__init__.py")):
                 with open(file, "w", encoding="utf-8"): pass
             with open(os.path.join(package, "predict_from_raw_data.py"), "w", encoding="utf-8") as stream:
                 stream.write("import json, sys\ndef predict_entry_point(): print(json.dumps(sys.argv[1:]))\n")
-            env = dict(os.environ, PYTHONPATH=folder)
-            proc = subprocess.run(fallback, env=env, capture_output=True, text=True, timeout=10, check=True)
-            self.assertEqual(json.loads(proc.stdout), fallback[3:])
+            fake_cli = os.path.join(folder, "nnUNetv2_predict")
+            with open(fake_cli, "w", encoding="utf-8") as stream:
+                stream.write("#!/bin/sh\nexit 47\n")
+            os.chmod(fake_cli, 0o755)
+            env = dict(os.environ, PYTHONPATH=folder, PATH=folder + os.pathsep + os.environ.get("PATH", ""))
+            proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=10, check=True)
+            self.assertEqual(json.loads(proc.stdout), cmd[3:])
 
     def test_worker_nifti1_representation_boundaries(self):
         # Dosya formatı sınırları; bu değerlerin fiziksel makullüğü sınanmaz.

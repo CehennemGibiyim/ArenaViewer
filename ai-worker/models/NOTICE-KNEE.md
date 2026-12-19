@@ -52,10 +52,20 @@ health `modelFile` alanı hâlâ yalnız iki checkpoint'in dosya durumunu göste
 
 İncelenen nnU-Net v2.4.2 CLI varsayılanı `nnUNetPlans`, ancak kurulumdaki model
 klasörü `nnUNetResEncUNetMPlans` adını taşır; worker artık `-p` ve `-tr`
-seçeneklerini açık verir. CLI PATH'te yoksa ilgili Python giriş fonksiyonu
-çağrılır; `python -m ...predict_from_raw_data` bazı nnU-Net sürümlerinde CLI
-olmayıp örnek çalıştırdığı için kullanılmaz. PATH'te bulunan CLI farklı bir
-ortama ait olabilir; seçilen sürüm ve gerçek modelle uyumluluk doğrulanmalıdır.
+seçeneklerini açık verir. Model süreci PATH'teki başka bir CLI yerine worker'ın
+Python yorumlayıcısıyla CLI giriş fonksiyonunu çağırır. `python -m
+...predict_from_raw_data` bazı sürümlerde CLI olmayıp örnek çalıştırdığı için
+kullanılmaz. nnU-Net worker yorumlayıcısına kurulmuş olmalıdır; yalnız farklı
+bir ortamın CLI dosyasını PATH'e eklemek artık yeterli değildir. Yorumlayıcının
+aynı olması PYTHONPATH, çalışma dizini, paket içeriği, bağımlılıklar veya
+çalışma anında dosya değişikliği açısından tam sabitleme sağlamaz.
+
+**Ortam gözlemi:** Worker'ın Python ortamında `python ai-worker/knee_runtime_info.py`,
+Python sürümü/platformu ve seçili dağıtımların kurulu sürüm meta verisini
+çevrimdışı JSON olarak gösterir; meta verisi bulunmayanları `null` bildirir.
+Paketleri import etmez, model yüklemez, ağ kullanmaz veya yerel yol toplamaz.
+Bu gözlem gerçekten import edilen kodu, CUDA/cihazı, bağımlılık kilidini veya
+ilerideki çıkarım ortamını doğrulamaz; uygun güvenli kurum kaydına alınabilir.
 
 `python ai-worker/knee_cascade_plan_audit.py` yerel cascade `plans.json` içindeki
 konfigürasyon kalıtımında `previous_stage` alanını sınırlı biçimde inceler.
