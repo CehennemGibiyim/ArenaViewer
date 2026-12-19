@@ -4,6 +4,7 @@ Bu, modelin belleğini veya alt süreç ağacını sınırlamaz. İstemci iptali
 model sürecini otomatik durdurmaz.
 """
 import os
+import signal
 import subprocess
 import threading
 
@@ -40,13 +41,17 @@ class _Tail:
 def run_bounded(cmd, *, env, timeout, tail_bytes=TAIL_BYTES):
     """Çıktı borularını eşzamanlı boşalt, her birinin yalnız son baytlarını tut.
 
-    Timeout'ta yalnız doğrudan çocuk öldürülür. Torunlar boruları açık tutarsa
-    daemon okuyucular kısa bekleme sonrasında arkada kalabilir; çıktı eksik
-    olabilir ve bu işlev süreç ağacı temizliği garantisi vermez.
+    POSIX'te hata/zaman aşımında doğrudan çocuk hâlâ çalışıyorsa yeni süreç
+    grubuna SIGKILL denenir; gruptan ayrılan torunlar veya başarısız sinyal kalabilir. Windows'ta yalnız doğrudan
+    çocuk öldürülür. Pipe tutan torunlar okuyucuları arkada bırakabilir; bu
+    işlev süreç ağacı temizliği garantisi vermez.
     """
     if not isinstance(tail_bytes, int) or isinstance(tail_bytes, bool) or tail_bytes < 1:
         raise ValueError("Geçersiz günlük sınırı")
-    proc = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    # POSIX grubunu izole et: worker veya diğer isteklerin süreçleri hedeflenmez.
+    isolated_group = os.name == "posix"
+    proc = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            start_new_session=isolated_group)
     stdout, stderr = _Tail(tail_bytes), _Tail(tail_bytes)
     threads = [threading.Thread(target=stdout.drain, args=(proc.stdout,), daemon=True),
                threading.Thread(target=stderr.drain, args=(proc.stderr,), daemon=True)]
@@ -56,10 +61,20 @@ def run_bounded(cmd, *, env, timeout, tail_bytes=TAIL_BYTES):
         code = proc.wait(timeout=timeout)
     except BaseException:
         if proc.poll() is None:
-            try:
-                proc.kill()
-            except ProcessLookupError:
-                pass
+            if isolated_group:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except OSError:
+                    # Grup sinyali engellenmişse en azından doğrudan çocuğu dene.
+                    try:
+                        proc.kill()
+                    except ProcessLookupError:
+                        pass
+            else:
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
         proc.wait()
         raise
     finally:
