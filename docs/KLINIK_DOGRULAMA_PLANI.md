@@ -253,7 +253,10 @@ Plan okunamadığında veya önceki aşama gerektirdiğinde worker artık modeli
 başlatmadan hata verir; plan denetimiyle modelin okuması arasındaki dosya
 değişikliği engellenmez. Önceki aşama beyan edilmemiş olması gerçek uyumluluk
 kanıtı değildir. Model klasörü için plan/eğitici kimlikleri açık seçilir ve
-CLI yoksa Python CLI giriş fonksiyonu çağrılır; gerçek model test edilmemiştir.
+worker Python yorumlayıcısının CLI giriş fonksiyonu çağrılır; PATH'teki farklı
+ortamın CLI'sı seçilmez. Modül arama yolu ve bağımlılıklar tam sabit değildir;
+gerçek model test edilmemiştir. Çevrimdışı dağıtım sürüm meta verisi gözlemi
+`ai-worker/knee_runtime_info.py` ile alınabilir; bu kilit veya doğrulama değildir.
 Yerel ve sentetik ön inceleme aracı ile kaynak bağlantısı için
 `ai-worker/models/NOTICE-KNEE.md` → cascade bölümü.
 
