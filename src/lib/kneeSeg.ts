@@ -1,13 +1,11 @@
 /**
  * Diz MR — menisküs/kıkırdak/kemik segmentasyonu istemci entegrasyonu.
  *
- * - MR serisinin gerçek piksel değerleri Int16 little-endian hacme paketlenir
- *   (HU varsayımı YOK — ham sinyal gönderilir), gzip ile sıkıştırılır ve yerel
- *   AI worker'a (127.0.0.1:8787) yalnızca bu makine üzerinden iletilir.
- *   Hasta verisi ağ dışına ÇIKMAZ, ücretli servis KULLANILMAZ.
- * - Model: `aagatti/nnunet_knee` (MIT lisans, nnU-Net v2 cascade, OAI-ZIB
- *   eğitimi; Goyal et al., medRxiv 2025.02.21.25322094). Ağırlıklar depoda
- *   GÖMÜLÜ DEĞİLDİR; `python ai-worker/setup_knee_model.py` ile indirilir.
+ * - MR serisi Int16 little-endian hacim olarak paketlenir ve gzip ile uygulama
+ *   API'sine iletilir. Worker ve veri konumu dağıtım yapılandırmasına bağlıdır.
+ * - Model: `aagatti/nnunet_knee`; kart MIT/OAI-ZIB ve Goyal 2025 atfı bildirir.
+ *   Yayınla checkpoint'in eşleşmesi doğrulanmadı. Ağırlıklar depoda GÖMÜLÜ
+ *   DEĞİLDİR; `python ai-worker/setup_knee_model.py` ile indirilir.
  * - Çıktı 9 yapının maskesidir; **yırtık/dejenerasyon sınıflaması YAPILMAZ**.
  *   Bulgular araştırma amaçlıdır; radyoloji uzmanı onayı olmadan klinik
  *   olarak kullanılamaz. Segmentlerin örtüsü bu sürümde çizilmez (SEG/RTSTRUCT

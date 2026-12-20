@@ -80,7 +80,12 @@ komutu değiştiğinde sabit durum açıklaması da güncellenmelidir. Önce ger
 plan, seçili nnU-Net sürümü, iki aşamanın ızgara/etiket sözleşmesi ve kaynak
 izinleri doğrulanmalı; ardından sentetik ve gerçek modelle test edilmelidir.
 
-## Atıf
+## Model kartında istenen atıf — checkpoint eşleşmesi doğrulanmadı
+
+Model kartı aşağıdaki çalışmaya atıf ister. Çalışmanın 2025 ön baskısı 2D
+U-Net açıklar; bu, indirilmesi planlanan nnU-Net checkpoint'inin makalede
+sınanan modelle aynı olduğunu veya sonuçların bu ağırlığa ait olduğunu
+kanıtlamaz. Yayın/model sürümü ve ağırlık kökeni ayrıca doğrulanmalıdır.
 
     Goyal, A., Belibi, F., Sahani, V., Pedersen, R., Vainberg, Y., Williams, A.,
     Chu, C., Haddock, B., Gold, G., Chaudhari, A., Kogan, F., Gatti, A. (2025).

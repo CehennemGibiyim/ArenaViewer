@@ -16,6 +16,9 @@ huggingface.co/aagatti/nnunet_knee model kartı MIT beyan eder ve atıf ister):
     Osteoarthritis Using an Open-Source MRI-Based Deep Learning Pipeline.
     medRxiv 2025.02.21.25322094. https://doi.org/10.1101/2025.02.21.25322094
 
+Bu atıf model kartının beyanıdır; çalışmanın 2D U-Net anlatan ön baskısıyla
+indirilen nnU-Net checkpoint'inin eşleşmesi bağımsız doğrulanmadı.
+
 Eğitim verisi OAI-ZIB'dir; model T2 ağırlıklı sagittal diz MR için tasarlanmıştır.
 Çıktı YAPININ SINIRLARIDIR (segmentasyon); yırtık/dejenerasyon sınıflaması
 YOKTUR. Araştırma amaçlıdır; klinik karar için kullanılamaz.
@@ -92,6 +95,7 @@ def main() -> int:
     print("UYARI: Dosya özetleri bağımsız doğrulanmadı; mevcut yerel dosyalar değişmiş olabilir.")
     print("Kurulum tamam. Atıf (model kartı isteği):")
     print("  Goyal, A. vd. (2025). medRxiv 2025.02.21.25322094 — doi:10.1101/2025.02.21.25322094")
+    print("  Model kartı atfı; yayın ile checkpoint eşleşmesi bağımsız doğrulanmadı.")
     print("UYARI: çıktı yalnız yapı sınırıdır; yırtık/dejenerasyon tanısı konmaz. Araştırma amaçlıdır.")
     print("İlk çıkarım uzun sürebilir (CPU'da ≈80 sn/hacim + model yükleme).")
     return 0

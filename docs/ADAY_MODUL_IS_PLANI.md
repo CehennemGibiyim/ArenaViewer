@@ -276,6 +276,41 @@ verilmedi. Bu aday mevcut diz segmentasyon modelinin doğrulanması değildir.
    yanlış pozitif ve negatiflerin değerlendirilmesi, insan faktörü ve izleme.
    Sonuçlar kurumun ve ürünün spesifik sürümüne bağlanmalı.
 
+## 7. Menisküs dereceleme — iki farklı yayının ayrılması
+
+**Önemli kaynak düzeltmesi:** `/kiyaslama` adayında Goyal 2025 DOI'si ile
+562 hasta/608 diz ve nnU-Net + ResNet-18 dereceleme sonuçları yanlışlıkla
+aynı çalışmaya bağlanmıştı. Bunlar farklı çalışmalardır. Mevcut
+`goyal-cascade-grade` kimliği bağlantı uyumu için korunmuştur; başlık ve kanıt
+Li ve arkadaşlarına göre düzeltilmiştir.
+
+- [Li ve ark., Research Square 2026, v1](https://www.researchsquare.com/article/rs-10358033/v1):
+  tek merkezli retrospektif **ön baskı** (sayfada incelemede), 562 hasta,
+  608 diz ve 1,5 T. 3D nnU-Net menisküs segmentasyonu ve 2D ResNet-18 ile
+  sağlıklı/dejeneratif/grade-III sınıflaması kullanılmıştır. İki kıdemsiz
+  okuyucunun 100 seçilmiş olgudaki yardımlı okuma sonuçları bildirilir;
+  üç sınıf doğruluğu %68,01, yaralı menisküste Dice 0,32–0,40'tır. Tüm
+  örneklerde artroskopik referans yoktur; dış, çok merkezli ve prospektif
+  doğrulama gereklidir. Sonuçlar bu uygulamanın performansı değildir.
+- Li ön baskısının metni CC BY 4.0 olarak sunulur; veri makaleye göre makul
+  taleple yazarlardan istenebilir. İncelenen kaynaklarda kod ve ağırlıkların
+  yayımlandığı ya da lisansı doğrulanmadı; bu, hiçbir yerde bulunmadıklarını
+  kanıtlamaz. Yayın lisansı veri veya ağırlık kullanım izni anlamına gelmez.
+- [Goyal ve ark. 2025 ön baskısı](https://www.medrxiv.org/content/10.1101/2025.02.21.25322094v1.full):
+  farklı bir çalışmadır; qDESS tabanlı diz dokusu segmentasyonu ve osteoartrit
+  görüntüleme biyobelirteçlerini inceler. İlk sürümde 2D U-Net açıklanır,
+  Li'nin üç sınıflı dereceleme deneyi değildir. Yayınlanmış makale
+  [OpenMSK 2026](https://doi.org/10.1016/j.ocarto.2026.100886) adını taşır;
+  [proje deposu](https://github.com/gattia/OpenMSK) ayrı bileşenler içerir.
+  Yayının mevcut worker'daki `aagatti/nnunet_knee` checkpoint'iyle birebir
+  aynı model/validasyon olduğunu varsaymayın; kaynak, eğitim, sürüm ve
+  ağırlık eşleşmesi bağımsız doğrulama gerektirir.
+
+**Sonraki adımlar:** Li model ve veri izinleri, seri seçimi, hasta geometrisi,
+patolojiye göre segmentasyon başarısızlığı, eğitim/test bağımsızlığı,
+alt gruplar ve kurum onaylı dış doğrulama planı. Bu dereceleme ürüne
+uygulanmadı; yazarlarla kullanıcı adına iletişim kurulmadı.
+
 ## Diğer adaylar — sıradaki ön inceleme kuyruğu
 
 Aşağıdakiler **tamamlandı** anlamına gelmez. Önkoşullar açık kaynak erişimiyle
