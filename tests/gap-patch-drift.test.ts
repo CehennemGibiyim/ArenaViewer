@@ -46,6 +46,12 @@ ok(lung?.blocker.includes("Fleischner önerisi de güvenlik incelemesi için kap
 ok(GAP_ITEMS.find((item) => item.id === "r-structured-score")?.status === "kismi", "skor paneli eksiksiz gösterilmez");
 const segReturn = candidates.get("seg-stow-return");
 ok(segReturn?.evidence.includes("güvenlik için kapalıdır") === true && segReturn.blocker.includes("eski kuyruk"), "SEG kilidinin arayüz ve kuyruk sınırları belirtilir");
+const colon = candidates.get("ct-colon-polyp");
+ok(colon?.license.includes("CC BY 3.0") === true && colon.license.includes("CC BY 4.0") && colon.blocker.includes("eksik/hatalı"), "CTC veri lisansları ve konum sınırları ayrı belirtilir");
+const hip = candidates.get("dx-hip-fracture");
+ok(hip?.evidence.includes("338 kalça grafisi") === true && hip.evidence.includes("63 kırıklı görüntü"), "FracAtlas kalça alt kümesi görüntü düzeyindedir");
+const pneumonia = candidates.get("cxr-rsna-pneumonia");
+ok(pneumonia?.license.includes("ayrıca doğrulanmalı") === true && pneumonia.license.includes("varsayılmaz"), "RSNA ağırlık lisansı koddan varsayılmaz");
 const mrnet = candidates.get("mrnet-tear");
 ok(!!mrnet && !mrnet.partial && mrnet.blocker.includes("henüz uygulanmadı"), "MRNet araştırma adayı uygulanmış gösterilmez");
 ok(mrnet?.license.includes("ACL dış doğrulama kodu herkese açık") === true && mrnet.license.includes("lisans belirtilmemiş"), "MRNet kodunun erişimi ve lisansı ayrı belirtilir");
