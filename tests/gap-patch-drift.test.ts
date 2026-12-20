@@ -42,6 +42,7 @@ ok(aspects?.evidence.includes("elle") === true && aspects.evidence.includes("oto
 ok(aspects?.value.includes("kanıtlanmış kabul edilmez") === true, "ASPECTS zaman faydası kanıtlanmış sunulmaz");
 const lung = candidates.get("lung-rads-layer");
 ok(lung?.evidence.includes("güvenlik nedeniyle kapalı") === true && lung.blocker.includes("rapor/metinler değişmez"), "Lung-RADS kapatması kapsamıyla belirtilir");
+ok(lung?.blocker.includes("Fleischner önerisi de güvenlik incelemesi için kapalı") === true, "Fleischner önerisinin güvenlik durumu belirtilir");
 ok(GAP_ITEMS.find((item) => item.id === "r-structured-score")?.status === "kismi", "skor paneli eksiksiz gösterilmez");
 const mrnet = candidates.get("mrnet-tear");
 ok(!!mrnet && !mrnet.partial && mrnet.blocker.includes("henüz uygulanmadı"), "MRNet araştırma adayı uygulanmış gösterilmez");

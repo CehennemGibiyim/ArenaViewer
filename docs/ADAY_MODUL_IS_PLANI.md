@@ -384,8 +384,10 @@ otomatik Lung-RADS takip önerisi ve eski kategori metriklerinin ayrı gösterim
 kapatılmıştır. **Bu, tüm nodül iş akışlarının klinik doğrulanması değildir.**
 Önceden saklanmış raporlar, serbest bulgu metinleri veya oluşturulmuş görevler
 değiştirilmez; eski Lung-RADS metni içermeye devam edebilir ve yetkili uzman
-incelemesi gerekir. Ayrı Fleischner özetinde eksik bileşenin sıfır ve belirsiz
-riskin düşük sayılması gibi sorunlar ayrıca ele alınmalıdır.
+incelemesi gerekir. Ayrı Fleischner özetinde eksik bileşenin sıfır, belirsiz riskin düşük
+sayılması ve uygunluk bağlamının eksik olması nedeniyle otomatik öneri de
+güvenlik incelemesi boyunca kapatılmıştır. Bu, takip gerekmediği veya kılavuz
+uygulamasının doğrulandığı anlamına gelmez; geçmiş sonuçlar değiştirilmez.
 
 [ACR v2022 açıklaması](https://www.jacr.org/article/S1546-1440(23)00761-5/fulltext)
 tarama koşulu, morfoloji ve geçmişin önemini ve sürüm değişikliklerini açıklar.

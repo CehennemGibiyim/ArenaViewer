@@ -297,7 +297,7 @@ export const BASE_ITEMS: GapItem[] = [
     status: "var", priority: "P2", effort: "L",
     market: ["Lunit"],
     ours: "**Var:** `src/lib/lesionTracking.ts` — lezyon takibi (RECIST 1.1, Lung-RADS boyut eşikleri, boyut değişimi, follow-up öneri günü) ve `tests/lesion-tracking.test.ts`.",
-    action: "Kılavuz önerisi bağlama duyarlı hâle getirildi (`src/lib/noduleFollowUp.ts`, `test:nodule-followup` 34 assert): «Kılavuz bağlamı» seçicisi ile **rastlantısal** nodüllerde Fleischner 2017 özeti (solid/kısmen solid/buzlu cam, solid bileşen ve risk sınıfına göre izlem aralığı + PET/BT/biyopsi adımları), **tarama** bağlamında Lung-RADS v2022 özeti kullanılır; tarama seçiliyken uygulama izlem ayı ve kategori üretmez. Risk sınıfı ve «birden çok nodül» hekimden alınır — uygulama risk hesaplamaz. Öneri kartı `nodule-guideline` test kimliğiyle framework, izlem etiketi, adımlar ve dürüst notu gösterir. KALAN: lezyon kimliğinin (kurumlar arası kalıcı ID) ve zaman serisi grafiğinin ötesinde otomatik hacim takibi yok; kılavuz önerisi özet niteliğindedir, immünsüpresyon/bilinen malignite ve yerel protokolde uygulanmaz.",
+    action: "Güvenlik incelemesi nedeniyle nodül izleyicisinde otomatik Lung-RADS ve Fleischner takip önerileri kapalıdır; ölçüm geçmişi korunur. Eski sonuçlar ve diğer iş akışları uzman incelemesi gerektirir.",
   },
   {
     id: "a-quant", category: "ai", title: "Nicel biyobelirteçler (hacim, kalsiyum skoru, kemik yoğunluğu)",
@@ -1190,7 +1190,7 @@ export const CANDIDATE_MODULES: CandidateModule[] = [
     field: "BT toraks · Lung-RADS",
     license: "Lung-RADS kılavuzu ve her model/veri lisansı ayrı incelenmeli; tespit modeli sınıflama doğrulaması değildir",
     evidence: "Yapılandırılmış skor paneli ve nodül izleyicisinde otomatik Lung-RADS hesabı güvenlik nedeniyle kapalı; yeni model/analiz çıktılarında kategori veya Lung-RADS takip önerisi üretilmez",
-    blocker: "Önceden kaydedilmiş rapor/metinler değişmez; ayrı Fleischner özeti ve diğer öneriler gözden geçirilmeli. Tarama bağlamı, uzman incelemesi ve bağımsız doğrulama olmadan aday tamamlanmadı",
+    blocker: "Önceden kaydedilmiş rapor/metinler değişmez; Fleischner önerisi de güvenlik incelemesi için kapalı, diğer öneriler gözden geçirilmeli. Tarama bağlamı, uzman incelemesi ve bağımsız doğrulama olmadan aday tamamlanmadı",
     value: "Araştırma ve iş akışı incelemesi; otomatik takip faydası veya klinik güvenlik kanıtlanmış değildir",
   },
   {

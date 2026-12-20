@@ -1,199 +1,45 @@
 /**
- * Nodül takip önerisi — **bağlama duyarlı** (a-track).
- *
- * Otomatik Lung-RADS özeti kapalıdır. Rastlantısal (insidental) nodüllerde
- * kılavuz Fleischner 2017'dir; özellikle **kısmen solid / buzlu cam** nodüllerde
- * izlem aralıkları Lung-RADS'tan farklıdır. Bu modül ikisini ayırır ve hangi
- * kılavuzun kullanıldığını **açıkça** yazar.
- *
- * Kaynak (özet): MacMahon H ve ark. "Guidelines for Management of Incidental
- * Pulmonary Nodules Detected on CT Images: From the Fleischner Society 2017",
- * Radiology 2017;284(1):228–243. Tarama tarafı: ACR Lung-RADS v2022 (özet).
- *
- * DÜRÜST SINIRLAR:
- *  - Bu bir **karar aracı değildir**; öneri özettir. Kılavuzlar; immünsüpresyon,
- *    bilinen malignite, sınırda boyut ölçümü ve yerel protokol durumlarında
- *    uygulanmaz — hekim değerlendirmesi zorunludur.
- *  - Risk sınıfı (düşük/yüksek) kılavuzun tanımına göre verilir (yaş, sigara,
- *    aile öyküsü, önceki kanser); bu modül riski **hesaplamaz**, kullanıcıdan alır.
- *  - Ölçüm belirsizliği (±1–2 mm) ve hacim ölçümü burada modellenmez.
+ * Nodül takip önerisi güvenlik durdurması. Önceki Fleischner özeti eksik
+ * bileşeni sıfır, bilinmeyen riski düşük sayabiliyordu ve uygunluk bağlamını
+ * doğrulamıyordu. Hiçbir bağlamda otomatik takip kararı üretilmez.
  */
-
 import type { NoduleKind } from "./lungrads";
 
 export type NoduleContext = "tarama" | "insidental";
 export type NoduleRisk = "dusuk" | "yuksek";
 
+/** Eski çağıranların girdi sözleşmesi; bu değerlerden tavsiye üretilmez. */
 export interface FollowUpInput {
   kind: NoduleKind;
-  /** Ortalama çap (mm). */
   diameterMm: number;
-  /** Kısmen solid nodülde solid bileşen (mm). */
   solidMm?: number;
-  /** Fleischner risk sınıfı; varsayılan `dusuk`. */
   risk?: NoduleRisk;
-  /** Birden çok nodül: en şüpheli nodül belirleyicidir (öneri değişmez, not düşer). */
   multiple?: boolean;
 }
 
 export interface FollowUpResult {
   context: NoduleContext;
   framework: string;
-  /** Kılavuzun önerdiği ilk izlem (ay); null → rutin izlem gerekmez. */
-  followUpMonths: number | null;
-  /** İzlem aralığının insan-okur biçimi (`6–12 ay`). */
+  /** null = değerlendirilmedi; takip gerekmediği anlamına gelmez. */
+  followUpMonths: null;
   followUpLabel: string;
-  /** Uygulanacak adımlar (PET/BT, biyopsi, yıllık izlem…). */
   actions: string[];
-  /** Bağlam/kılavuz değişince ne olduğunu söyleyen dürüst not. */
   note: string;
-  /** Kılavuzun kapsamadığı durum uyarısı (varsa). */
   caution: string | null;
 }
 
-const n = (v: unknown, d = 0): number => (Number.isFinite(Number(v)) ? Number(v) : d);
-
-/** Fleischner 2017 (insidental nodül) özet önerisi. */
-function fleischner(input: FollowUpInput): FollowUpResult {
-  const risk: NoduleRisk = input.risk === "yuksek" ? "yuksek" : "dusuk";
-  const d = Math.max(0, n(input.diameterMm));
-  const solid = Math.max(0, n(input.solidMm));
-  const base = {
-    context: "insidental" as const,
-    framework: "Fleischner 2017 (insidental nodül)",
-    note: "Öneri özettir; boyut ölçüm belirsizliği, immünsüpresyon, bilinen malignite ve yerel protokol hekim değerlendirmesindedir.",
-    caution: null as string | null,
-  };
-  const multipleNote = input.multiple
-    ? " Birden çok nodülde en şüpheli (en büyük/bileşeni kalın) nodül belirleyicidir."
-    : "";
-
-  if (input.kind === "ggn") {
-    if (d < 6) {
-      return {
-        ...base,
-        followUpMonths: null,
-        followUpLabel: "Rutin izlem gerekmez",
-        actions: ["Rutin izlem önerilmez; semptom/klinik değişiklikte yeniden değerlendir."],
-        note: base.note + multipleNote,
-      };
-    }
-    return {
-      ...base,
-      followUpMonths: 6,
-      followUpLabel: "6–12 ay, sonra 2 yılda bir (5 yıla kadar)",
-      actions: [
-        "6–12 ay arasında kontrol BT.",
-        "Stabilse 5. yıla kadar 2 yılda bir kontrol.",
-        "Solid bileşen gelişirse kısmen solid algoritmasına geç.",
-      ],
-      note: base.note + multipleNote,
-    };
-  }
-
-  if (input.kind === "partsolid") {
-    if (d < 6) {
-      return {
-        ...base,
-        followUpMonths: null,
-        followUpLabel: "Rutin izlem gerekmez (boyut <6 mm)",
-        actions: ["Rutin izlem önerilmez; solid bileşen büyürse yeniden değerlendir."],
-        note: base.note + multipleNote,
-      };
-    }
-    if (solid >= 8) {
-      return {
-        ...base,
-        followUpMonths: 3,
-        followUpLabel: "3 ay kontrol; solid bileşen ≥8 mm → ileri değerlendirme",
-        actions: [
-          "3 ay kontrol BT veya doğrudan PET/BT.",
-          "Solid bileşen ≥8 mm: doku örneklemesi / rezeksiyon konsültasyonu.",
-        ],
-        note: base.note + multipleNote,
-      };
-    }
-    return {
-      ...base,
-      followUpMonths: 3,
-      followUpLabel: "3–6 ay, sonra 5 yıla kadar yılda bir",
-      actions: [
-        "3–6 ay kontrol BT.",
-        "Kalıcı ve solid bileşen <6 mm ise 5 yıla kadar yılda bir izlem.",
-        "Solid bileşen ≥6 mm'ye çıkarsa PET/BT veya biyopsi değerlendir.",
-      ],
-      note: base.note + multipleNote,
-    };
-  }
-
-  // Solid
-  if (d < 6) {
-    return risk === "yuksek"
-      ? {
-          ...base,
-          followUpMonths: 12,
-          followUpLabel: "Rutin izlem gerekmez; yüksek riskte 12 ay düşünülebilir",
-          actions: ["Yüksek riskli hastada 12 ay kontrol BT düşünülebilir."],
-          note: base.note + multipleNote,
-        }
-      : {
-          ...base,
-          followUpMonths: null,
-          followUpLabel: "Rutin izlem gerekmez",
-          actions: ["Rutin izlem önerilmez."],
-          note: base.note + multipleNote,
-        };
-  }
-  if (d <= 8) {
-    return {
-      ...base,
-      followUpMonths: 6,
-      followUpLabel:
-        risk === "yuksek" ? "6–12 ay, sonra 18–24 ay" : "6–12 ay; gerekirse 18–24 ay",
-      actions: [
-        "6–12 ay arasında kontrol BT.",
-        "Stabilse 18–24 ay arasında bir kontrol daha düşünülebilir.",
-      ],
-      note: base.note + multipleNote,
-    };
-  }
-  return {
-    ...base,
-    followUpMonths: 3,
-    followUpLabel: "3 ay kontrol; PET/BT ve/veya biyopsi değerlendir",
-    actions: [
-      "3 ay kontrol BT düşünülebilir.",
-      "PET/BT ve/veya doku örneklemesi değerlendir.",
-      "Morfoloji (spikülasyon, plevral çekinti) ve klinik risk hekim değerlendirmesinde.",
-    ],
-    note: base.note + multipleNote,
-  };
-}
-
-/**
- * Bağlama göre öneri üretir.
- *
- * `tarama` bağlamında otomatik kategori yoktur; `insidental` bağlamında
- * mevcut Fleischner 2017 özeti ayrı bir yoldur ve klinik validasyon değildir.
- */
+/** Rutin takip gerekip gerekmediğine dair sonuç veya işlem önerisi vermez. */
 export function followUpRecommendation(
-  input: FollowUpInput,
+  _input: FollowUpInput,
   context: NoduleContext = "insidental",
 ): FollowUpResult {
-  if (context === "tarama") {
-    // Tarama bağlamı için kategori veya takip süresi hesaplanmaz.
-    return {
-      context,
-      framework: "Lung-RADS v2022 (tarama, özet)",
-      followUpMonths: null,
-      followUpLabel: "Otomatik kategori ve takip önerisi kapalı",
-      actions: [
-        "Tarama bağlamında kategoriyi Lung-RADS v2022 tablosuna göre belirle.",
-        "Rastlantısal nodüllerde Fleischner 2017 bağlamını seç.",
-      ],
-      note: "Otomatik Lung-RADS hesabı güvenlik incelemesi nedeniyle kapalıdır; değerlendirme uzman tarafından yapılmalıdır.",
-      caution: "Lung-RADS tarama programı dışındaki hastalara uygulanmaz.",
-    };
-  }
-  return fleischner(input);
+  return {
+    context,
+    framework: context === "tarama" ? "Lung-RADS (tarama)" : "Fleischner (rastlantısal nodül)",
+    followUpMonths: null,
+    followUpLabel: "Değerlendirilmedi — otomatik öneri kapalı",
+    actions: [],
+    note: "Güvenlik incelemesi nedeniyle otomatik kategori, izlem aralığı ve işlem önerisi üretilmez.",
+    caution: "Bu durum izlem gerekmediği anlamına gelmez; yetkili uzman güncel kılavuzu ve klinik bağlamı değerlendirmelidir.",
+  };
 }

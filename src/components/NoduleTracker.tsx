@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useRef } from "react";
 import { KIND_LABEL, csvOf, daysBetween, summarize, type NoduleKind, type NoduleTrack } from "@/lib/lungrads";
-import { followUpRecommendation, type NoduleContext, type NoduleRisk } from "@/lib/noduleFollowUp";
+import { followUpRecommendation, type NoduleContext } from "@/lib/noduleFollowUp";
 import { recist11, recistCsv } from "@/lib/recist";
 import { fullRecist, RECIST_LIMITS, type CandidateLesion, type NonTargetStatus } from "@/lib/recistFull";
 import { summarizeNoduleTracking, trackingCsv } from "@/lib/lesionTracking";
@@ -40,8 +40,6 @@ export default function NoduleTracker({ patientId, patientName, studyDate, measu
   const [msg, setMsg] = useState("");
   /** Kılavuz bağlamı: tarama (Lung-RADS) / rastlantısal (Fleischner 2017). */
   const [context, setContext] = useState<NoduleContext>("insidental");
-  const [risk, setRisk] = useState<NoduleRisk>("dusuk");
-  const [multiple, setMultiple] = useState(false);
   // RECIST 1.1 ölçütleri — hekim işaretler
   const [newLesion, setNewLesion] = useState(false);
   const [allGone, setAllGone] = useState(false);
@@ -177,20 +175,18 @@ export default function NoduleTracker({ patientId, patientName, studyDate, measu
 
   const cur = tracks.find((t) => t.id === sel) ?? null;
   const sum = useMemo(() => (cur ? summarize(cur) : null), [cur]);
-  // Kılavuz önerisi (a-track): bağlam + risk + nodül tipi. Özet niteliğindedir.
+  // Güvenlik durumu: bu iki bağlamda da otomatik takip önerisi üretilmez.
   const followUp = useMemo(() => {
     if (!cur || !sum) return null;
     return followUpRecommendation(
       {
         kind: cur.kind,
         diameterMm: sum.latest.diameterMm,
-        solidMm: sum.latest.solidMm ?? 0,
-        risk,
-        multiple,
+        solidMm: sum.latest.solidMm,
       },
       context,
     );
-  }, [cur, sum, risk, multiple, context]);
+  }, [cur, sum, context]);
   // RECIST 1.1: seçilen hedefler üzerinden toplam + non-hedef + genel yanıt.
   const candidates: CandidateLesion[] = useMemo(
     () => tracks.map((t) => ({
@@ -353,17 +349,6 @@ export default function NoduleTracker({ patientId, patientName, studyDate, measu
                     <option value="insidental">Rastlantısal (Fleischner 2017)</option>
                     <option value="tarama">Tarama (Lung-RADS v2022)</option>
                   </select>
-                  {context === "insidental" && (
-                    <>
-                      <select aria-label="Risk sınıfı" value={risk} onChange={(e) => setRisk(e.target.value as NoduleRisk)} className="rounded border border-[var(--t34)] bg-[var(--t17)] px-1.5 py-0.5">
-                        <option value="dusuk">düşük risk</option>
-                        <option value="yuksek">yüksek risk</option>
-                      </select>
-                      <label className="flex items-center gap-1 text-[10px] text-[var(--sl400)]">
-                        <input type="checkbox" checked={multiple} onChange={(e) => setMultiple(e.target.checked)} /> birden çok nodül
-                      </label>
-                    </>
-                  )}
                 </div>
                 {followUp && (
                   <div className="mt-1 rounded border border-violet-400/30 bg-violet-400/10 px-2 py-1 leading-relaxed" data-testid="nodule-guideline">
@@ -579,7 +564,7 @@ export default function NoduleTracker({ patientId, patientName, studyDate, measu
               <div className="mt-1 text-[10px] leading-relaxed text-[var(--sl500)]">{crossStudy.note} Eşleştirme anatomi + lezyon adına dayalı kuraldır; aynı lezyon olduğu hekim tarafından doğrulanmalıdır.</div>
             </div>
             <div className="rounded border border-amber-400/30 bg-amber-400/5 p-2 text-[10px] leading-relaxed text-[var(--ac-amber200)]">
-              Otomatik Lung-RADS kategorisi kapalıdır. «Kılavuz bağlamı» **rastlantısal** seçilirse Fleischner 2017 özeti (nodül tipi + solid bileşen + risk sınıfı) gösterilir; **tarama** seçilirse uzman değerlendirmesine yönlendirilir. Risk sınıfını kılavuz tanımına göre hekim belirler; uygulama risk hesaplamaz. Her iki öneri de **karar aracı değildir** — konum, morfoloji, önceki görüntüler, immünsüpresyon ve yerel protokol hekim değerlendirmesindedir. Klinik karar aracı değildir. Kayıtlar hasta bazında **sunucuda** tutulur (kurum kapsamlı, son değiştiren görünür); tarayıcı yalnız çevrimdışı önbellektir. En yeni ölçümler rapora otomatik aktarılır (aynı blok tekrar eklenmez).
+              Otomatik Lung-RADS ve Fleischner takip önerileri güvenlik incelemesi nedeniyle kapalıdır. Bu, takip gerekmediği anlamına gelmez. Konum, morfoloji, önceki görüntüler ve klinik bağlam uzman tarafından değerlendirilmelidir. Klinik karar aracı değildir. Kayıtlar hasta bazında **sunucuda** tutulur (kurum kapsamlı, son değiştiren görünür); tarayıcı yalnız çevrimdışı önbellektir. En yeni ölçümler rapora otomatik aktarılır (aynı blok tekrar eklenmez).
             </div>
           </div>
         </div>
