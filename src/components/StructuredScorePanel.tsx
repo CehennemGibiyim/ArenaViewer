@@ -53,12 +53,6 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
 
   const [system, setSystem] = useState<ScoreSystemId>(candidates[0].id);
 
-  // Lung-RADS
-  const [lrSolid, setLrSolid] = useState("");
-  const [lrPartSolid, setLrPartSolid] = useState("");
-  const [lrNonsolid, setLrNonsolid] = useState("");
-  const [lrCalc, setLrCalc] = useState("none");
-  const [lrSusp, setLrSusp] = useState(false);
   // TI-RADS
   const [tiComp, setTiComp] = useState("solid");
   const [tiEcho, setTiEcho] = useState("hypoechoic");
@@ -109,15 +103,7 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
   const [cxrPen, setCxrPen] = useState<boolean | null>(null);
 
   const result: ScoreResult | null = useMemo(() => {
-    if (system === "lungRads") {
-      return lungRads({
-        solidMm: lrSolid ? Number(lrSolid.replace(",", ".")) : null,
-        partSolidMm: lrPartSolid ? Number(lrPartSolid.replace(",", ".")) : null,
-        nonsolidMm: lrNonsolid ? Number(lrNonsolid.replace(",", ".")) : null,
-        calcification: lrCalc as "none" | "benign" | "malignant",
-        suspiciousFeature: lrSusp,
-      });
-    }
+    if (system === "lungRads") return lungRads({});
     if (system === "tiRads") {
       return tiRads({
         composition: tiComp as "cystic" | "spongiform" | "mixed" | "solid",
@@ -160,7 +146,7 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
       );
     }
     return acrDensity(dens);
-  }, [system, lrSolid, lrPartSolid, lrNonsolid, lrCalc, lrSusp, tiComp, tiEcho, tiShape, tiMargin, tiFoci, biCat, piZone, piT2, piDwi, piDce, dens, ca, boneHu, cxrCardiac, cxrThoracic, aspectsSet, aspectsComplete]);
+  }, [system, tiComp, tiEcho, tiShape, tiMargin, tiFoci, biCat, piZone, piT2, piDwi, piDce, dens, ca, boneHu, cxrCardiac, cxrThoracic, aspectsSet, aspectsComplete]);
 
   const qc = useMemo(() => {
     const ribs = cxrRibs.trim() ? Number(cxrRibs) : null;
@@ -191,28 +177,9 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
 
       <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-3 md:grid-cols-4">
         {system === "lungRads" && (
-          <>
-            <label className={lbl}>Solid nodül çapı (mm)
-              <input className={num} inputMode="decimal" placeholder="örn. 7" value={lrSolid} onChange={(e) => setLrSolid(e.target.value)} />
-            </label>
-            <label className={lbl}>Kısmi solid komponent (mm)
-              <input className={num} inputMode="decimal" placeholder="opsiyonel" value={lrPartSolid} onChange={(e) => setLrPartSolid(e.target.value)} />
-            </label>
-            <label className={lbl}>Non-solid boyut (mm)
-              <input className={num} inputMode="decimal" placeholder="opsiyonel" value={lrNonsolid} onChange={(e) => setLrNonsolid(e.target.value)} />
-            </label>
-            <label className={lbl}>Kalsifikasyon
-              <select className={sel} value={lrCalc} onChange={(e) => setLrCalc(e.target.value)}>
-                <option value="none">yok / endşeli</option>
-                <option value="benign">benign görünümlü</option>
-                <option value="malignant">malign</option>
-              </select>
-            </label>
-            <label className="col-span-2 flex items-center gap-2 self-end pb-1">
-              <input type="checkbox" checked={lrSusp} onChange={(e) => setLrSusp(e.target.checked)} />
-              Şüpheli özellik (spikülasyon / büyüme / kavitasyon)
-            </label>
-          </>
+          <p role="alert" className="col-span-2 rounded border border-amber-400/40 bg-amber-400/10 p-2 text-[var(--ac-amber200)] sm:col-span-3 md:col-span-4">
+            Otomatik Lung-RADS sınıflaması güvenlik incelemesi nedeniyle kapalıdır. Bu panel kategori veya takip önerisi üretmez; yetkili uzman güncel kılavuzu ve klinik bağlamı değerlendirmelidir.
+          </p>
         )}
 
         {system === "tiRads" && (
@@ -576,7 +543,7 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
       </div>}
 
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        {result && <button type="button" onClick={() => onApply(scoreToText(result))} className="cursor-pointer rounded border border-cyan-400/40 px-2 py-1 font-bold text-[var(--ac-cyan200)] hover:bg-cyan-400/10">
+        {result && system !== "lungRads" && <button type="button" onClick={() => onApply(scoreToText(result))} className="cursor-pointer rounded border border-cyan-400/40 px-2 py-1 font-bold text-[var(--ac-cyan200)] hover:bg-cyan-400/10">
           Rapor metnine ekle
         </button>}
         {result && canTask && onCreateTask && (

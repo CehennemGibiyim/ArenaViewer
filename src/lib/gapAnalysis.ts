@@ -359,10 +359,10 @@ export const BASE_ITEMS: GapItem[] = [
   },
   {
     id: "r-structured-score", category: "report", title: "Yapılandırılmış skorlama (Lung-RADS, TI-RADS, BI-RADS, PI-RADS)",
-    status: "var", priority: "P1", effort: "M",
+    status: "kismi", priority: "P1", effort: "M",
     market: ["RadPal", "PowerScribe", "Aidoc"],
-    ours: "Skor motoru + rapor paneli: Lung-RADS 1.1, ACR TI-RADS, BI-RADS 0–6, PI-RADS v2.1, ACR meme yoğunluğu; skor rapora 'öneri' satırı olarak eklenir ve takip/biyopsi görevine dönüşür.",
-    action: "Bulgu metninden özellik çıkarımı (NLP); hekim onaylı skor revizyon geçmişi.",
+    ours: "Skor panelinde TI-RADS, BI-RADS, PI-RADS ve yoğunluk hesapları bulunur. Bu panelin Lung-RADS hesaplaması güvenlik incelemesi nedeniyle kapalıdır; diğer hesaplar klinik validasyon anlamına gelmez.",
+    action: "Skor ve takip önerilerini kaynak/klinik bağlam açısından bağımsız incele; Lung-RADS ancak kapsamlı doğrulama ve yetkili kararla değerlendirilebilir. Hekim onaylı revizyon geçmişi yok.",
   },
   {
     id: "r-dose", category: "report", title: "Radyasyon dozu kaydı (RDSR): CTDIvol / DLP, etkin doz ve DRL karşılaştırması",
@@ -1062,8 +1062,8 @@ const ROADMAP_OLD: RoadmapPhase[] = [
 ];
 
 export const ROADMAP: RoadmapPhase[] = [
-  { id: "done", title: "Bu turda tamamlananlar (test edildi)", timeframe: "Tamam", goal: "Gerçek veri, güvenlik temeli, workstation çekirdeği.", itemIds: ["f-codec", "w-auth", "w-audit", "r-version", "t-privacy", "m-persist", "w-storage", "w-worklist", "v-mip", "v-mpr", "a-model", "a-card", "w-deid", "r-template", "r-structured-score", "a-calcium"] },
-  { id: "code", title: "Sıradaki mühendislik işleri (kodla yapılabilir)", timeframe: "1–3 ay", goal: "Kalan teknik boşluklar.", itemIds: ["v-vr", "v-mpr", "f-codec", "m-shapes", "r-export", "w-pacs", "v-perf", "v-hanging", "f-objects"] },
+  { id: "done", title: "Bu turda tamamlananlar (test edildi)", timeframe: "Tamam", goal: "Gerçek veri, güvenlik temeli, workstation çekirdeği.", itemIds: ["f-codec", "w-auth", "w-audit", "r-version", "t-privacy", "m-persist", "w-storage", "w-worklist", "v-mip", "v-mpr", "a-model", "a-card", "w-deid", "r-template", "a-calcium"] },
+  { id: "code", title: "Sıradaki mühendislik işleri (kodla yapılabilir)", timeframe: "1–3 ay", goal: "Kalan teknik boşluklar.", itemIds: ["v-vr", "v-mpr", "f-codec", "m-shapes", "r-export", "r-structured-score", "w-pacs", "v-perf", "v-hanging", "f-objects"] },
   { id: "ai", title: "Gerçek model ve doğrulama", timeframe: "3–9 ay", goal: "Lisanslı/doğrulanmış modeller + kendi verinizde ölçüm.", itemIds: ["a-model", "a-heat", "a-uncert", "t-validation", "a-track", "a-prior", "a-knee"] },
   { id: "org", title: "Kurum/üretici süreçleri (kodla bitmez)", timeframe: "Sürekli", goal: "Düzenleyici uyum, NES, altyapı ve entegrasyon sözleşmeleri.", itemIds: ["t-mdr", "r-esign", "t-privacy", "w-his", "a-notify", "w-pacs"] },
 ];
@@ -1188,10 +1188,10 @@ export const CANDIDATE_MODULES: CandidateModule[] = [
     id: "lung-rads-layer",
     title: "BT toraks nodül Lung-RADS sınıflama tabakası (tespitin üstüne)",
     field: "BT toraks · Lung-RADS",
-    license: "MONAI tespit modeli var (a-model, LUNA16); sınıflama katmanı için kurum eşik politikası gerekir",
-    evidence: "a-track: Lung-RADS boyut eşikleri kuralı kodda ve testli; eksik olan çaptan otomatik Lung-RADS dağıtımı + kalibre olasılık",
-    blocker: "Kurum eşik/karar politikası + kalibrasyon (a-uncert) + prospektif ölçüm",
-    value: "Takip aralığı önerisi otomatikleşir; nodül takibi panoya bağlanır",
+    license: "Lung-RADS kılavuzu ve her model/veri lisansı ayrı incelenmeli; tespit modeli sınıflama doğrulaması değildir",
+    evidence: "Yapılandırılmış skor panelindeki hesap güvenlik nedeniyle kapalı; nodül izleyici ve model raporu ayrı hesap yollarıdır ve bu kapatma onları kapsamaz",
+    blocker: "Tarama bağlamı, rehber sürümü, tüm hesap yolları, ölçüm ve geçmiş verileri, uzman incelemesi, bağımsız doğrulama ve kurum kararı; otomatik aday tamamlanmadı",
+    value: "Araştırma ve iş akışı incelemesi; otomatik takip faydası veya klinik güvenlik kanıtlanmış değildir",
   },
   {
     id: "seg-stow-return",
