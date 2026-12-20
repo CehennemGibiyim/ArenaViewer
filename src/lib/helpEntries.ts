@@ -691,7 +691,7 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
     title: "Nodül takibi (zaman serisi, Lung-RADS özeti)",
     area: "ai",
     summary:
-      "Aynı hastanın nodül ölçümlerini zaman serisinde izler, hacim ikilenme süresini (VDT) hesaplar ve tarama bağlamında Lung-RADS özetini gösterir. Kategori/risk **hekimden** alınır; uygulama risk hesaplamaz.",
+      "Aynı hastanın nodül ölçümlerini zaman serisinde izler ve hacim ikilenme süresini (VDT) hesaplar. Otomatik Lung-RADS kategorisi kapalıdır; risk hesabı yapılmaz.",
     when: "Akciğer nodülünü takip çalışmalarında karşılaştırırken.",
     target: { section: "ai", step: "Adayları incele", menu: "Bölge 5 — MPR · 3B · PNG · Anonim DICOM · Nodül" },
     source: "src/components/NoduleTracker.tsx",

@@ -321,12 +321,11 @@ export async function runEngine(series: SeriesData, protocol: "ct-head" | "ct-ch
       if (volMm3 < 34 || maxInPlane < 4 || mean < -60 || maxInPlane > 40 || zMm > 40 + dz || compact < 0.2 || ext / minExt > 4) continue;
       const dia = (wMm + hMm) / 2;
       metrics.volumeMl = Number((volMm3 / 1000).toFixed(3));
-      metrics.lungRads = dia < 6 ? "2" : dia < 8 ? "3" : dia < 15 ? "4A" : "4B";
       severity = dia >= 15 ? "yuksek" : dia >= 8 ? "orta" : "dusuk";
       label = "Pulmoner nodül adayı";
       category = "Nodül";
       location = `${lat ? `${lat} akciğer` : "Akciğer"}, ${ap} kısım${lat ? "" : " (yön bilinmiyor)"}`;
-      detail = `Kesit ${s0 + 1}–${s1 + 1} arasında, aksiyel ${wMm.toFixed(0)}×${hMm.toFixed(0)} mm (ort. çap ${dia.toFixed(1)} mm), kraniokaudal ${zMm.toFixed(0)} mm, hacim ${volMm3.toFixed(0)} mm³, ortalama ${mean.toFixed(0)} HU solid yumuşak doku odağı. Boyuta göre Lung-RADS ${metrics.lungRads} eşiği (solid, başlangıç varsayımı). Damar kesiti/yanlış pozitif olasılığı vardır.`;
+      detail = `Kesit ${s0 + 1}–${s1 + 1} arasında, aksiyel ${wMm.toFixed(0)}×${hMm.toFixed(0)} mm (ort. çap ${dia.toFixed(1)} mm), kraniokaudal ${zMm.toFixed(0)} mm, hacim ${volMm3.toFixed(0)} mm³, ortalama ${mean.toFixed(0)} HU solid yumuşak doku odağı. Otomatik Lung-RADS kategorisi ve takip önerisi üretilmez. Damar kesiti/yanlış pozitif olasılığı vardır.`;
       score = clamp01(0.4 * clamp01(compact / 0.6) + 0.3 * clamp01(dia / 10) + 0.3 * (1 - clamp01((ext / minExt - 1) / 3)));
     }
 

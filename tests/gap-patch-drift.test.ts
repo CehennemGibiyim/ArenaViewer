@@ -41,7 +41,7 @@ const aspects = candidates.get("aspects-auto");
 ok(aspects?.evidence.includes("elle") === true && aspects.evidence.includes("otomatik model değildir") && aspects.blocker.includes("uygulanmadı"), "ASPECTS atlas ve manuel skor otomatik model sanılmaz");
 ok(aspects?.value.includes("kanıtlanmış kabul edilmez") === true, "ASPECTS zaman faydası kanıtlanmış sunulmaz");
 const lung = candidates.get("lung-rads-layer");
-ok(lung?.evidence.includes("güvenlik nedeniyle kapalı") === true && lung.evidence.includes("onları kapsamaz"), "Lung-RADS kapatması kapsamıyla belirtilir");
+ok(lung?.evidence.includes("güvenlik nedeniyle kapalı") === true && lung.blocker.includes("rapor/metinler değişmez"), "Lung-RADS kapatması kapsamıyla belirtilir");
 ok(GAP_ITEMS.find((item) => item.id === "r-structured-score")?.status === "kismi", "skor paneli eksiksiz gösterilmez");
 const mrnet = candidates.get("mrnet-tear");
 ok(!!mrnet && !mrnet.partial && mrnet.blocker.includes("henüz uygulanmadı"), "MRNet araştırma adayı uygulanmış gösterilmez");

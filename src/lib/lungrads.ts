@@ -1,6 +1,6 @@
 /**
- * Nodül takibi için Lung-RADS (ACR v2022 özet eşikleri) ve büyüme hesapları.
- * Bu bir ÖZETTİR ve klinik karar aracı değildir; kesin sınıflandırma için güncel ACR tablosuna bakın.
+ * Nodül ölçüm ve büyüme özeti. Otomatik Lung-RADS kategorisi güvenlik
+ * incelemesi nedeniyle devre dışıdır; bu klinik doğrulama değildir.
  */
 export type NoduleKind = "solid" | "partsolid" | "ggn";
 export type NoduleStatus = "baseline" | "new" | "growing" | "stable";
@@ -10,30 +10,10 @@ export interface NoduleTrack { id: string; label: string; location: string; kind
 
 export const KIND_LABEL: Record<NoduleKind, string> = { solid: "Solid", partsolid: "Kısmen solid", ggn: "Buzlu cam" };
 
-/** Lung-RADS kategorisi. diameter: ortalama çap (mm); solid: kısmen solid nodülün solid bileşeni (mm). */
-export function lungRadsCategory(kind: NoduleKind, status: NoduleStatus, diameterMm: number, solidMm = 0): "2" | "3" | "4A" | "4B" {
-  if (kind === "solid") {
-    if (status === "growing") return diameterMm < 8 ? "4A" : "4B";
-    if (status === "new") return diameterMm < 4 ? "2" : diameterMm < 6 ? "3" : diameterMm < 8 ? "4A" : "4B";
-    return diameterMm < 6 ? "2" : diameterMm < 8 ? "3" : diameterMm < 15 ? "4A" : "4B"; // baseline / stable
-  }
-  if (kind === "ggn") {
-    if (status === "growing") return "3";
-    return diameterMm < 30 ? "2" : "3";
-  }
-  // kısmen solid
-  if (status === "growing") return solidMm < 4 ? "4A" : "4B";
-  if (status === "new") return diameterMm < 6 ? "3" : solidMm < 4 ? "4A" : "4B";
-  if (diameterMm < 6) return "2";
-  return solidMm < 6 ? "3" : solidMm < 8 ? "4A" : "4B";
+/** Eski çağrılar sessizce kategori üretmesin; klinik bağlam doğrulanmadı. */
+export function lungRadsCategory(_kind: NoduleKind, _status: NoduleStatus, _diameterMm: number, _solidMm?: number): null {
+  return null;
 }
-
-export const ADVICE: Record<string, string> = {
-  "2": "12 ay sonra rutin düşük doz BT.",
-  "3": "6 ay sonra düşük doz BT.",
-  "4A": "3 ay sonra düşük doz BT; ≥8 mm solid bileşende PET-BT değerlendirilebilir.",
-  "4B": "Diagnostik BT, PET-BT ve/veya doku örneklemesi/ilgili branş yönlendirmesi.",
-};
 
 const DAY = 86400000;
 export const daysBetween = (a: string, b: string) => (new Date(b).getTime() - new Date(a).getTime()) / DAY;
@@ -45,7 +25,7 @@ export interface TrackSummary {
   growthMm: number;
   growth12mMm: number | null;   // son 12 ay içindeki en eski ölçüme göre değişim
   vdtDays: number | null;       // hacim ikilenme süresi (küre varsayımı); büyüme yoksa null
-  category: "2" | "3" | "4A" | "4B";
+  category: null;
 }
 
 /** Zaman sıralı ölçümlerden özet. Durum: tek ölçüm=ilk; son 12 ay içinde >1,5 mm artış=büyüyor; aksi=stabil. */
