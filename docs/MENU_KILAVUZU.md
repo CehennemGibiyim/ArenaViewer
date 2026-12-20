@@ -96,7 +96,7 @@ Sağ üstteki sayfa düğmeleri: **📦 Kurulum** (`/paketler`), **📊 Kıyasla
 | **MPR** | `Çok düzlemli yeniden kesit: aksiyel, koronal, sagittal ve MIP` |
 | **3B Hacim** | `3B hacim görünümünü doğrudan aç (WebGL2 gerekir)` |
 | **PNG** | `Geçerli kesiti PNG kaydet` |
-| **Anonim DICOM** | `Anonimleştirilmiş DICOM (ZIP)` — hasta kimliğini temizleyerek dışa aktarır. |
+| **Anonim DICOM** | `Anonimleştirilmiş DICOM (ZIP)` — bazı kimlik etiketlerini çıkararak yeniden yazar; piksel ve serbest metin kimlik içerebilir, anonimlik doğrulanmaz. [Gizlilik sınırları](DICOM_GIZLILIK_SINIRI.md). |
 | **Nodül takibi** | `Nodül takibi: ölçüm özeti ve tahmini hacim ikilenme süresi (otomatik öneriler kapalı)` |
 
 ## Bölge 6 — Segmentasyon · Dışa aktar · Tam ekran · İkinci ekran

@@ -679,7 +679,7 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
     title: "Hızlı dışa aktarım: PNG, anonim DICOM, PACS'e gönder",
     area: "export",
     summary:
-      "PNG geçerli kesiti pencere uygulanmış olarak kaydeder; anonim DICOM ZIP kimlik taşımaz; «PACS'e gönder (STOW)» nesne türünü ve kesit aralığını seçtirir. Her gönderim denetime yazılır.",
+      "PNG geçerli kesiti pencere uygulanmış olarak kaydeder; yeniden yazılan DICOM ve PNG pikselleri kimlik içerebilir, anonimlik doğrulanmaz. «PACS'e gönder (STOW)» tür ve aralık seçtirir; her gönderim denetime yazılır.",
     when: "Tek kesit paylaşırken veya çalışmayı PACS'e geri gönderirken.",
     target: { section: "rapor", step: "Dışa aktar / paylaş", menu: "Bölge 6 — Segmentasyon · Dışa aktar · Tam ekran · İkinci ekran" },
     source: "src/components/ExportMenu.tsx",

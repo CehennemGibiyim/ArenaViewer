@@ -1225,7 +1225,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
   const exportAnon = () => {
     if (lazyGate("Anonim DICOM ZIP kaydedilemez")) return;
     if (!series || !isImageSeries) { toast("Anonim DICOM dışa aktarımı için bir görüntü serisi seçin."); return; }
-    if (!window.confirm("Anonimleştirilmiş DICOM (ZIP) oluşturulacak: ad, kimlik, tarih, kurum taşınmaz. Devam?")) return;
+    if (!window.confirm("DICOM yeniden yazılacak; bazı kimlik etiketleri çıkarılır. Piksellerde ve metinde kimlik kalabilir, anonimlik doğrulanmaz. Paylaşmadan önce yetkili inceleme gerekir. Devam?")) return;
     try {
       download(new Blob([zipAnonymized(series).slice().buffer as ArrayBuffer], { type: "application/zip" }), `anonim-${series.modality}-${series.slices.length}kesit.zip`);
       toast("Anonim DICOM indirmesi istendi. Önizleme indirmeyi engellerse uygulamayı yeni sekmede açın.", 6500);

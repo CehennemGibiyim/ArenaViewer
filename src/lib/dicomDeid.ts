@@ -3,14 +3,13 @@
  * **alt kümesi**, ürettiğimiz anonim seriler için.
  *
  * Yaklaşım "temizle" değil **"sıfırdan yaz"**: `dicomWrite.buildAnonymizedDicom`
- * orijinal dosyadan hiçbir etiket kopyalamaz; bu modül ne yazılacağını, neyin
- * yazılmayacağını ve çıktının **doğrulanabilir** olmasını tanımlar.
+ * orijinal DICOM dosyasındaki etiketleri doğrudan kopyalamaz; bazı değerler
+ * görüntü verisi ve kullanıcı girdisinden yeniden yazılır.
  *
- * Kritik sınır (dürüstçe): **piksel verisine gömülü (burned-in) yazı bu
- * kapsamda temizlenmez.** `BurnedInAnnotation=NO` yalnız "bizim ürettiğimiz
- * görüntüde yazı yok" beyanıdır; orijinal seride gömülü yazı varsa PACS'e giden
- * kopyada da görünür. Bu adım `docs/VERI_SAHIBI_BASVURUSU.md` §5'teki elle
- * inceleme prosedürüne aittir.
+ * Kritik sınır: piksel verisine gömülü yazı ve serbest metindeki kimlik
+ * temizlenmez veya doğrulanmaz. Bu yüzden üretici PatientIdentityRemoved=YES
+ * ve BurnedInAnnotation=NO gibi doğrulanmamış beyanları yazmaz. Kurumun
+ * yetkili incelemesi gereklidir; bu kod anonimlik kanıtı değildir.
  *
  * Kuruma özel etiketler (`DEID_CUSTOM_TAGS`) "taşınmayacaklar" listesidir:
  * zaten hiçbir orijinal etiket taşınmadığı için bunlar **doğrulama** listesidir;
@@ -50,13 +49,13 @@ export const DEID_PROFILE: readonly DeidRule[] = [
   { tag: "0008,0018", name: "SOPInstanceUID", action: "uid", note: "yeni 2.25.* UID" },
 ];
 
-/** Çıktıda bulunması **zorunlu** PS3.15 işaretleri. */
+/** Harici beyanlar incelenirken karşılaştırılan değerler; üretilen dosyaya yazılmaz. */
 export const DEID_MARKERS = {
   /** (0012,0062) PatientIdentityRemoved */
   patientIdentityRemoved: "YES",
   /** (0012,0063) DeidentificationMethod */
   method: "ATIKVIEWER PS3.15 E.1-1 alt kumesi (sifirdan yazim)",
-  /** (0028,0301) BurnedInAnnotation — ürettiğimiz piksellerde yazı yok. */
+  /** (0028,0301) BurnedInAnnotation — tek başına piksel incelemesi kanıtı değil. */
   burnedInAnnotation: "NO",
 } as const;
 
@@ -142,7 +141,8 @@ export interface DeidFinding {
 }
 
 export interface DeidVerification {
-  ok: boolean;
+  /** Yalnız etiket incelemesi hiçbir zaman tam anonimliği doğrulamaz. */
+  ok: false;
   findings: DeidFinding[];
   checked: number;
 }
@@ -164,8 +164,10 @@ const UID_TAGS: readonly { tag: string; name: string }[] = [
 
 /**
  * Üretilen etiket kümesini denetler: kimlik etiketleri yok, hasta numarası
- * `AN0N-*` biçiminde, UID'ler `2.25.*`, PS3.15 işaretleri yerinde ve kuruma özel
- * etiketler taşınmamış olmalı. Bulgular açık kimlik içermez (yalnız etiket adı).
+ * `ANON-*` biçiminde, UID'ler `2.25.*`, PS3.15 işaretleri yerinde ve kuruma özel
+ * etiketler taşınmamış olmalı. Piksel veya serbest metin doğrulanamadığı için
+ * bu fonksiyon anonimliği onaylayamaz ve ok her zaman false döner. Bulgular
+ * açık kimlik içermez (yalnız etiket adı).
  */
 export function verifyDeidTags(tags: readonly DeidTagValue[], custom: readonly string[] = []): DeidVerification {
   const map = new Map<string, string>();
@@ -173,7 +175,7 @@ export function verifyDeidTags(tags: readonly DeidTagValue[], custom: readonly s
     const n = normalizeTag(t.tag);
     if (n) map.set(n, String(t.value ?? ""));
   }
-  const findings: DeidFinding[] = [];
+  const findings: DeidFinding[] = [{ tag: "", name: "PikselVeSerbestMetin", reason: "Piksel ve serbest metin incelemesi yapılmadı; anonimlik doğrulanamaz" }];
   for (const { tag, name } of IDENTITY_MUST_NOT_EXIST) {
     const v = map.get(tag);
     if (v !== undefined && v !== "") findings.push({ tag, name, reason: "kimlik etiketi değer taşıyor" });
@@ -199,7 +201,7 @@ export function verifyDeidTags(tags: readonly DeidTagValue[], custom: readonly s
     const v = map.get(n);
     if (v !== undefined && v !== "") findings.push({ tag: n, name: "kuruma-ozel", reason: "kurum listesinde yasaklı etiket taşınıyor" });
   }
-  return { ok: findings.length === 0, findings, checked: map.size };
+  return { ok: false, findings, checked: map.size };
 }
 
 /** Kullanıcıya/denetime gösterilecek, kimlik içermeyen özet. */
@@ -228,7 +230,7 @@ export function deidWarnings(input: DeidMetadata | null | undefined): string[] {
 }
 
 export function deidSummary(metadata: DeidMetadata = {}): string {
-  const parts = ["Kimlik etiketleri yazılmadı", "UID'ler yeniden üretildi", "PatientIdentityRemoved=YES"];
+  const parts = ["Belirli kimlik etiketleri yazılmadı", "UID'ler yeniden üretildi", "anonimlik doğrulanmadı"];
   if (metadata.studyDescription) parts.push("açıklama: kullanıcı girdisi");
   if (metadata.bodyPart) parts.push("bölge: kullanıcı girdisi");
   parts.push("piksel içi yazı taranmaz");

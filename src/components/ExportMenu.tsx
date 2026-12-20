@@ -71,7 +71,7 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
   const [to, setTo] = useState(1);
   const [fps, setFps] = useState(12);
   const [side, setSide] = useState(512);
-  // Etiket düzenleyici (w-deid): yalnız kimlik taşımayan açıklama alanları.
+  // Serbest açıklamalar kimlik içerebilir; otomatik uyarılar tam denetim değildir.
   const [anonMeta, setAnonMeta] = useState({ studyDescription: "", bodyPart: "", protocolName: "" });
   const [prog, setProg] = useState<{ done: number; total: number } | null>(null);
   const [sending, setSending] = useState<"ko" | "pr" | "anon" | "seg" | "rtstruct" | null>(null);
@@ -236,7 +236,7 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
 
   /**
    * Anonim seriyi PACS'e gönderir (e-stow). Baytlar TARAYICIDA sıfırdan üretilir
-   * (kimlik/özel etiket taşımaz); sunucu yalnız STOW-RS'i çağırır.
+   * (bazı kimlik etiketleri çıkarılır); piksel/metin ve sunucu girdisi anonimlik açısından doğrulanmaz.
    */
   const sendAnonToPacs = async (range?: { from: number; to: number }) => {
     setOpen(false);
@@ -252,7 +252,7 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
     const target = range ? subSeriesForRange(series, from, to) : series;
     const rangeNote = range ? ` — kesit ${from}–${to}` : "";
     try {
-      // Baytlar tarayıcıda sıfırdan üretilir: orijinal etiket/UID/kimlik taşınmaz.
+      // İstemci bazı kimlik etiketlerini çıkarır; pikseller taranmaz veya temizlenmez.
       const anon = buildAnonymizedDicom({ ...target, patientName: "", patientId: "" } as typeof series);
       const plan = planAnonStow(anon.map((a) => ({ name: a.name, bytes: a.bytes })), target.sopUids);
       if (!plan.ok) { toast(plan.reason ?? "Gönderim hazırlanamadı", 7000); return; }
@@ -428,7 +428,7 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
         <div className="absolute left-0 top-full z-40 mt-1 w-64 rounded-lg border border-[var(--t39)] bg-[var(--t05)] py-1 text-[11px] text-[var(--sl200)] shadow-2xl">
           <button className={item} onClick={() => openDlg("video")}>🎞 Cine video (MP4/WebM)…</button>
           <button className={item} onClick={() => openDlg("zip")}>🖼 Kesitler → PNG (ZIP)…</button>
-          <button className={item} onClick={() => openDlg("anon")} title="Sıfırdan yazılmış anonim DICOM serisi; kimlik etiketi, orijinal UID ve kurum bilgisi taşınmaz">🧬 Anonim DICOM (ZIP)…</button>
+          <button className={item} onClick={() => openDlg("anon")} title="DICOM yeniden yazılır; piksel ve serbest metin kimlik içerebilir, anonimlik doğrulanmaz">🧬 Anonim DICOM (ZIP)…</button>
           <button className={item} disabled={cdBusy} onClick={() => void exportCd()} title="Sunucuda DICOMDIR + DICOM ağacı + INDEX.HTML içeren ZIP üretir. Kimlik verisi içerir; yalnız radyolog/yönetici, denetime yazılır. ISO kalıbı ve görüntüleyici yazılımı paketlenmez.">💿 Hasta CD&apos;si (DICOMDIR, ZIP){cdBusy ? "…" : ""}</button>
           <button className={item} onClick={exportKo}>★ Anahtar kesitler → DICOM KO</button>
           <button className={item} onClick={exportPr} title="Pencere, döndürme ve çevirme ayarlarını GSPS belgesi olarak kaydeder">🖼 Görünüm → DICOM PR (sunum durumu)</button>
@@ -448,7 +448,7 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
           <button className={item} onClick={() => cdeFileRef.current?.click()} title="RSNA ortak veri öğeleri (CDE) paketi (JSON) — yalnız özel 99ATIKVIEWER kodlarını standart koda çevirir; kurum dosyası çekirdek paketi geçersiz kılar">🏷 RSNA CDE paketi yükle…{cdeFile ? ` (${cdeFile.entries.length})` : ""}</button>
           {cdeFile && <button className={item} onClick={() => { setOpen(false); setCdeOpen(true); }} title="Yüklenen CDE paketindeki eşlemeleri ve reddedilen satırları gösterir">🏷 CDE paketi ayrıntısı…</button>}
           {cdeFile && <button className={item} onClick={clearCde} title="Kurum CDE paketini bu oturumdan kaldırır (saklanmaz)">🗑 CDE paketini kaldır</button>}
-          <div className="px-3 py-1 text-[10px] leading-relaxed text-[var(--sl500)]">Video/PNG görüntü verisini olduğu gibi aktarır; kimlik bilgisi içermez ama anonimleştirme/DICOM etiketi taşımaz. <b>Hasta CD&apos;si</b> ise sunucudaki dosyaları kimlik bilgisiyle birlikte paketler.</div>
+          <div className="px-3 py-1 text-[10px] leading-relaxed text-[var(--sl500)]">Video/PNG görüntü verisini olduğu gibi aktarır; piksele gömülü kimlik bilgileri kalabilir. Anonimlik doğrulanmaz. <b>Hasta CD&apos;si</b> ise sunucudaki dosyaları kimlik bilgisiyle birlikte paketler.</div>
         </div>
       )}
       {shareOpen && series && (
@@ -598,7 +598,7 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
             <div className="mb-2 text-sm font-bold text-[var(--ac-cyan300)]">Anonim DICOM (ZIP)</div>
             <p className="text-[10px] leading-snug text-[var(--sl500)]">
               Seri <b>sıfırdan</b> yazılır: hasta adı/doğum tarihi/accession/kurum ve orijinal UID&apos;ler taşınmaz,
-              UID&apos;ler yeniden üretilir, PS3.15 işaretleri eklenir. Piksele gömülü yazı <b>taranmaz</b>.
+              UID&apos;ler yeniden üretilir. Piksele gömülü yazı <b>taranmaz veya temizlenmez</b>; serbest metin de kimlik içerebilir. Anonimlik doğrulanmaz; paylaşmadan önce yetkili inceleme gerekir.
             </p>
             <div className="mt-2 space-y-2">
               <label className="block">Çalışma açıklaması (isteğe bağlı)
@@ -616,7 +616,7 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
                   onChange={(e) => setAnonMeta({ ...anonMeta, protocolName: e.target.value })}
                   placeholder="—" className="mt-0.5 w-full rounded border border-[var(--t30)] bg-[var(--t10)] px-1.5 py-1" />
               </label>
-              <div className="text-[10px] text-[var(--sl500)]">Kimlik alanları düzenlenemez; düzenleyici yalnız kimlik taşımayan açıklamalar içindir.</div>
+              <div className="text-[10px] text-[var(--sl500)]">Kimlik alanları düzenlenemez; serbest açıklamalara kimlik yazılabilir ve otomatik uyarılar tüm kimlikleri yakalayamaz.</div>
               {deidWarnings(anonMeta).map((w) => (
                 <div key={w} className="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-1 text-[10px] text-amber-300">⚠ {w}</div>
               ))}
@@ -682,7 +682,7 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
               </label>
               <label className="flex cursor-pointer items-start gap-2 rounded border border-transparent p-1 hover:border-[var(--t30)]">
                 <input type="radio" name="stow-type" className="mt-0.5" checked={stowType === "anon-all"} onChange={() => setStowType("anon-all")} />
-                <span><b>Anonim seri</b> — tüm kesitler ({n}); baytlar tarayıcıda üretilir, kimlik taşınmaz</span>
+                <span><b>Anonim seri</b> — tüm kesitler ({n}); baytlar tarayıcıda üretilir; pikselde kimlik kalabilir</span>
               </label>
               <label className="flex cursor-pointer items-start gap-2 rounded border border-transparent p-1 hover:border-[var(--t30)]">
                 <input type="radio" name="stow-type" className="mt-0.5" checked={stowType === "anon-range"} onChange={() => setStowType("anon-range")} />
@@ -696,7 +696,7 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
                 </div>
               )}
             </fieldset>
-            <p className="mt-2 text-[10px] leading-snug text-[var(--sl500)]">Rapor SR&apos;ı bu menüden gönderilmez — onaylı rapor ekranındaki «PACS&apos;e gönder» kullanılır. Her gönderim denetim kaydına yazılır. Anonim gönderimde dilimler 1&apos;den numaralanır, kesit konumları korunur.</p>
+            <p className="mt-2 text-[10px] leading-snug text-[var(--sl500)]">Rapor SR&apos;ı bu menüden gönderilmez — onaylı rapor ekranındaki «PACS&apos;e gönder» kullanılır. Her gönderim denetim kaydına yazılır. Anonim seri pikselleri taranmaz; anonimlik doğrulanmaz. Paylaşım öncesi yetkili inceleme gerekir.</p>
             <div className="mt-3 flex justify-end gap-2">
               <button className="cursor-pointer rounded border border-[var(--t39)] px-3 py-1" onClick={() => setStowDlg(false)}>Vazgeç</button>
               <button disabled={sending !== null || n === 0 || (stowType === "anon-range" && rangeLength(stowFrom, stowTo, n) === 0)} className="cursor-pointer rounded bg-cyan-500 px-3 py-1 font-bold text-black disabled:opacity-50" onClick={() => void (stowType === "ko" ? sendToPacs("ko") : stowType === "pr" ? sendToPacs("pr") : stowType === "anon-all" ? sendAnonToPacs() : sendAnonToPacs({ from: stowFrom, to: stowTo }))}>{sending ? "Gönderiliyor…" : "Gönder"}</button>

@@ -88,11 +88,11 @@ Panelde «Kalan kimlik» sütunu üç durumu ayırır:
 - Adım: ilgili serileri DICOM editöründe (veya PS3.15 Basic Profile uygulayan
   bir araçla) yeni UID'lerle yeniden üretmek, orijinali saklama politikasına göre
   arşivde tutmak, yeni seriyi PACS'e göndermek.
-- Uygulama içinden üretilen anonim seriler (`dicomDeid.ts` profili) kimlik
-  etiketlerini **hiç yazmaz**, UID'leri yeniden üretir ve
-  `PatientIdentityRemoved=YES` + `DeidentificationMethod` + `BurnedInAnnotation=NO`
-  beyanı taşır. Bu beyan **piksele gömülü yazıyı temizlemez**; görüntü üzerindeki
-  ad/tarih yazısı ayrı adımda elle kontrol edilir.
+- Uygulama seriyi yeniden yazarken bazı kimlik etiketlerini çıkarır ve UID'leri
+  yeniden üretir. Pikselleri ve serbest metni doğrulamadığından artık
+  `PatientIdentityRemoved=YES` veya `BurnedInAnnotation=NO` beyanı yazmaz.
+  Bu, anonimlik veya PS3.15 uygunluğu kanıtı değildir; yetkili inceleme gerekir.
+  Önceki dosyalardaki beyanlar geriye dönük değişmez ve ayrıca incelenmelidir.
 - Yapılan işlem başvuru dosyasına (tarih, seri UID, uygulayan, yöntem) yazılır.
 
 ## 6. Yedek imhası (kurum, prosedür)
