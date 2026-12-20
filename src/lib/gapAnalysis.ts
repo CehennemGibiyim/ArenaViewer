@@ -1168,12 +1168,12 @@ export const CANDIDATE_MODULES: CandidateModule[] = [
   },
   {
     id: "vindr-mammo",
-    title: "Mamografi yoğunluğu + BI-RADS a–d — VinDr-Mammo (araştırma)",
+    title: "Mamografide meme yoğunluğu A–D ve BI-RADS değerlendirmesi — VinDr-Mammo (araştırma)",
     field: "Mamografi · yoğunluk/BI-RADS",
-    license: "PhysioNet v1.0.0: Restricted Health Data License ve DUA 1.5.0; erişim kayıt ve sözleşme gerektirir. Kullanım yalnız bilimsel araştırma; güncel koşulları kaynakta ve hukukla doğrulayın",
-    evidence: "VinDr-Mammo v1.0.0: 5.000 dört görüntülü muayene (20.000 görüntü); meme düzeyinde yoğunluk/BI-RADS, şüpheli bulgular için kutular. Ayrıntılar: PhysioNet 10.13026/br2v-7517",
-    blocker: "Araştırma dışı kullanım için izin belirsiz; DBT (tomosentez) farkı ve kurum validasyonu",
-    value: "Otomatik ACR yoğunluğu + BI-RADS yoğunluk desteği (a-mg satırındaki hesap makinesini modele taşır)",
+    license: "PhysioNet VinDr-Mammo v1.0.0: Restricted Health Data License 1.5.0 ve proje DUA'sı; yalnız bilimsel araştırma, erişim paylaşımı yasak ve yayın kodu yükümlülüğü var",
+    evidence: "5.000 dört görüntülü FFDM muayenesi: 4.000 eğitim / 1.000 test. Meme yoğunluğu A–D ile BI-RADS değerlendirmesi 1–5 farklı etiketlerdir; 3–5 bulgular için kutular vardır",
+    blocker: "Yetkili erişim/DUA ve veri hakları, uygun kod/ağırlık ve eğitim; FFDM–DBT farkı, bağımsız kurum validasyonu ve düzenleyici karar. Bu aday uygulanmadı",
+    value: "Yoğunluk veya değerlendirme için araştırma adayı; otomatik model ve klinik kullanım mevcutmuş gibi sunulmaz",
   },
   {
     id: "aspects-auto",
