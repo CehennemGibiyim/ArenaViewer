@@ -2138,8 +2138,8 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
         <div className="mx-1 h-6 w-px shrink-0 bg-[var(--t30)]" />
         <Btn onClick={exportPng} data-help-id="png-dugme" title="Geçerli kesiti PNG kaydet">PNG</Btn>
         <Btn onClick={exportAnon} data-help-id="anonim-dugme" title="Anonimleştirilmiş DICOM (ZIP)">Anonim DICOM</Btn>
-        <Btn onClick={() => { if (lazyGate("Nodül takibi yapılamaz")) return; if (!series || !isImageSeries) { toast("Önce bir görüntü serisi açın."); return; } setNoduleOpen(true); }} data-help-id="nodul-takibi" title="Nodül takibi: zaman serisi, Lung-RADS özeti, hacim ikilenme süresi">Nodül takibi</Btn>
-        <Btn onClick={() => { if (lazyGate("Segmentasyon yapılamaz")) return; if (!series || !isImageSeries) { toast("Segmentasyon için bir görüntü serisi açın."); return; } setSegOpen(true); }} title="Segmentasyon editörü: fırça/silgi, eşik dolgusu, bölge büyütme, hacim (mL), DICOM SEG/RTSTRUCT" data-help-id="segmentasyon">🧩 Segmentasyon</Btn>
+        <Btn onClick={() => { if (lazyGate("Nodül takibi yapılamaz")) return; if (!series || !isImageSeries) { toast("Önce bir görüntü serisi açın."); return; } setNoduleOpen(true); }} data-help-id="nodul-takibi" title="Nodül takibi: ölçüm özeti ve tahmini hacim ikilenme süresi (otomatik öneriler kapalı)">Nodül takibi</Btn>
+        <Btn onClick={() => { if (lazyGate("Segmentasyon yapılamaz")) return; if (!series || !isImageSeries) { toast("Segmentasyon için bir görüntü serisi açın."); return; } setSegOpen(true); }} title="Segmentasyon editörü: fırça/silgi, eşik dolgusu, bölge büyütme, hacim (mL); DICOM SEG/RTSTRUCT dışa aktarımı kapalı" data-help-id="segmentasyon">🧩 Segmentasyon</Btn>
         <ExportMenu series={isImageSeries ? series : null} wl={wl} ww={ww} invert={invert} slice={slice} rotation={rotation} flipH={flipH} flipV={flipV} keyImages={keyImages} annotations={annotations} pxMm={pxMm} bodyPart={series?.bodyPart ?? ""} toast={toast} />
         <Btn onClick={() => void toggleFullscreen()} title="Tam ekran" data-help-id="tam-ekran">⛶</Btn>
         <Btn

@@ -688,14 +688,14 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
   },
   {
     id: "nodul-takibi",
-    title: "Nodül takibi (zaman serisi, Lung-RADS özeti)",
+    title: "Nodül takibi (ölçüm özeti, otomatik öneriler kapalı)",
     area: "ai",
     summary:
       "Aynı hastanın nodül ölçümlerini zaman serisinde izler ve hacim ikilenme süresini (VDT) hesaplar. Otomatik Lung-RADS kategorisi kapalıdır; risk hesabı yapılmaz.",
     when: "Akciğer nodülünü takip çalışmalarında karşılaştırırken.",
     target: { section: "ai", step: "Adayları incele", menu: "Bölge 5 — MPR · 3B · PNG · Anonim DICOM · Nodül" },
     source: "src/components/NoduleTracker.tsx",
-    match: ["Nodül takibi: zaman serisi, Lung-RADS özeti, hacim ikilenme süresi"],
+    match: ["Nodül takibi: ölçüm özeti ve tahmini hacim ikilenme süresi (otomatik öneriler kapalı)"],
     anchors: ["nodul-takibi"],
   },
   {
@@ -828,7 +828,7 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
     when: "Bir organ/lezyon maskesini elle düzeltirken veya AI tohumunu gözden geçirirken.",
     target: { section: "calisma-acma", step: "Ölçüm al ve anahtar kesit ekle", menu: "Bölge 6 — Segmentasyon · Dışa aktar · Tam ekran · İkinci ekran" },
     source: "src/components/SegEditor.tsx",
-    match: ["Segmentasyon editörü: fırça/silgi, eşik dolgusu, bölge büyütme, hacim (mL), DICOM SEG/RTSTRUCT"],
+    match: ["Segmentasyon editörü: fırça/silgi, eşik dolgusu, bölge büyütme, hacim (mL); DICOM SEG/RTSTRUCT dışa aktarımı kapalı"],
     anchors: ["seg-araclari", "seg-geri-al", "seg-arasi-doldur"],
   },
 

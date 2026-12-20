@@ -31,6 +31,10 @@ if (outcome.ok) {
   assert.doesNotMatch(outcome.result.impression, /Lung-RADS\s+2/);
   assert.doesNotMatch(outcome.result.recommendation, /Lung-RADS|12 ay|düşük doz/);
 }
+const workstation = readFileSync("src/components/Workstation.tsx", "utf8");
+assert.match(workstation, /Nodül takibi: ölçüm özeti[^"\n]*otomatik öneriler kapalı/);
+assert.doesNotMatch(workstation, /Nodül takibi: zaman serisi, Lung-RADS özeti/);
+assert.match(workstation, /Segmentasyon editörü: fırça\/silgi[^"\n]*DICOM SEG\/RTSTRUCT dışa aktarımı kapalı/);
 const engine = readFileSync("src/lib/ai/engine.ts", "utf8");
 assert.doesNotMatch(engine, /metrics\.lungRads\s*=/);
 for (const path of ["src/components/RightPanel.tsx", "src/components/ReportPrintModal.tsx"]) {
