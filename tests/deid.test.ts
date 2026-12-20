@@ -2,7 +2,7 @@
  * DICOM de-identification (w-deid) — profil, işaretler ve **gerçek bayt** doğrulaması.
  *
  * Kapsam: `dicomWrite.buildAnonymizedDicom` çıktısı küçük bir Explicit VR LE
- * çözücüyle okunur ve PS3.15 işaretleri, kimlik etiketlerinin yokluğu, UID
+ * çözücüyle okunur ve doğrulanmamış PS3.15 beyanlarının yokluğu, UID
  * yeniden üretimi, etiket sırası, rastgele hasta numarası ve kuruma özel etiket
  * denetimi sınanır. Ayrıca metin/etiket politikası saf fonksiyonlarla test edilir.
  */
@@ -88,8 +88,8 @@ ok(DEID_PROFILE.some((r) => r.name === "PatientName" && r.action === "sil"), "ha
 ok(DEID_PROFILE.some((r) => r.name === "PatientBirthDate" && r.action === "sil"), "doğum tarihi politikası: sil");
 ok(DEID_PROFILE.some((r) => r.name === "AccessionNumber" && r.action === "sil"), "accession politikası: sil");
 ok(DEID_PROFILE.filter((r) => r.action === "uid").length >= 3, "en az üç UID yeniden üretilir");
-eq(DEID_MARKERS.patientIdentityRemoved, "YES", "PS3.15 işareti: kimlik çıkarıldı");
-eq(DEID_MARKERS.burnedInAnnotation, "NO", "piksel içi yazı beyanı: NO");
+eq(DEID_MARKERS.patientIdentityRemoved, "YES", "harici kimlik çıkarma beyanı değeri (üretim değil)");
+eq(DEID_MARKERS.burnedInAnnotation, "NO", "harici piksel beyanı değeri (üretim değil)");
 
 eq(normalizeTag("0018,1030"), "00181030", "etiket virgüllü biçimden normalize edilir");
 eq(normalizeTag("(0018,1030)"), "00181030", "parantezli biçim kabul edilir");
@@ -114,14 +114,25 @@ const anonId = anonymizedPatientId();
 ok(ANON_ID_PATTERN.test(anonId), "üretilen hasta numarası ANON-* biçiminde");
 ok(anonymizedPatientId() !== anonId, "her ihracat farklı hasta numarası üretir");
 
+// Piksel değerleri yeniden yazılır, taranmaz; kimlik içeren örüntüler kalabilir.
+const pixelSample = buildAnonymizedDicom({ ...series, slices: [new Int16Array(16).fill(777)] } as SeriesData)[0].bytes;
+const pixelStart = (() => {
+  for (let p = 132; p + 12 < pixelSample.length; p++) {
+    if (pixelSample[p] === 0xe0 && pixelSample[p + 1] === 0x7f && pixelSample[p + 2] === 0x10 && pixelSample[p + 3] === 0 && pixelSample[p + 4] === 0x4f && pixelSample[p + 5] === 0x57) return p + 12;
+  }
+  throw new Error("PixelData etiketi bulunamadı");
+})();
+eq(new DataView(pixelSample.buffer, pixelSample.byteOffset + pixelStart, 2).getInt16(0, true), 777, "piksel değeri korunur; temizlendiği varsayılamaz");
+
 const files = buildAnonymizedDicom(series);
 eq(files.length, 3, "her kesit için bir dosya üretilir");
 const tags = parseDicom(files[0].bytes);
 const byTag = new Map(tags.map((t) => [t.tag, t.value]));
 
-ok(byTag.has("0012,0062") && byTag.get("0012,0062") === "YES", "PatientIdentityRemoved=YES yazılır");
-ok((byTag.get("0012,0063") ?? "").includes("PS3.15"), "DeidentificationMethod yöntemi bildirir");
-eq(byTag.get("0028,0301"), "NO", "BurnedInAnnotation=NO yazılır");
+ok(!byTag.has("0012,0062"), "doğrulanmamış PatientIdentityRemoved beyanı yazılmaz");
+ok(!byTag.has("0012,0063"), "doğrulanmamış deidentification yöntem beyanı yazılmaz");
+ok(!byTag.has("0028,0301"), "gömülü yazı taranmadan BurnedInAnnotation=NO yazılmaz");
+ok(files.every((f) => parseDicom(f.bytes).every((t) => !["0012,0062", "0012,0063", "0028,0301"].includes(t.tag))), "doğrulanmamış beyan hiçbir kesitte yazılmaz");
 eq(byTag.get("0008,1030"), "ANONIMLESTIRILMIS CALISMA", "varsayılan çalışma açıklaması");
 eq(byTag.get("0008,103E"), "ANONIMLESTIRILMIS SERI", "seri açıklaması sabit");
 ok(!tags.some((t) => t.tag === "0010,0010"), "hasta adı etiketi hiç yazılmaz");
@@ -140,7 +151,7 @@ ok(keys.every((k, i) => i === 0 || keys[i - 1] <= k), "etiketler artan sırada y
 
 const values: DeidTagValue[] = tags.map((t) => ({ tag: t.tag, value: t.value }));
 const verdict = verifyDeidTags(values, []);
-ok(verdict.ok, `üretilen dosya doğrulamadan geçer (${verdict.findings.map((f) => f.name).join(",")})`);
+ok(!verdict.ok && verdict.findings.some((f) => f.name === "PikselVeSerbestMetin"), "yalnız etiketler anonimliği doğrulayamaz");
 ok(verdict.checked >= 15, "doğrulama etiketleri sayar");
 
 // Etiket düzenleyici girdileri dosyaya yansır.
@@ -150,6 +161,9 @@ eq(metaMap.get("0008,1030"), "Arastirma serisi 7", "kullanıcı çalışma açı
 eq(metaMap.get("0018,0015"), "CHEST", "kullanıcı bölgesi CS olarak yazılır");
 eq(metaMap.get("0018,1030"), "PROT-1", "kullanıcı protokol adı yazılır");
 eq(metaMap.get("0010,0020"), "ANON-TEST01", "verilen anonim kimlik korunur");
+const possibleName = parseDicom(buildAnonymizedDicom(series, "ANON-TEST01", { studyDescription: "EXAMPLE NAME" })[0].bytes);
+ok(possibleName.some((tag) => tag.tag === "0008,1030" && tag.value === "EXAMPLE NAME"), "serbest metin ad içerebilir ve otomatik temizlenmez");
+eq(deidWarnings({ studyDescription: "EXAMPLE NAME" }), [], "kalıp uyarısı isimleri algıladığını iddia edemez");
 
 // ── Doğrulayıcı gerçekten yakalıyor mu? ────────────────────────────────────
 const tampered: DeidTagValue[] = [
@@ -167,16 +181,19 @@ ok(badNames.includes("PatientID"), "anonim olmayan hasta no bulgusu");
 ok(badNames.includes("StudyInstanceUID"), "orijinal UID bulgusu");
 ok(badNames.includes("kuruma-ozel"), "kuruma özel etiket bulgusu");
 ok(!JSON.stringify(bad).includes("Ayşe"), "bulgular açık kimlik taşımaz");
-ok(!verifyDeidTags(values.filter((v) => v.tag !== "0012,0062")).ok, "eksik PS3.15 işareti yakalanır");
+const declared = [...values, { tag: "0012,0062", value: "YES" }, { tag: "0012,0063", value: "bildirim" }, { tag: "0028,0301", value: "NO" }];
+ok(!verifyDeidTags(declared).ok, "etiket beyanları piksel veya serbest metin incelemesinin yerini almaz");
 
 // ── Kaynak değişmezleri ────────────────────────────────────────────────────
 const writer = read("src/lib/dicomWrite.ts");
-ok(writer.includes("DEID_MARKERS") && writer.includes("anonymizedPatientId"), "yazıcı politikayı kullanır");
+ok(!writer.includes("DEID_MARKERS") && writer.includes("anonymizedPatientId"), "yazıcı doğrulanmamış işaretleri üretmez");
 ok(!writer.includes("Math.random"), "rastgele kimlik Math.random ile üretilmez");
 const menu = read("src/components/ExportMenu.tsx");
 ok(menu.includes("🧬 Anonim DICOM") && menu.includes("zipAnonymized"), "dışa aktarma menüsü anonim DICOM sunar");
-ok(menu.includes("sanitizeDeidMetadata") && menu.includes("Kimlik alanları düzenlenemez"), "etiket düzenleyici kimlik alanlarını açmaz");
+ok(menu.includes("sanitizeDeidMetadata") && menu.includes("serbest açıklamalara kimlik yazılabilir"), "etiket düzenleyici kimlik alanlarını açmaz");
 ok(deidSummary().includes("piksel içi yazı taranmaz"), "özet piksel sınırını yazar");
+ok(menu.includes("anonimlik doğrulanmaz") && menu.includes("serbest açıklamalara kimlik yazılabilir"), "menü piksel ve metin sınırını belirtir");
+ok(read("src/components/Workstation.tsx").includes("Piksellerde ve metinde kimlik kalabilir"), "hızlı indirme onayı piksel ve metin sınırını belirtir");
 const zip = zipAnonymized(series);
 ok(zip.length > 100 && zip[0] === 0x50 && zip[1] === 0x4b, "ZIP (PK) üretilir");
 

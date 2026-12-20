@@ -359,7 +359,7 @@ async function stowAnon(b: StowBody, user: Parameters<typeof audit>[0]) {
   const results: { stored: number; failed: string[]; message?: string }[] = [];
   for (const it of v.instances) {
     const bytes = new Uint8Array(Buffer.from(it.data, "base64"));
-    // İlk 128 bayt önek + "DICM" imzası: bozuk/yanlış içerik PACS'e gitmesin.
+    // Yalnız P10 imzası denetlenir; tür, anonimlik, piksel ve serbest metin doğrulanmaz.
     const sig = Buffer.from(bytes.slice(128, 132)).toString("latin1");
     if (sig !== "DICM") {
       results.push({ stored: 0, failed: [it.name], message: `${it.name}: DICOM imzası yok` });

@@ -1,11 +1,12 @@
 import { zipSync } from "fflate";
 import type { SeriesData } from "./types";
-import { DEID_MARKERS, anonymizedPatientId, sanitizeDeidMetadata, type DeidMetadata } from "./dicomDeid";
+import { anonymizedPatientId, sanitizeDeidMetadata, type DeidMetadata } from "./dicomDeid";
 
 /**
  * Anonimleştirilmiş DICOM üretimi (Explicit VR Little Endian).
  * Bellekteki görüntüden SIFIRDAN yazılır: orijinal etiketler, özel (private) etiketler ve UID'ler taşınmaz.
  * Korunanlar: modalite, piksel verisi, piksel aralığı, kesit kalınlığı/konumu, pencere değerleri, cinsiyet yok.
+ * Pikseller ve kullanıcı metni kimlik içerebilir; çıktı anonimlik garantisi değildir.
  */
 export const enc = new TextEncoder();
 const LONG_VR = new Set(["OB", "OW", "OF", "SQ", "UT", "UN"]);
@@ -111,9 +112,7 @@ export function buildAnonymizedDicom(
       str(0x0008, 0x1030, "LO", deidMeta.studyDescription ?? "ANONIMLESTIRILMIS CALISMA"),
       str(0x0008, 0x103e, "LO", "ANONIMLESTIRILMIS SERI"),
       str(0x0010, 0x0020, "LO", anonId),
-      // PS3.15 işaretleri: çıktının kendisi "kimlik çıkarıldı" diye beyan eder.
-      str(0x0012, 0x0062, "CS", DEID_MARKERS.patientIdentityRemoved),
-      str(0x0012, 0x0063, "LO", DEID_MARKERS.method),
+      // Piksel ve serbest metin doğrulanmadı: kimlik çıkarıldı beyanı yazılmaz.
       ...(deidMeta.bodyPart ? [str(0x0018, 0x0015, "CS", deidMeta.bodyPart)] : []),
       ...(series.sliceThickness ? [str(0x0018, 0x0050, "DS", ds(series.sliceThickness))] : []),
       ...(deidMeta.protocolName ? [str(0x0018, 0x1030, "LO", deidMeta.protocolName)] : []),
@@ -131,7 +130,6 @@ export function buildAnonymizedDicom(
       us(0x0028, 0x0101, 16),
       us(0x0028, 0x0102, 15),
       us(0x0028, 0x0103, signed ? 1 : 0),
-      str(0x0028, 0x0301, "CS", DEID_MARKERS.burnedInAnnotation),
       str(0x0028, 0x1050, "DS", ds(series.defaultWL)),
       str(0x0028, 0x1051, "DS", ds(series.defaultWW)),
       str(0x0028, 0x1052, "DS", ds(intercept)),

@@ -48,7 +48,7 @@ ok(s1.ok && s1.stored === 3 && s1.text.includes("gönderildi"), "tam başarı ö
 const s2 = summarizeAnonResult([{ stored: 1, failed: ["x"], message: "HTTP 409" }]);
 ok(!s2.ok && s2.failed === 1 && s2.text.includes("reddedildi"), "kısmi başarı özeti");
 
-// ── gerçek anonim DICOM: kimlik taşımaz ve imzası geçerli ──
+// ── sentetik DICOM: bazı kimlik etiketleri çıkarılır; anonimlik kanıtı değildir ──
 const series = {
   id: "s1", modality: "CT", description: "Toraks", bodyPart: "TORAKS",
   patientName: "GİZLİ^HASTA", patientId: "TC-123456", patientAge: "050Y", patientSex: "M",
@@ -59,9 +59,9 @@ const series = {
 const anon = buildAnonymizedDicom(series);
 ok(anon.length === 2, "her kesit için anonim dosya üretildi");
 const sig = (b: Uint8Array) => Buffer.from(b.slice(128, 132)).toString("latin1");
-ok(anon.every((a) => sig(a.bytes) === "DICM"), "DICM imzası doğru (PACS kabul eder)");
+ok(anon.every((a) => sig(a.bytes) === "DICM"), "DICM imzası doğru (PACS kabulünü kanıtlamaz)");
 const all = Buffer.concat(anon.map((a) => Buffer.from(a.bytes))).toString("latin1");
-ok(!all.includes("GİZLİ") && !all.includes("TC-123456"), "hasta adı/kimliği anonim dosyada YOK");
+ok(!all.includes("GİZLİ") && !all.includes("TC-123456"), "sentetik hasta adı/kimliği test çıktısında yok (piksel/metin doğrulaması değil)");
 ok(!all.includes("1.2.3.4"), "orijinal StudyInstanceUID taşınmaz");
 const plan2 = planAnonStow(anon.map((a) => ({ name: a.name, bytes: a.bytes })), series.sopUids ?? ["1"]);
 ok(plan2.ok, "üretilen anonim baytlar için plan başarılı");
