@@ -307,7 +307,6 @@ export default function RightPanel(p: Props) {
                           <div><span className="text-[var(--sl500)]">Dansite/sinyal: </span><span className="font-semibold text-[var(--sl200)]">{f.densityOrSignal}</span></div>
                           <div><span className="text-[var(--sl500)]">Boyut: </span><span className="font-semibold text-[var(--sl200)]">{f.sizeMmStr}</span></div>
                           {f.metrics?.volumeMl !== undefined && <div><span className="text-[var(--sl500)]">Hacim: </span><span className="font-semibold text-[var(--sl200)]">{f.metrics.volumeMl} mL</span></div>}
-                          {f.metrics?.lungRads && <div><span className="text-[var(--sl500)]">Lung-RADS eşiği: </span><span className="font-semibold text-[var(--sl200)]">{f.metrics.lungRads}</span></div>}
                           {fmtConf(f) && <div className="col-span-2"><span className="text-[var(--sl500)]">Güven: </span><span className="font-semibold text-[var(--sl200)]">{fmtConf(f)}</span></div>}
                           {f.source === "ai-model" && f.threshold !== undefined && Number.isFinite(f.threshold) && (
                             <div className="col-span-2 rounded border border-violet-400/25 bg-violet-400/5 p-1 text-[9.5px] leading-snug text-[var(--ac-violet200)]" title="Skor−eşik mesafesine göre belirsizlik bandı; kalibrasyon değildir.">{uncertaintyNote(uncertaintyBand(f.confidence, f.threshold), f.confidence, f.threshold)}</div>

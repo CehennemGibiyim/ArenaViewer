@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useRef } from "react";
-import { ADVICE, KIND_LABEL, csvOf, daysBetween, summarize, type NoduleKind, type NoduleTrack } from "@/lib/lungrads";
+import { KIND_LABEL, csvOf, daysBetween, summarize, type NoduleKind, type NoduleTrack } from "@/lib/lungrads";
 import { followUpRecommendation, type NoduleContext, type NoduleRisk } from "@/lib/noduleFollowUp";
 import { recist11, recistCsv } from "@/lib/recist";
 import { fullRecist, RECIST_LIMITS, type CandidateLesion, type NonTargetStatus } from "@/lib/recistFull";
@@ -22,7 +22,7 @@ const isoDate = (s: string) => { const d = (s || "").replace(/\D/g, "").slice(0,
 const uid = () => Math.random().toString(36).slice(2, 9);
 const key = (pid: string) => `atik-nodules:${pid}`;
 
-/** Nodül takibi: aynı hastanın nodül ölçümleri zaman serisi olarak izlenir; Lung-RADS özeti ve hacim ikilenme süresi hesaplanır. */
+/** Nodül takibi: aynı hastanın nodül ölçümleri zaman serisi olarak izlenir; ölçüm özeti ve hacim ikilenme süresi hesaplanır. */
 export default function NoduleTracker({ patientId, patientName, studyDate, measurements, onClose }: Props) {
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(dialogRef);
@@ -325,9 +325,6 @@ export default function NoduleTracker({ patientId, patientName, studyDate, measu
               <div className="mb-1 font-bold text-[var(--sl100)]">Çap – zaman</div>
               <svg data-testid="nodule-chart" viewBox="0 0 500 215" className="w-full">
                 <rect x="0" y="0" width="500" height="215" fill="var(--t02)" />
-                {[6, 8, 15].filter((v) => v < dMax).map((v) => (
-                  <g key={v}><line x1="44" x2="480" y1={Y(v)} y2={Y(v)} stroke="var(--t40)" strokeDasharray="4 4" /><text x="8" y={Y(v) + 3} fontSize="9" fill="var(--t42)">{v} mm</text></g>
-                ))}
                 <line x1="44" x2="480" y1="190" y2="190" stroke="var(--t41)" /><line x1="44" x2="44" y1="20" y2="190" stroke="var(--t41)" />
                 <text x="44" y="206" fontSize="9" fill="var(--t44)">{new Date(tMin).toISOString().slice(0, 10)}</text>
                 <text x="480" y="206" fontSize="9" fill="var(--t44)" textAnchor="end">{new Date(tMax).toISOString().slice(0, 10)}</text>
@@ -342,7 +339,6 @@ export default function NoduleTracker({ patientId, patientName, studyDate, measu
                   );
                 })}
               </svg>
-              <div className="text-[10px] text-[var(--sl500)]">Kesikli çizgiler: 6 / 8 / 15 mm (Lung-RADS solid nodül boyut eşikleri).</div>
             </div>
             {cur && sum && (
               <div className="rounded-lg border border-[var(--t25)] p-2 leading-relaxed" data-testid="nodule-summary">
@@ -350,7 +346,7 @@ export default function NoduleTracker({ patientId, patientName, studyDate, measu
                 <div>Son ölçüm: <b className="text-[var(--ac-cyan300)]">{sum.latest.diameterMm.toFixed(1)} mm</b> ({sum.latest.date})</div>
                 <div>İlk ölçümden değişim: <b>{sum.growthMm >= 0 ? "+" : ""}{sum.growthMm.toFixed(1)} mm</b>{sum.growth12mMm !== null && <> · son 12 ay: <b>{sum.growth12mMm >= 0 ? "+" : ""}{sum.growth12mMm.toFixed(1)} mm</b></>}</div>
                 <div>Durum: <b>{{ baseline: "İlk (bazal)", new: "Yeni", growing: "Büyüyor", stable: "Stabil" }[sum.status]}</b>{sum.vdtDays !== null && <> · hacim ikilenme süresi ≈ <b>{Math.round(sum.vdtDays)} gün</b>{sum.vdtDays < 400 ? " (hızlı büyüme)" : ""}</>}</div>
-                <div className="mt-1 rounded bg-cyan-400/10 px-2 py-1">Lung-RADS (özet eşik): <b className="text-[var(--ac-cyan200)]">{sum.category}</b> — {ADVICE[sum.category]}</div>
+                <div className="mt-1 rounded bg-amber-400/10 px-2 py-1" role="status">Otomatik Lung-RADS kategorisi ve takip önerisi güvenlik incelemesi nedeniyle kapalıdır; güncel kılavuz ve klinik bağlamı uzman değerlendirir.</div>
                 <div className="mt-1 flex flex-wrap items-center gap-1.5 rounded border border-[var(--t30)] bg-[var(--t05)] px-2 py-1">
                   <span className="font-bold text-[var(--sl200)]">Kılavuz bağlamı:</span>
                   <select aria-label="Kılavuz bağlamı" value={context} onChange={(e) => setContext(e.target.value as NoduleContext)} className="rounded border border-[var(--t34)] bg-[var(--t17)] px-1.5 py-0.5">
@@ -583,7 +579,7 @@ export default function NoduleTracker({ patientId, patientName, studyDate, measu
               <div className="mt-1 text-[10px] leading-relaxed text-[var(--sl500)]">{crossStudy.note} Eşleştirme anatomi + lezyon adına dayalı kuraldır; aynı lezyon olduğu hekim tarafından doğrulanmalıdır.</div>
             </div>
             <div className="rounded border border-amber-400/30 bg-amber-400/5 p-2 text-[10px] leading-relaxed text-[var(--ac-amber200)]">
-              Kategori, ACR Lung-RADS v2022 eşiklerinin ÖZETİ ve girilen çaplara dayanır. «Kılavuz bağlamı» **rastlantısal** seçilirse Fleischner 2017 özeti (nodül tipi + solid bileşen + risk sınıfı) gösterilir; **tarama** seçilirse Lung-RADS. Risk sınıfını kılavuz tanımına göre hekim belirler; uygulama risk hesaplamaz. Her iki öneri de **karar aracı değildir** — konum, morfoloji, önceki görüntüler, immünsüpresyon ve yerel protokol hekim değerlendirmesindedir. Klinik karar aracı değildir. Kayıtlar hasta bazında **sunucuda** tutulur (kurum kapsamlı, son değiştiren görünür); tarayıcı yalnız çevrimdışı önbellektir. En yeni ölçümler rapora otomatik aktarılır (aynı blok tekrar eklenmez).
+              Otomatik Lung-RADS kategorisi kapalıdır. «Kılavuz bağlamı» **rastlantısal** seçilirse Fleischner 2017 özeti (nodül tipi + solid bileşen + risk sınıfı) gösterilir; **tarama** seçilirse uzman değerlendirmesine yönlendirilir. Risk sınıfını kılavuz tanımına göre hekim belirler; uygulama risk hesaplamaz. Her iki öneri de **karar aracı değildir** — konum, morfoloji, önceki görüntüler, immünsüpresyon ve yerel protokol hekim değerlendirmesindedir. Klinik karar aracı değildir. Kayıtlar hasta bazında **sunucuda** tutulur (kurum kapsamlı, son değiştiren görünür); tarayıcı yalnız çevrimdışı önbellektir. En yeni ölçümler rapora otomatik aktarılır (aynı blok tekrar eklenmez).
             </div>
           </div>
         </div>

@@ -183,7 +183,7 @@
     "test:style-match": "tsx tests/style-match.test.ts",
     "test:style-cite": "tsx tests/style-cite.test.ts",
     "test:suv-peak": "tsx tests/suv-peak-sphere.test.ts",
-    "test:nodule-followup": "tsx tests/nodule-followup.test.ts",
+    "test:nodule-followup": "tsx tests/nodule-followup.test.ts && tsx tests/lung-rads-paths.test.ts",
     "test:model-canary": "tsx tests/model-canary.test.ts",
     "test:model-serving": "tsx tests/model-serving.test.ts",
     "test:model-serving-integration": "MODEL_SERVING_INTEGRATION=1 tsx tests/model-serving.integration.ts",

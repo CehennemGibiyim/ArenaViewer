@@ -187,8 +187,6 @@ export function brainBoxesToFindings(boxes: DeepBox[], s: SeriesData, packed: Pa
     );
 }
 
-const lungRadsFor = (dia: number) => (dia < 6 ? "2" : dia < 8 ? "3" : dia < 15 ? "4A" : "4B");
-
 /**
  * Derin model adaylarının **işletim eşiği** (modelin kendi karar sınırı).
  *
@@ -223,7 +221,6 @@ export function boxesToFindings(boxes: DeepBox[], s: SeriesData, packed: PackedV
       const zMm = nSl * dz;
       const dia = Math.max(wMm, hMm);
       const severity = dia >= 15 ? "yuksek" : dia >= 8 ? "orta" : "dusuk";
-      const lungRads = lungRadsFor(dia);
       const bbox: BBox = {
         x: Math.max(0, Math.min(1, b.x)),
         y: Math.max(0, Math.min(1, b.y)),
@@ -241,8 +238,8 @@ export function boxesToFindings(boxes: DeepBox[], s: SeriesData, packed: PackedV
         bbox, label: "Pulmoner nodül adayı (derin öğrenme)",
         detail:
           `Yerel derin öğrenme modeli (MONAI lung_nodule_ct_detection, LUNA16) bu seride ${nSl} kesitlik bölgede ` +
-          `≈${dia.toFixed(1)} mm çapında solid yoğunlukta nodül adayı tespit etti (model skoru ${Math.round(b.score * 100)}/100, kalibre olasılık değil). ` +
-          `Boysa göre Lung-RADS ${lungRads} eşiği (solid varsayımı, ön değerlendirme). ` +
+          `≈${dia.toFixed(1)} mm çapında nodül adayı işaretledi (model skoru ${Math.round(b.score * 100)}/100, kalibre olasılık değil). ` +
+          `Otomatik Lung-RADS kategorisi ve takip önerisi üretilmez. ` +
           `Vasküler kesit, kalsifikasyon ve artefaktlar dışlanmalıdır; BULGU YAPAY ZEKA ÇIKTISIDIR VE RADYOLOJİ UZMANI TARAFINDAN ONAYLANMADAN GEÇERLİ DEĞİLDİR.`,
         category: "Nodül", severity,
         confidence: Math.max(0, Math.min(1, b.score)),
@@ -250,7 +247,7 @@ export function boxesToFindings(boxes: DeepBox[], s: SeriesData, packed: PackedV
         // İşletim eşiği: belirsizlik bandı (skor−eşik mesafesi) bu alandan hesaplanır.
         threshold: DEEP_SCORE_THRESHOLD,
         source: "ai-model" as const,
-        metrics: { maxDiameterMm: Number(dia.toFixed(1)), zExtentMm: Number(zMm.toFixed(1)), lungRads },
+        metrics: { maxDiameterMm: Number(dia.toFixed(1)), zExtentMm: Number(zMm.toFixed(1)) },
       } satisfies Finding;
     })
     .filter((f, i, arr) =>

@@ -46,13 +46,6 @@ const TRIAGE: Record<Severity, { level: string; score: number; note: string }> =
   normal: { level: "RUTİN — YEŞİL", score: 0.1, note: "Aday bulgu yok. Bu, normal olduğu anlamına gelmez; radyolog değerlendirmesi gerekir." },
 };
 
-const LUNG_RADS_ADVICE: Record<string, string> = {
-  "2": "12 ay sonra rutin düşük doz BT (Lung-RADS 2, solid nodül <6 mm eşiği).",
-  "3": "6 ay sonra düşük doz BT (Lung-RADS 3, 6–<8 mm eşiği).",
-  "4A": "3 ay sonra düşük doz BT; ≥8 mm solid bileşen varsa PET-BT değerlendirilebilir (Lung-RADS 4A, 8–<15 mm eşiği).",
-  "4B": "Kontrastlı/kontrastsız toraks BT, PET-BT ve/veya doku örneklemesi/ilgili branş yönlendirmesi (Lung-RADS 4B, ≥15 mm eşiği).",
-};
-
 function techniqueFor(b: AnalyzeBody["meta"], engine: EngineKind): string {
   const th = b.sliceThickness ? ` (${b.sliceThickness} mm kesit kalınlığı)` : "";
   const base =
@@ -187,12 +180,10 @@ export function buildAnalysis(body: AnalyzeBody): AnalyzeOutcome {
       ? engine === "no-model"
         ? "Otomatik inceleme kapalı. Değerlendirme radyolog tarafından yapılmalıdır."
         : "Otomatik aday odak işaretlenmedi (bu, normal olduğu anlamına gelmez). Nihai değerlendirme radyoloğa aittir."
-      : abn.map((f, i) => `${i + 1}) ${f.label} [Kesit ${f.keySliceNumber}]${f.metrics?.lungRads ? ` — Lung-RADS ${f.metrics.lungRads} eşiği` : ""}.`).join(" ");
+      : abn.map((f, i) => `${i + 1}) ${f.label} [Kesit ${f.keySliceNumber}].`).join(" ");
 
   let recommendation = "Görüntüler radyolog tarafından doğrudan değerlendirilmelidir.";
-  if (top?.category === "Nodül" && top.metrics?.lungRads && LUNG_RADS_ADVICE[top.metrics.lungRads]) {
-    recommendation = `Kılavuz boyut eşiğine göre öneri (hekim kararına tabidir): ${LUNG_RADS_ADVICE[top.metrics.lungRads]} Not: solid nodül varsayımıyla, otomatik ölçüme dayanır.`;
-  } else if (top?.category === "Kanama") {
+  if (top?.category === "Kanama") {
     recommendation = `Hiperdens aday odak (${topRange}) için acil radyolog değerlendirmesi, klinik korelasyon ve gerekirse ilgili branş konsültasyonu önerilir.`;
   } else if (top) {
     recommendation = `Aday bulgu (${topRange}) için klinik korelasyon ve ilgili branş değerlendirmesi önerilir.`;

@@ -1,8 +1,7 @@
 /**
  * Nodül takip önerisi — **bağlama duyarlı** (a-track).
  *
- * Neden: paneldeki Lung-RADS özeti **tarama** (LDCT) bağlamı içindir ve bugüne
- * kadar her nodüle uygulanıyordu. Rastlantısal (insidental) nodüllerde geçerli
+ * Otomatik Lung-RADS özeti kapalıdır. Rastlantısal (insidental) nodüllerde
  * kılavuz Fleischner 2017'dir; özellikle **kısmen solid / buzlu cam** nodüllerde
  * izlem aralıkları Lung-RADS'tan farklıdır. Bu modül ikisini ayırır ve hangi
  * kılavuzun kullanıldığını **açıkça** yazar.
@@ -174,26 +173,25 @@ function fleischner(input: FollowUpInput): FollowUpResult {
 /**
  * Bağlama göre öneri üretir.
  *
- * `tarama` bağlamında Lung-RADS v2022 **özet** eşikleri kullanılır (paneldeki
- * kategori hesabıyla aynı kaynak); `insidental` bağlamında Fleischner 2017.
+ * `tarama` bağlamında otomatik kategori yoktur; `insidental` bağlamında
+ * mevcut Fleischner 2017 özeti ayrı bir yoldur ve klinik validasyon değildir.
  */
 export function followUpRecommendation(
   input: FollowUpInput,
   context: NoduleContext = "insidental",
 ): FollowUpResult {
   if (context === "tarama") {
-    // /lib/lungrads ile döngüsel import olmaması için eşikler burada yalnız
-    // yönlendirme amaçlı özetlenir; asıl kategori hesabı `lungrads.ts`'tedir.
+    // Tarama bağlamı için kategori veya takip süresi hesaplanmaz.
     return {
       context,
       framework: "Lung-RADS v2022 (tarama, özet)",
       followUpMonths: null,
-      followUpLabel: "Lung-RADS kategori özeti panelde hesaplanır",
+      followUpLabel: "Otomatik kategori ve takip önerisi kapalı",
       actions: [
         "Tarama bağlamında kategoriyi Lung-RADS v2022 tablosuna göre belirle.",
         "Rastlantısal nodüllerde Fleischner 2017 bağlamını seç.",
       ],
-      note: "Tarama bağlamında Lung-RADS kullanılır; kategori ve izlem aralığı paneldeki özet hesaptan okunur.",
+      note: "Otomatik Lung-RADS hesabı güvenlik incelemesi nedeniyle kapalıdır; değerlendirme uzman tarafından yapılmalıdır.",
       caution: "Lung-RADS tarama programı dışındaki hastalara uygulanmaz.",
     };
   }

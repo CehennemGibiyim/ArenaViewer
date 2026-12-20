@@ -378,11 +378,14 @@ ayrımı eksik bırakıyordu. Bu nedenle **yalnız bu panelde** sınıflama, rap
 eklenti ve görev üretimi kapatıldı; aynı hesap fonksiyonu da sınıflanmamış
 sonuç döndürür. Mevcut raporlar veya daha önce oluşmuş görevler değiştirilmez.
 
-Bu koruma `src/lib/lungrads.ts` nodül izleyicisi ile `deepScan.ts` ve
-`analyze.ts` model/rapor yollarını **kapsamaz**. Bu ayrı yollar otomatik özet
-ve takip önerisi üretebilmektedir; henüz aynı kapsamda gözden geçirilmedi ve
-bu durdurmadan genel güvenlik sonucu çıkarılmamalıdır. Klinik kullanım için
-bu yollar da incelenmeli; eski sonuçlar yetkili uzman tarafından ele alınmalıdır.
+Ek güvenlik değişikliğinde `lungrads.ts` nodül izleyicisinin otomatik kategorisi,
+`deepScan.ts` ve `ai/engine.ts` yeni adaylarının kategori üretimi, `analyze.ts`
+otomatik Lung-RADS takip önerisi ve eski kategori metriklerinin ayrı gösterimi
+kapatılmıştır. **Bu, tüm nodül iş akışlarının klinik doğrulanması değildir.**
+Önceden saklanmış raporlar, serbest bulgu metinleri veya oluşturulmuş görevler
+değiştirilmez; eski Lung-RADS metni içermeye devam edebilir ve yetkili uzman
+incelemesi gerekir. Ayrı Fleischner özetinde eksik bileşenin sıfır ve belirsiz
+riskin düşük sayılması gibi sorunlar ayrıca ele alınmalıdır.
 
 [ACR v2022 açıklaması](https://www.jacr.org/article/S1546-1440(23)00761-5/fulltext)
 tarama koşulu, morfoloji ve geçmişin önemini ve sürüm değişikliklerini açıklar.
