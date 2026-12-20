@@ -43,7 +43,7 @@ const baseReq = (over: Partial<SoftwareRequirement> = {}): SoftwareRequirement =
   control: "kontrol",
   source: "src/lib/intendedUse.ts",
   commands: ["test:rbac"],
-  status: "verified",
+  status: "test_ref",
   note: "—",
   ...over,
 });
@@ -58,7 +58,9 @@ const env = (over: Partial<AuditEnv> = {}): AuditEnv => ({
 {
   const a = traceabilityAudit(env(), [baseReq()]);
   ok("temiz satır sorun üretmez", a.ok && a.problems.length === 0);
-  ok("şema sabit", a.schema === TRACE_SCHEMA);
+  ok("şema sabit", a.schema === TRACE_SCHEMA && TRACE_SCHEMA.endsWith("/2"));
+  ok("geçen atıf denetimi testleri çalıştırılmış göstermez", a.testExecution === "not_run");
+  ok("eski yanıltıcı verified sayacı yayımlanmaz", !("verified" in a.coverage));
 
   const atifsiz = traceabilityAudit(env(), [baseReq({ commands: [], status: "partial" })]);
   ok("komutsuz + kısmi → atıfsız", atifsiz.problems.some((p) => p.issue === "atifsiz"));
@@ -68,6 +70,7 @@ const env = (over: Partial<AuditEnv> = {}): AuditEnv => ({
 
   const eksikBetik = traceabilityAudit(env(), [baseReq({ commands: ["test:yok-boyle-bir-sey"] })]);
   ok("olmayan betik yakalanır", eksikBetik.problems.some((p) => p.issue === "komut-yok"));
+  ok("test atfı sayısı sonuç değildir; eksik betik başarısız denetimde de kategoride kalır", !eksikBetik.ok && eksikBetik.coverage.testReferenced === 1);
 
   const eksikDosya = traceabilityAudit(env(), [baseReq({ source: "src/lib/olmayan-dosya.ts" })]);
   ok("olmayan kaynak dosya yakalanır", eksikDosya.problems.some((p) => p.issue === "dosya-yok"));
@@ -78,8 +81,8 @@ const env = (over: Partial<AuditEnv> = {}): AuditEnv => ({
   const bosKontrol = traceabilityAudit(env(), [baseReq({ control: "  " })]);
   ok("boş kontrol yakalanır", bosKontrol.problems.some((p) => p.issue === "kontrol-bos"));
 
-  const tutarsiz = traceabilityAudit(env(), [baseReq({ commands: [], status: "verified" })]);
-  ok("komutsuz 'verified' tutarsız sayılır", tutarsiz.problems.some((p) => p.issue === "durum-tutarsiz"));
+  const tutarsiz = traceabilityAudit(env(), [baseReq({ commands: [], status: "test_ref" })]);
+  ok("komutsuz 'test_ref' tutarsız sayılır", tutarsiz.problems.some((p) => p.issue === "durum-tutarsiz"));
 
   const kotuKimlik = traceabilityAudit(env(), [baseReq({ id: "SR-1" })]);
   ok("kimlik biçimi denetlenir", kotuKimlik.problems.some((p) => p.issue === "kimlik-tekil-degil"));
@@ -128,10 +131,10 @@ const env = (over: Partial<AuditEnv> = {}): AuditEnv => ({
     "her risk kimliği ISO 14971 kaydında",
     REQUIREMENTS.flatMap((r) => r.risks).every((id) => RISK_REGISTER.some((x) => x.id === id)),
   );
-  ok("kayıtta 'verified' olup testi olmayan satır yok",
-    REQUIREMENTS.filter((r) => r.status === "verified").every((r) => r.commands.length > 0));
+  ok("kayıtta 'test_ref' olup testi olmayan satır yok",
+    REQUIREMENTS.filter((r) => r.status === "test_ref").every((r) => r.commands.length > 0));
   ok("kayıt yeterince geniş (≥ 12 gereksinim)", REQUIREMENTS.length >= 12);
-  ok("her aşamada doğrulanmış satır var", real.coverage.verified >= 8);
+  ok("test atfı kategorisinde satır var", real.coverage.testReferenced >= 8);
 }
 
 // ── 4. Kapsam satırı okunur ve uydurma yüzde içermez ───────────────────────
@@ -140,7 +143,7 @@ const env = (over: Partial<AuditEnv> = {}): AuditEnv => ({
   const line = traceabilityLine(a);
   ok("kapsam satırı sayı taşır", /\d+ yazılım gereksinimi/.test(line));
   ok("kapsam satırı yüzde iddiası kurmaz", !line.includes("%"));
-  ok("kapsam satırı bağları ayrı ayrı söyler", line.includes("test betiğine") && line.includes("risk kaydına"));
+  ok("kapsam satırı bağları ayrı ayrı söyler", line.includes("test betiği adına") && line.includes("risk kimliği atfına"));
 }
 
 // ── 5. Uyum dosyasına bağ (gerçek tüketim) ─────────────────────────────────

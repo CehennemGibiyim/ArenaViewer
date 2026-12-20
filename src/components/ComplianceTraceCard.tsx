@@ -6,7 +6,7 @@
  * Uyum dosyası indirmesi matrisi **dosyada** taşıyordu; sekmede yalnız indirme
  * düğmesi vardı, yani kullanıcı matrisi görmeden indiriyordu. Bu kart sunucudan
  * aynı uçtan (`format=json`) gelen **gerçek** denetim sonucunu gösterir:
- * gereksinim sayısı, doğrulanmış/kısmi/kurumsal dağılımı, risk bağı olmayan
+ * gereksinim sayısı, test atfı/kısmi/kurumsal dağılımı, risk bağı olmayan
  * riskler ve denetim sorunları.
  *
  * Dürüst sınır: kart bir SRS onayı ya da sertifika göstergesi değildir; kapsam
@@ -21,7 +21,7 @@ interface TracePayload {
   traceability?: {
     ok: boolean;
     coverage: {
-      total: number; verified: number; partial: number; institutional: number;
+      total: number; testReferenced: number; partial: number; institutional: number;
       withCommand: number; withRisk: number; withSource: number;
     };
     problems: { requirement: string; issue: string; detail: string }[];
@@ -70,7 +70,7 @@ export default function ComplianceTraceCard() {
           <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
             {[
               ["Gereksinim", c.total],
-              ["Doğrulanmış", c.verified],
+              ["Test atfı kayıtlı", c.testReferenced],
               ["Kısmi", c.partial],
               ["Kurumsal", c.institutional],
             ].map(([label, value]) => (
@@ -81,7 +81,7 @@ export default function ComplianceTraceCard() {
             ))}
           </div>
           <p className="mt-2 text-[10.5px] leading-relaxed text-[var(--sl400)]">
-            {c.withCommand}/{c.total} satır gerçek test betiğine, {c.withRisk}/{c.total} satır ISO 14971 risk kaydına,{" "}
+            {c.withCommand}/{c.total} satır test betiği adına, {c.withRisk}/{c.total} satır risk kimliği atfına,{" "}
             {c.withSource}/{c.total} satır var olan kaynak dosyaya bağlı.
           </p>
           {data.unmitigatedRisks.length > 0 && (
@@ -108,7 +108,7 @@ export default function ComplianceTraceCard() {
 
       <p className="mt-2 text-[10px] leading-relaxed text-[var(--sl500)]">
         Sayılar <b>yazılım davranışı</b> düzeyindeki gereksinim kaydından gelir; ürün/kullanıcı gereksinimleri, mimari dosya (SDS)
-        ve bağımsız doğrulama kurumun kalite sürecindedir. Bu kart sertifika/beyan göstergesi değildir; yüzde iddiası üretmez.
+        ve bağımsız doğrulama kurumun kalite sürecindedir. Bu kart testleri çalıştırmaz veya sonuçlarını doğrulamaz; test atfı başarı ya da gereksinimin doğrulandığı anlamına gelmez. Bu kart sertifika/beyan göstergesi değildir; yüzde iddiası üretmez.
       </p>
     </div>
   );

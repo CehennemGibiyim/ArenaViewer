@@ -18,7 +18,8 @@ export const dynamic = "force-dynamic";
  *
  * İzlenebilirlik denetiminin ortamı **çalışma anında** okunur: `package.json`
  * betik adları ve gerçek dosya sistemi. Böylece indirilen dosyadaki matris,
- * o anda depoda duran gerçekliği yansıtır; sabit kodlanmış liste yoktur.
+ * atıfların varlığını denetler. Gereksinim ve kanıt kayıtları sabittir; testler
+ * çalıştırılmaz, CI sonucu okunmaz ve denetim klinik doğrulama değildir.
  * `process.cwd()` Next.js sunucusunda proje köküdür.
  */
 function traceEnv() {

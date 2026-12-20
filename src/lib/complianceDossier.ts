@@ -4,8 +4,8 @@
  *
  * Dürüstlük sınırı: bu dosya bir sertifika, beyan veya hukuki görüş değildir.
  * Ürettiği şey, kurumun kalite dosyasına girecek **izlenebilirlik tablosudur**:
- * amaçlanan kullanım, sınıflandırma durumu, doğrulama kanıtları (hangi test
- * hangi gereksinimi kanıtlıyor) ve açık P0 maddeleri.
+ * amaçlanan kullanım, sınıflandırma durumu, kayıtlı test atıfları ve açık P0
+ * maddeleri. Atıflar test çalıştırma veya gereksinim doğrulaması değildir.
  *
  * Kural: kanıt satırı yalnız gerçekten var olan bir komuta/dosyaya işaret eder;
  * "kurumsal" etiketli satırlar yazılımın kapatamayacağı süreçlerdir (sertifika,
@@ -18,13 +18,13 @@ import {
   REQUIREMENTS, traceabilityAudit, traceabilityLine, type TraceAudit,
 } from "./softwareRequirements";
 
-export const DOSSIER_SCHEMA = "atikviewer.compliance-dossier/1";
+export const DOSSIER_SCHEMA = "atikviewer.compliance-dossier/2";
 
 export const DOSSIER_DISCLAIMER =
   "Bu dosya otomatik üretilmiş bir kanıt özetidir; CE/FDA/MDR beyanı veya sertifika DEĞİLDİR, hukuki/regülasyon danışmanlığı yerine geçmez. " +
-  "Sınıflandırma ve klinik değerlendirme üretici/kurum sorumluluğundadır.";
+  "Testler bu dosya oluşturulurken çalıştırılmaz; kayıtlı atıflar, test sonucu veya doğrulama kanıtı değildir. Sınıflandırma ve klinik değerlendirme üretici/kurum sorumluluğundadır.";
 
-export type EvidenceStatus = "kanitli" | "kismi" | "kurumsal";
+export type EvidenceStatus = "test_atifli" | "kismi" | "kurumsal";
 
 export interface EvidenceRow {
   id: string;
@@ -50,7 +50,7 @@ export const EVIDENCE: readonly EvidenceRow[] = [
     requirement: "Yazılım gereksinimleri ve izlenebilirlik (ISO 13485 §7.3)",
     evidence: "Kıyaslama tablosu (gapAnalysis) + satır kaynak denetimi",
     command: "npm run test:gap-sources && npm run test:gap-drift",
-    status: "kanitli",
+    status: "test_atifli",
     note: "Her kıyaslama satırı bir kaynağa ve dosya yoluna bağlıdır; yama taban metni budayamaz.",
   },
   {
@@ -74,7 +74,7 @@ export const EVIDENCE: readonly EvidenceRow[] = [
     requirement: "Yazılım doğrulaması: birim + entegrasyon testleri (IEC 62304 §5.5–5.7)",
     evidence: "Tam test paketi (saf çekirdek + PostgreSQL entegrasyonu)",
     command: "npm test",
-    status: "kanitli",
+    status: "test_atifli",
     note: "Testler davranışı sabitler; ancak klinik doğruluk iddiası üretmez.",
   },
   {
@@ -82,7 +82,7 @@ export const EVIDENCE: readonly EvidenceRow[] = [
     requirement: "Veri güvenliği ve erişim kontrolü (MDR Ek I 17.2–17.4, KVKK)",
     evidence: "AES-256-GCM, TLS zorunluluğu/HSTS, RBAC + oturum iptali testleri",
     command: "npm run test:webhard && npm run test:privacy",
-    status: "kanitli",
+    status: "test_atifli",
     note: "Kurumsal anahtar yönetimi (KMS/HSM) ve TLS sonlandırma altyapıdadır.",
   },
   {
@@ -90,7 +90,7 @@ export const EVIDENCE: readonly EvidenceRow[] = [
     requirement: "DICOM SR TID 1500 çıktısının yapısal doğrulaması",
     evidence: "Ölçüm SR testleri (TID 1500 ağacı + gönderim kapısı)",
     command: "npm run test:sr1500 && npm run test:sr1500-send",
-    status: "kanitli",
+    status: "test_atifli",
     note: "PACS uyumluluğu üreticiye göre değişir; kurum PACS'iyle kabul testi gerekir.",
   },
   {
@@ -106,8 +106,8 @@ export const EVIDENCE: readonly EvidenceRow[] = [
     requirement: "Yapılandırma yönetimi ve tedarik zinciri (ISO 13485 §4.1.6)",
     evidence: "SBOM (CycloneDX) + SLSA kökeni + bağımsız doğrulayıcı",
     command: "npm run test:supplychain",
-    status: "kanitli",
-    note: "Yayınlanan varlıkların kimliği doğrulanır; imzalama anahtarı kurum deposundadır.",
+    status: "test_atifli",
+    note: "Yayımlanan bir varlığın kimliği bu dosya üretilirken doğrulanmaz; anahtar yönetimi kurum sorumluluğundadır.",
   },
   {
     id: "EV-09",
@@ -185,7 +185,9 @@ export interface Dossier {
    */
   traceability: TraceAudit;
   openItems: OpenItem[];
-  summary: { evidence: number; proven: number; partial: number; institutional: number; open: number };
+  summary: { evidence: number; testReferenced: number; partial: number; institutional: number; open: number };
+  /** Üretici komutları çalıştırmaz veya CI sonuçlarını sorgulamaz. */
+  testExecution: "not_run";
   disclaimer: string;
 }
 
@@ -218,17 +220,18 @@ export function buildDossier(input: BuildInput): Dossier {
     openItems,
     summary: {
       evidence: evidence.length,
-      proven: evidence.filter((e) => e.status === "kanitli").length,
+      testReferenced: evidence.filter((e) => e.status === "test_atifli").length,
       partial: evidence.filter((e) => e.status === "kismi").length,
       institutional: evidence.filter((e) => e.status === "kurumsal").length,
       open: openItems.length,
     },
+    testExecution: "not_run",
     disclaimer: DOSSIER_DISCLAIMER,
   };
 }
 
 const STATUS_TR: Record<EvidenceStatus, string> = {
-  kanitli: "kanıtlı (otomatik test)",
+  test_atifli: "test atfı kayıtlı (sonuç değil)",
   kismi: "kısmi (kurum onayı gerekir)",
   kurumsal: "kurumsal süreç",
 };
@@ -244,7 +247,7 @@ export function dossierMarkdown(d: Dossier): string {
   lines.push("");
   lines.push(`- Şema: \`${d.schema}\``);
   lines.push(`- Üretim zamanı: ${d.generatedAt}`);
-  lines.push(`- Kanıt: ${d.summary.evidence} (kanıtlı ${d.summary.proven}, kısmi ${d.summary.partial}, kurumsal ${d.summary.institutional}) · Açık P0: ${d.summary.open}`);
+  lines.push(`- Kanıt: ${d.summary.evidence} (test atfı kayıtlı ${d.summary.testReferenced}, kısmi ${d.summary.partial}, kurumsal ${d.summary.institutional}) · Açık P0: ${d.summary.open}`);
   lines.push("");
   lines.push("## 1. Amaçlanan kullanım ve sınırlar");
   lines.push("");
@@ -272,7 +275,9 @@ export function dossierMarkdown(d: Dossier): string {
   lines.push("Gerekçe:");
   for (const r of d.classification.rationale) lines.push(`- ${r}`);
   lines.push("");
-  lines.push("## 3. Doğrulama kanıtları");
+  lines.push("## 3. Kayıtlı kanıt ve test atıfları");
+  lines.push("");
+  lines.push("Bu kayıt testleri çalıştırmaz veya sonuçlarını incelemez; komut atfı başarı, gereksinim doğrulaması ya da klinik kanıt değildir.");
   lines.push("");
   lines.push("| ID | Gereksinim | Kanıt | Komut | Durum | Not |");
   lines.push("|---|---|---|---|---|---|");
@@ -297,10 +302,11 @@ export function dossierMarkdown(d: Dossier): string {
   lines.push("## 5. Yazılım gereksinimleri ve izlenebilirlik (IEC 62304 §5.1–5.8)");
   lines.push("");
   lines.push(traceabilityLine(d.traceability));
+  lines.push("İzlenebilirlik denetimi yalnız kayıt ve atıfları denetler; test çalıştırma sonucu veya gereksinim doğrulaması değildir.");
   lines.push("");
   lines.push("| Gereksinim | Madde | Riskler | Azaltıcı kontrol | Kaynak | Test | Durum |");
   lines.push("|---|---|---|---|---|---|---|");
-  const TRACE_TR: Record<string, string> = { verified: "doğrulanmış", partial: "kısmi", institutional: "kurumsal" };
+  const TRACE_TR: Record<string, string> = { test_ref: "test atfı kayıtlı", partial: "kısmi", institutional: "kurumsal" };
   for (const r of REQUIREMENTS) {
     lines.push(
       `| ${r.id} — ${mdCell(r.requirement)} | ${mdCell(r.clause)} | ${r.risks.join(", ") || "—"} | ${mdCell(r.control)} | ` +

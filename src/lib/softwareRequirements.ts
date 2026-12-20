@@ -4,8 +4,8 @@
  *
  * Neden: uyum dosyası bugüne kadar "gereksinim → kanıt" satırlarını (EV-xx)
  * elle yazılmış bir listeyle taşıyordu; şartname tarafı (SRS) ve **hangi test
- * hangi gereksinimi kanıtlıyor** bağı makinede yoktu. IEC 62304 §5.1–5.7 ile
- * ISO 13485 §7.3, her yazılım gereksiniminin bir doğrulama kanıtına ve risk
+ * hangi gereksinime atıf yapıyor** bağı makinede yoktu. IEC 62304 §5.1–5.7 ile
+ * ISO 13485 §7.3, her yazılım gereksiniminin doğrulama kanıtına ve risk
  * kontrolüne bağlanmasını ister. Bu modül o bağı **veri** olarak tutar ve
  * `traceabilityAudit()` ile denetler.
  *
@@ -17,20 +17,20 @@
  *  5. Her `risk` kimliği ISO 14971 kaydında (`riskRegister.ts`) var.
  *  6. Riskli gereksinimler (şiddet 3) ya bir azaltıcı kontrolü adıyla anar ya da
  *     açıkça "kurumsal" işaretlidir — sessiz boşluk bırakılamaz.
- *  7. `verified` durumu yalnız testi olan satırda kullanılabilir; testi olmayan
+ *  7. `test_ref` durumu yalnız test atfı olan satırda kullanılabilir; testi olmayan
  *     satır `kurumsal` (yazılımın kapatamayacağı süreç) olmak zorundadır.
  *
  * Dürüst sınır (değişmez): bu bir SRS onayı, mimari dosya (SDS) ya da
  * sertifika değildir. Gereksinimler bu depoda **yazılım davranışı** düzeyinde
  * tutulur; ürün seviyesi gereksinimler, kullanıcı gereksinimleri, mimari
- * ayrıştırma ve bağımsız doğrulama kurumun kalite sürecinindir. Testin geçmesi
- * "gereksinim karşılandı" kanıtıdır, "klinik olarak yeterli" kanıtı değildir.
+ * ayrıştırma ve bağımsız doğrulama kurumun kalite sürecinindir. Bu denetim testleri çalıştırmaz veya test sonuçlarını okumaz; bir atfın
+ * varlığı doğrulama sonucu ya da gereksinimin karşılandığının kanıtı değildir.
  */
 import { RISK_REGISTER } from "./riskRegister";
 
-export const TRACE_SCHEMA = "atikviewer/iec62304-trace/1";
+export const TRACE_SCHEMA = "atikviewer/iec62304-trace/2";
 
-export type RequirementStatus = "verified" | "partial" | "institutional";
+export type RequirementStatus = "test_ref" | "partial" | "institutional";
 
 export interface SoftwareRequirement {
   /** `SR-<alan>-<sıra>` — alan: AI, IMG, SEC, AUD, REP, PACS, OPS. */
@@ -45,7 +45,7 @@ export interface SoftwareRequirement {
   control: string;
   /** Gereksinimi uygulayan gerçek kaynak dosya/dizin. */
   source: string;
-  /** Gereksinimi doğrulayan gerçek test betikleri (`package.json`). */
+  /** Gereksinimle ilişkilendirilen test betiği adları (`package.json`); sonuç değildir. */
   commands: readonly string[];
   status: RequirementStatus;
   /** Durumun tek cümlelik gerekçesi; `partial`/`institutional` için zorunlu. */
@@ -62,7 +62,7 @@ export const REQUIREMENTS: readonly SoftwareRequirement[] = [
     control: "Aday bulgu ayrı katmanda tutulur; rapora aktarma açık kullanıcı eylemidir ve denetime yazılır.",
     source: "src/lib/ai/engine.ts",
     commands: ["test:consistency", "test:finding-review"],
-    status: "verified",
+    status: "test_ref",
     note: "Otomasyon yanlılığını tamamen kaldırmaz; bunun için eğitim ve kullanılabilirlik çalışması gerekir.",
   },
   {
@@ -74,7 +74,7 @@ export const REQUIREMENTS: readonly SoftwareRequirement[] = [
     control: "Belirsizlik sınıflandırıcısı ve kalibrasyon paneli; skor 'kesin' dilde gösterilmez.",
     source: "src/lib/uncertainty.ts",
     commands: ["test:uncert", "test:calibration"],
-    status: "verified",
+    status: "test_ref",
     note: "Kalibrasyon yalnız raporlanan güveni düzeltir; modelin klinik doğruluğunu değiştirmez.",
   },
   {
@@ -86,7 +86,7 @@ export const REQUIREMENTS: readonly SoftwareRequirement[] = [
     control: "Kalibrasyon ön koşulu ve birim dönüşümü tek modülde; geçersiz durumda ölçüm reddedilir.",
     source: "src/lib/calibration.ts",
     commands: ["test:measure-table", "test:suv-variants"],
-    status: "verified",
+    status: "test_ref",
     note: "Kalibrasyon fiziksel fantom ölçümüne dayanır; yazılım bunu doğrulamaz.",
   },
   {
@@ -98,7 +98,7 @@ export const REQUIREMENTS: readonly SoftwareRequirement[] = [
     control: "Kodek katmanı çözme hatasını yukarı taşır; boş/beyaz kare sentezlenmez.",
     source: "src/lib/codecs.ts",
     commands: ["test:codecs", "test:codec-worker"],
-    status: "verified",
+    status: "test_ref",
     note: "Desteklenmeyen sıkıştırma biçimleri reddedilir; bu bir kapsam sınırıdır.",
   },
   {
@@ -110,7 +110,7 @@ export const REQUIREMENTS: readonly SoftwareRequirement[] = [
     control: "Oturum + rol denetimi + kurum kapsamı (RLS/uygulama katmanı); kapsamsız okuma fail-closed.",
     source: "src/lib/server/tenantContext.ts",
     commands: ["test:rbac", "test:tenant-rls", "test:tenant-scope-routes"],
-    status: "verified",
+    status: "test_ref",
     note: "Aynı veritabanına doğrudan bağlanan bir süper kullanıcı bu kuralı atlar; altyapı denetimi kurumdadır.",
   },
   {
@@ -122,7 +122,7 @@ export const REQUIREMENTS: readonly SoftwareRequirement[] = [
     control: "Denetim çağrıları meta veri yazar; metin alanları denetim gövdesine konmaz (testle sabit).",
     source: "src/lib/server/audit.ts",
     commands: ["test:identity-leak", "test:privacy-tenant-measure"],
-    status: "verified",
+    status: "test_ref",
     note: "Hasta adı bazı tablolarda (ör. ölçüm geçmişi `patientName`) düz metindir; alan düzeyi şifreleme yoktur.",
   },
   {
@@ -134,7 +134,7 @@ export const REQUIREMENTS: readonly SoftwareRequirement[] = [
     control: "Hash zincirli denetim kaydı + zincir doğrulama ucu; kırık halka raporlanır.",
     source: "src/lib/auditVerify.ts",
     commands: ["test:audit-verify", "test:audit-archive"],
-    status: "verified",
+    status: "test_ref",
     note: "WORM depolama ve KMS yönetimi kurum altyapısındadır; uygulama yalnız yazma/doğrulama yapar.",
   },
   {
@@ -146,7 +146,7 @@ export const REQUIREMENTS: readonly SoftwareRequirement[] = [
     control: "SHA-256 içerik mühürü + imza makbuzu doğrulaması; mühür uyuşmazlığında 409.",
     source: "src/lib/esignReceipt.ts",
     commands: ["test:esign", "test:esign-receipt", "test:report-hash"],
-    status: "verified",
+    status: "test_ref",
     note: "Nitelikli elektronik imza (NES) değildir; iptal (OCSP/CRL) çevrimiçi sorgulanmaz.",
   },
   {
@@ -158,7 +158,7 @@ export const REQUIREMENTS: readonly SoftwareRequirement[] = [
     control: "Kod eşleme katmanı yalnız kurum/CDE eşlemesiyle değiştirir; standart kod ezilmez.",
     source: "src/lib/sr1500.ts",
     commands: ["test:sr1500", "test:code-mapping"],
-    status: "verified",
+    status: "test_ref",
     note: "RadLex/SNOMED CT sözlüğü kurum lisansıyla sağlanır; kapsam %100 olmayabilir.",
   },
   {
@@ -170,7 +170,7 @@ export const REQUIREMENTS: readonly SoftwareRequirement[] = [
     control: "Kuyruk + politika (retry/give-up); vazgeçilen öge silinmez ve listede kalır.",
     source: "src/lib/queueRunner.ts",
     commands: ["test:queue-runner", "test:stow-queue"],
-    status: "verified",
+    status: "test_ref",
     note: "Otomatik ölçekleme (KEDA/HPA) kurum altyapısındadır.",
   },
   {
@@ -194,7 +194,7 @@ export const REQUIREMENTS: readonly SoftwareRequirement[] = [
     control: "Amaçlanan kullanım metni + üst çubuk şeridi + /yardim SSS + uyum dosyası.",
     source: "src/lib/intendedUse.ts",
     commands: ["test:intended-use", "test:help-faq"],
-    status: "verified",
+    status: "test_ref",
     note: "Metnin okunması zorunlu kılınmaz (tıklamalı onay yok); bu bir kullanılabilirlik kararıdır.",
   },
   {
@@ -206,7 +206,7 @@ export const REQUIREMENTS: readonly SoftwareRequirement[] = [
     control: "Uyum dosyası üreteci (`buildDossier`) + yönetici indirme ucu; izlenebilirlik bu kayıttan türetilir.",
     source: "src/lib/complianceDossier.ts",
     commands: ["test:compliance-dossier", "test:traceability"],
-    status: "verified",
+    status: "test_ref",
     note: "Dosya bir beyan/sertifika değildir; onay imzası ve kalite sorumlusu kurumdadır.",
   },
   {
@@ -231,7 +231,8 @@ export interface TraceProblem {
 
 export interface TraceCoverage {
   total: number;
-  verified: number;
+  /** Kayıtta test atfı kategorisindeki satır sayısı; test sonucu değildir. */
+  testReferenced: number;
   partial: number;
   institutional: number;
   /** Test komutu bağlı gereksinim sayısı. */
@@ -244,12 +245,14 @@ export interface TraceCoverage {
 
 export interface TraceAudit {
   schema: string;
+  /** Atıf denetimi test çalıştırmaz veya sonuçlarını incelemez. */
+  testExecution: "not_run";
   ok: boolean;
   coverage: TraceCoverage;
   problems: TraceProblem[];
   /** Gereksinim → risk matrisi (risk kimliği → gereksinimler). */
   riskMatrix: Record<string, string[]>;
-  /** Hiçbir gereksinimle azaltılmayan riskler (ISO 14971 §7.1 boşluğu). */
+  /** Hiçbir gereksinime bağlanmayan riskler; bağlantı olması riskin azaltıldığını kanıtlamaz. */
   unmitigatedRisks: string[];
 }
 
@@ -304,8 +307,8 @@ export function traceabilityAudit(env: AuditEnv, reqs: readonly SoftwareRequirem
     if (r.control.trim() === "" && r.status !== "institutional") {
       problems.push({ requirement: r.id, issue: "kontrol-bos", detail: "azaltıcı kontrol adı boş." });
     }
-    if (r.status === "verified" && r.commands.length === 0) {
-      problems.push({ requirement: r.id, issue: "durum-tutarsiz", detail: "doğrulanmış sayılamaz: test komutu yok." });
+    if (r.status === "test_ref" && r.commands.length === 0) {
+      problems.push({ requirement: r.id, issue: "durum-tutarsiz", detail: "test atfı kategorisi için komut yok." });
     }
   }
 
@@ -314,13 +317,13 @@ export function traceabilityAudit(env: AuditEnv, reqs: readonly SoftwareRequirem
   for (const r of reqs) {
     for (const risk of r.risks) if (riskMatrix[risk]) riskMatrix[risk].push(r.id);
   }
-  // Şiddeti 3 olan ve hiçbir gereksinimle azaltılmayan riskler en kritik
+  // Şiddeti 3 olan ve hiçbir gereksinime bağlanmayan riskler en kritik
   // boşluktur; şiddeti düşük olanlar da raporlanır ama ayrı sayılmaz.
   const unmitigatedRisks = [...riskIds].filter((id) => riskMatrix[id].length === 0);
 
   const coverage: TraceCoverage = {
     total: reqs.length,
-    verified: reqs.filter((r) => r.status === "verified").length,
+    testReferenced: reqs.filter((r) => r.status === "test_ref").length,
     partial: reqs.filter((r) => r.status === "partial").length,
     institutional: reqs.filter((r) => r.status === "institutional").length,
     withCommand: reqs.filter((r) => r.commands.length > 0).length,
@@ -330,6 +333,7 @@ export function traceabilityAudit(env: AuditEnv, reqs: readonly SoftwareRequirem
 
   return {
     schema: TRACE_SCHEMA,
+    testExecution: "not_run",
     ok: problems.length === 0,
     coverage,
     problems,
@@ -342,8 +346,8 @@ export function traceabilityAudit(env: AuditEnv, reqs: readonly SoftwareRequirem
 export function traceabilityLine(a: TraceAudit): string {
   const c = a.coverage;
   return (
-    `${c.total} yazılım gereksinimi — ${c.verified} doğrulanmış, ${c.partial} kısmi, ${c.institutional} kurumsal; ` +
-    `${c.withCommand} satır gerçek test betiğine, ${c.withRisk} satır risk kaydına, ${c.withSource} satır kaynak dosyaya bağlı; ` +
+    `${c.total} yazılım gereksinimi — ${c.testReferenced} test atfı kategorisinde, ${c.partial} kısmi, ${c.institutional} kurumsal; ` +
+    `${c.withCommand} satır test betiği adına, ${c.withRisk} satır risk kimliği atfına, ${c.withSource} satır kaynak dosyaya bağlı; ` +
     `${a.unmitigatedRisks.length} risk kaydında gereksinim bağı yok.`
   );
 }
