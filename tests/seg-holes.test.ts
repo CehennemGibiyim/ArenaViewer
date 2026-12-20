@@ -150,15 +150,15 @@ const segBytes = buildSegDocument({
 ok(segBytes.length > 0, "SEG belgesi delikli maskeden üretilebiliyor (bit maskesi deliği korur)");
 void assert;
 
-// ── 6. sliceSopMap: boş/eksik UID uydurulmaz; çağrı yerleri referansı besler ──
+// ── 6. sliceSopMap bağımsız sözleşmesi ve arayüz geometri kilidi ──
 ok(JSON.stringify(sliceSopMap(["1.2.3.4.5", "1.2.3.4.6"])) === JSON.stringify({ 0: "1.2.3.4.5", 1: "1.2.3.4.6" }), "sıra → UID haritası");
 ok(Object.keys(sliceSopMap(["", "  ", "1.2.3"])).join(",") === "2", "boş UID'ler atlanır (uydurma referans yok)");
 ok(Object.keys(sliceSopMap(undefined)).length === 0, "sopUids yoksa harita boş");
 const segEditor = readFileSync(path.join(__dirname, "..", "src/components/SegEditor.tsx"), "utf8");
 const exportMenu = readFileSync(path.join(__dirname, "..", "src/components/ExportMenu.tsx"), "utf8");
 const knee = readFileSync(path.join(__dirname, "..", "src/components/KneeSegPanel.tsx"), "utf8");
-ok(/sliceSopUids: sliceSopMap\(series\.sopUids\)/.test(segEditor), "SegEditor RTSTRUCT'a kesit referansını veriyor");
-ok(/sliceSopUids: sliceSopMap\(series\.sopUids\)/.test(exportMenu), "ExportMenu RTSTRUCT'a kesit referansını veriyor");
+ok(!/buildRtStruct|buildSegDocument|sendDerivedToPacs/.test(segEditor), "SegEditor doğrulanmamış geometriyle nesne oluşturmaz veya göndermez");
+ok(!/buildRtStruct|buildSegDocument|sendDerivedToPacs/.test(exportMenu), "ExportMenu doğrulanmamış geometriyle nesne oluşturmaz veya göndermez");
 ok(!/buildRtStruct|buildSegDocument|sendDerivedToPacs/.test(knee), "Diz paneli doğrulanmamış maskeyi DICOM oluşturucu veya PACS'e göndermez");
 
 console.log(`\nseg-holes: ${fail === 0 ? "PASS" : "FAIL"} (${pass} geçti, ${fail} kaldı)`);
