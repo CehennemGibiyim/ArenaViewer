@@ -16,12 +16,16 @@ import {
 } from "../src/lib/kneeSeg";
 import { gzipSync, gunzipSync } from "fflate";
 import type { SeriesData } from "../src/lib/types";
+import { DEEP_KNEE_MODEL_CARD } from "../src/lib/modelCards";
 
 let failed = 0;
 const ok = (cond: boolean, msg: string) => {
   if (cond) console.log(`PASS ${msg}`);
   else { failed++; console.error(`FAIL ${msg}`); }
 };
+
+ok(DEEP_KNEE_MODEL_CARD.version.includes("makale–checkpoint eşleşmesi doğrulanmadı"), "model kartı makale ile checkpoint eşleşmesini doğrulanmış göstermez");
+ok(DEEP_KNEE_MODEL_CARD.method.includes("önceki aşamayı sağlamaz") && DEEP_KNEE_MODEL_CARD.method.includes("dağıtım ayarlarına bağlıdır"), "model kartı cascade ve veri konumu sınırlarını belirtir");
 
 function kneeSeries(over: Partial<SeriesData> = {}): SeriesData {
   const w = 6, h = 5, Z = 14;

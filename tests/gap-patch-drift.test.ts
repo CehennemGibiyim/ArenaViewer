@@ -46,6 +46,9 @@ ok(rsnaKnee?.evidence.includes("sınamada rapor yok") === true && rsnaKnee.evide
 const keros = candidates.get("keros-due-diligence");
 ok(keros?.license.includes("üretici CE sınıf IIa bildiriyor") === true && keros.license.includes("ayrıca doğrulanmalı"), "KEROS CE üretici beyanı olarak nitelenir");
 ok(keros?.blocker.includes("entegrasyon yapılmadı") === true && keros.value.includes("garantisi değil"), "KEROS entegrasyonu veya klinik üstünlük ima edilmez");
+const grading = candidates.get("goyal-cascade-grade");
+ok(grading?.title.includes("Li ve ark.") === true && grading.evidence.includes("Goyal 2025 medRxiv DOI'si bu çalışma değil"), "dereceleme çalışması Goyal yayınıyla karıştırılmaz");
+ok(grading?.license.includes("Kod ve ağırlıkların erişimi ve lisansı doğrulanmadı") === true && grading.blocker.includes("dereceleme uygulanmadı"), "dereceleme kodu ve uygulama durumu doğrulanmadan sunulmaz");
 
 
 // 1) Yama taban metni budamaz

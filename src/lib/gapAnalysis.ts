@@ -1159,12 +1159,12 @@ export const CANDIDATE_MODULES: CandidateModule[] = [
   },
   {
     id: "goyal-cascade-grade",
-    title: "Menisküs dejenerasyon derecesi — Cascade nnU-Net + ResNet-18 (Goyal 2025)",
+    title: "Menisküs hasarı dereceleme — Li ve ark. nnU-Net + ResNet-18 araştırma adayı",
     field: "MR diz · yırtık dereceleme",
-    license: "Kod/ağırlık yayınlanmadı — yazarlarla iletişime geçilmesi gerekir",
-    evidence: "medRxiv 2025.02.21.25322094 — 562 hasta / 608 diz; sağlıklı vs dejeneratif vs grade-III; grade-III sensitivite %60 → %80 (asistan etkisi), okuma süresi −%38",
-    blocker: "Yazar izni/hukuk incelemesi; yeniden uygulama veya yazarla iş birliği; kurum validasyonu",
-    value: "Grade-III menisküs yırtığında asistan desteği — literatürde kanıtlı okuma etkisi",
+    license: "Li ve ark. ön baskısı CC BY 4.0; veri istek üzerine. Kod ve ağırlıkların erişimi ve lisansı doğrulanmadı; makale lisansı bunlara otomatik uygulanmaz",
+    evidence: "Li ve ark. 2026 ön baskısı: 562 hasta / 608 diz; tek merkez, 1,5 T ve iki kıdemsiz okuyucu. Goyal 2025 medRxiv DOI'si bu çalışma değil, farklı bir osteoartrit segmentasyon çalışmasıdır",
+    blocker: "Kod/ağırlık ve veri hakları, bağımsız çok merkezli doğrulama, hasta geometrisi ve düzenleyici değerlendirme; dereceleme uygulanmadı",
+    value: "Sağlıklı, dejeneratif ve grade-III sınıflaması için araştırma adayı; okuyucu çalışması sonucu yerel klinik fayda garantisi değildir",
   },
   {
     id: "vindr-mammo",

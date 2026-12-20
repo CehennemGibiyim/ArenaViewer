@@ -1,8 +1,8 @@
 """Diz MR — menisküs/kıkırdak/kemik segmentasyonu (nnU-Net v2 cascade, araştırma amaçlı).
 
-Model: `aagatti/nnunet_knee` (MIT lisans, OAI-ZIB eğitimi) — Goyal, Ananya vd.,
-"Automating Imaging Biomarker Analysis for Knee Osteoarthritis Using an
-Open-Source MRI-Based Deep Learning Pipeline", medRxiv 2025.02.21.25322094.
+Model: `aagatti/nnunet_knee`; model kartı MIT/OAI-ZIB ve Goyal vd.,
+medRxiv 2025.02.21.25322094 atfını bildirir. Makalenin incelenen ilk sürümü
+2D U-Net anlatır; bu checkpoint ile eşleşmesi bağımsız doğrulanmadı.
 
 Ağırlıklar depoda GÖMÜLÜ DEĞİLDİR; `python ai-worker/setup_knee_model.py`
 ile indirilir (≈1,6 GB; yalnız gereken checkpoint'ler). Çıkarım nnunetv2'nin
@@ -18,8 +18,8 @@ medial/lateral menisküs, femur/tibia/patella kemiği (etiket 1..9, 0 arka plan)
 **Yırtık veya dejenerasyon derecesi sınıflaması YAPILMAZ.** Çıktı araştırma
 amaçlıdır; radyoloji uzmanı onayı olmadan klinik olarak kullanılamaz.
 
-UYARI: Model T2 ağırlıklı **sagittal** diz MR ile eğitilmiştir (OAI-ZIB);
-farklı sekans/düzlemlerde beklenen kalite düşebilir. Kendini bildirilen Dice:
+UYARI: Model kartı OAI-ZIB ve T2 sagittal diz MR bildirir; eğitim kaynağı ve
+sekans uyumluluğu bağımsız doğrulanmadı. Kendini bildirilen Dice:
 ≈0,84 menisküs / ≈0,86 kıkırdak / ≈0,95 kemik / 0,906 ortalama (prospektif
 doğrulama YOKTUR).
 """
@@ -177,5 +177,5 @@ def run_knee_inference(vol_zyx: np.ndarray, spacing) -> dict:
         "labels": labels.tobytes(),
         "dims": list(labels.shape),
         "elapsedMs": elapsed,
-        "model": "nnU-Net Knee MRI Segmentation (aagatti/nnunet_knee, MIT; Goyal et al., medRxiv 2025.02.21.25322094)",
+        "model": "nnU-Net Knee MRI Segmentation (aagatti/nnunet_knee; makale-checkpoint eşleşmesi doğrulanmadı)",
     }

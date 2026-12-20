@@ -107,14 +107,14 @@ export const DEEP_CXR_MODEL_CARD: ModelCard = {
 
 export const DEEP_KNEE_MODEL_CARD: ModelCard = {
   name: "nnU-Net Knee MRI Segmentation (yerel nnUNetv2) — diz MR",
-  version: "MIT · OAI-ZIB · Goyal et al., medRxiv 2025.02.21.25322094",
+  version: "aagatti/nnunet_knee · model kartında MIT/OAI-ZIB beyanı; makale–checkpoint eşleşmesi doğrulanmadı",
   intendedUse:
     "T2 ağırlıklı sagittal diz MR'da 9 anatomik yapının (medial/lateral menisküs, 4 kıkırdak bölgesi, femur/tibia/patella kemiği) SEGMENTASYONUNU yaparak araştırma amaçlı hacim (mL) tahmini sağlamak. Diz maskesi DICOM SEG/RTSTRUCT dışa aktarımı fiziksel geometri doğrulanmadığından kapalıdır. Yırtık veya dejenerasyon derecesi SINIFLAMASI YAPMAZ; tanı koymaz; klinik karar için kullanılamaz.",
   method:
-    "nnU-Net v2 cascade (3d_lowres → 3d_cascade_fullres, fold 1, ResEncUNetM); girdi T2 diz MR hacmidir (.nii.gz'e dönüştürülerek), nnU-Net kendi yoğunluk normalizasyonu ve yeniden örneklemesini yapar. Çıkarım ayrı bir süreçte (nnUNetv2_predict) koşar; hasta verisi dışarı gönderilmez, ücret yoktur. Çıktı etiket maskesidir; hacimler voksel × spacing³ ile istemcide hesaplanır.",
+    "Model kartı nnU-Net v2 cascade bildirir; worker yalnız 3d_cascade_fullres çağırır, önceki aşamayı sağlamaz ve uyumluluk doğrulanmadı. Girdi NIfTI olarak ayrı nnUNetv2_predict sürecine iletilir; worker ve veri konumu dağıtım ayarlarına bağlıdır. Çıktı etiket maskesidir; istemcide gönderilen aralıktan hacim tahmin edilir.",
   limitations: [
     "Yalnızca yapı sınırlarını üretir; menisküs YIRTIĞI tespiti/derecesi yoktur.",
-    "T2 sagittal diz MR ile eğitilmiştir (OAI-ZIB); farklı sekans/düzlemlerde kalite düşer.",
+    "Model kartı OAI-ZIB ve sagittal diz MR bildirir; eğitim verisi, ağırlık–makale eşleşmesi ve farklı sekanslardaki performans bağımsız doğrulanmadı.",
     "Çıkarım arayüzü hasta yönelimi/orijini taşımıyor; fiziksel geometri, maske hizalaması ve hacimler doğrulanmadı. Bağımsız geometri incelemesi gerekir.",
     "Kendini bildirilen Dice: ≈0,84 menisküs / ≈0,86 kıkırdak / ≈0,95 kemik / 0,906 ortalama; PROSPEKTİF klinik doğrulama YOKTUR.",
     "Model ağırlıkları (≈1,6 GB) bu depoda GÖMÜLÜ DEĞİLDİR; ai-worker/setup_knee_model.py ile indirilir.",
