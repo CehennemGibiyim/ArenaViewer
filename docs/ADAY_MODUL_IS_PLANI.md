@@ -369,6 +369,28 @@ sunmalıdır.
   metrikleri, bağımsız dış doğrulama ve düzenleyici değerlendirme. Ticari
   sistemin lisansı ve yetkili kullanım alanı ayrıca doğrulanmalıdır.
 
+## 10. Lung-RADS — yapılandırılmış skor panelinde güvenlik durdurması
+
+Yapılandırılmış skor panelinin eski hesabı, ölçüm yokken malign kalsifikasyonu
+benign sayabiliyor; yalnız solid komponentten kısmi solid kategori çıkarıyor,
+tarama bağlamını veya yeni/büyüyen nodülü almıyor ve büyük solid nodüller için
+ayrımı eksik bırakıyordu. Bu nedenle **yalnız bu panelde** sınıflama, rapora
+eklenti ve görev üretimi kapatıldı; aynı hesap fonksiyonu da sınıflanmamış
+sonuç döndürür. Mevcut raporlar veya daha önce oluşmuş görevler değiştirilmez.
+
+Bu koruma `src/lib/lungrads.ts` nodül izleyicisi ile `deepScan.ts` ve
+`analyze.ts` model/rapor yollarını **kapsamaz**. Bu ayrı yollar otomatik özet
+ve takip önerisi üretebilmektedir; henüz aynı kapsamda gözden geçirilmedi ve
+bu durdurmadan genel güvenlik sonucu çıkarılmamalıdır. Klinik kullanım için
+bu yollar da incelenmeli; eski sonuçlar yetkili uzman tarafından ele alınmalıdır.
+
+[ACR v2022 açıklaması](https://www.jacr.org/article/S1546-1440(23)00761-5/fulltext)
+tarama koşulu, morfoloji ve geçmişin önemini ve sürüm değişikliklerini açıklar.
+Yeniden etkinleştirme için yetkili uzmanların seçtiği güncel rehber/sürüm ve
+kullanım bağlamı, her yolun kapsamlı testleri, bağımsız klinik doğrulama,
+kurum politikası ve düzenleyici karar gerekir. Bu çalışma kılavuz uygulaması
+veya klinik doğrulama değildir.
+
 ## Diğer adaylar — sıradaki ön inceleme kuyruğu
 
 Aşağıdakiler **tamamlandı** anlamına gelmez. Önkoşullar açık kaynak erişimiyle

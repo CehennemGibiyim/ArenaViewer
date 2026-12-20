@@ -13,16 +13,16 @@ const ok = (cond: boolean, msg: string) => {
   else { failed++; console.error(`FAIL ${msg}`); }
 };
 
-// ── Lung-RADS ──
-ok(lungRads({ solidMm: 4 }).label === "Lung-RADS 2", "Lung-RADS: 4 mm solid → 2");
-ok(lungRads({ solidMm: 7 }).label === "Lung-RADS 3", "Lung-RADS: 7 mm solid → 3");
-const l4 = lungRads({ solidMm: 12 });
-ok(l4.label === "Lung-RADS 4A" && l4.followUpDays === 90 && l4.tissueSampling, "Lung-RADS: 12 mm solid → 4A (90 gün + doku örneklemesi)");
-const lx = lungRads({ solidMm: 7, suspiciousFeature: true });
-ok(lx.label === "Lung-RADS 4B", "Lung-RADS: şüpheli özellik 7 mm → 4B yükselmesi");
-ok(lungRads({ partSolidMm: 9 }).label === "Lung-RADS 4A", "Lung-RADS: kısmi solid ≥8 mm solid komponent → 4A");
-ok(lungRads({ nonsolidMm: 20 }).followUpDays === 180, "Lung-RADS: 20 mm non-solid → 180 gün");
-ok(lungRads({ calcification: "benign" }).label === "Lung-RADS 2", "Lung-RADS: benign kalsifikasyon → 2");
+// ── Lung-RADS: eksik/güvensiz hesap fail-closed ──
+for (const input of [
+  {}, { solidMm: 4 }, { solidMm: 20 }, { partSolidMm: 9 },
+  { nonsolidMm: 20 }, { calcification: "benign" as const },
+  { calcification: "malignant" as const }, { solidMm: 7, suspiciousFeature: true },
+  { solidMm: NaN }, { solidMm: -1 },
+]) {
+  const r = lungRads(input);
+  ok(r.category === "değerlendirilmedi" && r.followUpDays === null && !r.tissueSampling && r.label.includes("kapalı"), "Lung-RADS: girdi ne olursa olsun sınıflama ve takip yok");
+}
 
 // ── TI-RADS ──
 const tr2 = tiRads({ composition: "spongiform", echogenicity: "hyperIso", shape: "wider", margin: "smooth", foci: ["none"] });
@@ -65,8 +65,8 @@ ok(cxrCardiothoracicRatio(170, 300).weight > cxrCardiothoracicRatio(140, 300).we
 ok(cxrCardiothoracicRatio(null, 300).label.startsWith("CTR ?"), "CXR CTR eksik ölçüm → tanımsız");
 
 // ── Rapor satırı ──
-const line = scoreToText(l4);
-ok(line.includes("Lung-RADS 4A") && line.includes("hekim onayına tabidir"), "scoreToText etiket + sorumluluk notu içeriyor");
+const line = scoreToText(tr2);
+ok(line.includes("TR2") && line.includes("hekim onayına tabidir"), "scoreToText etiket + sorumluluk notu içeriyor");
 
 if (failed) { console.error(`${failed} test başarısız`); process.exit(1); }
 console.log("Tüm yapılandırılmış skorlama testleri geçti.");

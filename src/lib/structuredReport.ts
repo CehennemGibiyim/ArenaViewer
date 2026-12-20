@@ -43,9 +43,9 @@ export const SCORE_SYSTEMS: ScoreSystemMeta[] = [
     disclaimer: "Bölge işaretlemesi radyologa aittir; skor yalnız tarama ve tedavi yanıtı korelasyonu içindir.",
   },
   {
-    id: "lungRads", title: "Lung-RADS 1.1 (akciğer nodülü)", modality: "CT",
-    bodyPart: "TORAKS", source: "ACR Lung-RADS v1.1",
-    disclaimer: "Skor yalnız solid nodül çapına dayanır; kalsifikasyon, büyüme ve komşuluk özellikleri hekim tarafından değerlendirilmelidir.",
+    id: "lungRads", title: "Lung-RADS (hesaplama kapalı)", modality: "CT",
+    bodyPart: "TORAKS", source: "Güvenlik incelemesi sürüyor",
+    disclaimer: "Otomatik Lung-RADS hesaplaması ve rapora aktarımı devre dışıdır.",
   },
   {
     id: "tiRads", title: "TI-RADS (tiroid nodülü)", modality: "US",
@@ -212,60 +212,15 @@ export interface ScoreResult {
   tissueSampling: boolean;
 }
 
-export function lungRads(i: LungRadsInput): ScoreResult {
-  const solid = i.solidMm ?? null;
-  const partSolid = i.partSolidMm ?? null;
-  const nonsolid = i.nonsolidMm ?? null;
-
-  // Kalsifiye “iy Huysuz” morfoloji: benign görünümlü
-  if ((i.calcification === "benign" || i.calcification === "malignant") && !solid) {
-    return {
-      system: "lungRads", label: "Lung-RADS 2", category: "2",
-      weight: 0.2,
-      advice: "İyi huylu kalsifikasyon/görünüm: rutin yıllık düşük doz BT (12 ay) önerilir.",
-      basis: "Kalsifikasyon tipi benign olarak işaretlendi; ölçülebilir solid komponent yok.",
-      followUpDays: 365, tissueSampling: false,
-    };
-  }
-
-  const basis: string[] = [];
-  let label: string;
-  let advice: string;
-  let days: number | null = null;
-  let sampling = false;
-
-  if (partSolid !== null) {
-    basis.push(`kısmi solid: solid komponent ${partSolid} mm`);
-    if (partSolid < 6) { label = "Lung-RADS 2"; advice = "Kısmi solid nodül <6 mm solid komponent: 12 ay sonra düşük doz BT."; days = 365; }
-    else if (partSolid < 8) { label = "Lung-RADS 3"; advice = "Kısmi solid nodül 6–<8 mm solid komponent: 6 ay sonra düşük doz BT."; days = 180; }
-    else { label = "Lung-RADS 4A"; advice = "Kısmi solid nodül ≥8 mm solid komponent: 3 ay sonra BT; PET-BT/iletim gerekiyorsa ilgili branşa yönlendirme."; days = 90; sampling = true; }
-  } else if (nonsolid !== null) {
-    basis.push(`non-solid (ground-glass) ${nonsolid} mm`);
-    if (nonsolid < 6) { label = "Lung-RADS 2"; advice = "Non-solid odak <6 mm: izlem önerilmez ya da rutin 12 ay BT."; days = 365; }
-    else if (nonsolid < 30) { label = "Lung-RADS 2"; advice = "Non-solid odak 6–<30 mm: 6 ay sonra BT ile stabilitet kontrolü."; days = 180; }
-    else { label = "Lung-RADS 3"; advice = "Non-solid odak ≥30 mm: 3–6 ay BT; persistans halinde cerrahi/pediatrik değerlendirme düşünülür."; days = 120; }
-  } else if (solid !== null) {
-    basis.push(`solid nodül ${solid} mm`);
-    if (solid < 6) { label = "Lung-RADS 2"; advice = "Solid nodül <6 mm: 12 ay sonra rutin düşük doz BT."; days = 365; }
-    else if (solid < 8) { label = "Lung-RADS 3"; advice = "Solid nodül 6–<8 mm: 6 ay sonra düşük doz BT."; days = 180; }
-    else { label = "Lung-RADS 4A"; advice = "Solid nodül ≥8 mm: 3 ay sonra BT; ≥8 mm ise PET-BT değerlendirilebilir."; days = 90; sampling = true; }
-  } else {
-    label = "Lung-RADS 1"; advice = "Sınıflandırılabilir ölçüm yok."; days = null;
-  }
-
-  if (i.suspiciousFeature && label !== "Lung-RADS 1") {
-    basis.push("şüpheli özellik (spikülasyon/büyüme/kavitasyon) işaretlendi");
-    if (label === "Lung-RADS 2") { label = "Lung-RADS 4X"; days = 30; sampling = true; }
-    else if (label === "Lung-RADS 3") { label = "Lung-RADS 4B"; days = 30; sampling = true; }
-    else if (label === "Lung-RADS 4A") { label = "Lung-RADS 4B"; days = 30; sampling = true; }
-    advice += " Şüpheli özellik nedeniyle 4B/4X yükselmesi önerilir; PET-BT ve doku örneklemesi iletilmelidir.";
-  }
-
-  const w = label.endsWith("1") ? 0.05 : label.endsWith("2") ? 0.15 : label.endsWith("3") ? 0.4 : label.endsWith("4A") ? 0.65 : label.endsWith("4X") ? 0.8 : 0.9;
-
+/**
+ * Bu hesaplama güvenlik incelemesi nedeniyle kapalıdır. Sözleşme, eski
+ * çağıranların sayısal kategori veya takip önerisi üretmemesi için korunur.
+ */
+export function lungRads(_input: LungRadsInput): ScoreResult {
   return {
-    system: "lungRads", label, category: label.replace("Lung-RADS ", ""),
-    weight: w, advice, basis: basis.join("; "), followUpDays: days, tissueSampling: sampling,
+    system: "lungRads", label: "Lung-RADS hesaplaması kapalı", category: "değerlendirilmedi",
+    weight: 0, advice: "Otomatik sınıflama ve takip önerisi üretilmez. Yetkili uzman güncel kılavuzu ve klinik bağlamı değerlendirmelidir.",
+    basis: "Önceki hesaplama güvenlik incelemesi nedeniyle devre dışı", followUpDays: null, tissueSampling: false,
   };
 }
 
