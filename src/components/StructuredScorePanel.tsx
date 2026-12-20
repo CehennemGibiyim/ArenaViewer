@@ -85,7 +85,7 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
   // ASPECTS: anormal işaretli bölgeler + "tüm bölgeler değerlendirildi" onayı.
   // Onay kaldırılırsa skor kesinleşmiş sayılmaz (eksik bölge normal sayılmaz).
   const [aspectsSet, setAspectsSet] = useState<string[]>([]);
-  const [aspectsComplete, setAspectsComplete] = useState(true);
+  const [aspectsComplete, setAspectsComplete] = useState(false);
   const [aspectsMsg, setAspectsMsg] = useState("");
   // CTP eğrileri (yapıştırılan; kesilmiş SVD dekonvolüsyonu) + voksel geometrisi
   const [ctpText, setCtpText] = useState("");
@@ -108,7 +108,7 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
   const [cxrRot, setCxrRot] = useState("");
   const [cxrPen, setCxrPen] = useState<boolean | null>(null);
 
-  const result: ScoreResult = useMemo(() => {
+  const result: ScoreResult | null = useMemo(() => {
     if (system === "lungRads") {
       return lungRads({
         solidMm: lrSolid ? Number(lrSolid.replace(",", ".")) : null,
@@ -137,10 +137,7 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
       });
     }
     if (system === "aspects") {
-      // Tam değerlendirme varsa eski (tam) skor; yoksa kesinleşmemiş skor metni.
-      if (aspectsComplete) return aspectsToScore(aspectsScore(aspectsSet));
-      const a = aspectsAssessment(aspectsSet, []);
-      return aspectsToScore({ score: a.assessedScore, abnormal: a.abnormal, normal: a.normal, note: a.note });
+      return aspectsComplete ? aspectsToScore(aspectsScore(aspectsSet)) : null;
     }
     if (system === "agatston") {
       const num = (v: string) => Number(v.replace(",", "."));
@@ -177,7 +174,7 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
   }, [cxrRibs, cxrRot, cxrPen, cxrProj]);
 
   const meta = scoreSystem(system);
-  const canTask = result.followUpDays !== null || result.tissueSampling;
+  const canTask = result !== null && (result.followUpDays !== null || result.tissueSampling);
 
   const toggleFoci = (f: string) =>
     setTiFoci((cur) => (cur.includes(f) ? cur.filter((x) => x !== f) : [...cur, f]));
@@ -381,12 +378,12 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
               {ASPECTS_REGIONS.map((r) => {
                 const on = aspectsSet.includes(r);
                 return (
-                  <button key={r} type="button" onClick={() => setAspectsSet((cur) => (on ? cur.filter((x) => x !== r) : [...cur, r]))} className={`cursor-pointer rounded border px-2 py-1 text-[11px] ${on ? "border-rose-400/60 bg-rose-400/15 text-[var(--ac-rose200)]" : "border-[var(--t34)] text-[var(--sl400)] hover:bg-[var(--t17)]"}`}>{ASPECTS_LABELS[r]}</button>
+                  <button key={r} type="button" onClick={() => { setAspectsSet((cur) => (on ? cur.filter((x) => x !== r) : [...cur, r])); setAspectsComplete(false); setAspectsMsg(""); }} className={`cursor-pointer rounded border px-2 py-1 text-[11px] ${on ? "border-rose-400/60 bg-rose-400/15 text-[var(--ac-rose200)]" : "border-[var(--t34)] text-[var(--sl400)] hover:bg-[var(--t17)]"}`}>{ASPECTS_LABELS[r]}</button>
                 );
               })}
             </div>
             <label className="mt-1 flex items-center gap-2 text-[11px] text-[var(--sl400)]">
-              <input type="checkbox" checked={aspectsComplete} onChange={(e) => setAspectsComplete(e.target.checked)} />
+              <input type="checkbox" checked={aspectsComplete} onChange={(e) => { setAspectsComplete(e.target.checked); setAspectsMsg(""); }} />
               On bölgenin tamamını değerlendirdim (işaretsiz bölgeler normal kabul edilir)
             </label>
             {!aspectsComplete && (
@@ -398,10 +395,11 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
             <div className="mt-1 flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                className="cursor-pointer rounded border border-cyan-400/40 px-2 py-0.5 text-[11px] font-bold text-[var(--ac-cyan200)] hover:bg-cyan-400/10"
+                disabled={!aspectsComplete}
+                className="cursor-pointer rounded border border-cyan-400/40 px-2 py-0.5 text-[11px] font-bold text-[var(--ac-cyan200)] hover:bg-cyan-400/10 disabled:cursor-not-allowed disabled:opacity-50"
                 onClick={() => {
-                  const assessed = aspectsComplete ? ASPECTS_REGIONS : [];
-                  const a = aspectsAssessment(aspectsSet, assessed);
+                  if (!aspectsComplete) return;
+                  const a = aspectsAssessment(aspectsSet, ASPECTS_REGIONS);
                   setAspectsMsg(a.text);
                   onApply(a.text);
                 }}
@@ -563,7 +561,7 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
         )}
       </div>
 
-      <div className="mt-3 rounded border border-[var(--t34)] bg-[var(--t10)] p-2">
+      {result && <div className="mt-3 rounded border border-[var(--t34)] bg-[var(--t10)] p-2">
         <div className="flex flex-wrap items-center gap-2">
           <span className="rounded bg-cyan-400/15 px-2 py-0.5 font-mono text-[11px] font-bold text-[var(--ac-cyan200)]">{result.label}</span>
           <span className="text-[10px] text-[var(--sl500)]">{result.basis}</span>
@@ -575,13 +573,13 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
         )}
         <p className="mt-1 text-[11px] leading-relaxed text-[var(--sl300)]">{result.advice}</p>
         <p className="mt-1 text-[9.5px] italic text-[var(--sl500)]">{meta.disclaimer}</p>
-      </div>
+      </div>}
 
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <button type="button" onClick={() => onApply(scoreToText(result))} className="cursor-pointer rounded border border-cyan-400/40 px-2 py-1 font-bold text-[var(--ac-cyan200)] hover:bg-cyan-400/10">
+        {result && <button type="button" onClick={() => onApply(scoreToText(result))} className="cursor-pointer rounded border border-cyan-400/40 px-2 py-1 font-bold text-[var(--ac-cyan200)] hover:bg-cyan-400/10">
           Rapor metnine ekle
-        </button>
-        {canTask && onCreateTask && (
+        </button>}
+        {result && canTask && onCreateTask && (
           <button
             type="button"
             onClick={() => void onCreateTask({ message: `${meta.title}: ${result.label} — ${result.advice}`, intervalDays: result.followUpDays, severity: result.tissueSampling ? "yuksek" : "orta" })}

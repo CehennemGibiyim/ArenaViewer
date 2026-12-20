@@ -27,11 +27,11 @@ export const ASPECTS_LABELS: Record<AspectsRegion, string> = {
   internalCapsule: "İç kapsül",
   insularRibbon: "İnsüler bant",
   M1: "M1 (ön kortikal)",
-  M2: "M2 (MDA ön temporal)",
-  M3: "M3 (MDA arka temporal)",
-  M4: "M4 (MDA parietal ön)",
-  M5: "M5 (MDA parietal arka)",
-  M6: "M6 (MDA oksipital)",
+  M2: "M2 (MDA korteksi, insula lateralinde)",
+  M3: "M3 (arka MDA korteksi)",
+  M4: "M4 (M1 üst düzeyi)",
+  M5: "M5 (M2 üst düzeyi)",
+  M6: "M6 (M3 üst düzeyi)",
 };
 
 export interface AspectsResult {
@@ -108,7 +108,7 @@ export interface AspectsAssessment {
  */
 export function aspectsAssessment(
   abnormal: readonly string[],
-  assessed: readonly string[] = ASPECTS_REGIONS,
+  assessed: readonly string[] = [],
 ): AspectsAssessment {
   const known = new Set<string>(ASPECTS_REGIONS);
   const invalid: string[] = [];

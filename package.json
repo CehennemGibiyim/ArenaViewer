@@ -204,7 +204,7 @@
     "test:ctp-delay": "tsx tests/ctp-delay.test.ts",
     "test:ctp-safety": "tsx tests/ctp-safety.test.ts",
     "test:ctp": "tsx tests/ctp-svd.test.ts",
-    "test:stroke-package": "tsx tests/stroke-package.test.ts",
+    "test:stroke-package": "tsx tests/stroke-package.test.ts && tsx tests/aspects-panel-ssr.test.tsx",
     "test:finding-review": "tsx tests/finding-review.test.ts",
     "test:ai-disagreement": "tsx tests/ai-disagreement.test.ts",
     "test:slice-gaps": "tsx tests/slice-gaps.test.ts",

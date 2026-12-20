@@ -37,6 +37,9 @@ ok(candidates.get("skm-tea-validation")?.blocker.includes("HENÜZ YAPILMADI") ==
 const vindr = candidates.get("vindr-mammo");
 ok(vindr?.license.includes("Restricted Health Data") === true && vindr.license.includes("yayın kodu yükümlülüğü"), "VinDr veri lisansı ve yayın kodu yükümlülüğü belirtilir");
 ok(vindr?.evidence.includes("yoğunluğu A–D") === true && vindr.evidence.includes("değerlendirmesi 1–5 farklı") && vindr.blocker.includes("aday uygulanmadı"), "VinDr yoğunluk ve BI-RADS ayrılır; aday uygulanmış gösterilmez");
+const aspects = candidates.get("aspects-auto");
+ok(aspects?.evidence.includes("elle") === true && aspects.evidence.includes("otomatik model değildir") && aspects.blocker.includes("uygulanmadı"), "ASPECTS atlas ve manuel skor otomatik model sanılmaz");
+ok(aspects?.value.includes("kanıtlanmış kabul edilmez") === true, "ASPECTS zaman faydası kanıtlanmış sunulmaz");
 const mrnet = candidates.get("mrnet-tear");
 ok(!!mrnet && !mrnet.partial && mrnet.blocker.includes("henüz uygulanmadı"), "MRNet araştırma adayı uygulanmış gösterilmez");
 ok(mrnet?.license.includes("ACL dış doğrulama kodu herkese açık") === true && mrnet.license.includes("lisans belirtilmemiş"), "MRNet kodunun erişimi ve lisansı ayrı belirtilir");
