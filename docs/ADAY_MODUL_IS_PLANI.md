@@ -182,6 +182,53 @@ eğitilmedi ve çalıştırılmadı. Rapor, triyaj ve hasta bakımına bağlanma
   doğrulama, kalibrasyon, alt gruplar ve önceden tanımlı eşik/protokol.
   Klinik kullanıma geçiş ve düzenleyici yol kurum ve yetkili uzman kararıdır.
 
+## 5. RSNA Knee Abnormality Detection 2026 — kaynak ve lisans incelemesi
+
+**Durum:** Yalnız kaynak incelemesi; kayıt, kural kabulü, veri veya model
+indirme, eğitim, çıkarım ve klinik validasyon yapılmadı. Bu aday uygulanmadı.
+
+- [RSNA sonuç sayfası](https://www.rsna.org/artificial-intelligence/ai-image-challenge/knee-mri-ai-challenge):
+  yarışma 12 bulguyu hedefledi; veri 19 merkezden 5.000'den fazla muayene ve
+  çok dilli raporlar içerir. Kazanan Team Kangaroo'dur; yarışma sıralaması
+  bağımsız klinik doğrulama veya düzenleyici izin değildir.
+- [Kaggle veri açıklaması](https://www.kaggle.com/competitions/rsna-knee-abnormality-detection/data):
+  eğitim muayenelerinin yalnız küçük bir alt kümesinde bulgu etiketleri vardır;
+  sınama aşamasında rapor verilmez. Çıktı çalışma başına 12 skor, girdi çok
+  serili DICOM'dur. Sıkıştırma, yönelim, çözünürlük, seri seçimi ve özellikle
+  sağ/sol ile medial/lateral ayrımı yerel verilere genellenmeden doğrulanmalı.
+  Sayfa 569,76 GB listeler; gerçek depolama/işleme ihtiyacı ayrıca ölçülmeli.
+- **Erişim ve veri:** [Yarışma kuralları](https://www.kaggle.com/competitions/rsna-knee-abnormality-detection/rules)
+  veriyi MIRA koşullarına bağlar ve katılmayanlara dağıtımı kısıtlar.
+  [MIRA v2.0 (2025-11-05)](https://www.rsna.org/mira-license) §1, satışa
+  sunulacak ürün üretimi için araştırmaya izin verirken diğer ticari kullanım,
+  satış ve parasallaştırmayı yasaklar; §4 dağıtımı yazılı izne bağlar, §6
+  değişiklik/türevleri sınırlar, §7 hasta bakımında kullanımı yasaklar. Bu
+  koşulların model, türev etiket ve erişim sonrasındaki somut kullanıma nasıl
+  uygulandığı yetkili hukuk birimi ve gerekirse RSNA ile netleştirilmeli.
+  Kaggle'a göre yarışmaya giriş 15 Ekim, son gönderim 22 Ekim 2026'da
+  kapandı; güncel veri erişimi ayrıca doğrulanmalı, erişim varsayılmamalı.
+- **Kazanan lisansındaki belirsizlik:** Kaggle'ın yarışmaya özgü §1.6 ve
+  §2.5'i CC BY-NC 4.0 derken aynı §2.5 metni ticari kullanımı sınırlamayan
+  OSI onaylı lisans ifadesi de içerir. Bunlar birbiriyle uyumlu görünmüyor;
+  bu belge hangi hükmün geçerli olduğunu çözmez. Veri lisansı, yarışma şartı,
+  her gerçek kod deposunun ve her ağırlığın lisansı ayrı incelenmeli; ticari
+  hak veya klinik kullanım izni çıkarılmamalı.
+- **Yayımlanan örnek:** Kazanan ekip üyesinin
+  [deposu (c0df0cb)](https://github.com/ShuzhiLiu/RSNA-2026-Knee-MRI-Abnormality-Detection-1st-place-Team-Kangaroo-/tree/c0df0cbfbc8ecaadb74a943b9f253df7346c3dc7)
+  yalnız kendi üç modelini kapsadığını, kodunun MIT olduğunu ve ağırlıkları
+  ayrı Kaggle veri kümelerinde sunduğunu söylüyor. Aynı depo 4.407 eğitim
+  muayenesinden 58'inde resmi insan etiketi olduğunu bildirir; bu sayı bağımsız
+  olarak veri indirilerek doğrulanmadı. Depo, takımın tam ensemble'ı veya tüm
+  bileşenlerin aynı lisansa tabi olduğu kanıtı değildir; ağırlıkların
+  ayrı lisansı ve erişilebilirliği burada doğrulanmadı. Kurulum, bağımlılık,
+  eğitim verisi kaynakları ve hakları ayrı inceleme gerektirir.
+- **Sonraki kararlar:** hedef kullanım ve düzenleyici yol; görüntü/rapor ve
+  model hakları; çok serili DICOM ve fiziksel geometri sözleşmesi; etiketlerin
+  kökeni ve zayıf etiket gürültüsü; veri sızıntısını önleyen hasta/merkez
+  ayrımı; bulgu başına güven aralıkları, kalibrasyon ve eşikler; bağımsız dış
+  kohort, alt grup, insan faktörü ve kurum validasyonu. Yarışma ortalaması
+  yerel performans veya kalibre olasılık garantisi değildir.
+
 ## Diğer adaylar — sıradaki ön inceleme kuyruğu
 
 Aşağıdakiler **tamamlandı** anlamına gelmez. Önkoşullar açık kaynak erişimiyle
