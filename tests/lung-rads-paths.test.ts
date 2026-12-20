@@ -7,12 +7,18 @@ import { lungRadsCategory, summarize } from "../src/lib/lungrads";
 import { buildSampleCase } from "../src/lib/sampleCases";
 
 for (const kind of ["solid", "partsolid", "ggn"] as const) {
-  for (const status of ["baseline", "new", "stable", "growing"] as const) {
+  for (const status of ["baseline", "new", "stable", "growing", "unknown"] as const) {
     assert.equal(lungRadsCategory(kind, status, 12, 7), null);
   }
 }
 const sum = summarize({ id: "test", label: "test", location: "test", kind: "partsolid", points: [{ date: "2026-01-01", diameterMm: 12 }] });
 assert.equal(sum?.category, null, "eksik solid bileşen normal kategoriye dönüşmez");
+const track = (points: { date: string; diameterMm: number }[]) => summarize({ id: "t", label: "t", location: "t", kind: "solid", points });
+assert.equal(track([{ date: "2024-01-01", diameterMm: 5 }, { date: "2026-01-01", diameterMm: 6 }])?.status, "unknown", "12 ayda referans yoksa stabil değil belirsiz");
+assert.equal(track([{ date: "2026-01-01", diameterMm: 5 }, { date: "2026-01-01", diameterMm: 6 }])?.status, "unknown", "aynı tarih izlem kanıtı değil");
+assert.equal(track([{ date: "2026-01-01", diameterMm: 5 }, { date: "2026-03-01", diameterMm: 6 }])?.status, "stable", "eşik hesaplaması VDT ile yeniden sınıflanmaz");
+assert.equal(track([{ date: "2026-01-01", diameterMm: 0 }, { date: "2026-03-01", diameterMm: 6 }])?.vdtDays, null, "sıfır çapla sahte ikilenme süresi yok");
+assert.equal(track([{ date: "2026-01-01", diameterMm: 5 }, { date: "2026-03-01", diameterMm: 7 }])?.status, "growing");
 const series = buildSampleCase("ct-brain")!;
 const findings = boxesToFindings([{ x: 0.2, y: 0.2, w: 0.1, h: 0.1, z0: 1, z1: 2, score: 0.9 }], series, { bytes: new Uint8Array(), dims: [series.slices.length, series.height, series.width], spacing: [1, 1, 1], zStep: 1 });
 assert.equal(findings.length, 1);

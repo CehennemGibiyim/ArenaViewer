@@ -341,7 +341,7 @@ export default function NoduleTracker({ patientId, patientName, studyDate, measu
                 <div className="mb-1 font-bold text-[var(--sl100)]">Özet · {cur.label}</div>
                 <div>Son ölçüm: <b className="text-[var(--ac-cyan300)]">{sum.latest.diameterMm.toFixed(1)} mm</b> ({sum.latest.date})</div>
                 <div>İlk ölçümden değişim: <b>{sum.growthMm >= 0 ? "+" : ""}{sum.growthMm.toFixed(1)} mm</b>{sum.growth12mMm !== null && <> · son 12 ay: <b>{sum.growth12mMm >= 0 ? "+" : ""}{sum.growth12mMm.toFixed(1)} mm</b></>}</div>
-                <div>Durum: <b>{{ baseline: "İlk (bazal)", new: "Yeni", growing: "Büyüyor", stable: "Stabil" }[sum.status]}</b>{sum.vdtDays !== null && <> · hacim ikilenme süresi ≈ <b>{Math.round(sum.vdtDays)} gün</b>{sum.vdtDays < 400 ? " (hızlı büyüme)" : ""}</>}</div>
+                <div>Ölçüm karşılaştırması: <b>{{ baseline: "Tek ölçüm", new: "Yeni olarak işaretlendi", growing: "12 ayda >1,5 mm artış (hesap)", stable: "12 ayda ≤1,5 mm çap değişimi (hesap)", unknown: "Karşılaştırma yetersiz" }[sum.status]}</b>{sum.vdtDays !== null && <> · küre varsayımıyla hacim ikilenme süresi ≈ <b>{Math.round(sum.vdtDays)} gün</b></>} <span className="text-[var(--sl500)]">Klinik stabilite veya ilerleme kararı değildir.</span></div>
                 <div className="mt-1 rounded bg-amber-400/10 px-2 py-1" role="status">Otomatik Lung-RADS kategorisi ve takip önerisi güvenlik incelemesi nedeniyle kapalıdır; güncel kılavuz ve klinik bağlamı uzman değerlendirir.</div>
                 <div className="mt-1 flex flex-wrap items-center gap-1.5 rounded border border-[var(--t30)] bg-[var(--t05)] px-2 py-1">
                   <span className="font-bold text-[var(--sl200)]">Kılavuz bağlamı:</span>
