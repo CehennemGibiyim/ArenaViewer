@@ -3,7 +3,7 @@
  * incelemesi nedeniyle devre dışıdır; bu klinik doğrulama değildir.
  */
 export type NoduleKind = "solid" | "partsolid" | "ggn";
-export type NoduleStatus = "baseline" | "new" | "growing" | "stable";
+export type NoduleStatus = "baseline" | "new" | "growing" | "stable" | "unknown";
 
 export interface NodulePoint { date: string; diameterMm: number; solidMm?: number; note?: string; slice?: number }
 export interface NoduleTrack { id: string; label: string; location: string; kind: NoduleKind; points: NodulePoint[] }
@@ -28,23 +28,29 @@ export interface TrackSummary {
   category: null;
 }
 
-/** Zaman sıralı ölçümlerden özet. Durum: tek ölçüm=ilk; son 12 ay içinde >1,5 mm artış=büyüyor; aksi=stabil. */
+/** Zaman sıralı ölçüm farkı özeti; karşılaştırma yoksa durum bilinmez. Klinik stabilite/ilerleme kararı değildir. */
 export function summarize(t: NoduleTrack, newlyAppeared = false): TrackSummary | null {
   const pts = [...t.points].sort((a, b) => a.date.localeCompare(b.date));
   if (pts.length === 0) return null;
   const first = pts[0], latest = pts[pts.length - 1];
-  const within = pts.filter((p) => p !== latest && daysBetween(p.date, latest.date) <= 366);
+  const validDiameter = (x: number) => Number.isFinite(x) && x > 0;
+  const within = pts.filter((p) => {
+    const days = daysBetween(p.date, latest.date);
+    return p !== latest && Number.isFinite(days) && days > 0 && days <= 366 && validDiameter(p.diameterMm);
+  });
   const ref = within.length ? within[0] : null;
-  const growth12 = ref ? latest.diameterMm - ref.diameterMm : null;
-  let status: NoduleStatus = pts.length === 1 ? (newlyAppeared ? "new" : "baseline") : growth12 !== null && growth12 > 1.5 ? "growing" : "stable";
+  const growth12 = ref && validDiameter(latest.diameterMm) ? latest.diameterMm - ref.diameterMm : null;
+  const status: NoduleStatus = pts.length === 1 ? (newlyAppeared ? "new" : "baseline") : growth12 === null ? "unknown" : growth12 > 1.5 ? "growing" : "stable";
   const prev = pts.length > 1 ? pts[pts.length - 2] : null;
   let vdt: number | null = null;
-  if (prev) {
+  if (prev && validDiameter(prev.diameterMm) && validDiameter(latest.diameterMm)) {
     const dt = daysBetween(prev.date, latest.date);
-    const r = latest.diameterMm / Math.max(1e-6, prev.diameterMm);
-    if (dt > 0 && r > 1.0001) vdt = (dt * Math.LN2) / (3 * Math.log(r));
+    const r = latest.diameterMm / prev.diameterMm;
+    if (Number.isFinite(dt) && dt > 0 && r > 1.0001) {
+      const estimate = (dt * Math.LN2) / (3 * Math.log(r));
+      if (Number.isFinite(estimate)) vdt = estimate;
+    }
   }
-  if (status === "stable" && vdt !== null && vdt < 400) status = "growing"; // hızlı büyüme eğilimi
   return { status, latest, first, growthMm: latest.diameterMm - first.diameterMm, growth12mMm: growth12, vdtDays: vdt, category: lungRadsCategory(t.kind, status, latest.diameterMm, latest.solidMm ?? 0) };
 }
 

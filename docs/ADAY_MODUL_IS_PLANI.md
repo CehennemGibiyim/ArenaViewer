@@ -389,6 +389,11 @@ sayılması ve uygunluk bağlamının eksik olması nedeniyle otomatik öneri de
 güvenlik incelemesi boyunca kapatılmıştır. Bu, takip gerekmediği veya kılavuz
 uygulamasının doğrulandığı anlamına gelmez; geçmiş sonuçlar değiştirilmez.
 
+Nodül izleyicisindeki ölçüm özeti de klinik stabilite kararı değildir: önceki
+12 ayda farklı tarihli geçerli bir ölçüm yoksa «karşılaştırma yetersiz» gösterilir.
+Eşikli çap değişimi ve küre varsayımlı ikilenme süresi yalnız sayısal özetlerdir;
+kılavuz kategorisi, hasta düzeyi karar veya klinik doğrulama yerine geçmez.
+
 [ACR v2022 açıklaması](https://www.jacr.org/article/S1546-1440(23)00761-5/fulltext)
 tarama koşulu, morfoloji ve geçmişin önemini ve sürüm değişikliklerini açıklar.
 Yeniden etkinleştirme için yetkili uzmanların seçtiği güncel rehber/sürüm ve
