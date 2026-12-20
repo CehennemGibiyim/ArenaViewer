@@ -35,6 +35,10 @@ for (const id of ["validation-evidence-dossier", "translation-review-governance"
 }
 ok(candidates.get("skm-tea-validation")?.blocker.includes("HENÜZ YAPILMADI") === true, "SKM-TEA ölçümü yapılmış gösterilmez");
 ok(candidates.get("vindr-mammo")?.license.includes("Restricted Health Data") === true, "VinDr veri erişimi sürüm lisansını işaret eder");
+const mrnet = candidates.get("mrnet-tear");
+ok(!!mrnet && !mrnet.partial && mrnet.blocker.includes("henüz uygulanmadı"), "MRNet araştırma adayı uygulanmış gösterilmez");
+ok(mrnet?.license.includes("ACL dış doğrulama kodu herkese açık") === true && mrnet.license.includes("lisans belirtilmemiş"), "MRNet kodunun erişimi ve lisansı ayrı belirtilir");
+ok(mrnet?.evidence.includes("ACL modeline ait") === true && mrnet.evidence.includes("menisküse genellenemez"), "MRNet dış ACL sonucu menisküse genellenmez");
 
 
 // 1) Yama taban metni budamaz

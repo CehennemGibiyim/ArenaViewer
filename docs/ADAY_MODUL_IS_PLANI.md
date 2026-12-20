@@ -147,6 +147,41 @@ uzman doğrulamasının yerine geçmez. Henüz model veya veri çalıştırılma
 kanıt bağlantılarını izlemek için öneridir; mevcut model kartı ve
 `docs/KLINIK_DOGRULAMA_PLANI.md` zaten vardır, bu öneri henüz uygulanmamıştır.
 
+## 4. MRNet yırtık sınıflandırması — kaynak ve önkoşul incelemesi
+
+**Durum:** Yalnız kaynak incelemesi; model, veri veya ağırlık indirilmedi,
+eğitilmedi ve çalıştırılmadı. Rapor, triyaj ve hasta bakımına bağlanmadı.
+
+- [Stanford MRNet veri/yarışma sayfası](https://stanfordmlgroup.github.io/competitions/mrnet/):
+  1.370 muayene, 508 menisküs ve 319 ACL yırtığı; eğitim 1.130, erişim
+  koşullarına tabi doğrulama/tuning 120, gizli test 120 muayene. Yarışma kapalıdır;
+  gizli test setini kurumun erişebildiği bir kohort olarak varsaymayın.
+- [Orijinal makale](https://journals.plos.org/plosmedicine/article?id=10.1371/journal.pmed.1002699):
+  iç doğrulamada menisküs AUC 0,847 (%95 GA 0,780–0,914). Eğitim etiketleri
+  raporlardan çıkarılmıştır; sınama standardı üç radyoloğun çoğunluk oyudur.
+  Makaledeki dış doğrulama sagittal ACL modeli içindir; menisküs için harici
+  doğrulama yapılmış gibi yorumlanamaz. Yayın sonucu kurum performansı değildir.
+- **Veri:** Makale erişimi Dataset Research Use Agreement kabulüne bağlar;
+  [Stanford AIMI/Redivis veri kartı](https://stanford.redivis.com/datasets/4a2c-4cpkzrn2c)
+  dağıtım kaynağıdır. Güncel sözleşmenin tam koşulları ve amaçlanan kullanım,
+  kurumun yetkili hukuk/veri sorumlularınca doğrulanmalıdır. Kullanıcı adına
+  kayıt veya sözleşme kabulü yapılmadı. Makale lisansı veri lisansı değildir.
+- **Kod:** Makale yazarlarından Nicholas Bien'in
+  [MRNet deposu](https://github.com/nicholasbien/MRNet/tree/18a48f954bdd726e8325722d4c69724099fc9ed8)
+  dış ACL doğrulama deneyinin kodunu yayımlar; incelenen revizyonda lisans
+  dosyası görülmedi. Herkese açık olması yeniden kullanım izni anlamına gelmez;
+  tüm Stanford menisküs eğitim/çıkarım hattının yayımlandığı da gösterilmedi.
+- **Ağırlık:** İncelenen yazar deposunda hazır checkpoint dosyası görülmedi;
+  bu, başka bir yerde hiçbir ağırlık olmadığı anlamına gelmez. Yayınlanan
+  ağırlığın kökeni, izinleri, bütünlüğü ve veri koşulları ayrıca doğrulanmalı.
+  ImageNet başlangıç ağırlıkları ile eğitilmiş MRNet checkpoint'i aynı değildir.
+- **Sonraki kararlar:** Hedef kullanım ve çıktı tanımı (muayene düzeyinde
+  sınıflama, lezyon lokalizasyonu veya derecelendirme değil), kaynak/etiket
+  izinleri, dizi seçimi ve ön işleme sözleşmesi, sızıntısız hasta düzeyi
+  kohortlar, eğitim ortamı/versiyon ve tohum kayıtları, dış merkez bağımsız
+  doğrulama, kalibrasyon, alt gruplar ve önceden tanımlı eşik/protokol.
+  Klinik kullanıma geçiş ve düzenleyici yol kurum ve yetkili uzman kararıdır.
+
 ## Diğer adaylar — sıradaki ön inceleme kuyruğu
 
 Aşağıdakiler **tamamlandı** anlamına gelmez. Önkoşullar açık kaynak erişimiyle
