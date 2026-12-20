@@ -1150,12 +1150,12 @@ export const CANDIDATE_MODULES: CandidateModule[] = [
   },
   {
     id: "keros-due-diligence",
-    title: "Incepto KEROS (ticari, CE MDR) — diz MR AI lisansı karşılaştırması",
+    title: "Incepto KEROS — diz MR AI ticari değerlendirme adayı",
     field: "MR diz · yırtık tespiti (ticari)",
-    license: "Ticari lisans — kaynak kapalı; üreticiyle teklif/entegrasyon sözleşmesi gerekir",
-    evidence: "Physica Medica 2021 (Rizk — dış geçerleme); International Orthopaedics 2025 (artroskopi bağıntılı crossover); SOFCOT/EFFORT 2024 sunumları",
-    blocker: "Ticari due-diligence (fiyat, PACS entegrasyonu, kurumsal doğrulama, sözleşme/KVKK)",
-    value: "Klinik doğrulamalı diz MR AI için en kısa yol — satın alınabilir tek olgun seçenek",
+    license: "Üreticinin ticari teklifi, sözleşmesi ve kullanım hakları incelenmeli; üretici CE sınıf IIa bildiriyor, sertifika kapsamı ve Türkiye'de uygunluk ayrıca doğrulanmalı",
+    evidence: "Rizk 2021: menisküs için dış MRNet testi; Behr 2025: 186 seçilmiş muayene, üç hekimli artroskopi bağlantılı çalışma. Bulgular ürün sürümüne ve kohorta özgü",
+    blocker: "Güncel IFU/sertifika ve TİTCK durumu, fiyat, veri konumu, PACS/RIS arayüzü, güvenlik, sözleşme ve yerel validasyon kurumca doğrulanmalı; entegrasyon yapılmadı",
+    value: "Yetkili kurumun diğer seçeneklerle karşılaştırabileceği ticari diz MR karar-destek adayı; üstünlük veya klinik uygunluk garantisi değil",
   },
   {
     id: "goyal-cascade-grade",
