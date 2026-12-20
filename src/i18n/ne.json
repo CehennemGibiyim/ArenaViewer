@@ -29,8 +29,8 @@
   "common.cancel": "रद्द गर्नुहोस्",
   "common.save": "सुरक्षित गर्नुहोस्",
   "common.approved": "स्वीकृत भयो",
-  "share.menu": "Share anonymous slices…",
-  "share.title": "Time-limited image share (anonymous JPEG)",
+  "share.menu": "Share image slices…",
+  "share.title": "Time-limited image sharing",
   "share.image": "Image share",
   "share.readOnly": "read-only",
   "share.series": "Series",
@@ -45,7 +45,7 @@
   "share.plan": "{n} slices will be sent (every {stride}. slice).",
   "share.create": "Create link",
   "share.created": "Share link created.",
-  "share.createdBody": "{frames} anonymous slices were shared ({size}). The link is time-limited and can be revoked; every open is audited.",
+  "share.createdBody": "{frames} image slices were shared ({size}). The link is time-limited and can be revoked; access is recorded.",
   "share.expiresAt": "Expires",
   "share.createdAt": "Created",
   "share.copy": "Copy link",
@@ -53,5 +53,6 @@
   "share.copied": "Link copied to clipboard.",
   "share.open": "Open",
   "share.noFrames": "No slices to share.",
-  "share.warning": "Raw DICOM is not sent; patient identity is not burned in and measurements/AI overlays are not shared. Images are deleted on the server when the link expires or is revoked. This output cannot be used for diagnosis."
+  "share.ackRisk": "I understand that these images may contain identifying information and their anonymity is not verified.",
+  "share.warning": "Images can contain identifying information in pixels or metadata. They are not checked or anonymized. Review them before sharing; this is not for diagnosis."
 }

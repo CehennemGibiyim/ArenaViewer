@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ shares: rows });
 }
 
-/** Yeni paylaşım bağlantısı: `report` (metin + anahtar kesit) ya da `image` (anonim JPEG kesitler). */
+/** Yeni paylaşım bağlantısı: `report` (metin + anahtar kesit) ya da `image` (JPEG kesitler). */
 export async function POST(req: NextRequest) {
   const a = await authorize(req, ["radyolog", "yonetici"]);
   if ("error" in a) return a.error;
@@ -91,7 +91,8 @@ export async function POST(req: NextRequest) {
  * Sunucu tarafı zorlamaları (istemciye güvenilmez):
  *  - kesit sayısı, kare boyutu, JPEG imzası ve toplam bayt tavanı (`buildShareImagePackage`),
  *  - aynı kesit iki kez gönderilemez,
- *  - hasta kimliği alanı **kabul edilmez** (gövdede `patient*` anahtarı varsa 400),
+ *  - gövdede `patient*` anahtarı varsa 400; bu piksel veya JPEG metaverisinde
+ *    kimlik bulunmadığını göstermez. Yeni pakette serbest etiket ve tarih saklanmaz,
  *  - paket nesne deposuna yazılamazsa bağlantı yine de sessizce açık bırakılmaz:
  *    satır silinir ve hata döner.
  */

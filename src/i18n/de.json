@@ -29,8 +29,8 @@
   "common.cancel": "Abbrechen",
   "common.save": "Speichern",
   "common.approved": "Freigegeben",
-  "share.menu": "Anonyme Schichten teilen…",
-  "share.title": "Zeitlich begrenzte Bildfreigabe (anonymes JPEG)",
+  "share.menu": "Share image slices…",
+  "share.title": "Time-limited image sharing",
   "share.image": "Bildfreigabe",
   "share.readOnly": "schreibgeschützt",
   "share.series": "Serie",
@@ -45,7 +45,7 @@
   "share.plan": "{n} Schichten werden gesendet (jede {stride}. Schicht).",
   "share.create": "Link erstellen",
   "share.created": "Freigabelink erstellt.",
-  "share.createdBody": "{frames} anonyme Schichten freigegeben ({size}). Der Link ist zeitlich begrenzt und widerrufbar; jeder Aufruf wird protokolliert.",
+  "share.createdBody": "{frames} image slices were shared ({size}). The link is time-limited and can be revoked; access is recorded.",
   "share.expiresAt": "Läuft ab",
   "share.createdAt": "Erstellt",
   "share.copy": "Link kopieren",
@@ -53,5 +53,6 @@
   "share.copied": "Link in die Zwischenablage kopiert.",
   "share.open": "Öffnen",
   "share.noFrames": "Keine Schichten zum Teilen.",
-  "share.warning": "Rohes DICOM wird nicht gesendet; Patientendaten werden nicht eingebrannt, Messungen/KI-Overlays nicht geteilt. Bilder werden beim Ablaufen oder Widerrufen des Links auf dem Server gelöscht. Diese Ausgabe ist nicht zur Diagnose geeignet."
+  "share.ackRisk": "I understand that these images may contain identifying information and their anonymity is not verified.",
+  "share.warning": "Images can contain identifying information in pixels or metadata. They are not checked or anonymized. Review them before sharing; this is not for diagnosis."
 }

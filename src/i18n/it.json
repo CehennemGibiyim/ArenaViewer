@@ -29,8 +29,8 @@
   "common.cancel": "Annulla",
   "common.save": "Salva",
   "common.approved": "Approvato",
-  "share.menu": "Condividi sezioni anonime…",
-  "share.title": "Condivisione immagini a tempo (JPEG anonimo)",
+  "share.menu": "Share image slices…",
+  "share.title": "Time-limited image sharing",
   "share.image": "Condivisione immagini",
   "share.readOnly": "sola lettura",
   "share.series": "Serie",
@@ -45,7 +45,7 @@
   "share.plan": "Verranno inviate {n} sezioni (una ogni {stride}).",
   "share.create": "Crea link",
   "share.created": "Link di condivisione creato.",
-  "share.createdBody": "Condivise {frames} sezioni anonime ({size}). Il link è a tempo e revocabile; ogni apertura viene registrata.",
+  "share.createdBody": "{frames} image slices were shared ({size}). The link is time-limited and can be revoked; access is recorded.",
   "share.expiresAt": "Scade",
   "share.createdAt": "Creato",
   "share.copy": "Copia link",
@@ -53,5 +53,6 @@
   "share.copied": "Link copiato negli appunti.",
   "share.open": "Apri",
   "share.noFrames": "Nessuna sezione da condividere.",
-  "share.warning": "Il DICOM grezzo non viene inviato; l'identità del paziente non è impressa e misure/sovrapposizioni IA non sono condivise. Le immagini vengono eliminate dal server alla scadenza o alla revoca del link. Questo output non è utilizzabile per la diagnosi."
+  "share.ackRisk": "I understand that these images may contain identifying information and their anonymity is not verified.",
+  "share.warning": "Images can contain identifying information in pixels or metadata. They are not checked or anonymized. Review them before sharing; this is not for diagnosis."
 }

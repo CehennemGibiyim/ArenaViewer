@@ -29,8 +29,8 @@
   "common.cancel": "Cancelar",
   "common.save": "Guardar",
   "common.approved": "Aprovado",
-  "share.menu": "Partilhar cortes anónimos…",
-  "share.title": "Partilha de imagens com prazo (JPEG anónimo)",
+  "share.menu": "Share image slices…",
+  "share.title": "Time-limited image sharing",
   "share.image": "Partilha de imagens",
   "share.readOnly": "só leitura",
   "share.series": "Série",
@@ -45,7 +45,7 @@
   "share.plan": "Serão enviados {n} cortes (um a cada {stride}).",
   "share.create": "Criar ligação",
   "share.created": "Ligação de partilha criada.",
-  "share.createdBody": "{frames} cortes anónimos partilhados ({size}). A ligação tem prazo e pode ser revogada; cada abertura é registada.",
+  "share.createdBody": "{frames} image slices were shared ({size}). The link is time-limited and can be revoked; access is recorded.",
   "share.expiresAt": "Expira",
   "share.createdAt": "Criado",
   "share.copy": "Copiar ligação",
@@ -53,5 +53,6 @@
   "share.copied": "Ligação copiada para a área de transferência.",
   "share.open": "Abrir",
   "share.noFrames": "Não há cortes para partilhar.",
-  "share.warning": "O DICOM em bruto não é enviado; a identidade do paciente não é gravada e medições/sobreposições de IA não são partilhadas. As imagens são apagadas do servidor quando a ligação expira ou é revogada. Esta saída não serve para diagnóstico."
+  "share.ackRisk": "I understand that these images may contain identifying information and their anonymity is not verified.",
+  "share.warning": "Images can contain identifying information in pixels or metadata. They are not checked or anonymized. Review them before sharing; this is not for diagnosis."
 }

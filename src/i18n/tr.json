@@ -29,8 +29,8 @@
   "common.cancel": "Vazgeç",
   "common.save": "Kaydet",
   "common.approved": "Onaylandı",
-  "share.menu": "Anonim kesit paylaş…",
-  "share.title": "Süreli görüntü paylaşımı (anonim JPEG)",
+  "share.menu": "Görüntü kesitlerini paylaş…",
+  "share.title": "Süreli görüntü paylaşımı",
   "share.image": "Görüntü paylaşımı",
   "share.readOnly": "salt okunur",
   "share.series": "Seri",
@@ -45,7 +45,7 @@
   "share.plan": "{n} kesit gönderilecek (her {stride}. kesit).",
   "share.create": "Bağlantı oluştur",
   "share.created": "Paylaşım bağlantısı oluşturuldu.",
-  "share.createdBody": "{frames} anonim kesit paylaşıma açıldı ({size}). Bağlantı süreli ve kapatılabilir; her açılış denetime yazılır.",
+  "share.createdBody": "{frames} görüntü kesiti paylaşıma açıldı ({size}). Bağlantı süreli ve kapatılabilir; erişimler kaydedilir.",
   "share.expiresAt": "Bitiş",
   "share.createdAt": "Oluşturma",
   "share.copy": "Bağlantıyı kopyala",
@@ -53,5 +53,6 @@
   "share.copied": "Bağlantı panoya kopyalandı.",
   "share.open": "Aç",
   "share.noFrames": "Paylaşılacak kesit yok.",
-  "share.warning": "Ham DICOM gönderilmez; hasta kimliği görüntüye yakılmaz ve ölçüm/AI çizimi paylaşılmaz. Bağlantı süresi dolunca veya kapatılınca görüntüler sunucuda silinir. Bu çıktı tanı için kullanılamaz."
+  "share.ackRisk": "Görüntülerin kimlik içerebileceğini ve anonimliklerinin doğrulanmadığını anlıyorum.",
+  "share.warning": "Görüntü pikselleri veya metaverisi kimlik içerebilir. Taranmaz ve anonimliği doğrulanmaz. Paylaşmadan önce inceleyin; tanı için kullanılamaz."
 }

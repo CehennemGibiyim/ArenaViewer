@@ -16,8 +16,8 @@ const TTLS = [24, 72, 168, 720] as const;
 const ttlLabel = (h: number) => (h >= 24 ? `${h / 24} gün` : `${h} saat`);
 
 /**
- * Görüntü paylaşımı (f-share): seçilen kesitleri **anonim JPEG** olarak süreli
- * bağlantıyla paylaşır. Ham DICOM gönderilmez; hasta kimliği görüntüye yakılmaz;
+ * Görüntü paylaşımı (f-share): seçilen kesitleri JPEG olarak süreli
+ * bağlantıyla paylaşır. Ham DICOM gönderilmez; piksellerde kimlik kalabilir;
  * filigran + süre + erişim kaydı sunucudadır. Karar metni Türkçe dışındaki
  * arayüzlerde de görünür — bu bir güvenlik uyarısıdır, süsleme değildir.
  */
@@ -41,6 +41,10 @@ export default function ShareImageDialog({
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [result, setResult] = useState<{ url: string; expiresAt: string; frames: number; totalLabel: string; protected: boolean; code: string } | null>(null);
   const [error, setError] = useState("");
+  // Uyarının kabulü gizlilik doğrulaması değildir; seçim değişince sıfırlanır.
+  const [acceptedRiskKey, setAcceptedRiskKey] = useState("");
+  const riskKey = JSON.stringify([series.id, n, from, to, wl, ww, invert]);
+  const riskAccepted = acceptedRiskKey === riskKey;
   // Alıcı erişim kodu (boş = kod yok). Kod QR'a gömülmez; ayrı kanaldan iletilir.
   const [code, setCode] = useState("");
 
@@ -58,6 +62,7 @@ export default function ShareImageDialog({
   const absUrl = (u: string) => absoluteShareUrl(window.location.origin, u, basePath);
 
   const create = async () => {
+    if (!riskAccepted) { setError(t("share.ackRisk")); return; }
     if (plan.error || plan.slices.length === 0) { setError(plan.error || t("share.noFrames")); return; }
     const cleaned = code.trim();
     if (cleaned && normalizeAccessCode(cleaned) === null) { setError("Erişim kodu 6 haneli rakam olmalı (boş bırakılırsa kod istenmez)."); return; }
@@ -76,10 +81,8 @@ export default function ShareImageDialog({
         body: JSON.stringify({
           kind: "image",
           ttlHours: ttl,
-          // Hasta kimliği BİLİNÇLİ olarak gönderilmez (sunucu da reddeder).
-          label: series.description,
+          // Serbest açıklama/tarih gönderilmez; pikseller ayrıca kimlik içerebilir.
           modality: series.modality,
-          studyDate: series.studyDate,
           accessCode: cleaned || undefined,
           frames,
         }),
@@ -134,10 +137,10 @@ export default function ShareImageDialog({
           <>
             <div className="space-y-2">
               <label className="flex items-center justify-between">{t("share.from")}
-                <input aria-label={t("share.from")} type="number" min={1} max={n} value={from} onChange={(e) => setFrom(Number(e.target.value))} className="w-20 rounded border border-[var(--t30)] bg-[var(--t10)] px-1 py-0.5" />
+                <input aria-label={t("share.from")} type="number" min={1} max={n} value={from} onChange={(e) => { setAcceptedRiskKey(""); setFrom(Number(e.target.value)); }} className="w-20 rounded border border-[var(--t30)] bg-[var(--t10)] px-1 py-0.5" />
               </label>
               <label className="flex items-center justify-between">{t("share.to")}
-                <input aria-label={t("share.to")} type="number" min={1} max={n} value={to} onChange={(e) => setTo(Number(e.target.value))} className="w-20 rounded border border-[var(--t30)] bg-[var(--t10)] px-1 py-0.5" />
+                <input aria-label={t("share.to")} type="number" min={1} max={n} value={to} onChange={(e) => { setAcceptedRiskKey(""); setTo(Number(e.target.value)); }} className="w-20 rounded border border-[var(--t30)] bg-[var(--t10)] px-1 py-0.5" />
               </label>
               <label className="flex items-center justify-between">{t("share.ttl")}
                 <select aria-label={t("share.ttl")} value={ttl} onChange={(e) => setTtl(Number(e.target.value))} className="w-28 rounded border border-[var(--t30)] bg-[var(--t10)] px-1 py-0.5">
@@ -166,6 +169,10 @@ export default function ShareImageDialog({
               <div className="rounded border border-amber-400/30 bg-amber-400/5 px-2 py-1.5 text-[10.5px] leading-relaxed text-[var(--ac-amber200)]">
                 {t("share.warning")}
               </div>
+              <label className="flex items-start gap-2 text-[10.5px] text-[var(--ac-amber200)]">
+                <input type="checkbox" checked={riskAccepted} onChange={(e) => setAcceptedRiskKey(e.target.checked ? riskKey : "")} />
+                <span>{t("share.ackRisk")}</span>
+              </label>
               {progress && (
                 <div className="h-2 overflow-hidden rounded bg-[var(--t25)]">
                   <div className="h-full bg-cyan-400" style={{ width: `${(progress.done / Math.max(1, progress.total)) * 100}%` }} />
@@ -175,7 +182,7 @@ export default function ShareImageDialog({
             </div>
             <div className="mt-4 flex justify-end gap-2">
               <button className="cursor-pointer rounded border border-[var(--t39)] px-3 py-1" onClick={onClose} disabled={busy}>{t("common.cancel")}</button>
-              <button className="cursor-pointer rounded bg-cyan-500 px-3 py-1 font-bold text-black disabled:opacity-50" disabled={busy || !!plan.error} onClick={() => void create()}>
+              <button className="cursor-pointer rounded bg-cyan-500 px-3 py-1 font-bold text-black disabled:opacity-50" disabled={busy || !!plan.error || !riskAccepted} onClick={() => void create()}>
                 {busy ? (progress ? `${progress.done}/${progress.total}` : "…") : t("share.create")}
               </button>
             </div>

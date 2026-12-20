@@ -29,8 +29,8 @@
   "common.cancel": "إلغاء",
   "common.save": "حفظ",
   "common.approved": "تم الاعتماد",
-  "share.menu": "مشاركة مقاطع مجهولة…",
-  "share.title": "مشاركة صورة محدودة المدة (JPEG مجهول الهوية)",
+  "share.menu": "Share image slices…",
+  "share.title": "Time-limited image sharing",
   "share.image": "مشاركة صورة",
   "share.readOnly": "للقراءة فقط",
   "share.series": "السلسلة",
@@ -45,7 +45,7 @@
   "share.plan": "سيتم إرسال {n} مقطعًا (كل مقطع {stride}).",
   "share.create": "إنشاء رابط",
   "share.created": "تم إنشاء رابط المشاركة.",
-  "share.createdBody": "تمت مشاركة {frames} مقطعًا مجهول الهوية ({size}). الرابط محدد المدة وقابل للإلغاء، وكل فتح يُسجَّل.",
+  "share.createdBody": "{frames} image slices were shared ({size}). The link is time-limited and can be revoked; access is recorded.",
   "share.expiresAt": "ينتهي",
   "share.createdAt": "أُنشئ",
   "share.copy": "نسخ الرابط",
@@ -53,5 +53,6 @@
   "share.copied": "تم نسخ الرابط.",
   "share.open": "فتح",
   "share.noFrames": "لا توجد مقاطع للمشاركة.",
-  "share.warning": "لا يُرسل ملف DICOM الأصلي؛ لا تُطبع هوية المريض ولا تُشارك القياسات أو طبقات الذكاء الاصطناعي. تُحذف الصور من الخادم عند انتهاء الرابط أو إلغائه. هذا المخرج غير صالح للتشخيص."
+  "share.ackRisk": "I understand that these images may contain identifying information and their anonymity is not verified.",
+  "share.warning": "Images can contain identifying information in pixels or metadata. They are not checked or anonymized. Review them before sharing; this is not for diagnosis."
 }
