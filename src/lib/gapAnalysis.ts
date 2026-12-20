@@ -1141,12 +1141,12 @@ export const CANDIDATE_MODULES: CandidateModule[] = [
   },
   {
     id: "rsna-knee-2026",
-    title: "RSNA Knee Abnormality Detection 2026 çatısı — 12 bulgu tek model",
+    title: "RSNA Knee Abnormality Detection 2026 — 12 bulgu araştırma adayı",
     field: "MR diz · çok-bulgu sınıflandırma",
-    license: "MIRA — yeniden dağıtım ve ticari yeniden kullanım yasak; yarışma 2026-10-22'de kapandı",
-    evidence: "4.407 çalışma, 12 bulgu (ACL, menisküs, kemik iliği ödemi, efüzyon…), 58 etiketli örnek + serbest metin raporlar; Kaggle",
-    blocker: "MIRA katılımcı erişimi + kendi sunucunuzda eğitim + sonuç lisansının hukuki incelemesi",
-    value: "Tek modelden 12 bulgu adayı — triyaj ve rapor taslağı için geniş kapsama",
+    license: "Veri: Kaggle kuralları ve MIRA v2.0; ticari amaçlı araştırma ile diğer ticari kullanım ayrılmalı. Yarışma kazanan lisans metninde çelişki var; seçilen kod, ağırlık ve veri koşulları ayrıca hukukça incelenmeli",
+    evidence: "RSNA: 19 merkezden 5.000'den fazla diz MR; Kaggle: 12 bulgu ve az sayıda eğitim etiketi, sınamada rapor yok. Yarışma 22 Ekim 2026'da kapandı; leaderboard sonucu klinik validasyon değildir",
+    blocker: "Erişim ve kuralların güncel uygulanması, lisans çelişkisi, seçili çözüm ve ağırlık hakları, fiziksel geometri, bağımsız doğrulama ve kurum kararı; aday henüz uygulanmadı",
+    value: "Muayene başına 12 bulguda araştırma amaçlı sınıflandırma; rapor veya triyaja entegrasyon uygunluk ve bağımsız doğrulama gerektirir",
   },
   {
     id: "keros-due-diligence",

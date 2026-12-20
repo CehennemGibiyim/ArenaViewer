@@ -39,6 +39,10 @@ const mrnet = candidates.get("mrnet-tear");
 ok(!!mrnet && !mrnet.partial && mrnet.blocker.includes("henüz uygulanmadı"), "MRNet araştırma adayı uygulanmış gösterilmez");
 ok(mrnet?.license.includes("ACL dış doğrulama kodu herkese açık") === true && mrnet.license.includes("lisans belirtilmemiş"), "MRNet kodunun erişimi ve lisansı ayrı belirtilir");
 ok(mrnet?.evidence.includes("ACL modeline ait") === true && mrnet.evidence.includes("menisküse genellenemez"), "MRNet dış ACL sonucu menisküse genellenmez");
+const rsnaKnee = candidates.get("rsna-knee-2026");
+ok(!!rsnaKnee && !rsnaKnee.partial && rsnaKnee.blocker.includes("henüz uygulanmadı"), "RSNA diz adayı uygulanmış gösterilmez");
+ok(rsnaKnee?.license.includes("ticari amaçlı araştırma") === true && rsnaKnee.license.includes("çelişki"), "RSNA veri ve kazanan lisansları ayrılır, belirsizlik belirtilir");
+ok(rsnaKnee?.evidence.includes("sınamada rapor yok") === true && rsnaKnee.evidence.includes("klinik validasyon değildir"), "RSNA sınama girdisi ve klinik sınırlama belirtilir");
 
 
 // 1) Yama taban metni budamaz
