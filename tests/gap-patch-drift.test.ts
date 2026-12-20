@@ -34,7 +34,9 @@ for (const id of ["validation-evidence-dossier", "translation-review-governance"
   ok(candidates.has(id) && !candidates.get(id)?.partial, `${id}: yeni uygulama olarak gösterilmiyor`);
 }
 ok(candidates.get("skm-tea-validation")?.blocker.includes("HENÜZ YAPILMADI") === true, "SKM-TEA ölçümü yapılmış gösterilmez");
-ok(candidates.get("vindr-mammo")?.license.includes("Restricted Health Data") === true, "VinDr veri erişimi sürüm lisansını işaret eder");
+const vindr = candidates.get("vindr-mammo");
+ok(vindr?.license.includes("Restricted Health Data") === true && vindr.license.includes("yayın kodu yükümlülüğü"), "VinDr veri lisansı ve yayın kodu yükümlülüğü belirtilir");
+ok(vindr?.evidence.includes("yoğunluğu A–D") === true && vindr.evidence.includes("değerlendirmesi 1–5 farklı") && vindr.blocker.includes("aday uygulanmadı"), "VinDr yoğunluk ve BI-RADS ayrılır; aday uygulanmış gösterilmez");
 const mrnet = candidates.get("mrnet-tear");
 ok(!!mrnet && !mrnet.partial && mrnet.blocker.includes("henüz uygulanmadı"), "MRNet araştırma adayı uygulanmış gösterilmez");
 ok(mrnet?.license.includes("ACL dış doğrulama kodu herkese açık") === true && mrnet.license.includes("lisans belirtilmemiş"), "MRNet kodunun erişimi ve lisansı ayrı belirtilir");

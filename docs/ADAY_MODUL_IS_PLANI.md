@@ -311,6 +311,38 @@ patolojiye göre segmentasyon başarısızlığı, eğitim/test bağımsızlığ
 alt gruplar ve kurum onaylı dış doğrulama planı. Bu dereceleme ürüne
 uygulanmadı; yazarlarla kullanıcı adına iletişim kurulmadı.
 
+## 8. VinDr-Mammo — araştırma verisi ve hedef tanımı
+
+**Durum:** Yalnız [PhysioNet v1.0.0 veri kartı](https://physionet.org/content/vindr-mammo/1.0.0/)
+ve [bu sürümün lisansı](https://physionet.org/content/vindr-mammo/view-license/1.0.0/)
+incelendi. Kayıt/DUA kabulü, veri indirme, model eğitimi veya klinik
+geçerleme yapılmadı; otomatik yoğunluk ya da BI-RADS modeli uygulanmadı.
+
+- **Veri ve etiketler:** Vietnam'daki iki hastaneden 5.000 dört görüntülü
+  FFDM muayenesi, 20.000 DICOM görüntüsü; varsayılan ayrım 4.000 eğitim ve
+  1.000 test muayenesi. İki okuyucu bağımsız değerlendirmiş, uyuşmazlıklar
+  üçüncü radyologla çözülmüştür. Meme düzeyinde **yoğunluk A–D**, ayrı olarak
+  meme BI-RADS değerlendirmesi **1–5** bulunur; bunlar aynı sınıflama değildir.
+  Lezyon kutuları BI-RADS 3–5 bulguları içindir; BI-RADS 2 bulgularının
+  kutulanmamış olması görüntünün tüm yönleriyle normal olduğu anlamına gelmez.
+- **İzin ve sorumluluk:** Veri kartı dosyalar için proje DUA'sını ister;
+  Restricted Health Data License 1.5.0 verinin yalnız yasal bilimsel araştırma
+  için kullanımını, erişimin paylaşılmamasını ve yayınlarla ilişkili kodun
+  araştırma topluluğuna açık bir depoya katkısını şart koşar. Güncel koşullar,
+  kurumsal veri yönetimi, etik karar ve hedef kullanım yetkili kişilerce
+  doğrulanmalı; belge/yayın lisansı ile veri veya model ağırlığı izni
+  karıştırılmamalıdır. Başkası adına hesap açılmaz veya DUA kabul edilmez.
+- **Ayrım ve hata riski:** Etiketler görüntü satırlarında meme düzeyindedir;
+  sağ/sol, CC/MLO ve muayene eşleşmesi açık doğrulanmalı; hasta düzeyinde
+  olası tekrarlar ve sızıntı incelenmelidir. Kaynak FFDM'dir; DBT performansı
+  veya cihazlar arası genelleme kanıtı değildir. Referans okuyucu etiketleri
+  tüm olgularda patoloji doğrulaması anlamına gelmez.
+- **Ön koşullar:** amacın yoğunluk mu yoksa BI-RADS değerlendirmesi mi olduğu,
+  referans/etiket sürümü ve metrikler önceden belirlenmeli. Veri/hesap erişimi,
+  görüntü yorumlama ve DICOM fotometrisi, hasta/kurum ayrımı, çoklu görüntü
+  eşlemesi, üretici/yoğunluk alt grupları, bağımsız kohort ve kalibrasyon;
+  klinik amaç için ayrıca ilgili düzenleyici ve uzman kararı gerekir.
+
 ## Diğer adaylar — sıradaki ön inceleme kuyruğu
 
 Aşağıdakiler **tamamlandı** anlamına gelmez. Önkoşullar açık kaynak erişimiyle
