@@ -394,6 +394,18 @@ kullanım bağlamı, her yolun kapsamlı testleri, bağımsız klinik doğrulama
 kurum politikası ve düzenleyici karar gerekir. Bu çalışma kılavuz uygulaması
 veya klinik doğrulama değildir.
 
+## İlave güvenlik bulgusu — TI-RADS
+
+Yapılandırılmış panelde önceki TI-RADS kodunda boyundan enine oranı yüksek
+şekil için ACR kaynağıyla uyuşmayan puan ve takip/FNA boyut eşiklerinin ters
+aktarıldığı öneriler tespit edildi. Kullanıcı boyutu girmeden takip/biyopsi
+görevi de oluşabiliyordu. Bu nedenle panel ve saf `tiRads` fonksiyonunda
+kategori, takip/biyopsi önerisi ve rapora aktarım güvenlik incelemesi için
+kapatıldı. [ACR 2017 beyaz kitap](https://www.jacr.org/article/S1546-1440(17)30186-2/pdf)
+hem kategori hem boyuta dayalı öneriyi tanımlar. Bu geçici kapatma kılavuzun
+yeniden uygulanması veya klinik doğrulama değildir. Önceden kaydedilmiş
+raporlar ve görevler değişmez; yetkili uzman incelemesi gerekir.
+
 ## Diğer adaylar — sıradaki ön inceleme kuyruğu
 
 Aşağıdakiler **tamamlandı** anlamına gelmez. Önkoşullar açık kaynak erişimiyle

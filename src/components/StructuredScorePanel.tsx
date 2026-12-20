@@ -53,12 +53,6 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
 
   const [system, setSystem] = useState<ScoreSystemId>(candidates[0].id);
 
-  // TI-RADS
-  const [tiComp, setTiComp] = useState("solid");
-  const [tiEcho, setTiEcho] = useState("hypoechoic");
-  const [tiShape, setTiShape] = useState("wider");
-  const [tiMargin, setTiMargin] = useState("smooth");
-  const [tiFoci, setTiFoci] = useState<string[]>([]);
   // BI-RADS
   const [biCat, setBiCat] = useState("3");
   // BI-RADS sözlük tanımlayıcıları (a-mg): boş seçim = tanımlayıcı yok.
@@ -104,15 +98,7 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
 
   const result: ScoreResult | null = useMemo(() => {
     if (system === "lungRads") return lungRads({});
-    if (system === "tiRads") {
-      return tiRads({
-        composition: tiComp as "cystic" | "spongiform" | "mixed" | "solid",
-        echogenicity: tiEcho as "anechoic" | "hyperIso" | "hypoechoic" | "veryHypoechoic",
-        shape: tiShape as "wider" | "taller",
-        margin: tiMargin as "smooth" | "illDefined" | "lobulated" | "extrathyroidal",
-        foci: tiFoci as Array<"none" | "cometTail" | "macrocalc" | "rim" | "punctate">,
-      });
-    }
+    if (system === "tiRads") return tiRads({});
     if (system === "biRads") return biRads(biCat);
     if (system === "piRads") {
       return piRadsV2({
@@ -146,7 +132,7 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
       );
     }
     return acrDensity(dens);
-  }, [system, tiComp, tiEcho, tiShape, tiMargin, tiFoci, biCat, piZone, piT2, piDwi, piDce, dens, ca, boneHu, cxrCardiac, cxrThoracic, aspectsSet, aspectsComplete]);
+  }, [system, biCat, piZone, piT2, piDwi, piDce, dens, ca, boneHu, cxrCardiac, cxrThoracic, aspectsSet, aspectsComplete]);
 
   const qc = useMemo(() => {
     const ribs = cxrRibs.trim() ? Number(cxrRibs) : null;
@@ -161,9 +147,6 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
 
   const meta = scoreSystem(system);
   const canTask = result !== null && (result.followUpDays !== null || result.tissueSampling);
-
-  const toggleFoci = (f: string) =>
-    setTiFoci((cur) => (cur.includes(f) ? cur.filter((x) => x !== f) : [...cur, f]));
 
   return (
     <div className="rounded-lg border border-[var(--t34)] bg-[var(--t05)] p-3 text-xs text-[var(--sl300)]">
@@ -183,50 +166,9 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
         )}
 
         {system === "tiRads" && (
-          <>
-            <label className={lbl}>Kompozisyon
-              <select className={sel} value={tiComp} onChange={(e) => setTiComp(e.target.value)}>
-                <option value="cystic">kistik / tamamen kistik</option>
-                <option value="spongiform">spongiform</option>
-                <option value="mixed">karma kistik-solid</option>
-                <option value="solid">solid / hemen hemen solid</option>
-              </select>
-            </label>
-            <label className={lbl}>Ekojenisite
-              <select className={sel} value={tiEcho} onChange={(e) => setTiEcho(e.target.value)}>
-                <option value="anechoic">anekojen</option>
-                <option value="hyperIso">hiper/izojen</option>
-                <option value="hypoechoic">hipoekojen</option>
-                <option value="veryHypoechoic">çok hipoekojen</option>
-              </select>
-            </label>
-            <label className={lbl}>Şekil
-              <select className={sel} value={tiShape} onChange={(e) => setTiShape(e.target.value)}>
-                <option value="wider">genişlik &gt; yükseklik</option>
-                <option value="taller">yükseklik &gt; genişlik</option>
-              </select>
-            </label>
-            <label className={lbl}>Sınır
-              <select className={sel} value={tiMargin} onChange={(e) => setTiMargin(e.target.value)}>
-                <option value="smooth">düzgün</option>
-                <option value="illDefined">belirsiz</option>
-                <option value="lobulated">lobüle/düzensiz</option>
-                <option value="extrathyroidal">ekstratiroidal yayılım</option>
-              </select>
-            </label>
-            <div className="col-span-2 sm:col-span-3 md:col-span-4">
-              <span className={lbl}>Ekojenik fokus(lar)</span>
-              <div className="mt-1 flex flex-wrap gap-2">
-                {(["none", "cometTail", "macrocalc", "rim", "punctate"] as const).map((f) => {
-                  const names: Record<string, string> = { none: "yok", cometTail: "kuyruk", macrocalc: "makrokals.", rim: "rim", punctate: "punctate" };
-                  const on = tiFoci.includes(f);
-                  return (
-                    <button key={f} type="button" onClick={() => toggleFoci(f)} className={`cursor-pointer rounded border px-2 py-1 text-[11px] ${on ? "border-cyan-400/60 bg-cyan-400/15 text-[var(--ac-cyan200)]" : "border-[var(--t34)] text-[var(--sl400)] hover:bg-[var(--t17)]"}`}>{names[f]}</button>
-                  );
-                })}
-              </div>
-            </div>
-          </>
+          <p role="alert" className="col-span-2 rounded border border-amber-400/40 bg-amber-400/10 p-2 text-[var(--ac-amber200)] sm:col-span-3 md:col-span-4">
+            Otomatik TI-RADS sınıflaması güvenlik incelemesi nedeniyle kapalıdır. Bu panel kategori, takip veya biyopsi önerisi üretmez; uzman güncel kılavuzu ve klinik bağlamı değerlendirmelidir.
+          </p>
         )}
 
         {system === "biRads" && (
@@ -543,7 +485,7 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
       </div>}
 
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        {result && system !== "lungRads" && <button type="button" onClick={() => onApply(scoreToText(result))} className="cursor-pointer rounded border border-cyan-400/40 px-2 py-1 font-bold text-[var(--ac-cyan200)] hover:bg-cyan-400/10">
+        {result && system !== "lungRads" && system !== "tiRads" && <button type="button" onClick={() => onApply(scoreToText(result))} className="cursor-pointer rounded border border-cyan-400/40 px-2 py-1 font-bold text-[var(--ac-cyan200)] hover:bg-cyan-400/10">
           Rapor metnine ekle
         </button>}
         {result && canTask && onCreateTask && (

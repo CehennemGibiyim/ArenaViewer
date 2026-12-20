@@ -24,12 +24,11 @@ for (const input of [
   ok(r.category === "değerlendirilmedi" && r.followUpDays === null && !r.tissueSampling && r.label.includes("kapalı"), "Lung-RADS: girdi ne olursa olsun sınıflama ve takip yok");
 }
 
-// ── TI-RADS ──
-const tr2 = tiRads({ composition: "spongiform", echogenicity: "hyperIso", shape: "wider", margin: "smooth", foci: ["none"] });
-ok(tr2.label === "TR2", "TI-RADS: spongiform + hiperizgojen + geniş + düzgün → TR2 (0 puan)");
-const tr5 = tiRads({ composition: "solid", echogenicity: "veryHypoechoic", shape: "taller", margin: "lobulated", foci: ["punctate"] });
-ok(tr5.label === "TR5" && tr5.category === "11 puan", "TI-RADS: solid + çok hipoekojen + dik + lobüle + punctate → TR5 (11 puan)");
-ok(tiRads({ composition: "mixed", echogenicity: "hypoechoic", shape: "wider", margin: "smooth" }).category === "3 puan", "TI-RADS: 1+2 puan → TR3 (3 puan)");
+// ── TI-RADS: güvenlik incelemesi boyunca kategori/öneri yok ──
+for (const input of [{}, { shape: "taller" as const }, { composition: "solid" as const, echogenicity: "veryHypoechoic" as const }]) {
+  const r = tiRads(input);
+  ok(r.category === "değerlendirilmedi" && r.followUpDays === null && !r.tissueSampling && r.label.includes("kapalı"), "TI-RADS: kategori ve takip üretilmez");
+}
 
 // ── BI-RADS + yoğunluk ──
 ok(biRads("3").followUpDays === 180, "BI-RADS 3 → 180 gün kısa süreli izlem");
@@ -65,8 +64,8 @@ ok(cxrCardiothoracicRatio(170, 300).weight > cxrCardiothoracicRatio(140, 300).we
 ok(cxrCardiothoracicRatio(null, 300).label.startsWith("CTR ?"), "CXR CTR eksik ölçüm → tanımsız");
 
 // ── Rapor satırı ──
-const line = scoreToText(tr2);
-ok(line.includes("TR2") && line.includes("hekim onayına tabidir"), "scoreToText etiket + sorumluluk notu içeriyor");
+const line = scoreToText(biRads("3"));
+ok(line.includes("BI-RADS 3") && line.includes("hekim onayına tabidir"), "scoreToText etiket + sorumluluk notu içeriyor");
 
 if (failed) { console.error(`${failed} test başarısız`); process.exit(1); }
 console.log("Tüm yapılandırılmış skorlama testleri geçti.");
