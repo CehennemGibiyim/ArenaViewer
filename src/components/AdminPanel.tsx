@@ -3439,7 +3439,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                 <b className="text-[var(--sl100)]">Uyum dosyası (kanıt özeti)</b>
                 <div className="text-[11px] leading-relaxed text-[var(--sl400)]">
                   Amaçlanan kullanım, sınıflandırma durumu, test→gereksinim izlenebilirliği ve açık P0 maddeleri tek dosyada.
-                  Sertifika/beyan değildir; indirme denetime yazılır.
+                  Testler dosya üretilirken çalıştırılmaz; atıflar test sonucu değildir. Sertifika/beyan değildir; indirme denetime yazılır.
                 </div>
               </div>
               <button type="button" onClick={() => {

@@ -41,12 +41,19 @@ ok(d.classification.rationale.length >= 3, "sınıflandırma gerekçeleri var");
 
 // ── kanıtlar ──
 eq(d.summary.evidence, EVIDENCE.length, "tüm kanıt satırları dosyaya girer");
-eq(d.summary.proven + d.summary.partial + d.summary.institutional, EVIDENCE.length, "durum sayımı tutarlı");
+eq(d.summary.testReferenced + d.summary.partial + d.summary.institutional, EVIDENCE.length, "durum sayımı tutarlı");
 ok(d.summary.partial >= 2 && d.summary.institutional >= 1, "kısmi ve kurumsal süreçler ayrı sayılır");
 ok(EVIDENCE.every((e) => e.id.match(/^EV-\d\d$/)), "kanıt kimlikleri EV-NN biçiminde");
 ok(new Set(EVIDENCE.map((e) => e.id)).size === EVIDENCE.length, "kanıt kimlikleri benzersiz");
 ok(EVIDENCE.filter((e) => e.command !== "—").length >= 6, "kanıtların çoğu çalıştırılabilir komuta bağlı");
-ok(EVIDENCE.filter((e) => e.command === "—").every((e) => e.status !== "kanitli"), "komutsuz kanıt «kanıtlı» sayılmaz (yalnız belge/kısmi)");
+ok(EVIDENCE.filter((e) => e.command === "—").every((e) => e.status !== "test_atifli"), "komutsuz satır test atıflı sayılmaz (yalnız belge/kısmi)");
+
+ok(DOSSIER_SCHEMA.endsWith("/2") && d.traceability.testExecution === "not_run", "iki JSON şeması v2 ve izlenebilirlik test çalıştırmaz");
+ok(d.testExecution === "not_run" && d.disclaimer.includes("Testler bu dosya oluşturulurken çalıştırılmaz"), "JSON testlerin çalıştırılmadığını ve sınırı açıklar");
+ok(!("proven" in d.summary) && d.evidence.every((e) => e.status !== ("kanitli" as string)), "eski yanıltıcı alan ve durumlar JSON v2 içinde yok");
+const missingTrace = buildDossier({ items: [], traceEnv: { scripts: [], exists: () => false }, generatedAt: fixed });
+ok(!missingTrace.traceability.ok && missingTrace.testExecution === "not_run" && missingTrace.traceability.testExecution === "not_run", "olmayan betik/dosya hatası test sonucu olarak sunulmaz");
+ok(missingTrace.summary.testReferenced === d.summary.testReferenced, "sabit test atfı kategorisi test başarısına dönüştürülmez");
 
 // ── açık kalemler ──
 const open = openComplianceItems(GAP_ITEMS.map((g) => ({ id: g.id, title: g.title, status: g.status, priority: g.priority, action: g.action })));
@@ -64,7 +71,8 @@ ok(md.includes(DOSSIER_DISCLAIMER), "uyarı metni dosyada");
 ok(md.includes(DOSSIER_SCHEMA), "şema kimliği dosyada");
 ok(md.split("\n").filter((l) => l.startsWith("## ")).length >= 5, "beş ana bölüm var");
 ok(md.includes("| ID | Gereksinim | Kanıt | Komut | Durum | Not |"), "kanıt tablosu başlığı");
-ok(md.includes("kanıtlı (otomatik test)") && md.includes("kurumsal süreç"), "durumlar Türkçe etiketlenir");
+ok(md.includes("test atfı kayıtlı (sonuç değil)") && md.includes("kurumsal süreç"), "durumlar Türkçe etiketlenir");
+ok(md.includes("testleri çalıştırmaz") && !md.includes("kanıtlı (otomatik test)"), "Markdown test sonucunu iddia etmez");
 ok(md.includes("Kurumun tamamlaması gerekenler"), "kurumsal kalanlar bölümü var");
 ok(md.includes("| r-esign |") || md.includes("Açık P0 maddesi yok"), "açık kalemler tabloya girer");
 ok(!/\b(hasta|Hasta)\s*(adı|ad|no)\b/.test(md) && !md.includes("Doğum tarihi"), "dosyada hasta alanı yok");
@@ -107,12 +115,6 @@ for (const cmd of EVIDENCE.filter((e) => e.status !== "kurumsal").map((e) => e.c
   }
 }
 
-if (failed) {
-  console.error(`\n${failed} uyum dosyası testi başarısız.`);
-  process.exit(1);
-}
-console.log("\nTüm uyum dosyası testleri geçti.");
-
 // ── IEC 62304 izlenebilirlik bölümü (§5) ──────────────────────────────────
 {
   const md = dossierMarkdown(d);
@@ -129,9 +131,14 @@ console.log("\nTüm uyum dosyası testleri geçti.");
   ok(card.includes("/api/admin/compliance/dossier?format=json"), "kart gerçek uçtan okur");
   ok(card.includes("data-testid=\"compliance-trace\""), "kart işaretli (test/erişilebilirlik)");
   ok(!card.includes("%"), "kart yüzde iddiası üretmez");
+  ok(card.includes("testleri çalıştırmaz") && card.includes("test atfı başarı"), "kart test çalıştırma sınırını gösterir");
   ok(card.includes("sertifika/beyan göstergesi değildir"), "kart sertifika olmadığını yazar");
   const admin = readFileSync(join(root, "src/components/AdminPanel.tsx"), "utf8");
   ok(admin.includes("<ComplianceTraceCard />"), "kart Uyum sekmesinde monte edilmiş");
 }
 
-console.log(`\nUyum dosyası: ${failed === 0 ? "başarılı" : "başarısız"}`);
+if (failed) {
+  console.error(`\n${failed} uyum dosyası testi başarısız.`);
+  process.exit(1);
+}
+console.log("\nTüm uyum dosyası testleri geçti.");
