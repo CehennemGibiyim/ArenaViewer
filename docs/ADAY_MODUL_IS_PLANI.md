@@ -449,12 +449,12 @@ kısmen incelense dahi kurum/yetkili kişi tarafından karara bağlanmalıdır.
 | 8 `vindr-mammo` | PhysioNet kayıt/DUA ve hedef kullanım uygunluğunu incele; FFDM–DBT farkı ve kurum verisiyle doğrulama. |
 | 9 `aspects-auto` | Kullanım amacı, kaynak veri/etiket hakkı ve düzenleyici yol; mevcut elle skorlama otomatik doğrulama değildir. |
 | 10 `lung-rads-layer` | Uygulanacak rehber sürümü, lisans/kullanım şartları, kurum politikası ve klinik değerlendirme. |
-| 11 `seg-stow-return` | Kurum PACS'inde SOP kabulü, yetki ve geri okuma/görselleştirme tatbikatı; Orthanc sonucu ticari PACS garantisi değildir. |
-| 12 `validation-evidence-dossier` | SKM-TEA ve diğerleri için kanıt kaydı kapsamını ve sorumluları belirle; öneri, yazılım değil. |
-| 13 `translation-review-governance` | Çeviri uzmanları, sözlük onay/sürüm ve yetki akışını belirle; öneri, yazılım değil. |
-| 14 `ct-colon-polyp` | Veri/etiket lisansı ve CTC protokolü ile kurum validasyonunu incele; kolonoskopi video modeli CTC değildir. |
-| 15 `dx-hip-fracture` | Pelvis/kalça alt kümesinin uygunluğu, veri ve ağırlık lisansları ile dış doğrulama planı. |
-| 16 `cxr-rsna-pneumonia` | Kod ve ağırlık haklarını ayrı doğrula; yeni skora kalibre demeden bağımsız kalibrasyon/kurum validasyonu. |
+| 11 `seg-stow-return` | [Sunucu/kuyruk sınırı ve değerlendirme planı](SEG_STOW_GUVENLIK_INCELEMESI.md); kurum PACS geri okuması bekliyor, Orthanc ticari PACS garantisi değildir. |
+| 12 `validation-evidence-dossier` | [Boş kanıt kaydı şablonu](DOGRULAMA_KANIT_KAYDI_SABLONU.md) hazır; kurum sorumluları, izin ve gerçek kanıtlar bekliyor. Yazılım veya onay değil. |
+| 13 `translation-review-governance` | [Önerilen inceleme süreci](CEVIRI_INCELEME_YONETISIMI.md) hazır; kurum yetkilileri, onay/sürüm ve gerçek uzman değerlendirmesi bekliyor. |
+| 14 `ct-colon-polyp` | [Kaynak incelemesi](SON_UC_ADAY_KAYNAK_NOTLARI.md): TCIA etiketlerinin konum sınırları; referans ve kurum validasyonu bekliyor. |
+| 15 `dx-hip-fracture` | [Kaynak incelemesi](SON_UC_ADAY_KAYNAK_NOTLARI.md): sınırlı kalça alt kümesi, hasta bağımsızlığı ve dış doğrulama bekliyor. |
+| 16 `cxr-rsna-pneumonia` | [Kaynak incelemesi](SON_UC_ADAY_KAYNAK_NOTLARI.md): ağırlık hakları ayrı doğrulanmalı; bağımsız kalibrasyon/kurum validasyonu bekliyor. |
 
 ## Kaynak kontrolü — bu tur
 
