@@ -361,7 +361,7 @@ export const BASE_ITEMS: GapItem[] = [
     id: "r-structured-score", category: "report", title: "Yapılandırılmış skorlama (Lung-RADS, TI-RADS, BI-RADS, PI-RADS)",
     status: "kismi", priority: "P1", effort: "M",
     market: ["RadPal", "PowerScribe", "Aidoc"],
-    ours: "Skor panelinde TI-RADS, BI-RADS, PI-RADS ve yoğunluk hesapları bulunur. Bu panelin Lung-RADS hesaplaması güvenlik incelemesi nedeniyle kapalıdır; diğer hesaplar klinik validasyon anlamına gelmez.",
+    ours: "Skor panelinde BI-RADS, PI-RADS ve yoğunluk hesapları bulunur. Lung-RADS ve TI-RADS hesaplamaları güvenlik incelemesi nedeniyle kapalıdır; diğer hesaplar klinik validasyon anlamına gelmez.",
     action: "Skor ve takip önerilerini kaynak/klinik bağlam açısından bağımsız incele; Lung-RADS ancak kapsamlı doğrulama ve yetkili kararla değerlendirilebilir. Hekim onaylı revizyon geçmişi yok.",
   },
   {

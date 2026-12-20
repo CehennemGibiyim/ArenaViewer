@@ -79,7 +79,7 @@
     "test:catalog-approval": "tsx tests/catalog-approval.test.ts",
     "test:adt-notify": "tsx tests/adt-notify.test.ts",
     "test:icd-catalog": "tsx tests/icd-catalog.test.ts",
-    "test:structured-report": "tsx tests/structured-report.test.ts && tsx tests/lung-rads-panel-ssr.test.tsx",
+    "test:structured-report": "tsx tests/structured-report.test.ts && tsx tests/lung-rads-panel-ssr.test.tsx && tsx tests/ti-rads-panel-ssr.test.tsx",
     "test:pacs-e2e": "tsx tests/pacs.orthanc.e2e.ts",
     "test:pacs-lazy": "tsx tests/pacs-lazy.e2e.ts",
     "test:quant": "tsx tests/quant.test.ts",

@@ -48,9 +48,9 @@ export const SCORE_SYSTEMS: ScoreSystemMeta[] = [
     disclaimer: "Otomatik Lung-RADS hesaplaması ve rapora aktarımı devre dışıdır.",
   },
   {
-    id: "tiRads", title: "TI-RADS (tiroid nodülü)", modality: "US",
-    bodyPart: "TROID", source: "ACR TI-RADS (2017)",
-    disclaimer: "Puanlama ultrason bulgularına göredir; elastografi ve ince iğne aspirasyonu klinik kararla yönlendirilir.",
+    id: "tiRads", title: "TI-RADS (hesaplama kapalı)", modality: "US",
+    bodyPart: "TROID", source: "Güvenlik incelemesi sürüyor",
+    disclaimer: "Otomatik TI-RADS hesaplaması ve rapora aktarımı devre dışıdır.",
   },
   {
     id: "biRads", title: "BI-RADS (meme değerlendirme)", modality: "MG",
@@ -234,38 +234,12 @@ export interface TiRadsInput {
   foci?: Array<"none" | "cometTail" | "macrocalc" | "rim" | "punctate">;
 }
 
-const TI_POINTS = {
-  composition: { cystic: 0, spongiform: 0, mixed: 1, solid: 2 },
-  echogenicity: { anechoic: 0, hyperIso: 1, hypoechoic: 2, veryHypoechoic: 3 },
-  shape: { wider: 0, taller: 1 },
-  margin: { smooth: 0, illDefined: 0, lobulated: 2, extrathyroidal: 3 },
-} as const;
-
-export function tiRads(i: TiRadsInput): ScoreResult {
-  let pts = 0;
-  const parts: string[] = [];
-  if (i.composition) { const p = TI_POINTS.composition[i.composition]; pts += p; parts.push(`kompozisyon ${p} p`); }
-  if (i.echogenicity) { const p = TI_POINTS.echogenicity[i.echogenicity]; pts += p; parts.push(`ekojenisite ${p} p`); }
-  if (i.shape) { const p = TI_POINTS.shape[i.shape]; pts += p; parts.push(`şekil ${p} p`); }
-  if (i.margin) { const p = TI_POINTS.margin[i.margin]; pts += p; parts.push(`sınır ${p} p`); }
-  if (i.foci?.length) {
-    const best = Math.max(...i.foci.map((f) => (f === "punctate" ? 3 : f === "rim" ? 2 : f === "macrocalc" ? 1 : 0)));
-    pts += best;
-    parts.push(`ekojenik fokus ${best} p`);
-  }
-
-  let label: string; let advice: string; let days: number | null = null; let sampling = false;
-  if (pts === 0) { label = "TR1"; advice = "Tiroid nodülü benign (TR1): izlem önerilmez."; }
-  else if (pts <= 2) { label = "TR2"; advice = "TR2 (puan ≤2): malignite riski çok düşük; izlem önerilmez."; }
-  else if (pts === 3) { label = "TR3"; advice = "TR3 (3 puan): ≥1.5 cm ise ince iğne aspirasyonu (FNAB); ≥2.5 cm ise US ile 12–24 ay izlem."; days = 365; sampling = true; }
-  else if (pts <= 6) { label = "TR4"; advice = "TR4 (4–6 puan): ≥1.0 cm ise FNAB; ≥1.5 cm ise US ile 12 ay izlem."; days = 365; sampling = true; }
-  else { label = "TR5"; advice = "TR5 (≥7 puan): ≥0.5 cm ise FNAB; ≥1.0 cm ise US ile 12 ay izlem."; days = 365; sampling = true; }
-
+/** Önceki puan ve öneriler güvenlik incelemesi nedeniyle kullanılmaz. */
+export function tiRads(_input: TiRadsInput): ScoreResult {
   return {
-    system: "tiRads", label, category: `${pts} puan`,
-    weight: Math.min(0.9, pts / 8),
-    advice, basis: parts.join(", ") || "bulgu girilmedi",
-    followUpDays: days, tissueSampling: sampling,
+    system: "tiRads", label: "TI-RADS hesaplaması kapalı", category: "değerlendirilmedi",
+    weight: 0, advice: "Otomatik sınıflama, takip veya biyopsi önerisi üretilmez. Yetkili uzman güncel kılavuzu ve klinik bağlamı değerlendirmelidir.",
+    basis: "Önceki hesaplama güvenlik incelemesi nedeniyle devre dışı", followUpDays: null, tissueSampling: false,
   };
 }
 
