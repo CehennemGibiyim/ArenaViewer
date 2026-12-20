@@ -44,6 +44,8 @@ const lung = candidates.get("lung-rads-layer");
 ok(lung?.evidence.includes("güvenlik nedeniyle kapalı") === true && lung.blocker.includes("rapor/metinler değişmez"), "Lung-RADS kapatması kapsamıyla belirtilir");
 ok(lung?.blocker.includes("Fleischner önerisi de güvenlik incelemesi için kapalı") === true, "Fleischner önerisinin güvenlik durumu belirtilir");
 ok(GAP_ITEMS.find((item) => item.id === "r-structured-score")?.status === "kismi", "skor paneli eksiksiz gösterilmez");
+const segReturn = candidates.get("seg-stow-return");
+ok(segReturn?.evidence.includes("güvenlik için kapalıdır") === true && segReturn.blocker.includes("eski kuyruk"), "SEG kilidinin arayüz ve kuyruk sınırları belirtilir");
 const mrnet = candidates.get("mrnet-tear");
 ok(!!mrnet && !mrnet.partial && mrnet.blocker.includes("henüz uygulanmadı"), "MRNet araştırma adayı uygulanmış gösterilmez");
 ok(mrnet?.license.includes("ACL dış doğrulama kodu herkese açık") === true && mrnet.license.includes("lisans belirtilmemiş"), "MRNet kodunun erişimi ve lisansı ayrı belirtilir");

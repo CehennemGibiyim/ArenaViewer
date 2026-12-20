@@ -249,7 +249,7 @@
     "test:seg-holes": "tsx tests/seg-holes.test.ts",
     "test:seg-nesting": "tsx tests/seg-nesting.test.ts",
     "test:seg-ai-seed": "tsx tests/seg-ai-seed.test.ts",
-    "test:segstow": "tsx tests/seg-stow.test.ts",
+    "test:segstow": "tsx tests/seg-stow.test.ts && tsx tests/seg-editor-export-ssr.test.tsx",
     "test:mtls": "tsx tests/pacs-mtls.test.ts",
     "test:dp": "tsx tests/douglas-peucker.test.ts",
     "test:recistfull": "tsx tests/recist-full.test.ts",

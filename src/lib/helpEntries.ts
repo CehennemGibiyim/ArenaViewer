@@ -594,8 +594,8 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
     title: "🧩 Segmentasyon editörü",
     area: "measure",
     summary:
-      "Fırça/silgi, eşik dolgusu, tohumdan bölge büyütme ve kesit kopyalama ile maske boyanır; hacim (mL) ve otomatik uzun/kısa eksen çıkar, DICOM SEG/RTSTRUCT üretilir. Maske bu tarayıcıda saklanır; AI tohumu hekim onayına tabidir.",
-    when: "Hacim ölçmek veya 3B yüzey/SEG üretmek istediğinizde.",
+      "Fırça/silgi ve diğer araçlarla maske boyanır; hacim ve eksen tahminleri gösterilir. Maske bu tarayıcıda saklanır. SEG/RTSTRUCT indirme ve PACS gönderimi geometri doğrulanana kadar kapalıdır.",
+    when: "Maske çizimi veya 3B yüzey incelemesi için; ölçümlerin fiziksel doğruluğu ayrıca incelenmelidir.",
     target: { section: "calisma-acma", menu: "Bölge 6 — Segmentasyon · Dışa aktar · Tam ekran · İkinci ekran" },
     source: "src/lib/segmentation.ts",
     match: ["Segmentasyon editörü: fırça/silgi"],
@@ -824,7 +824,7 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
     title: "Segmentasyon editörü araçları (fırça, ara doldurma, geri al)",
     area: "measure",
     summary:
-      "Fırça/silgi ile maske çizer, eşik dolgusu ve bölge büyütme ile tohumdan alan üretir, «Arası doldur» iki boyalı kesit arasındaki boşlukları şekil tabanlı tahmin eder (en çok 20 kesit, **öneridir**). Geri al/yinele geçmişi tutar; maske tarayıcıda saklanır ve DICOM SEG/RTSTRUCT dışa aktarımı Dışa aktar menüsünden yapılır.",
+      "Fırça/silgi ile maske çizer, eşik dolgusu ve bölge büyütme ile tohumdan alan üretir, «Arası doldur» iki boyalı kesit arasındaki boşlukları şekil tabanlı tahmin eder (en çok 20 kesit, **öneridir**). Geri al/yinele geçmişi tutar; maske tarayıcıda saklanır. SEG/RTSTRUCT indirme ve PACS gönderimi hasta geometrisi doğrulanana kadar kapalıdır.",
     when: "Bir organ/lezyon maskesini elle düzeltirken veya AI tohumunu gözden geçirirken.",
     target: { section: "calisma-acma", step: "Ölçüm al ve anahtar kesit ekle", menu: "Bölge 6 — Segmentasyon · Dışa aktar · Tam ekran · İkinci ekran" },
     source: "src/components/SegEditor.tsx",
@@ -896,7 +896,7 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
     title: "PACS'e gönderim (STOW-RS) ve kuyruk",
     area: "export",
     summary:
-      "SR/KO/PR/SEG/RTSTRUCT ve anonim seriyi DICOMweb STOW-RS ile PACS'e yazar; başarısız gönderim şifreli kuyruğa alınır ve elle/otomatik yeniden denenir. PACS yapılandırılmamışsa düğme çalışmaz.",
+      "SR/KO/PR ve anonim seri için STOW-RS iş akışları vardır. SEG/RTSTRUCT arayüz gönderimi geometri doğrulanana kadar kapalıdır; sunucu ucu ve eski kuyruk bu kilit kapsamında değildir. Kurum PACS kabulü ayrıca doğrulanmalıdır.",
     when: "Sonucu arşive geri yazarken.",
     target: { section: "rapor", step: "Dışa aktar / paylaş", menu: "Bölge 6 — Segmentasyon · Dışa aktar · Tam ekran · İkinci ekran" },
     source: "src/app/api/pacs/stow/route.ts",

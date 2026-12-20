@@ -14,10 +14,7 @@ import { annotationsToMeasurements, exportCoverage, siteCode } from "@/lib/measu
 import { buildMeasurementReportSr } from "@/lib/sr1500";
 import { walkSrTree } from "@/lib/srTree";
 import { writableAnnotationCount } from "@/lib/gspsGraphics";
-import { buildRtStruct, buildSegDocument, sliceSopMap } from "@/lib/dicomSeg";
-import { emptyMask, makeSegmentDef, maskFromJson, paint, prune, unionMasks, type SegMask } from "@/lib/segmentation";
 import { apiFetch } from "@/lib/csrfClient";
-import { sendDerivedToPacs } from "@/lib/sendDerived";
 import { type CodeTable, parseCodeTable } from "@/lib/codeMapping";
 import { loadCodeTable, CODE_MAP_KEY } from "@/lib/codeTableClient";
 import { licenseGate, LICENSE_CLAIM_VERSION, LICENSE_KINDS, claimSummary, claimNote, type LicenseClaim, type LicenseKind } from "@/lib/codeLicense";
@@ -379,92 +376,6 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
     toast(`TID 1500 SR indirildi: ${measurements.length} sayısal ölçüm${cov.skipped.length ? ` (yazılmayan: ${cov.skipped.join(", ")})` : ""}${mappedNote}${cdeNote}.${licNote}${treeWarn}`, treeWarn ? 12000 : 9000);
   };
 
-  /**
-   * Ekran işaretlerinden segmentasyon → DICOM SEG / RTSTRUCT.
-   * Kaynak: kapalı şekiller (elips/dikdörtgen/çokgen) ve uzunluk/elipsoid
-   * işaretlerinin orta noktasına küçük fırça izi. AI örtüsü düzenlenebilir maske değildir.
-   */
-  const exportSeg = async (kind: "seg" | "rtstruct", destination: "download" | "pacs" = "download") => {
-    if (series?.lazyPending) { toast("Çalışma yükleniyor — kesitler inmeden bu işlem yapılamaz.", 6000); return; }
-    setOpen(false);
-    if (!series) { toast("Önce bir görüntü serisi açın."); return; }
-    if (!series.seriesUid || !series.sopClassUid || !series.sopUids?.length) {
-      toast("Bu seride SOP Instance UID bilgisi yok; SEG/RTSTRUCT yalnızca gerçek DICOM serileri için üretilir.", 7000);
-      return;
-    }
-    const w = series.width, h = series.height;
-    const shapes = annotations.filter((a) => ["ellipse", "rect", "polygon", "length", "ellipsoid"].includes(a.kind));
-    // Segmentasyon editöründe elle çizilen maske de dışa aktarıma katılır
-    // (tarayıcıda `segmask:<seriesId>` altında saklanır).
-    let manual: SegMask | null = null;
-    try {
-      const raw = localStorage.getItem(`segmask:${series.id}`);
-      if (raw) {
-        const parsed = maskFromJson(JSON.parse(raw));
-        if (parsed.width === w && parsed.height === h && parsed.slices.size) manual = parsed;
-      }
-    } catch { /* bozuk kayıt: yok say */ }
-    if (!shapes.length && !manual) { toast("Önce görüntü üzerinde bir şekil işaretleyin ya da Segmentasyon editöründe alan çizin.", 6000); return; }
-    let mask = emptyMask(w, h);
-    const brush = (cx: number, cy: number, r: number) => paint(mask, 0, Math.round(cx), Math.round(cy), r);
-    for (const a of shapes) {
-      const p = a.points;
-      if (!p.length) continue;
-      if (a.kind === "polygon") {
-        // Çokgen: köşeler arasını doldur (kenar çizgisi + iç dolgu yaklaşımı).
-        for (let i = 0; i < p.length; i++) {
-          const q = p[(i + 1) % p.length];
-          const steps = Math.max(1, Math.round(Math.hypot(q.x - p[i].x, q.y - p[i].y)));
-          for (let k = 0; k <= steps; k++) brush(p[i].x + ((q.x - p[i].x) * k) / steps, p[i].y + ((q.y - p[i].y) * k) / steps, 1);
-        }
-      } else if (p.length >= 2) {
-        const cx = (p[0].x + p[1].x) / 2, cy = (p[0].y + p[1].y) / 2;
-        const r = Math.max(2, Math.round(Math.min(Math.abs(p[1].x - p[0].x), Math.abs(p[1].y - p[0].y)) / 2));
-        brush(cx, cy, Math.min(r, 40));
-      }
-    }
-    prune(mask);
-    if (manual) {
-      const merged = unionMasks(mask, manual);
-      if (merged) mask = merged;
-      else toast("Elle çizilen maske boyutu seriyle uyuşmadı; yalnız işaretlerden üretilen maske kullanıldı.", 7000);
-    }
-    prune(mask);
-    if (!mask.slices.size) { toast("İşaretlerden maske üretilemedi (kesit/koordinat eksik).", 6000); return; }
-    const geo = {
-      pxMm: pxMm > 0 ? pxMm : 1,
-      pyMm: series.pixelSpacing > 0 ? series.pixelSpacing : 1,
-      dz: (series.sliceSpacing ?? series.sliceThickness) > 0 ? (series.sliceSpacing ?? series.sliceThickness) : 1,
-      origin: (series.ipp?.[0] ?? [0, 0, 0]) as [number, number, number],
-    };
-    const base = {
-      patientName: series.patientName, patientId: series.patientId, patientSex: series.patientSex,
-      studyUid: series.studyUid, studyDate: series.studyDate, institution: series.institution,
-      source: { seriesUid: series.seriesUid, sopClassUid: series.sopClassUid, sopUids: series.sopUids },
-      frameOfReferenceUid: series.frameOfRef, geometry: geo, width: w, height: h,
-    };
-    const def = makeSegmentDef(1, bodyPart ? `${bodyPart} işaretli alan` : "İşaretli alan", "MANUAL");
-    // Elle çizilen maske varsa segment adı onu da kapsar.
-    const bytes = kind === "seg"
-      ? buildSegDocument({ ...base, segments: [{ def, mask }] })
-      : buildRtStruct({ ...base, rois: [{ def, mask }], sliceSopUids: sliceSopMap(series.sopUids) });
-    const ext = kind === "seg" ? "SEG" : "RTSTRUCT";
-    if (destination === "pacs") {
-      if (!series.studyUid) { toast("Çalışma UID'si yok; PACS'e gönderilemez.", 6000); return; }
-      setSending(kind);
-      try {
-        const out = await sendDerivedToPacs(kind, bytes, series.studyUid, `${ext}-${series.modality}-${mask.slices.size}-kesit.dcm`);
-        if (out.ok) toast(`${ext} PACS'e gönderildi — ${out.stored} nesne (${out.pacs ?? "PACS"}). Araştırma amaçlıdır; PACS kabulü kurumunuza bağlıdır.`, 7000);
-        else toast(`PACS'e gönderilemedi: ${out.error}${out.queued ? ` — ${out.queued} nesne yeniden deneme kuyruğuna alındı (Dışa aktar ▾ → ⏳ Kuyruk)` : ""}`, 9000);
-      } finally {
-        setSending(null);
-      }
-      return;
-    }
-    download(new Blob([bytes.slice().buffer as ArrayBuffer], { type: "application/dicom" }), `${ext}-${series.modality}-${mask.slices.size}-kesit.dcm`);
-    toast(`${ext} indirildi (${mask.slices.size} kesit). Hekim düzenlemesine açıktır; AI örtüsü maske değildir.`, 7000);
-  };
-
   /** KO/PR nesnesini PACS'e STOW-RS ile gönderir (rapor SR'ı rapor penceresinden gider). */
   const sendToPacs = async (kind: "ko" | "pr") => {
     setOpen(false);
@@ -523,11 +434,12 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
           <button className={item} onClick={exportPr} title="Pencere, döndürme ve çevirme ayarlarını GSPS belgesi olarak kaydeder">🖼 Görünüm → DICOM PR (sunum durumu)</button>
           <div className="my-1 border-t border-[var(--t30)]" />
           <button className={item} data-help-id="pacs-gonder" disabled={sending !== null} onClick={() => { setStowType("anon-all"); setStowFrom(1); setStowTo(n); setStowDlg(true); setOpen(false); }} title="Nesne türü (KO / PR / anonim seri) ve anonim gönderimde kesit aralığını seçerek gönderir">☁ PACS&apos;e gönder (STOW)…</button>
-          <button className={item} disabled={sending !== null} onClick={() => void exportSeg("seg", "pacs")} title="İşaretli alanlardan üretilen DICOM SEG'i PACS'e STOW-RS ile geri yazar">☁ SEG → PACS&apos;e gönder (STOW)</button>
-          <button className={item} disabled={sending !== null} onClick={() => void exportSeg("rtstruct", "pacs")} title="İşaretli alanlardan üretilen RTSTRUCT'u PACS'e STOW-RS ile geri yazar">☁ RTSTRUCT → PACS&apos;e gönder (STOW)</button>
+          <button className={`${item} cursor-not-allowed opacity-40`} disabled title="Hasta geometrisi doğrulanmadı">☁ SEG → PACS&apos;e gönder (kapalı)</button>
+          <button className={`${item} cursor-not-allowed opacity-40`} disabled title="Hasta geometrisi doğrulanmadı">☁ RTSTRUCT → PACS&apos;e gönder (kapalı)</button>
           <button className={item} onClick={() => { setOpen(false); setQueueOpen(true); void refreshQueue(); }} title="PACS'a yazılamayan SEG/RTSTRUCT nesnelerini listeler, yeniden dener veya kaldırır (A0.3)">⏳ Gönderim kuyruğu{queueCount !== null ? ` (${queueCount})` : ""}</button>
-          <button className={item} disabled={sending !== null} onClick={() => void exportSeg("seg")} title="İşaretli alanlardan DICOM Segmentasyon (SEG, 1 bit/piksel) üretir">🧩 Segmentasyon → DICOM SEG</button>
-          <button className={item} disabled={sending !== null} onClick={() => void exportSeg("rtstruct")} title="İşaretli alanlardan RTSTRUCT (ROI konturları) üretir">🧩 Segmentasyon → RTSTRUCT</button>
+          <button className={`${item} cursor-not-allowed opacity-40`} disabled title="Hasta geometrisi doğrulanmadı">🧩 Segmentasyon → DICOM SEG (kapalı)</button>
+          <button className={`${item} cursor-not-allowed opacity-40`} disabled title="Hasta geometrisi doğrulanmadı">🧩 Segmentasyon → RTSTRUCT (kapalı)</button>
+          <p className="px-3 py-1 text-[10px] text-[var(--ac-amber200)]">Hasta geometrisi ve kaynak eşlemesi doğrulanana kadar bu menüden SEG/RTSTRUCT indirme ve PACS gönderimi kapalıdır.</p>
           <button className={item} onClick={exportSr1500} title="Ölçümleri TID 1500 yapılandırılmış rapor (Comprehensive SR) olarak indirir">📐 Ölçümler → DICOM SR (TID 1500)</button>
           <button className={item} disabled={!series} onClick={() => { setOpen(false); setShareOpen(true); }} title={t("share.title")}>🔗 {t("share.menu")}</button>
           <button className={item} onClick={() => codeFileRef.current?.click()} title="Kurumun lisanslı RadLex/SNOMED CT eşleme dosyası (CSV/TSV/JSON) — yalnız özel 99ATIKVIEWER kodları değiştirilir">🔖 Kurum kod eşlemesi yükle…{codeMap ? ` (${codeMap.accepted})` : ""}</button>
