@@ -343,6 +343,32 @@ geçerleme yapılmadı; otomatik yoğunluk ya da BI-RADS modeli uygulanmadı.
   eşlemesi, üretici/yoğunluk alt grupları, bağımsız kohort ve kalibrasyon;
   klinik amaç için ayrıca ilgili düzenleyici ve uzman kararı gerekir.
 
+## 9. Otomatik ASPECTS — araştırma ve manuel skor güvenliği
+
+**Durum:** Otomatik model, veri indirme veya klinik doğrulama yoktur. Mevcut
+panel hekimin elle işaretlemesidir. Bu çalışmada onay başlangıçta kapalıdır;
+bölge değişikliğinde yeniden onay gerekir. Onaysız skor ve rapora ekleme
+engellenir; API açık bölge listeleri ister ve geçersiz girdiyi reddeder.
+Bunlar sentetik testlerle sınanmış yazılım davranışlarıdır; etkileşimli
+klinik iş akışı, hasta bağlamı veya tıbbi doğruluk validasyonu değildir.
+API sözleşmesindeki `assessed` alanı artık zorunludur; istemciler açık liste
+sunmalıdır.
+
+- [ASPECTS-281 atlas çalışması](https://pmc.ncbi.nlm.nih.gov/articles/PMC11480093/):
+  281 sağlıklı kişinin NCCT görüntülerinden atlas üretilmiştir. Bu atlas
+  iskemik değişiklik belirleyicisi veya hazır otomatik skor modeli değildir.
+  M4–M6, M1–M3'ün üst düzey karşılıklarıdır. Veri, atlas, kod ve ağırlık
+  hakları makale lisansından ayrı incelenmelidir.
+- [MR CLEAN araştırması](https://pmc.ncbi.nlm.nih.gov/articles/PMC7966210/)
+  ve [kesit kalınlığı karşılaştırması](https://pmc.ncbi.nlm.nih.gov/articles/PMC10116051/)
+  otomatik çıktının okuyucu ve görüntüleme koşullarına bağlı sınırlamalarını
+  gösterir; yerel sonuç veya tek bir ürün için genellenemez.
+- **Ön koşullar:** NCCT protokolü ve amaçlanan popülasyon, taraf/lateralite,
+  bölgesel uzman referansı ve uyuşmazlık çözümü, hasta düzeyi ayrım ve etik/veri
+  izni, cihaz ve kesit kalınlığı alt grupları, önceden belirlenmiş bölge/skor
+  metrikleri, bağımsız dış doğrulama ve düzenleyici değerlendirme. Ticari
+  sistemin lisansı ve yetkili kullanım alanı ayrıca doğrulanmalıdır.
+
 ## Diğer adaylar — sıradaki ön inceleme kuyruğu
 
 Aşağıdakiler **tamamlandı** anlamına gelmez. Önkoşullar açık kaynak erişimiyle

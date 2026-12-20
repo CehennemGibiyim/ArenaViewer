@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorize } from "@/lib/server/auth";
 import { audit } from "@/lib/server/audit";
-import { aspectsAssessment, ASPECTS_REGIONS } from "@/lib/stroke";
+import { aspectsAssessment } from "@/lib/stroke";
+import { parseAspectsInput } from "@/lib/aspectsInput";
 
 export const dynamic = "force-dynamic";
 
@@ -16,17 +17,9 @@ export const dynamic = "force-dynamic";
 export async function POST(req: NextRequest) {
   const a = await authorize(req, ["radyolog", "yonetici"]);
   if ("error" in a) return a.error;
-  const body = (await req.json().catch(() => null)) as { abnormal?: unknown; assessed?: unknown } | null;
-  const abnormal = Array.isArray(body?.abnormal) ? body.abnormal.filter((x): x is string => typeof x === "string").slice(0, 20) : null;
-  if (!abnormal) return NextResponse.json({ error: "abnormal bölge listesi gerekli" }, { status: 400 });
-  const assessed = Array.isArray(body?.assessed)
-    ? body.assessed.filter((x): x is string => typeof x === "string").slice(0, 20)
-    : ASPECTS_REGIONS;
-  if (abnormal.some((x) => x.length > 32) || assessed.some((x) => x.length > 32)) {
-    return NextResponse.json({ error: "Bölge adı çok uzun" }, { status: 400 });
-  }
-
-  const result = aspectsAssessment(abnormal, assessed);
+  const input = parseAspectsInput(await req.json().catch(() => null));
+  if (!input) return NextResponse.json({ error: "Geçerli abnormal ve assessed bölge listeleri gerekli" }, { status: 400 });
+  const result = aspectsAssessment(input.abnormal, input.assessed);
   await audit(a.user, "stroke.aspects", "report_score", "aspects", {
     score: result.score,
     assessedScore: result.assessedScore,

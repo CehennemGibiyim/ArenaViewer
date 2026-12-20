@@ -1,3 +1,4 @@
+import { parseAspectsInput } from "../src/lib/aspectsInput";
 /**
  * İnme paketi: ASPECTS güvenli değerlendirme + 4D perfüzyon (hareket düzeltmesi,
  * ROI eğrisi, otomatik AIF, voksel haritaları ve hacim) — a-stroke.
@@ -227,6 +228,15 @@ ok(text.includes("12.3 mL") && text.includes("45.6 mL") && text.includes("3.7"),
 ok(text.includes("rölatif"), "rapor metni rölatif olduğunu yazar");
 
 // ── ASPECTS güvenli değerlendirme ──────────────────────────────────────────
+eq(parseAspectsInput({ abnormal: [] }), null, "değerlendirme listesi zorunlu");
+eq(parseAspectsInput({ abnormal: [], assessed: ["M1", 7] }), null, "string dışı bölge reddedilir");
+eq(parseAspectsInput({ abnormal: ["M1", "M1"], assessed: [] }), null, "yinelenen bölge reddedilir");
+eq(parseAspectsInput({ abnormal: [], assessed: ["yok"] }), null, "bilinmeyen bölge reddedilir");
+eq(parseAspectsInput({ abnormal: [], assessed: ASPECTS_REGIONS }), { abnormal: [], assessed: ASPECTS_REGIONS }, "tam açık liste kabul edilir");
+eq(aspectsAssessment([]).score, null, "açık değerlendirme olmadan skor yok");
+eq(ASPECTS_LABELS.M4, "M4 (M1 üst düzeyi)", "M4, M1 üst düzeyidir");
+eq(ASPECTS_LABELS.M5, "M5 (M2 üst düzeyi)", "M5, M2 üst düzeyidir");
+eq(ASPECTS_LABELS.M6, "M6 (M3 üst düzeyi)", "M6, M3 üst düzeyidir");
 const all10 = aspectsAssessment([], ASPECTS_REGIONS);
 eq(all10.score, 10, "tüm bölgeler normal → 10");
 eq(all10.complete, true, "tam değerlendirme");
@@ -278,6 +288,7 @@ eq(summaryFromParsed, null, "bu kısa eğrinin sıfır doku referansıyla özet 
 const aspectsRoute = read("src/app/api/stroke/aspects/route.ts");
 ok(aspectsRoute.includes('authorize(req, ["radyolog", "yonetici"])'), "ASPECTS ucu hekim/yöneticiye açık");
 ok(aspectsRoute.includes("stroke.aspects") && aspectsRoute.includes("await audit("), "ASPECTS denetime yazılır");
+ok(aspectsRoute.includes("parseAspectsInput"), "uç açık ve geçerli değerlendirme listesi ister");
 ok(aspectsRoute.includes("aspectsAssessment"), "skor sunucuda kuraldan hesaplanır");
 ok(!aspectsRoute.includes("patient"), "denetim kaydı hasta kimliği taşımaz");
 
@@ -292,6 +303,8 @@ ok(perfRoute.includes("rölatif") || perfRoute.includes("Rölatif"), "yanıt rö
 const ui = read("src/components/StructuredScorePanel.tsx");
 ok(ui.includes("/api/stroke/aspects"), "arayüz ASPECTS'i sunucuya yazar");
 ok(ui.includes("/api/stroke/perfusion"), "arayüz CTP hesabını sunucuya yazar");
+ok(ui.includes("setAspectsComplete(false); setAspectsMsg"), "bölge değişimi onayı kaldırır");
+ok(ui.includes("if (!aspectsComplete) return;"), "eksik metin rapora uygulanmaz");
 ok(ui.includes("değerlendirdim"), "arayüz tam değerlendirme onayı ister");
 ok(ui.includes("kesinleşmedi"), "arayüz eksik değerlendirmede skoru kesinleşmiş göstermez");
 ok(ui.includes("Boş bırakılırsa hacim mL hesaplanmaz"), "arayüz geometri sınırını yazar");
