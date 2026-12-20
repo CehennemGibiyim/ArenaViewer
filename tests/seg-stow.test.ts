@@ -127,7 +127,7 @@ async function main(): Promise<void> {
       assert.ok(srcText.includes(marker), `${file} "${marker}" içermeli`);
     }
   }
-  console.log("PASS uç + arayüz etiketleri (diz aktarımı kapalı) sözleşme denetimi");
+  console.log("PASS uç + arayüz etiketleri sözleşme denetimi (arayüz dışa aktarımı kapalı)");
   console.log("Tüm seg-stow testleri geçti.");
 }
 

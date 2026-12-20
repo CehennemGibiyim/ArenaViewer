@@ -5,6 +5,13 @@
 > TİTCK ile doğrulanmalıdır. Hiçbir maddeyi "yapılıyor/onaylandı" olarak değerlendirir
 > gibi okumayın — bkz. §4 "Durum" sütunu.
 
+**Güncel güvenlik sınırı:** Genel segmentasyon editörü ve dışa aktar menüsü ile
+Diz panelinde SEG/RTSTRUCT indirme ve PACS gönderimi, hasta geometrisi/kaynak
+referansları doğrulanana kadar kapalıdır. Aşağıdaki eski A0 kayıtları bu
+arayüzlerin şu anda etkin olduğunu göstermez. Sunucu STOW ucu ve eski yeniden
+deneme kuyruğu bu arayüz kilidiyle kapatılmaz; içerik/geometri, hasta kimliği
+ve kurum PACS görüntüleyici doğrulaması ayrıca gereklidir.
+
 ## 0. Onaylanan sıra (kullanıcı kararı, 2026-11)
 
 **SKM-TEA → gölge mod → STOW-RS → TİTCK**
@@ -27,7 +34,7 @@
 | PACS TLS/mTLS (kurumsal CA + istemci sertifikası, PACS başına) | **Var (A0.2)** — mock PKI (openssl) ile uçtan uca testli; **kurum PACS'ına karşı denenmedi** | `PacsConfig.tls` (caPem/clientCertPem açık, clientKeyPem AES-256-GCM), `tests/pacs-mtls.test.ts`; AE/IP beyaz listesi ve VPN altyapı işidir, kodla çözülmez |
 | STOW yeniden deneme kuyruğu (SEG/RTSTRUCT) | **Var (A0.3)** — AES-256-GCM şifreli saklama + mock PACS sözleşme testleri; **kurum PACS'ına karşı denenmedi** | `stow_queue` tablosu (`src/db/schema.ts`, çalışma anında hazırlanır), `/api/pacs/stow/queue` (list/flush/discard), Dışa aktar ▾ → "⏳ Gönderim kuyruğu", `tests/stow-queue.test.ts` |
 | Gerçek Orthanc'a karşı uçtan uca | Var — CI `pacs-e2e` işi | `tests/pacs.orthanc.e2e.ts` — **kurumsal PACS uyumunu garanti ETMEZ** (kodda ve kılavuzda açıkça yazar) |
-| SEG / RTSTRUCT'un STOW ile geri yazımı | **Var (A0.1, testli)** — PACS kabulü kuruma bağlı | `/api/pacs/stow` kind=`seg`/`rtstruct` (DICM+SOP Class+Study UID doğrulaması, audit `pacs.send_seg`/`pacs.send_rtstruct`), üç arayüz düğmesi, `tests/seg-stow.test.ts`, Orthanc e2e senaryosu. Gerçek kurum PACS kabul testi YAPILMADI |
+| SEG / RTSTRUCT'un STOW ile geri yazımı | **Var (A0.1, testli)** — PACS kabulü kuruma bağlı | `/api/pacs/stow` kind=`seg`/`rtstruct` (DICM+SOP Class+Study UID doğrulaması, audit `pacs.send_seg`/`pacs.send_rtstruct`), tarihsel arayüz düğmeleri (şimdi kapalı), `tests/seg-stow.test.ts`, Orthanc e2e senaryosu. Gerçek kurum PACS kabul testi YAPILMADI |
 | DIMSE C-STORE / C-FIND / C-MOVE | **Yok** — Orthanc/dcm4chee ağ geçidi kararı gerekir | pazar analizleri, `e-stow` |
 | Tam Presentation State yazma | **Yok** | `f-objects` |
 | Kurumsal/PACS-vendor kabul profili (en az bir dcm4chee + bir ticari PACS) | **Yok** | — |

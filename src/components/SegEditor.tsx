@@ -5,8 +5,8 @@
  *
  * Çekirdek mantık `src/lib/segmentation.ts` içindedir ve testlidir; bu bileşen
  * yalnız çizim ve etkileşim yapar. Maske seri kimliğiyle tarayıcıda saklanır
- * (`segmask:<seriesId>`); DICOM SEG / RTSTRUCT dışa aktarımı Dışa aktar menüsüne
- * elle çizilen maskeyi de katar.
+ * (`segmask:<seriesId>`); DICOM SEG / RTSTRUCT dışa aktarımı hasta geometrisi
+ * doğrulanana kadar kapalıdır.
  *
  * UYARI: Üretilen maske hekim düzenlemesine açıktır, tıbbi cihaz değildir.
  */
@@ -14,14 +14,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFocusTrap } from "@/lib/useFocusTrap";
 import type { SeriesData } from "@/lib/types";
 import {
-  copySlice, cutEnclosed, emptyMask, fillEnclosed, growRegion, makeSegmentDef, maskFromJson, maskPixelCount, maskStorageKey, maskToJson,
-  maxAxes, paint, prune, thresholdFill, volume, type SegMask,
+  copySlice, cutEnclosed, emptyMask, fillEnclosed, growRegion, maskFromJson, maskPixelCount, maskStorageKey, maskToJson,
+  maxAxes, paint, thresholdFill, volume, type SegMask,
 } from "@/lib/segmentation";
-import { buildRtStruct, buildSegDocument, sliceNestingSummary, sliceSopMap } from "@/lib/dicomSeg";
+import { sliceNestingSummary } from "@/lib/dicomSeg";
 import { allSlices, canRedo, canUndo, capturePatch, commitHistory, emptyHistory, redoMask, undoMask, type MaskHistory } from "@/lib/maskHistory";
 import { interpolateSlices } from "@/lib/segInterpolate";
-import { sendDerivedToPacs } from "@/lib/sendDerived";
-import { aiSeedExportGate, aiSeedNote, confirmAiSeed, isAiSeedConfirmed, seedFromModelMask, type SeedProvenance } from "@/lib/segAiSeed";
+import { aiSeedNote, confirmAiSeed, isAiSeedConfirmed, seedFromModelMask, type SeedProvenance } from "@/lib/segAiSeed";
 import { buildWindowLUT } from "@/lib/window";
 
 interface Props {
@@ -39,14 +38,6 @@ type Tool = "brush" | "erase" | "threshold" | "grow" | "fill" | "island";
 
 const MASK_COLOR = "rgba(34,211,238,0.45)";
 
-function downloadBytes(bytes: Uint8Array, name: string) {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([bytes.slice().buffer as ArrayBuffer], { type: "application/dicom" }));
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-}
-
 export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, pxMm, onClose, toast }: Props) {
   const [slice, setSlice] = useState(activeSlice);
   const [tool, setTool] = useState<Tool>("brush");
@@ -54,8 +45,7 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
   const [lo, setLo] = useState(Math.round(wl - ww / 2));
   const [hi, setHi] = useState(Math.round(wl + ww / 2));
   const [label, setLabel] = useState("Hedef alan");
-  const [busy, setBusy] = useState(false);
-  // AI tohumu kökeni: onaylanana kadar SEG/RTSTRUCT dışa aktarımı kapalıdır.
+  // AI tohumu kökeni: onay, geometri kaynaklı dışa aktarım kilidini kaldırmaz.
   const [seed, setSeed] = useState<SeedProvenance | null>(null);
   const seedInputRef = useRef<HTMLInputElement>(null);
   // Maske durumda tutulur (ref değil): React kuralları ve lint için tek kaynak.
@@ -321,7 +311,7 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
   /**
    * AI tohumu: modelin ürettiği maskeyi (JSON + RLE) mevcut maskeye katar.
    * Model ağırlıkları bu araçta değildir; dosya dışarıdaki model servisinden
-   * gelir. Tohum **onaylanana kadar** dışa aktarım kapalıdır.
+   * gelir. Tohum onayı hasta geometrisi kaynaklı dışa aktarım kilidini kaldırmaz.
    */
   const importSeed = async (file: File) => {
     try {
@@ -356,7 +346,7 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
       persist(next);
       setHistory((h) => commitHistory(h, before));
       setSeed(res.provenance);
-      toast(`${aiSeedNote(res.provenance)} — ${res.added} piksel / ${res.slices} kesit eklendi. Onaylamadan dışa aktarılamaz.`, 9000);
+      toast(`${aiSeedNote(res.provenance)} — ${res.added} piksel / ${res.slices} kesit eklendi. SEG/RTSTRUCT dışa aktarımı geometri doğrulanana kadar kapalıdır.`, 9000);
     } catch {
       toast("AI tohumu dosyası okunamadı (geçerli JSON değil).", 7000);
     }
@@ -376,52 +366,6 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
     if (!mask.slices.get(slice)) { toast("Bu kesitte maske yok.", 4000); return; }
     mutate((m) => { copySlice(m, slice, slice + 1); }, [slice, slice + 1]);
     setSlice(slice + 1);
-  };
-
-  const exportSeg = async (kind: "seg" | "rtstruct", destination: "download" | "pacs" = "download") => {
-    if (!series.seriesUid || !series.sopClassUid || !series.sopUids?.length) {
-      toast("Bu seride SOP Instance UID bilgisi yok; SEG/RTSTRUCT üretilemez.", 7000);
-      return;
-    }
-    const gate = aiSeedExportGate([seed]);
-    if (!gate.allowed) { toast(gate.reason, 9000); return; }
-    const current: SegMask = { ...mask, slices: new Map(mask.slices) };
-    prune(current);
-    if (!current.slices.size) { toast("Maske boş — önce bir alan çizip işaretleyin.", 6000); return; }
-    setBusy(true);
-    try {
-      const geo = {
-        pxMm: pxMm > 0 ? pxMm : 1,
-        pyMm: series.pixelSpacing > 0 ? series.pixelSpacing : 1,
-        dz: (series.sliceSpacing ?? series.sliceThickness) > 0 ? (series.sliceSpacing ?? series.sliceThickness) : 1,
-        origin: (series.ipp?.[0] ?? [0, 0, 0]) as [number, number, number],
-      };
-      const base = {
-        patientName: series.patientName, patientId: series.patientId, patientSex: series.patientSex,
-        studyUid: series.studyUid, studyDate: series.studyDate, institution: series.institution,
-        source: { seriesUid: series.seriesUid, sopClassUid: series.sopClassUid, sopUids: series.sopUids },
-        frameOfReferenceUid: series.frameOfRef, geometry: geo, width: W, height: H,
-      };
-      const def = makeSegmentDef(1, label.trim().slice(0, 64) || "Hedef alan", "MANUAL");
-      const bytes = kind === "seg"
-        ? buildSegDocument({ ...base, segments: [{ def, mask: current }] })
-        : buildRtStruct({ ...base, rois: [{ def, mask: current }], sliceSopUids: sliceSopMap(series.sopUids) });
-      if (destination === "pacs") {
-        if (!series.studyUid) { toast("Çalışma UID'si yok; PACS'e gönderilemez.", 6000); return; }
-        const out = await sendDerivedToPacs(kind, bytes, series.studyUid, `${kind === "seg" ? "SEG" : "RTSTRUCT"}-${series.modality}-${current.slices.size}-kesit.dcm`);
-        if (out.ok) toast(`${kind === "seg" ? "SEG" : "RTSTRUCT"} PACS'e gönderildi — ${out.stored} nesne (${out.pacs ?? "PACS"}). Araştırma amaçlıdır; PACS kabulü kurumunuza bağlıdır.`, 8000);
-        else toast(`PACS'e gönderilemedi: ${out.error}${out.queued ? ` — ${out.queued} nesne yeniden deneme kuyruğuna alındı (Dışa aktar ▾ → ⏳ Kuyruk)` : ""}`, 9000);
-        persist(current);
-        return;
-      }
-      downloadBytes(bytes, `${kind === "seg" ? "SEG" : "RTSTRUCT"}-${series.modality}-${current.slices.size}-kesit.dcm`);
-      toast(`${kind === "seg" ? "SEG" : "RTSTRUCT"} indirildi (${current.slices.size} kesit). Hekim düzenlemesine açıktır.`, 7000);
-      persist(current);
-    } catch (e) {
-      toast(`Dışa aktarma başarısız: ${e instanceof Error ? e.message : "bilinmeyen hata"}`, 6000);
-    } finally {
-      setBusy(false);
-    }
   };
 
   return (
@@ -506,14 +450,14 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
               <div className="mt-1 space-y-1">
                 <div className="text-[10px] leading-relaxed text-[var(--ac-amber200)]">{aiSeedNote(seed)}</div>
                 {isAiSeedConfirmed(seed) ? (
-                  <div className="text-[10px] text-[var(--ac-emerald200)]">Onaylandı — dışa aktarım açık.</div>
+                  <div className="text-[10px] text-[var(--ac-emerald200)]">Tohum onaylandı — SEG/RTSTRUCT dışa aktarımı geometri nedeniyle kapalı.</div>
                 ) : (
                   <button className="w-full rounded border border-amber-400/50 px-1.5 py-0.5 text-[var(--ac-amber200)] hover:bg-amber-400/10" onClick={confirmSeed}>✔ Tohumu onayla</button>
                 )}
               </div>
             ) : (
               <div className="mt-1 text-[10px] text-[var(--sl500)]">
-                Model servisinin ürettiği <code>{`{ width, height, slices:[{slice, rle}] }`}</code> JSON&apos;u tohum olarak ekler; köken kaydı tutulur, onaysız dışa aktarım kapalıdır.
+                Model servisinin ürettiği <code>{`{ width, height, slices:[{slice, rle}] }`}</code> JSON&apos;u tohum olarak ekler; köken kaydı tutulur. Tohum onayı geometri kilidini kaldırmaz.
               </div>
             )}
           </div>
@@ -536,15 +480,15 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
             <button className="rounded border border-[var(--t35)] px-2 py-1 text-[var(--sl300)] hover:border-cyan-400/50" onClick={() => { persist(mask); toast("Maske bu tarayıcıda kaydedildi.", 4000); }}>Kaydet</button>
           </div>
 
-          <div className="grid grid-cols-1 gap-1">
-            <button disabled={busy} className="rounded border border-emerald-400/40 px-2 py-1 text-[var(--ac-emerald200)] hover:bg-emerald-400/10 disabled:opacity-50" onClick={() => void exportSeg("seg")}>🧩 DICOM SEG indir</button>
-            <button disabled={busy} className="rounded border border-emerald-400/40 px-2 py-1 text-[var(--ac-emerald200)] hover:bg-emerald-400/10 disabled:opacity-50" onClick={() => void exportSeg("rtstruct")}>🧩 RTSTRUCT indir</button>
-            <button disabled={busy} className="rounded border border-cyan-400/40 px-2 py-1 text-[var(--ac-cyan200)] hover:bg-cyan-400/10 disabled:opacity-50" onClick={() => void exportSeg("seg", "pacs")} title="Üretilen DICOM SEG'i PACS'e STOW-RS ile geri yazar">☁ SEG → PACS (STOW)</button>
-            <button disabled={busy} className="rounded border border-cyan-400/40 px-2 py-1 text-[var(--ac-cyan200)] hover:bg-cyan-400/10 disabled:opacity-50" onClick={() => void exportSeg("rtstruct", "pacs")} title="Üretilen RTSTRUCT'u PACS'e STOW-RS ile geri yazar">☁ RTSTRUCT → PACS (STOW)</button>
+          <div className="grid grid-cols-1 gap-1" data-testid="seg-export-blocked">
+            <button type="button" disabled title="Hasta geometrisi doğrulanmadı" className="rounded border border-[var(--t35)] px-2 py-1 opacity-40">🧩 DICOM SEG indir</button>
+            <button type="button" disabled title="Hasta geometrisi doğrulanmadı" className="rounded border border-[var(--t35)] px-2 py-1 opacity-40">🧩 RTSTRUCT indir</button>
+            <button type="button" disabled title="Hasta geometrisi doğrulanmadı" className="rounded border border-[var(--t35)] px-2 py-1 opacity-40">☁ SEG → PACS (STOW)</button>
+            <button type="button" disabled title="Hasta geometrisi doğrulanmadı" className="rounded border border-[var(--t35)] px-2 py-1 opacity-40">☁ RTSTRUCT → PACS (STOW)</button>
           </div>
 
           <p className="rounded border border-amber-400/30 bg-amber-400/5 p-2 text-[10px] leading-relaxed text-[var(--ac-amber200)]">
-            Maske tarayıcıda saklanır ve Dışa aktar → SEG/RTSTRUCT çıktısına katılır. AI aday örtüsü düzenlenebilir maske değildir.
+            Maske tarayıcıda saklanır. Hasta geometrisi doğrulanmadığı için bu editörden SEG/RTSTRUCT indirme ve PACS gönderimi kapalıdır. AI aday örtüsü düzenlenebilir maske değildir.
             Bu araç tıbbi cihaz değildir; klinik karar için kullanılamaz.
           </p>
         </aside>

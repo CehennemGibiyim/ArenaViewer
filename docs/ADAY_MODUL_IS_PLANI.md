@@ -408,6 +408,27 @@ hem kategori hem boyuta dayalı öneriyi tanımlar. Bu geçici kapatma kılavuzu
 yeniden uygulanması veya klinik doğrulama değildir. Önceden kaydedilmiş
 raporlar ve görevler değişmez; yetkili uzman incelemesi gerekir.
 
+## 11. SEG/RTSTRUCT STOW — geometri için arayüz güvenlik durdurması
+
+**Bulgular:** Üretici `dicomSeg.ts` ilk konum + sabit z artışı ve eksenlere
+paralel geometri varsayar; genel editör ve dışa aktar menüsü eksik aralık/konum
+bilgisinde 1 mm ve sıfır orijine düşebiliyordu. Bu, eğik veya ters sıralı
+serilerde doğru hasta koordinatı/kaynak görüntü eşlemesi kanıtı değildir.
+
+Bu yüzden genel segmentasyon editörü ve dışa aktar menüsünden SEG/RTSTRUCT
+indirme ve PACS gönderimi devre dışı bırakılmıştır; diz paneli zaten kapalıydı.
+Maske düzenleme/saklama korunur. **Kapsam sınırı:** doğrudan STOW API, başka
+istemciler ve daha önce biriken yeniden deneme kuyruğu bu arayüz değişikliğiyle
+kapatılmaz. API'nin SOP sınıfı ve çalışma UID denetimi fiziksel hizalamayı,
+kaynak hasta kimliğini veya PACS görüntülemeyi doğrulamaz. Eski nesne/kuyruklar
+için kurumdaki yetkili kişiler değerlendirme yapmalıdır.
+
+Mock PACS ve sentetik statik render testleri gerçek PACS veya klinik doğrulama
+değildir. Yeniden açılmadan önce IOP/IPP ve kesit sırası, piksel aralığı,
+Frame of Reference, kaynak SOP/seri/çalışma ve maske boyutları uçtan uca
+kanıtlanmalı; farklı geometri/kesit testleri, geri okuma ve bağımsız kurumsal
+PACS/viewer kabulü yapılmalıdır. DICOM standardı: [PS3.3 C.7.6.2](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.7.6.2.html).
+
 ## Diğer adaylar — sıradaki ön inceleme kuyruğu
 
 Aşağıdakiler **tamamlandı** anlamına gelmez. Önkoşullar açık kaynak erişimiyle
