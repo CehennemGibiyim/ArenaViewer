@@ -229,6 +229,53 @@ indirme, eğitim, çıkarım ve klinik validasyon yapılmadı. Bu aday uygulanma
   kohort, alt grup, insan faktörü ve kurum validasyonu. Yarışma ortalaması
   yerel performans veya kalibre olasılık garantisi değildir.
 
+## 6. KEROS — ticari değerlendirme ve kanıt sınırları
+
+**Durum:** Masa başı inceleme; üreticiye başvurulmadı, teklif alınmadı,
+ürün kurulmadı veya test edilmedi. Satın alma veya klinik kullanım kararı
+verilmedi. Bu aday mevcut diz segmentasyon modelinin doğrulanması değildir.
+
+- [Üretici ürün sayfası](https://incepto-medical.com/product/keros), son
+  güncelleme 28 Ekim 2026: diz MR için birden çok bulgu ve ölçüm, TANGO
+  raporlama entegrasyonu, CE sınıf IIa ve IMQ 0051 beyan ediyor; tek başına
+  bakım önerisi için kullanılmaması gerektiğini belirtiyor. Bu **üretici
+  beyanıdır**: ürün sürümü, amaçlanan kullanım, güncel sertifika/geçerlilik,
+  MDR kapsamı ve Türkiye'de TİTCK/ÜTS durumu bağımsız doğrulanmadı.
+- [Rizk ve ark. 2021](https://pubmed.ncbi.nlm.nih.gov/33714850/):
+  retrospektif menisküs modelinin 299 muayenelik iç testi ve MRNet üzerinde
+  harici deneyi raporlanmıştır. Harici AUC ek eğitim olmadan 0,83, MRNet ile
+  ince ayardan sonra 0,89; bunlar farklı koşullardır. Model ve kohort, bugün
+  teklif edilecek ürün sürümünün performansıyla eşitlenmemelidir.
+- [Behr ve ark. 2025 özeti](https://link.springer.com/article/10.1007/s00264-025-06531-2):
+  88 artroskopik onarım olgusu ile eşleştirilmiş 98 görüntüden oluşan seçilmiş
+  186 muayene, üç hekim ve üç hafta arayla yardımlı tekrar okuması incelendi.
+  Medial menisküste hekim duyarlılığı arttı; lateral menisküste duyarlılık ve
+  özgüllük benzerdi. Özet, tüm olgularda artroskopik referans veya tüm
+  bulgularda fayda gösterdiği şeklinde yorumlanmamalıdır; tam metin incelenmedi.
+- [Rizk ve ark. 2026 iş akışı çalışması](https://www.ejrai.com/article/S3050-5771(26)00007-1/fulltext):
+  İsviçre'de 10 merkez, 8 radyolog ve 1.285 muayeneyle üç ardışık iş akışı
+  karşılaştırıldı; tam entegre aşamada daha kısa raporlama süresi bildirildi.
+  Yazarlar tanısal performansı değerlendirmediklerini ve ameliyat sonrası gibi
+  amaçlanan kullanım dışı olguları dışladıklarını belirtiyor; süre sonucu
+  kurumlar arası doğrudan karşılaştırma veya doğruluk kanıtı değildir.
+
+### Kurumun üreticiden istemesi gerekenler
+
+1. **Düzenleyici/kapsam:** sürüme özgü IFU, amaçlanan kullanıcı/popülasyon,
+   kontrendikasyonlar, desteklenen sekanslar ve alan güçleri; güncel CE/MDR
+   belgeleri, Türkiye'de ürün kaydı/uygunluğu ve değişiklik bildirimleri.
+2. **Teknik ve veri:** mimari ve veri işleme yeri, bulut/yerel seçenekler,
+   alt işleyenler ve sınır ötesi aktarım; DICOM girdi/çıktı SOP sınıfları,
+   PACS/RIS entegrasyonu, iş akışı, kimlik/eşleme, hata ve eksik seri davranışı.
+   Üretici sayfasındaki TANGO entegrasyonu bu uygulamada entegrasyon kanıtı değil.
+3. **Güvenlik ve sözleşme:** KVKK, veri işleme anlaşması, şifreleme, erişim ve
+   denetim kayıtları, saklama/silme, olay bildirimi, iş sürekliliği; sürüm,
+   güncelleme, destek, SLA, ücret ve çıkış/migrasyon koşulları.
+4. **Yerel kanıt:** radyolog denetiminde bağımsız protokol ve veri izni;
+   cihaz/sekans/popülasyon alt grupları, eksik ve hatalı incelemeler, doğru/
+   yanlış pozitif ve negatiflerin değerlendirilmesi, insan faktörü ve izleme.
+   Sonuçlar kurumun ve ürünün spesifik sürümüne bağlanmalı.
+
 ## Diğer adaylar — sıradaki ön inceleme kuyruğu
 
 Aşağıdakiler **tamamlandı** anlamına gelmez. Önkoşullar açık kaynak erişimiyle

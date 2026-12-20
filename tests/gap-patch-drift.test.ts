@@ -43,6 +43,9 @@ const rsnaKnee = candidates.get("rsna-knee-2026");
 ok(!!rsnaKnee && !rsnaKnee.partial && rsnaKnee.blocker.includes("henüz uygulanmadı"), "RSNA diz adayı uygulanmış gösterilmez");
 ok(rsnaKnee?.license.includes("ticari amaçlı araştırma") === true && rsnaKnee.license.includes("çelişki"), "RSNA veri ve kazanan lisansları ayrılır, belirsizlik belirtilir");
 ok(rsnaKnee?.evidence.includes("sınamada rapor yok") === true && rsnaKnee.evidence.includes("klinik validasyon değildir"), "RSNA sınama girdisi ve klinik sınırlama belirtilir");
+const keros = candidates.get("keros-due-diligence");
+ok(keros?.license.includes("üretici CE sınıf IIa bildiriyor") === true && keros.license.includes("ayrıca doğrulanmalı"), "KEROS CE üretici beyanı olarak nitelenir");
+ok(keros?.blocker.includes("entegrasyon yapılmadı") === true && keros.value.includes("garantisi değil"), "KEROS entegrasyonu veya klinik üstünlük ima edilmez");
 
 
 // 1) Yama taban metni budamaz
