@@ -52,6 +52,22 @@ class KneeSpatialTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.check(self.affine, tolerance_mm=tol)
 
+    def test_large_common_origin_does_not_hide_grid_step_error(self):
+        a = np.eye(4); a[0, 0] = 0.5; a[0, 3] = 1e16
+        b = a.copy(); b[0, 0] += 0.1
+        # Ayrı dönüşümleri çıkarmak burada farkı yuvarlayarak kaybeder.
+        point = np.array([1., 0., 0., 1.])
+        self.assertEqual((a @ point)[0], (b @ point)[0])
+        with self.assertRaises(ValueError):
+            require_same_ras_grid((2, 2, 2), a, (2, 2, 2), b)
+        require_same_ras_grid((2, 2, 2), a, (2, 2, 2), a.copy())
+
+    def test_affine_difference_overflow_rejected(self):
+        a = np.eye(4); a[0, 3] = 1e308
+        b = a.copy(); b[0, 3] = -1e308
+        with self.assertRaises(ValueError):
+            require_same_ras_grid((2, 2, 2), a, (2, 2, 2), b)
+
     def test_singleton_axis_step_mismatch(self):
         a = np.eye(4); b = a.copy(); b[0, 0] = 2
         with self.assertRaises(ValueError):

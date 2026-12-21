@@ -30,6 +30,19 @@ class KneeModelGridTest(unittest.TestCase):
         return nib.Nifti1Image(np.zeros(shape or self.shape, dtype=np.uint8),
                                self.affine if affine is None else affine)
 
+    def test_large_origin_step_mismatch_in_worker_header_guard(self):
+        reference = np.eye(4); reference[0, 0] = 0.5; reference[0, 3] = 1e16
+        observed = reference.copy(); observed[0, 0] += 0.1
+        # Gerçek NIfTI dosyası değil; başlık API'sini taklit eden sentetik nesne.
+        output = types.SimpleNamespace(
+            shape=(2, 2, 2),
+            header=types.SimpleNamespace(get_xyzt_units=lambda: ("mm", "unknown")),
+            get_qform=lambda coded: (None, 0),
+            get_sform=lambda coded: (observed, 1),
+        )
+        with self.assertRaisesRegex(RuntimeError, "ızgarası"):
+            require_worker_model_grid(output.shape, reference, output)
+
     def test_empty_checkpoint_is_not_ready_or_used_for_inference(self):
         with tempfile.TemporaryDirectory() as folder:
             low = os.path.join(folder, "low.pth")

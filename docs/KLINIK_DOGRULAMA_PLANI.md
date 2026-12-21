@@ -399,3 +399,14 @@ kapsamda değildir. Bu işlem fiziksel geometri ya da klinik doğrulama sağlama
 model ve veri haklarının ayrı incelenmesi; veri güvenliği ve hesaplama kapasitesi
 beklemektedir. Veri veya model indirilmedi, kayıt açılmadı, çıkarım yapılmadı ve
 Dice/HD95 üretilmedi. Nihai protokol ve uzman kararı kuruma aittir.
+
+### Sayısal ızgara karşılaştırması sınırı
+
+Yapay worker girdi/çıktı ve deneysel NIfTI kontrollerindeki ortak RAS ızgara
+karşılaştırması, büyük ortak orijinlerde küçük adım farklarının iki dönüşümün
+sonradan çıkarılmasında yuvarlanarak gizlenmemesi için afin farkını önce hesaplar.
+Sentetik büyük-orijin ve taşma testleri eklendi. Bu hesaplama bir güvenlik
+önlemidir; başlığa yazılmadan önce kaybolmuş duyarlılığı geri getirmez,
+anatomiyi veya hasta/kaynak eşleşmesini doğrulamaz. Worker hâlâ hasta yönelimi
+ve orijinini model girdisine aktarmamaktadır; gerçek model ve veriyle bağımsız
+doğrulama beklemektedir.
