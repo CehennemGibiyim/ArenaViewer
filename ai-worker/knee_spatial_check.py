@@ -1,4 +1,7 @@
-"""Deneysel NIfTI RAS-mm ızgara karşılaştırması; çıkarıma bağlı değildir.
+"""NIfTI RAS-mm ızgara karşılaştırması.
+
+Deneysel geometri denetimleri ve worker'ın yapay girdi/çıktı ızgara kontrolü
+bu yordamı kullanır; hasta geometrisi çıkarım hattına aktarılmış değildir.
 
 Sadece köşe merkezleri ve afin matrisleri karşılaştırılır. Girdi ile maske aynı
 anatomiye ait mi, başlıklar gerçek dünyayı doğru temsil ediyor mu veya modelin
@@ -59,10 +62,17 @@ def require_same_ras_grid(reference_shape, reference_affine, output_shape, outpu
     # belirsizliği gizlenmemeli, afin sütunları da kontrol edilmelidir.
     if any(n == 1 and np.linalg.norm(ref[:3, i] - out[:3, i]) > tolerance for i, n in enumerate(expected)):
         raise ValueError("Tek boyutlu eksenin afin adımı uyuşmuyor")
+    # Büyük ortak orijine eklenmiş iki köşeyi sonradan çıkarmak, float64
+    # yuvarlamasında küçük ama anlamlı adım farklarını sıfırlayabilir. Önce
+    # matris farkını alın; aynı indis için cebirsel olarak aynı karşılaştırmadır.
+    with np.errstate(over="ignore", invalid="ignore"):
+        difference = ref[:3, :] - out[:3, :]
+    if not np.isfinite(difference).all():
+        raise ValueError("Afin farkı sayısal olarak hesaplanamadı")
     for coords in product(*[(0, n - 1) for n in expected]):
         v = np.array((*coords, 1.0))
         with np.errstate(over="ignore", invalid="ignore"):
-            delta = (ref @ v)[:3] - (out @ v)[:3]
+            delta = difference @ v
             distance = np.linalg.norm(delta)
         if not np.isfinite(distance) or distance > tolerance:
             raise ValueError("Maske ve referans fiziksel ızgarası uyuşmuyor")
