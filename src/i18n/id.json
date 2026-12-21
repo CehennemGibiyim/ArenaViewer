@@ -29,8 +29,8 @@
   "common.cancel": "Batal",
   "common.save": "Simpan",
   "common.approved": "Disetujui",
-  "share.menu": "Bagikan irisan anonim…",
-  "share.title": "Berbagi gambar berbatas waktu (JPEG anonim)",
+  "share.menu": "Share image slices…",
+  "share.title": "Time-limited image sharing",
   "share.image": "Berbagi gambar",
   "share.readOnly": "hanya baca",
   "share.series": "Seri",
@@ -45,7 +45,7 @@
   "share.plan": "{n} irisan akan dikirim (setiap irisan ke-{stride}).",
   "share.create": "Buat tautan",
   "share.created": "Tautan berbagi dibuat.",
-  "share.createdBody": "{frames} irisan anonim dibagikan ({size}). Tautan berbatas waktu dan dapat dicabut; setiap pembukaan tercatat.",
+  "share.createdBody": "{frames} image slices were shared ({size}). The link is time-limited and can be revoked; access is recorded.",
   "share.expiresAt": "Berakhir",
   "share.createdAt": "Dibuat",
   "share.copy": "Salin tautan",
@@ -53,5 +53,6 @@
   "share.copied": "Tautan disalin ke papan klip.",
   "share.open": "Buka",
   "share.noFrames": "Tidak ada irisan untuk dibagikan.",
-  "share.warning": "DICOM mentah tidak dikirim; identitas pasien tidak dicetak dan pengukuran/overlay AI tidak dibagikan. Gambar dihapus dari server saat tautan berakhir atau dicabut. Keluaran ini tidak dapat dipakai untuk diagnosis."
+  "share.ackRisk": "I understand that these images may contain identifying information and their anonymity is not verified.",
+  "share.warning": "Images can contain identifying information in pixels or metadata. They are not checked or anonymized. Review them before sharing; this is not for diagnosis."
 }

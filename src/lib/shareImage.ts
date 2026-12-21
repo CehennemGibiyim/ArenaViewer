@@ -1,5 +1,5 @@
 /**
- * Görüntü paylaşımı (f-share) — süreli, filigranlı, denetimli **anonim kesit** paylaşımı.
+ * Görüntü paylaşımı (f-share) — süreli, filigranlı, denetimli kesit paylaşımı.
  *
  * Neden: süreli paylaşım bugün yalnız rapor metnini + tek anahtar kesiti taşıyordu.
  * Klinikte "şu kesiti meslektaşıma/hastaya göster" en sık ihtiyaçtır; ham DICOM
@@ -8,8 +8,8 @@
  *
  * Dürüst sınırlar (tasarım gereği):
  *  - Ham DICOM **gönderilmez**; yalnız seçilen kesitlerin JPEG görüntüsü.
- *  - Hasta kimliği görüntüye **yakılmaz**; paket yalnız seri etiketi/modalite/tarih
- *    taşır (paylaşım sayfası anonim başlık gösterir).
+ *  - Ham DICOM kullanılmaz ama JPEG pikselleri/metadata kimlik içerebilir;
+ *    anonimlik doğrulanmaz. Yeni paketler serbest etiket ve tarihi saklamaz.
  *  - Pencere/seviye (WL/WW) yalnız uygulama anında kullanılır, sunucuda kalır.
  *  - Görüntü sunucuda **gömülü olarak** (nesne depolamada) tutulur; süresi dolan ya da
  *    kapatılan bağlantının görüntü blob'u **silinir** (artık erişilemez).
@@ -35,6 +35,8 @@ export const shareImageKey = (token: string) => `${SHARE_IMAGE_PREFIX}${token}.j
 
 const B64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const JPEG_MAGIC = [0xff, 0xd8, 0xff];
+// Modalite serbest metin değildir; tanınmayan değer kimlik sızdırmamak için OT.
+const SHARE_MODALITIES = new Set(["CT", "MR", "CR", "DX", "US", "MG", "PT", "NM", "XA", "OT"]);
 
 export interface ShareImageFrame {
   /** Serideki kesit sırası (0 tabanlı) */
@@ -48,7 +50,7 @@ export interface ShareImageFrame {
 
 export interface ShareImagePackage {
   version: 1;
-  /** Seri etiketi (hasta adı yok) */
+  /** Yeni paketlerde sabit; eski paketler serbest metin içerebilir. */
   label: string;
   modality: string;
   studyDate: string;
@@ -59,8 +61,10 @@ export interface ShareImagePackage {
 }
 
 export interface BuildInput {
+  /** Geriye uyumluluk için kabul edilir; yeni pakete alınmaz. */
   label: string;
   modality: string;
+  /** Geriye uyumluluk için kabul edilir; yeni pakete alınmaz. */
   studyDate: string;
   /** `frames[i]` ile aynı sırada base64 JPEG */
   frames: { slice: number; width: number; height: number; b64: string }[];
@@ -118,9 +122,9 @@ export function buildShareImagePackage(input: BuildInput): { ok: true; pkg: Shar
     ok: true,
     pkg: {
       version: 1,
-      label: clean(input.label, 60) || "SERİ",
-      modality: clean(input.modality, 16).toUpperCase() || "OT",
-      studyDate: clean(input.studyDate, 16),
+      label: "SERİ",
+      modality: SHARE_MODALITIES.has(String(input.modality ?? "").trim().toUpperCase()) ? String(input.modality).trim().toUpperCase() : "OT",
+      studyDate: "",
       sliceCount: out.length,
       frames: out,
       images: order.map((i) => images[i]),

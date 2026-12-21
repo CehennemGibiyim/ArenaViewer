@@ -292,7 +292,7 @@ export async function openImageShare(
       modality: pkg.modality,
       studyDate: pkg.studyDate,
       frames: pkg.frames.map((f, i) => ({ n: i + 1, slice: f.slice, width: f.width, height: f.height, bytes: f.bytes })),
-      note: "Bu paylaşım anonim JPEG kesitler içerir (ham DICOM değildir). Hasta kimliği yakılmamıştır; bağlantı sürelidir ve her açılış kayda geçer. Tanı için kullanılamaz.",
+      note: "Bu paylaşım JPEG kesitler içerir (ham DICOM değildir). Pikseller kimlik içerebilir ve anonimlik doğrulanmaz; bağlantı sürelidir ve her açılış kayda geçer. Tanı için kullanılamaz.",
     },
   };
 }

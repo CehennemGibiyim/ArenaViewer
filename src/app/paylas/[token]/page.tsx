@@ -31,7 +31,7 @@ export default async function PaylasPage({ params }: { params: Promise<{ token: 
     }
     notFound();
   }
-  // Görüntü paylaşımı ayrı görünüm (anonim JPEG kareler, indirme yok).
+  // Görüntü paylaşımı ayrı görünüm (JPEG kareler, indirme düğmesi yok; anonimlik doğrulanmaz).
   const image = await openImageShare(token);
   if (image.ok) {
     // Sayfa açılışı denetime yazılır (kare çekimleri ayrıca `share.image_access` üretir).

@@ -26,3 +26,18 @@ serbest metin, ekler ve ilgili yeniden kimliklendirme risklerini kendi
 prosedürleriyle incelemeli; ihtiyaç halinde uygun araçla temizleyip bağımsız
 olarak doğrulamalıdır. Bu değişiklik böyle bir incelemenin yapıldığı anlamına
 gelmez. Üretim PACS ve gerçek hasta verisiyle doğrulama yapılmadı.
+
+## Süreli JPEG görüntü paylaşımı
+
+Görüntü paylaşımı ham DICOM göndermez ancak pikselde önceden bulunabilen kimliği
+veya API istemcisinin JPEG metaverisini taramaz ya da temizlemez. Diyalog uyarısı
+ve kullanıcının anladığını belirtmesi anonimleştirme, kare incelemesi veya kurum
+izni değildir; doğrudan API istemcileri bu onaya bağlı değildir. Yeni paketlerde
+serbest seri açıklaması ve tarih kaydedilmez, modalite izin listesindedir. Bu
+değişiklik geçmiş bağlantıları, depodaki paketleri veya alıcı kopyalarını
+değiştirmez. Önceki paylaşımlar kurumca gözden geçirilip gerektiğinde iptal
+edilmelidir. İptal erişimi engeller; depo hatasında fiziksel silinme garanti
+edilmez. Rapor paylaşımı ayrı bir akıştır ve hasta verisi içerebilir.
+
+Güvenlik uyarıları Türkçe ve İngilizce verilir; diğer dillerde incelenmemiş
+çeviri yerine İngilizce metin kullanılır. Yerel dil uzmanı incelemesi gereklidir.

@@ -29,8 +29,8 @@
   "common.cancel": "Ləğv et",
   "common.save": "Yadda saxla",
   "common.approved": "Təsdiqləndi",
-  "share.menu": "Anonim kəsikləri paylaş…",
-  "share.title": "Müddətli görüntü paylaşımı (anonim JPEG)",
+  "share.menu": "Share image slices…",
+  "share.title": "Time-limited image sharing",
   "share.image": "Görüntü paylaşımı",
   "share.readOnly": "yalnız oxuma",
   "share.series": "Seriya",
@@ -45,7 +45,7 @@
   "share.plan": "{n} kəsik göndəriləcək (hər {stride}-ci kəsik).",
   "share.create": "Keçid yarat",
   "share.created": "Paylaşım keçidi yaradıldı.",
-  "share.createdBody": "{frames} anonim kəsik paylaşıldı ({size}). Keçid müddətlidir və ləğv edilə bilər; hər açılış qeydə alınır.",
+  "share.createdBody": "{frames} image slices were shared ({size}). The link is time-limited and can be revoked; access is recorded.",
   "share.expiresAt": "Bitir",
   "share.createdAt": "Yaradıldı",
   "share.copy": "Keçidi kopyala",
@@ -53,5 +53,6 @@
   "share.copied": "Keçid buferə kopyalandı.",
   "share.open": "Aç",
   "share.noFrames": "Paylaşılacaq kəsik yoxdur.",
-  "share.warning": "Xam DICOM göndərilmir; pasiyent kimliyi şəklə yazılmır, ölçmə/AI qatları paylaşılmır. Keçidin müddəti bitəndə və ya ləğv ediləndə şəkillər serverdən silinir. Bu çıxış diaqnoz üçün istifadə edilə bilməz."
+  "share.ackRisk": "I understand that these images may contain identifying information and their anonymity is not verified.",
+  "share.warning": "Images can contain identifying information in pixels or metadata. They are not checked or anonymized. Review them before sharing; this is not for diagnosis."
 }

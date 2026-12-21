@@ -91,7 +91,9 @@ async function main() {
   ok(!badSlice.ok && /kesit numarası/i.test(badSlice.error), "negatif kesit reddedilir");
 
   const cleared = buildShareImagePackage({ label: "<b>KÖTÜ</b> & 'seri'", modality: "ct!", studyDate: "2026-11-27", frames: [frame(0)] });
-  ok(cleared.ok && !/[<>'"&!]/.test(cleared.pkg.label + cleared.pkg.modality), "etiket/modalite temizlenir (HTML kaçışı yok)");
+  ok(cleared.ok && cleared.pkg.label === "SERİ" && cleared.pkg.modality === "OT" && cleared.pkg.studyDate === "", "yeni paket serbest metin/tarih taşımaz; bilinmeyen modalite OT");
+  const identityText = buildShareImagePackage({ label: "EXAMPLE PERSON", modality: "NAME PERSON", studyDate: "2026-11-27", frames: [frame(0)] });
+  ok(identityText.ok && identityText.pkg.label === "SERİ" && identityText.pkg.modality === "OT" && identityText.pkg.studyDate === "", "ad/tarih ve geçersiz modalite istemciden gelse de saklanmaz");
 
   const noLabel = buildShareImagePackage({ label: "   ", modality: "", studyDate: "", frames: [frame(0)] });
   ok(noLabel.ok && noLabel.pkg.label === "SERİ" && noLabel.pkg.modality === "OT", "boş etiket/modalite güvenli varsayılana düşer");
@@ -104,6 +106,9 @@ async function main() {
     ok(parseShareImagePackage(JSON.stringify({ ...good.pkg, version: 2 })) === null, "bilinmeyen sürüm reddedilir");
     ok(parseShareImagePackage(JSON.stringify({ ...good.pkg, images: good.pkg.images.slice(0, 2) })) === null, "kare/görüntü sayısı uyuşmazlığı reddedilir");
     ok(parseShareImagePackage(JSON.stringify({ ...good.pkg, images: ["PHN2Zz48L3N2Zz4="] })) === null, "depodaki JPEG olmayan içerik reddedilir (bozuk depo)");
+
+    const old = parseShareImagePackage(JSON.stringify({ ...good.pkg, label: "LEGACY LABEL", studyDate: "2020-01-02" }));
+    ok(old?.label === "LEGACY LABEL" && old.studyDate === "2020-01-02", "önceki kayıtlar değiştirilmez ve ayrıca incelenmelidir");
 
     const f2 = packageFrame(good.pkg, 2);
     ok(!!f2 && f2.meta.slice === 2 && looksJpeg(f2.b64), "kare numarası 1 tabanlı ve sıralı çalışır");
@@ -186,6 +191,10 @@ async function main() {
   let missing = 0, empty = 0, placeholderMismatch = 0;
   for (const f of packs) {
     const d = JSON.parse(read(`src/i18n/${f}`)) as Record<string, string>;
+    const safeText = f === "tr.json" ? JSON.parse(read("src/i18n/tr.json")) as Record<string, string> : en;
+    for (const key of ["share.menu", "share.title", "share.createdBody", "share.warning", "share.ackRisk"]) {
+      if (d[key] !== safeText[key]) missing++; // İncelenmemiş eski anonimlik iddiaları geri dönmesin.
+    }
     for (const k of shareKeys) {
       if (!(k in d)) { missing++; continue; }
       if (!d[k].trim()) empty++;
@@ -198,10 +207,10 @@ async function main() {
   ok(empty === 0, `share değerleri boş değil (boş ${empty})`);
   ok(placeholderMismatch === 0, `yer tutucular diller arası tutarlı (uyuşmazlık ${placeholderMismatch})`);
 
-  ok(translate("tr", "share.menu").startsWith("Anonim"), "tr çevirisi gerçek Türkçe");
+  ok(translate("tr", "share.menu").startsWith("Görüntü"), "Türkçe paylaşım menüsü anonimlik iddia etmez");
   // de paketi tembel yüklenir; `translate` yalnız yüklü paketleri çözer → doğrudan dosyadan okunur.
   const de = JSON.parse(read("src/i18n/de.json")) as Record<string, string>;
-  ok(de["share.title"].includes("Zeitlich") && de["share.warning"].includes("DICOM"), "de çevirisi gerçek Almanca (kopya değil)");
+  ok(de["share.title"] === en["share.title"] && de["share.warning"] === en["share.warning"], "uzman incelemesi bekleyen güvenlik metni İngilizce yedeğe düşer");
   const az = JSON.parse(read("src/i18n/az.json")) as Record<string, string>;
   ok(/kəsik/i.test(az["share.plan"]) && az["share.image"] !== en["share.image"], "az çevirisi gerçek Azerice (İngilizce kopya değil)");
   ok(interpolate("a {x} b {y}", { x: 1 }) === "a 1 b {y}", "eksik yer tutucu görünür kalır (sessiz boşaltma yok)");
@@ -214,9 +223,11 @@ async function main() {
   ok(/sampleSelection/.test(dialog), "diyalog seyreltmeyi örnekleme yardımcısıyla yapar (belgelenen davranış = kod)");
   ok(/CH_QUALITY|SHARE_IMAGE_QUALITY/.test(dialog) && /maxSide: ?SHARE_IMAGE_MAX_SIDE/.test(dialog), "diyalog paylaşılan sabitleri kullanır");
   ok(/kind: "image"/.test(dialog), "diyalog görüntü türüyle gönderir");
-  ok(!/patient/i.test(dialog.replace(/Hasta kimliği BİLİNÇLİ|hasta kimliği/gi, "")), "diyalog hasta kimliği alanı göndermez");
+  ok(!/patient/i.test(dialog), "diyalog hasta kimliği alanı göndermez");
+  ok(!dialog.includes("label: series.description") && !dialog.includes("studyDate: series.studyDate"), "diyalog seri açıklaması/tarihini göndermez");
+  ok(dialog.includes("!riskAccepted") && dialog.includes("share.ackRisk"), "diyalog uyarı anlaşılmadan paylaşım başlatmaz");
   const guide = read("docs/MENU_KILAVUZU.md");
-  ok(/Anonim kesit paylaş/i.test(guide), "kılavuzda 'Anonim kesit paylaş' satırı var");
+  ok(/Görüntü kesitlerini paylaş/i.test(guide), "kılavuzda görüntü paylaşım satırı var");
 
   // ── 9. Depolama: şifreli yazma + silme (gerçek FsStorage, geçici dizin) ──
   // Modül yüklemesinden ÖNCE ortam kurulur: db/index ve crypto anahtar ister.

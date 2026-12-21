@@ -29,8 +29,8 @@
   "common.cancel": "キャンセル",
   "common.save": "保存",
   "common.approved": "承認済み",
-  "share.menu": "匿名スライスを共有…",
-  "share.title": "期限付き画像共有（匿名 JPEG）",
+  "share.menu": "Share image slices…",
+  "share.title": "Time-limited image sharing",
   "share.image": "画像共有",
   "share.readOnly": "読み取り専用",
   "share.series": "シリーズ",
@@ -45,7 +45,7 @@
   "share.plan": "{n} 枚のスライスを送信します（{stride} 枚ごと）。",
   "share.create": "リンクを作成",
   "share.created": "共有リンクを作成しました。",
-  "share.createdBody": "匿名スライス {frames} 枚を共有しました（{size}）。リンクは期限付きで失効可能、開くたびに記録されます。",
+  "share.createdBody": "{frames} image slices were shared ({size}). The link is time-limited and can be revoked; access is recorded.",
   "share.expiresAt": "有効期限",
   "share.createdAt": "作成日時",
   "share.copy": "リンクをコピー",
@@ -53,5 +53,6 @@
   "share.copied": "リンクをクリップボードにコピーしました。",
   "share.open": "開く",
   "share.noFrames": "共有するスライスがありません。",
-  "share.warning": "生の DICOM は送信されません。患者情報は焼き込まれず、計測や AI の重ね表示も共有されません。期限切れまたは失効時にサーバーから削除されます。この出力は診断には使用できません。"
+  "share.ackRisk": "I understand that these images may contain identifying information and their anonymity is not verified.",
+  "share.warning": "Images can contain identifying information in pixels or metadata. They are not checked or anonymized. Review them before sharing; this is not for diagnosis."
 }

@@ -29,8 +29,8 @@
   "common.cancel": "Annuleren",
   "common.save": "Opslaan",
   "common.approved": "Goedgekeurd",
-  "share.menu": "Anonieme coupes delen…",
-  "share.title": "Tijdgebonden beeld delen (anonieme JPEG)",
+  "share.menu": "Share image slices…",
+  "share.title": "Time-limited image sharing",
   "share.image": "Beeld delen",
   "share.readOnly": "alleen-lezen",
   "share.series": "Serie",
@@ -45,7 +45,7 @@
   "share.plan": "{n} coupes worden verstuurd (elke {stride}e coupe).",
   "share.create": "Link maken",
   "share.created": "Deellink aangemaakt.",
-  "share.createdBody": "{frames} anonieme coupes gedeeld ({size}). De link is tijdgebonden en intrekbaar; elke opening wordt gelogd.",
+  "share.createdBody": "{frames} image slices were shared ({size}). The link is time-limited and can be revoked; access is recorded.",
   "share.expiresAt": "Verloopt",
   "share.createdAt": "Aangemaakt",
   "share.copy": "Link kopiëren",
@@ -53,5 +53,6 @@
   "share.copied": "Link naar klembord gekopieerd.",
   "share.open": "Openen",
   "share.noFrames": "Geen coupes om te delen.",
-  "share.warning": "Ruwe DICOM wordt niet verstuurd; patiëntidentiteit wordt niet ingebrand en metingen/AI-overlays worden niet gedeeld. Beelden worden op de server verwijderd bij verlopen of intrekken. Deze uitvoer is niet bruikbaar voor diagnose."
+  "share.ackRisk": "I understand that these images may contain identifying information and their anonymity is not verified.",
+  "share.warning": "Images can contain identifying information in pixels or metadata. They are not checked or anonymized. Review them before sharing; this is not for diagnosis."
 }

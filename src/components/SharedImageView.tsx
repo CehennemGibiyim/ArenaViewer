@@ -8,7 +8,7 @@ import type { SharedImagePayload } from "@/lib/share";
  * Süreli **görüntü** paylaşımı (f-share): filigranlı, salt okunur, indirmesiz görünüm.
  *
  * Kareler `/api/share/{token}/image/{n}` ucundan `image/jpeg` olarak gelir; hasta
- * kimliği yakılmamış anonim kesitlerdir. Filigran hem görüntünün üstünde hem
+ * pikselleri kimlik içerebilir; anonimlik doğrulanmaz. Filigran hem görüntünün üstünde hem
  * yazdırma çıktısında görünür. Bağlantı kapatılır/süresi dolarsa görüntüler
  * sunucuda silinir ve bu sayfa 404 döner.
  */
