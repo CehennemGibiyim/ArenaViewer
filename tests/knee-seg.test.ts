@@ -189,6 +189,7 @@ async function main(): Promise<void> {
     respond("14,5,6", bytes);
     const result = await kneeScan(kneeSeries());
     ok(result.dims.join(",") === "14,5,6" && result.labels[4] === 5, "uyumlu worker yanıtı kabul edilir");
+    ok(result.model.includes("kimliği doğrulanmadı") && !result.model.includes("MIT") && !result.model.includes("aagatti"), "sentetik yanıta doğrulanmamış ağırlık veya lisans atfedilmez");
     let sentSpacing = "";
     globalThis.fetch = async (_url, init) => {
       sentSpacing = new Headers(init?.headers).get("x-spacing") ?? "";
@@ -259,7 +260,8 @@ async function main(): Promise<void> {
   const text = kneeSegSummaryText(reportStats, { elapsedMs: 61_200, model: "nnU-Net Knee MRI (test)", spacing: [3, 0.4, 0.8] });
   ok(text.includes("araştırma amaçlı"), "rapor satırı araştırma etiketini taşır");
   ok(text.includes("yırtık"), "yırtık tanısı konmadığı yazılı");
-  ok(text.includes("nnU-Net"), "model adı yazılı");
+  ok(text.includes("Model bilgisi:") && text.includes("kimliği ve performansı doğrulanmadı"), "raporda model kimliği ve performans sınırı korunur");
+  ok(!text.includes("0,84") && !text.includes("0,906"), "belirli performans değerleri çıktıya atfedilmez");
   ok(text.includes("Fiziksel geometri ve maske hizalaması doğrulanmadı"), "rapora taşınan özet geometri sınırını korur");
   ok(text.includes("Gönderilen aralık (z, y, x): 3.0000, 0.4000, 0.8000 mm") && text.includes("tahmini"), "rapor gönderilen aralığı ve tahmin niteliğini taşır");
   ok(text.split("\n").length === 13, "başlık + aralık + 9 yapı + geometri uyarısı + meta = 13 satır");

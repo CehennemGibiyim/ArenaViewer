@@ -11,6 +11,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import MirrorView from "../src/components/MirrorView";
 import KneeDicomExportNotice from "../src/components/KneeDicomExportNotice";
+import KneeSegPanel from "../src/components/KneeSegPanel";
 import RefPanel from "../src/components/RefPanel";
 import CurvedMprPanel from "../src/components/CurvedMprPanel";
 import SegEditor from "../src/components/SegEditor";
@@ -55,6 +56,12 @@ const series = {
   width: 4, height: 4, pixelSpacing: 0.5, sliceThickness: 1,
   slices: [new Float32Array(16), new Float32Array(16)],
 } as unknown as SeriesData;
+
+// SSR yalnız ilk/bekleyen görünümü sınar, çıkarım veya etkileşim testi değildir.
+const kneePanel = renderToStaticMarkup(<KneeSegPanel series={{ ...series, modality: "MR" }} onClose={() => {}} />);
+assert.ok(kneePanel.includes("çalışan model kimliği doğrulanmadı"), "diz paneli başlıkta kimlik sınırını gösterir");
+assert.ok(!kneePanel.includes("cascade (MIT)"), "diz paneli doğrulanmamış lisansı çalışan modele atfetmez");
+console.log("PASS diz paneli model kimliği sınırını belirtir.");
 
 // v-compare: görünüm kilidi (zoom/pan paylaşımı) — referans paneli SSR'da
 // paylaşılan zoom/pan ile çökmeden render edilir ve 1:1 sıfırlama düğmesi taşınır.

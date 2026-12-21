@@ -9,7 +9,7 @@
  * - Çıktı 9 yapının maskesidir; **yırtık/dejenerasyon sınıflaması YAPILMAZ**.
  *   Bulgular araştırma amaçlıdır; radyoloji uzmanı onayı olmadan klinik
  *   olarak kullanılamaz. Segmentlerin örtüsü bu sürümde çizilmez (SEG/RTSTRUCT
- *   indirme ve mL istatistikleri verilir).
+ *   indirme kapalıdır; tahmini mL istatistikleri verilir).
  */
 import { gzip } from "fflate";
 import { decodeKneeMask } from "./kneeMaskStream";
@@ -167,7 +167,7 @@ export async function kneeScan(s: SeriesData, signal?: AbortSignal): Promise<Kne
       dims,
       spacing: [wireSpacing[0], wireSpacing[1], wireSpacing[2]],
       elapsedMs: Number(res.headers.get("x-elapsed-ms")) || 0,
-      model: "nnU-Net Knee MRI (aagatti/nnunet_knee, MIT)",
+      model: "Diz worker (çalışan model ve ağırlık kimliği doğrulanmadı)",
     };
   } finally {
     clearTimeout(timer);
@@ -241,13 +241,13 @@ export function kneeSegSummaryText(stats: KneeVolumeStat[], meta: { elapsedMs: n
   kneeVoxelVolumeMm3(meta.spacing);
   if (meta.spacing.some((v) => Number(v.toFixed(4)) !== v)) throw new Error("Rapor aralığı gönderilen dört ondalıklı değer olmalı");
   const lines = [
-    "DİZ MR SEGMENTASYONU — nnU-Net Knee MRI (araştırma amaçlı; yırtık tanısı KONULMAZ; klinik karar için kullanılamaz):",
+    "DİZ MR SEGMENTASYONU — araştırma amaçlı; yırtık tanısı KONULMAZ; klinik karar için kullanılamaz:",
   ];
   lines.push(`  Gönderilen aralık (z, y, x): ${meta.spacing.map((v) => v.toFixed(4)).join(", ")} mm (kaynak geometri doğrulanmadı).`);
   for (const st of stats) {
     lines.push(`  ${st.label}: tahmini ${st.ml.toFixed(2)} mL (${st.voxels} voksel, ${st.slices} kesitte)`);
   }
   lines.push("  UYARI: Fiziksel geometri ve maske hizalaması doğrulanmadı; konum ve hacim hatalı olabilir.");
-  lines.push(`  Model: ${meta.model} · süre: ${(meta.elapsedMs / 1000).toFixed(1)} sn · Dice kendini bildirilen ≈ 0,84 (menisküs) / 0,906 (ortalama); prospektif doğrulama YOK.`);
+  lines.push(`  Model bilgisi: ${meta.model} · süre: ${(meta.elapsedMs / 1000).toFixed(1)} sn · Bu çıktı için model kimliği ve performansı doğrulanmadı.`);
   return lines.join("\n");
 }

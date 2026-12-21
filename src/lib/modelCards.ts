@@ -106,7 +106,7 @@ export const DEEP_CXR_MODEL_CARD: ModelCard = {
 };
 
 export const DEEP_KNEE_MODEL_CARD: ModelCard = {
-  name: "nnU-Net Knee MRI Segmentation (yerel nnUNetv2) — diz MR",
+  name: "Diz MR segmentasyonu — hedef nnUNetv2 yapılandırması",
   version: "aagatti/nnunet_knee · model kartında MIT/OAI-ZIB beyanı; makale–checkpoint eşleşmesi doğrulanmadı",
   intendedUse:
     "T2 ağırlıklı sagittal diz MR'da 9 anatomik yapının (medial/lateral menisküs, 4 kıkırdak bölgesi, femur/tibia/patella kemiği) SEGMENTASYONUNU yaparak araştırma amaçlı hacim (mL) tahmini sağlamak. Diz maskesi DICOM SEG/RTSTRUCT dışa aktarımı fiziksel geometri doğrulanmadığından kapalıdır. Yırtık veya dejenerasyon derecesi SINIFLAMASI YAPMAZ; tanı koymaz; klinik karar için kullanılamaz.",
@@ -116,13 +116,13 @@ export const DEEP_KNEE_MODEL_CARD: ModelCard = {
     "Yalnızca yapı sınırlarını üretir; menisküs YIRTIĞI tespiti/derecesi yoktur.",
     "Model kartı OAI-ZIB ve sagittal diz MR bildirir; eğitim verisi, ağırlık–makale eşleşmesi ve farklı sekanslardaki performans bağımsız doğrulanmadı.",
     "Çıkarım arayüzü hasta yönelimi/orijini taşımıyor; fiziksel geometri, maske hizalaması ve hacimler doğrulanmadı. Bağımsız geometri incelemesi gerekir.",
-    "Kendini bildirilen Dice: ≈0,84 menisküs / ≈0,86 kıkırdak / ≈0,95 kemik / 0,906 ortalama; PROSPEKTİF klinik doğrulama YOKTUR.",
-    "Model ağırlıkları (≈1,6 GB) bu depoda GÖMÜLÜ DEĞİLDİR; ai-worker/setup_knee_model.py ile indirilir.",
+    "Çalışan ağırlığın kaynağı ve yayınla eşleşmesi doğrulanmadığından kaynak performansı bu çıktıya atfedilemez.",
+    "Model ağırlıkları (≈1,6 GB) bu depoda GÖMÜLÜ DEĞİLDİR; ai-worker/setup_knee_model.py hedef kaynaktan indirmeyi dener; çalışan ağırlığı doğrulamaz.",
     "CPU çıkarımı hacim başına dakikalar sürebilir; GPU ile hızlanır.",
     "Arbitrer oblik düzlemler v1'de desteklenmez (eksen-hizalı sagittal/aksiyel beklenir).",
   ],
   validation:
-    "YOK — yazarların kendi test split'i dışında bağımsız/prospektif doğrulama yapılmamıştır (2026-11-27: SKM-TEA kıyaslaması HENÜZ YAPILMADI; ölçülmüş Dice/HD95 kaydı yoktur — bkz. docs/KLINIK_DOGRULAMA_PLANI.md §6). Kurumsal validasyon: SKM-TEA/OAI referans maskeleriyle Dice ölçümü ve gölge mod gerekir.",
+    "Bu kurulum ve çalışan ağırlık için klinik/bağımsız doğrulama kaydı yoktur; SKM-TEA kıyaslaması yapılmadı ve ölçülmüş Dice/HD95 kaydı yoktur (docs/KLINIK_DOGRULAMA_PLANI.md §6). Literatürdeki başka çalışmaların durumu bu kayıtla belirlenmez.",
 };
 
 export function modelCardFor(engine: EngineKind): ModelCard {
