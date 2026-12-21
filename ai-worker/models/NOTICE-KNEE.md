@@ -73,6 +73,10 @@ ilerideki çıkarım ortamını doğrulamaz; uygun güvenli kurum kaydına alın
 
 `python ai-worker/knee_cascade_plan_audit.py` yerel cascade `plans.json` içindeki
 konfigürasyon kalıtımında `previous_stage` alanını sınırlı biçimde inceler.
+Ayrıştırılan aynı baytların uzunluğu ve SHA-256 özeti de gözlem olarak döner;
+bu özet bağımsız kaynak/bütünlük doğrulaması değildir. Boyut ve dosya kimliği
+okuma öncesi/sonrası denetlenir; gözlenen bazı değişiklikler reddedilir. Bu,
+sonradan değişiklik veya tüm yarış ve sahtecilik biçimlerini önlemez.
 Plan yoksa veya çözümlenemezse hata verir; önceki aşama beyanı varsa mevcut
 worker'ın bunu sağlamadığını bildirir. Beyan yoksa uyumluluk **belirsiz** kalır.
 Bu araç bağımsız plan doğrulaması veya nnU-Net çalıştırması değildir; worker
