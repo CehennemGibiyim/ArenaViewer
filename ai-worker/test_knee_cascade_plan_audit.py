@@ -1,5 +1,6 @@
 """Sentetik plan incelemesi; gerçek ağırlık, model veya klinik test yok."""
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -28,6 +29,38 @@ class CascadePlanAuditTest(unittest.TestCase):
             self.assertEqual(result["declared_previous_stage"], "3d_lowres")
             self.assertEqual(result["assessment"], "declared-stage-not-supplied")
             self.assertFalse(result["current_worker_passes_previous_stage"])
+
+    def test_fingerprint_covers_the_same_bytes_as_the_observed_plan(self):
+        raw = b'{"configurations":{"3d_cascade_fullres":{"previous_stage":"3d_lowres"}}}'
+        result = self.read(raw)
+        self.assertEqual(result["declared_previous_stage"], "3d_lowres")
+        self.assertEqual(result["observed_plan_bytes"], len(raw))
+        self.assertEqual(result["observed_plan_sha256"], hashlib.sha256(raw).hexdigest())
+        self.assertEqual(result["kind"], "local-plan-observation-not-verification")
+
+    def test_rejects_change_and_replacement_during_read(self):
+        original_fstat = audit.os.fstat
+        for mode in ("append", "replace"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as folder:
+                path = os.path.join(folder, "plans.json")
+                raw = b'{"configurations":{"3d_cascade_fullres":{}}}'
+                with open(path, "wb") as stream: stream.write(raw)
+                calls = 0
+                def mutate_after_first_stat(fd):
+                    nonlocal calls
+                    info = original_fstat(fd)
+                    calls += 1
+                    if calls == 1:
+                        if mode == "append":
+                            with open(path, "ab") as stream: stream.write(b" ")
+                        else:
+                            replacement = os.path.join(folder, "replacement")
+                            with open(replacement, "wb") as stream: stream.write(raw)
+                            os.replace(replacement, path)
+                    return info
+                with patch.object(audit.os, "fstat", side_effect=mutate_after_first_stat):
+                    with self.assertRaisesRegex(ValueError, "okuma sırasında değişti"):
+                        audit.inspect_plan_file(path)
 
     def test_absence_or_explicit_null_do_not_claim_compatibility(self):
         for child in ({}, {"previous_stage": None, "inherits_from": "base"}):

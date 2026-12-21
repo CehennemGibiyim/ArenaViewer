@@ -3,6 +3,7 @@
 Yalnız bilinen yapılandırma kalıtımındaki previous_stage alanını inceler.
 Gerçek model uyumluluğunu, planın kaynağını veya klinik doğruluğu doğrulamaz.
 """
+import hashlib
 import json
 import os
 import re
@@ -61,7 +62,16 @@ def previous_stage_from_plans(plan, configuration=CONFIG_NAME):
     return previous
 
 
+def _file_identity(info):
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
 def inspect_plan_file(path, configuration=CONFIG_NAME):
+    """Aynı okunan baytları ayrıştır ve özetle; gözlenen bazı değişiklikleri reddet.
+
+    Bu kontrol dosyanın kaynağını doğrulamaz ve okuma sonrası değişim dahil
+    tüm dosya yarışı biçimlerini engellemez.
+    """
     try:
         flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
         descriptor = os.open(path, flags)
@@ -70,8 +80,12 @@ def inspect_plan_file(path, configuration=CONFIG_NAME):
             if not stat.S_ISREG(info.st_mode) or info.st_size <= 0 or info.st_size > MAX_PLAN_BYTES:
                 raise ValueError("Plan normal dosya değil, boş veya boyut sınırını aşıyor")
             raw = stream.read(MAX_PLAN_BYTES + 1)
-        if not raw or len(raw) > MAX_PLAN_BYTES:
-            raise ValueError("Plan boş veya boyut sınırını aşıyor")
+            after = os.fstat(stream.fileno())
+            current = os.stat(path)
+        if (len(raw) != info.st_size or len(raw) > MAX_PLAN_BYTES
+                or _file_identity(info) != _file_identity(after)
+                or _file_identity(after) != _file_identity(current)):
+            raise ValueError("Plan okuma sırasında değişti")
         plan = json.loads(raw, object_pairs_hook=_object_without_duplicates, parse_constant=_reject_constant)
         previous = previous_stage_from_plans(plan, configuration)
     except (OSError, UnicodeError, json.JSONDecodeError, RecursionError) as exc:
@@ -79,6 +93,9 @@ def inspect_plan_file(path, configuration=CONFIG_NAME):
     return {
         "kind": "local-plan-observation-not-verification",
         "configuration": configuration,
+        # Bu özet analiz edilen baytlara aittir; referansla karşılaştırılmaz.
+        "observed_plan_bytes": len(raw),
+        "observed_plan_sha256": hashlib.sha256(raw).hexdigest(),
         "declared_previous_stage": previous,
         "current_worker_passes_previous_stage": False,
         "assessment": "declared-stage-not-supplied" if previous is not None else "compatibility-undetermined",
