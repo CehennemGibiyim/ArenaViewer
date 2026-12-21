@@ -84,3 +84,12 @@ Kayıtlara oturum çerezi, erişim anahtarı veya görüntü içeriği yazmayın
 
 Bu kontroller bir taslak kabul planıdır; uygulanmış bir ayar, kurum tatbikatı,
 klinik doğrulama veya kesin süreç bellek/süre garantisi değildir.
+
+## Sonuçta model kimliği ve performans sınırı
+
+Diz worker yanıtı çalışan ağırlığın kaynağını, lisansını veya yayınla eşleşmesini
+kanıtlamaz. Sonuç ekranı ve yeni oluşturulan rapor özetleri belirli bir checkpoint
+veya kaynağın Dice değerlerini bu çıktıya atfetmez. Model kartındaki lisans
+hedef kaynağın beyanıdır; haklar ayrıca incelenmelidir. Bu değişiklik daha önce
+kaydedilmiş raporları değiştirmez. Gerçek model ve hasta geometrisi doğrulaması
+ve klinik değerlendirme hâlâ bekliyor.

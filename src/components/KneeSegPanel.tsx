@@ -3,7 +3,7 @@
 /**
  * Diz MR segmentasyonu paneli (a-knee) — araştırma amaçlı.
  *
- * Yerel nnU-Net modeli (aagatti/nnunet_knee, MIT) ile 9 yapının (medial/
+ * Yapılandırılan diz worker'ı ile 9 yapının (medial/
  * lateral menisküs, 4 kıkırdak, femur/tibia/patella kemiği) maskesini üretir:
  * mL hacimleri ve araştırma amaçlı rapor satırı. Diz DICOM dışa aktarımı kapalıdır.
  * **Yırtık tanısı konmaz.** Tıbbi cihaz değildir; radyoloji uzmanı onayı olmadan
@@ -90,7 +90,7 @@ export default function KneeSegPanel({ series, onClose, onAddToFindings }: Props
           <div>
             <div className="text-sm font-bold text-[var(--ac-amber300)]">🦴 Diz MR segmentasyonu — araştırma amaçlı</div>
             <div className="text-[10px] text-[var(--sl500)]">
-              {series.description || series.modality} · {series.slices.length} kesit · {spacing ? `${pxMm.toFixed(4)}×${pyMm.toFixed(4)}×${dz.toFixed(4)} mm (işçiye gönderilen)` : "aralık bekleniyor"} · nnU-Net v2 cascade (MIT)
+              {series.description || series.modality} · {series.slices.length} kesit · {spacing ? `${pxMm.toFixed(4)}×${pyMm.toFixed(4)}×${dz.toFixed(4)} mm (işçiye gönderilen)` : "aralık bekleniyor"} · çalışan model kimliği doğrulanmadı
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -108,7 +108,7 @@ export default function KneeSegPanel({ series, onClose, onAddToFindings }: Props
 
         <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
           <div className="rounded border border-amber-400/50 bg-amber-400/10 px-2 py-1.5 text-[11px] leading-snug text-[var(--ac-amber200)]">
-            ⚠ <b>Yırtık tanısı konmaz.</b> Bu araç yalnız anatomik yapıların (menisküs/kıkırdak/kemik) sınırlarını çizer ve tahmini hacim verir.
+            ⚠ <b>Yırtık tanısı konmaz.</b> Bu araç anatomik yapıların (menisküs/kıkırdak/kemik) maskesinden tahmini hacim hesaplar.
             Tıbbi cihaz değildir; klinik karar için kullanılamaz. Hasta yönelimi ve fiziksel geometri çıkarımda doğrulanmamıştır;
             maske konumu ve hacimler hatalı olabilir. Araştırma çıktısını bağımsız geometri incelemesi olmadan kullanmayın.
           </div>
@@ -151,7 +151,7 @@ export default function KneeSegPanel({ series, onClose, onAddToFindings }: Props
               </table>
 
               <div className="mt-2 text-[10px] text-[var(--sl500)]">
-                Süre: {(elapsedMs / 1000).toFixed(1)} sn · Model: {model || "nnU-Net Knee MRI (MIT)"} · Kendini bildirilen Dice ≈ 0,84 (menisküs) / 0,906 (ortalama); prospektif doğrulama YOKTUR.
+                Süre: {(elapsedMs / 1000).toFixed(1)} sn · Model bilgisi: {model || "çalışan model kimliği doğrulanmadı"} · Bu çıktı için performans doğrulanmadı.
               </div>
 
               <KneeDicomExportNotice />

@@ -222,7 +222,7 @@ python ai-worker/setup_knee_model.py
 
 | Model | Lisans | Boyut | Hedef |
 |---|---|---|---|
-| `aagatti/nnunet_knee` (nnU-Net v2 cascade, OAI-ZIB; yalnız fold_1 düşük+cascade checkpoint'ler) | MIT (atıf istenir) | ≈1,6 GB | `%USERPROFILE%\.cache\atikviewer-ai\knee` |
+| `aagatti/nnunet_knee` (hedef kaynak; yalnız fold_1 düşük+cascade checkpoint'ler) | Model kartı MIT bildirir; çalışan ağırlığın kaynağı doğrulanmadı | ≈1,6 GB | `%USERPROFILE%\.cache\atikviewer-ai\knee` |
 
 Diz MR çıktısı **yalnız yapı sınırıdır** (menisküs/kıkırdak/kemik); yırtık/dejenerasyon
 tanısı konmaz, arayüzde ve raporda araştırma etiketiyle gösterilir. Çıkarım

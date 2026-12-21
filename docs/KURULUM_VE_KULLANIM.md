@@ -234,7 +234,7 @@ altında mı. Bu **ön kontroldür**; dilimleyici (Cura/PrusaSlicer) ve baskı s
 
 ## 5. Yapay zekâ modülleri (yerel)
 
-Tümü **yerel** `ai-worker` sürecinde çalışır (`127.0.0.1:8787`); hiçbir görüntü kurum dışına çıkmaz.
+`ai-worker` adresi dağıtım yapılandırmasına bağlıdır. Verinin konumu ve ağ sınırları kurumca doğrulanmalıdır; her kurulum için yerel kalma garantisi yoktur.
 Hepsi **research** etiketlidir; tanı/karar desteği iddiası yoktur.
 
 | Modül | Girdi | Ağırlık | Kurulum |
@@ -242,7 +242,7 @@ Hepsi **research** etiketlidir; tanı/karar desteği iddiası yoktur.
 | Akciğer grafi (CXR) skoru | PA/AC grafisi | 28 MB (depoda, Apache-2.0) | ek adım yok |
 | BT toraks analizi (MONAI) | BT kesitleri | ~84 MB | `ai-worker/setup_model.py` |
 | Beyin kanama (ICH) | BBT | ~147 MB (MIT/RSNA) | `ai-worker/setup_model.py` |
-| Diz MR segmentasyonu (nnU-Net) | T2 sagittal diz MR | ~1,6 GB (MIT, `aagatti/nnunet_knee`) | `ai-worker/setup_knee_model.py` |
+| Diz MR segmentasyonu (nnU-Net) | T2 sagittal diz MR | ~1,6 GB (hedef `aagatti/nnunet_knee`; MIT model kartı beyanı, çalışan ağırlık doğrulanmadı) | `ai-worker/setup_knee_model.py` |
 
 Sağlık denetimi: `curl http://127.0.0.1:8787/health` → `{"ok": true, ...}`.
 Windows'ta tek tuş: `windows\Kurulum.bat -Knee` (diz modelini ayrıca indirir).
