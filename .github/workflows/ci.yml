@@ -323,7 +323,12 @@ jobs:
       - name: PostgreSQL anahtar rotasyonu entegrasyon testi
         env:
           KEYROT_INTEGRATION: "1"
-        run: npm run test:key-rotate
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS rot_db;" -c "CREATE DATABASE rot_db;"
+          ROT_URL="${DATABASE_URL%/*}/rot_db"
+          DATABASE_URL="$ROT_URL" npx drizzle-kit push --config=drizzle.config.ts --force
+          DATABASE_URL="$ROT_URL" npm run db:check
+          DATABASE_URL="$ROT_URL" npm run test:key-rotate
 
 
   # Gerçek Windows'ta sentetik alt süreç/pipe ve doğrudan çocuk timeout testi.
