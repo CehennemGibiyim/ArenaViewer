@@ -176,8 +176,9 @@ export async function PATCH(req: NextRequest) {
       const { id: candidate, message, dueDate, studyUid } = match.task;
       return NextResponse.json({ ok: true, match: match.reason, confirm: { id: candidate, message, dueDate, studyUid } });
     }
-    const task = (await db.select({ message: notifications.message }).from(notifications).where(and(eq(notifications.id, id), eq(notifications.kind, "followup"))).limit(1))[0];
+    const task = (await db.select({ message: notifications.message, status: notifications.status }).from(notifications).where(and(eq(notifications.id, id), eq(notifications.kind, "followup"))).limit(1))[0];
     if (!task) return NextResponse.json({ error: "Takip görevi bulunamadı" }, { status: 404 });
+    if (task.status !== "acik") return NextResponse.json({ error: "Kapalı takip görevinin sonucu değiştirilemez" }, { status: 409 });
     // Kapanış kanıtı: sonuç metni ayrı alanda saklanır (mesaj geçmişi bozulmaz)
     // ve "kim doğruladı" bilgisi ile birlikte denetim izine yazılır.
     const stamp = new Date();
