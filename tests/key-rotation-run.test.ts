@@ -240,6 +240,7 @@ async function entegrasyon() {
     // 9) Panel ucu: yeni anahtar önerisi halkadaki anahtarları da taşır. Anahtar
     //    `.data/enc.key` dosyasındayken yalnız yenisi önerilirse yeniden başlatınca
     //    eski kayıtlar açılmazdı.
+    process.env.AUTH_MODE = "demo";
     const { NextRequest } = await import("next/server");
     const { POST } = await import("../src/app/api/admin/keyring/route");
     const cagir = async (body: unknown) => {
