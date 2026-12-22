@@ -140,9 +140,10 @@ async function retentionSweepInner(
   policy: ReturnType<typeof retentionPolicyFromEnv>,
   scope?: TenantScope,
 ) {
-  const { desc, eq, sql } = await import("drizzle-orm");
+  const { and, asc, eq, lt, sql } = await import("drizzle-orm");
   const { reportsScopeCondition } = await import("./adminMaintenance");
   const { notificationScopeCondition } = await import("./tenantRepo");
+  const { deleteShareImages } = await import("./shareRepo");
   const t = await schema();
   const d = await db();
   const a = await audit();
@@ -161,7 +162,7 @@ async function retentionSweepInner(
 
   // Report sweep: imzalı olanlar korunaklı.
   if (retentionDaysFor(policy, "report") > 0) {
-    const cutoff = Date.now() - policy.reportDays * 86_400_000;
+    const cutoff = new Date(Date.now() - policy.reportDays * 86_400_000);
     const rScope = scope ? reportsScopeCondition(scope) : undefined;
     const rows = await d.select({
       id: t.reports.id,
@@ -170,11 +171,11 @@ async function retentionSweepInner(
       createdAt: t.reports.createdAt,
     })
       .from(t.reports)
-      .where(rScope)
-      .orderBy(desc(t.reports.createdAt))
+      .where(rScope ? and(rScope, lt(t.reports.createdAt, cutoff)) : lt(t.reports.createdAt, cutoff))
+      .orderBy(asc(t.reports.createdAt))
       .limit(2000);
     const candidates = rows
-      .filter((r) => r.createdAt.getTime() < cutoff && !(r.signatureMeta && r.signatureMeta.trim()))
+      .filter((r) => !(r.signatureMeta && r.signatureMeta.trim()))
       .map((r) => ({ id: r.id, kind: "report" as const, createdAt: r.createdAt, immutable: false }));
     const plan = planRetentionSweep(candidates, policy);
     for (const item of plan.toDelete) {
@@ -190,7 +191,7 @@ async function retentionSweepInner(
 
   // Share sweep.
   if (retentionDaysFor(policy, "share") > 0) {
-    const cutoff = Date.now() - policy.shareDays * 86_400_000;
+    const cutoff = new Date(Date.now() - policy.shareDays * 86_400_000);
     // Bağlantı çalışmaya (study_id) ya da rapora (report_id) bağlı olabilir;
     // kapsam her iki yol üzerinden de denetlenir. Sahipsiz bağlantı (ikisi de
     // null) kapsam dışıdır: yanlış kurumun bağlantısını silmemek için.
@@ -199,16 +200,18 @@ async function retentionSweepInner(
     const shareScope = scope
       ? sql`(${t.shareLinks.studyId} in (select s.id from studies s where ${shareOrg}) or ${t.shareLinks.reportId} in (select r.id from reports r join studies s on s.id = r.study_id where ${shareOrg}))`
       : undefined;
-    const rows = await d.select({ id: t.shareLinks.id, createdAt: t.shareLinks.createdAt })
+    const rows = await d.select({ id: t.shareLinks.id, token: t.shareLinks.token, createdAt: t.shareLinks.createdAt })
       .from(t.shareLinks)
-      .where(shareScope)
-      .orderBy(desc(t.shareLinks.createdAt))
+      .where(shareScope ? and(shareScope, lt(t.shareLinks.createdAt, cutoff)) : lt(t.shareLinks.createdAt, cutoff))
+      .orderBy(asc(t.shareLinks.createdAt))
       .limit(2000);
+    const tokenById = new Map(rows.map((r) => [r.id, r.token]));
     const candidates = rows
-      .filter((r) => r.createdAt.getTime() < cutoff)
       .map((r) => ({ id: r.id, kind: "share" as const, createdAt: r.createdAt }));
     const plan = planRetentionSweep(candidates, policy);
     for (const item of plan.toDelete) {
+      const tok = tokenById.get(item.id);
+      if (tok) await deleteShareImages(tok).catch(() => undefined);
       await d.delete(t.shareLinks).where(eq(t.shareLinks.id, item.id));
       deleted.share++;
     }
@@ -221,15 +224,14 @@ async function retentionSweepInner(
 
   // Notification sweep.
   if (retentionDaysFor(policy, "notification") > 0) {
-    const cutoff = Date.now() - policy.notificationDays * 86_400_000;
+    const cutoff = new Date(Date.now() - policy.notificationDays * 86_400_000);
     const nScope = scope ? notificationScopeCondition(scope) : undefined;
     const rows = await d.select({ id: t.notifications.id, createdAt: t.notifications.createdAt })
       .from(t.notifications)
-      .where(nScope)
-      .orderBy(desc(t.notifications.createdAt))
+      .where(nScope ? and(nScope, lt(t.notifications.createdAt, cutoff)) : lt(t.notifications.createdAt, cutoff))
+      .orderBy(asc(t.notifications.createdAt))
       .limit(2000);
     const candidates = rows
-      .filter((r) => r.createdAt.getTime() < cutoff)
       .map((r) => ({ id: r.id, kind: "notification" as const, createdAt: r.createdAt }));
     const plan = planRetentionSweep(candidates, policy);
     for (const item of plan.toDelete) {
