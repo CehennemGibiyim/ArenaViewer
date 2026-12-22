@@ -356,6 +356,27 @@ export function s3FromEnv(env: Record<string, string | undefined> = process.env)
 // ───────────────────────── Yedek/geri yükleme ─────────────────────────
 
 
+/** Depodan okunan baytlara göre manifest girdisi: çözüm başarılıysa depoda
+ * şifreli olduğunu da kaydet. Çözüm başarısızlığı açık metin kanıtı değildir;
+ * bu durumda yalnız depodaki baytların özeti alınır. */
+export function manifestInputFromStored(key: string, stored: Buffer, decrypt: (buf: Buffer) => Buffer): { key: string; plaintext?: Buffer; encryptedBytes?: Buffer; storeEncrypted?: boolean } {
+  try {
+    return { key, plaintext: decrypt(stored), storeEncrypted: true };
+  } catch {
+    return { key, encryptedBytes: stored };
+  }
+}
+
+/** Plandaki karşılaştırma, manifestin özet kapsamına uygun baytları kullanır. */
+export function storedDigestForPlan(entry: BackupEntry, stored: Buffer, decrypt: (buf: Buffer) => Buffer): string {
+  if (entry.shaScope === "cipher") return sha256Hex(stored);
+  try {
+    return sha256Hex(decrypt(stored));
+  } catch {
+    return sha256Hex(stored);
+  }
+}
+
 /** Manifest oluşturur; girdiler anahtara göre sıralıdır (tekrarlanabilir çıktı). */
 export function createManifest(
   files: { key: string; plaintext?: Buffer; encryptedBytes?: Buffer; storeEncrypted?: boolean }[],

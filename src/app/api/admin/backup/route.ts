@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
 import { storedFiles } from "@/db/schema";
@@ -11,10 +10,12 @@ import { APP_VERSION } from "@/lib/version";
 import {
   backupFileName,
   createManifest,
+  manifestInputFromStored,
   parseManifest,
   planRestore,
   stringifyManifest,
   summarizeBackup,
+  storedDigestForPlan,
   verifyManifest,
   type BackupManifest,
 } from "@/lib/storageAdapter";
@@ -46,19 +47,13 @@ export async function GET(req: NextRequest) {
   const store = fileStorage();
 
   const rows = await db.select({ id: storedFiles.id, name: storedFiles.name, path: storedFiles.path }).from(storedFiles);
-  const files: { key: string; plaintext?: Buffer; encryptedBytes?: Buffer }[] = [];
+  const files: { key: string; plaintext?: Buffer; encryptedBytes?: Buffer; storeEncrypted?: boolean }[] = [];
   for (const r of rows) {
     const enc = await store.get(r.path);
-    // Depodaki hâli şifreliyse `encryptedBytes`, açıksa `plaintext` olarak işaretlenir.
+    // Eksik nesneler manifest dışında kalır; bu tam envanter kanıtı değildir.
     if (!enc) continue;
-    let plain: Buffer | null = null;
-    try {
-      plain = decryptBuffer(enc);
-    } catch {
-      plain = null;
-    }
-    // Özet açık içerikten hesaplanır: yedek başka anahtarla geri yüklenebilir.
-    files.push(plain ? { key: r.path, plaintext: plain } : { key: r.path, encryptedBytes: enc });
+    // Başarılı çözüm, manifestte depodaki şifreli biçimin işaretini korur.
+    files.push(manifestInputFromStored(r.path, enc, decryptBuffer));
   }
 
   const manifest = createManifest(files, { source: store.describe(), appVersion: APP_VERSION });
@@ -114,7 +109,7 @@ export async function POST(req: NextRequest) {
   const existing = await Promise.all(
     manifest.entries.map(async (e) => {
       const b = await store.get(e.key);
-      return { key: e.key, sha256: b ? createHash("sha256").update(decryptSafe(b)).digest("hex") : "" };
+      return { key: e.key, sha256: b ? storedDigestForPlan(e, b, decryptBuffer) : "" };
     }),
   );
   const plan = planRestore(manifest, existing.filter((e) => e.sha256));
@@ -127,17 +122,10 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({
     ok: true,
     plan,
+    // Yalnız manifestteki anahtarlar okundu; depo envanteri taranmadı.
+    extraScope: "not-enumerated",
     // Depoda eksik olanlar geri yüklenemez: içerik manifestte yoktur.
     missing: plan.write.filter((k) => !existing.some((e) => e.key === k && e.sha256)),
     summary: summarizeBackup(manifest),
   });
-}
-
-/** Depodaki baytlar şifreli olabilir; özet için açık içeriği tercih ederiz. */
-function decryptSafe(b: Buffer): Buffer {
-  try {
-    return decryptBuffer(b);
-  } catch {
-    return b;
-  }
 }

@@ -356,7 +356,7 @@ export const CARD_HELP_ENTRIES: HelpEntry[] = [
     title: "Yedekten geri yükleme planı (sihirbaz)",
     area: "system",
     summary:
-      "Dört adım: manifest seç → bütünlük denetimi → plan → onay ve DR raporu. Bozuk/elle düzenlenmiş manifest reddedilir; denetimde hata varsa plan üretilmez. Plan «yazılabilir / zaten aynı / fazla (silinmez) / depoda yok» ayrımını korur. **Bayt yazmaz**: manifest içerik taşımadığı için bu ekran yalnız planı ve denetim kanıtını üretir; veritabanı kapsam dışıdır (pg_dump/pg_restore).",
+      "Dört adım: manifest seç → bütünlük denetimi → plan → onay ve DR raporu. Biçim kontrolü manifestin kökenini doğrulamaz; denetim başarısızsa plan üretilmez. Plan manifest girdilerini karşılaştırır, manifest dışı nesneleri taramaz. **Bayt yazmaz**: manifest içerik taşımaz, veritabanı kapsam dışıdır (pg_dump/pg_restore). Rapor kişisel bilgi içerebilir.",
     when: "Yedeğin gerçekten geri yüklenebilir olduğunu ekrandan kanıtlamak istediğinizde.",
     target: { section: "sorun", menu: "14. Sayfalar" },
     source: "src/components/RestoreWizardPanel.tsx",

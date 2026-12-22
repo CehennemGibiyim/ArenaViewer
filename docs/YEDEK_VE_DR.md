@@ -171,7 +171,7 @@ adım kanıt üretir ve adım atlanamaz (`src/lib/restoreWizard.ts`):
 |---|---|---|
 | 1 · Manifest seç | `GET ?download=1` ile indirilmiş JSON yüklenir; biçim/sürüm doğrulanır | Geçersiz biçim reddedilir; geçerli biçimde değiştirilmiş bir manifestin kökeni veya özgünlüğü bu adımda kanıtlanmaz |
 | 2 · Bütünlük denetimi | `POST { verify }` | Depodaki özetler tutuyor mu, kaç hata/uyarı |
-| 3 · Plan | `POST { restore }` | `yazılabilir / zaten aynı / fazla (silinmez) / depoda YOK` |
+| 3 · Plan | `POST { restore }` | Manifestteki aynı, farklı veya eksik girdiler; manifest dışı nesneler taranmaz |
 | 4 · Onay ve rapor | Onay kutucuğu + `⤓ DR raporunu indir` | Denetim kanıtı metni (kim, ne zaman, hangi manifest, hangi plan, sınırlar) |
 
 Sözleşmeler:
@@ -179,13 +179,17 @@ Sözleşmeler:
 - **Sihirbaz bayt yazmaz.** Manifest dosya **içeriği** taşımaz; `POST /api/admin/backup`
   yalnız plan üretir. Bu yüzden son adım "geri yükleme tamamlandı" **demez**; planı
   ve sınırları raporlar. Gerçek yazma, depo erişimiyle ayrı bir iştir (madde 4).
-- Denetimde **hata varsa plan üretilmez**; adım geçişi kilitli kalır.
+- Denetimde **hata varsa veya sonuç başarısızsa plan üretilmez**; tekrar denetim önceki plan/onayı geçersizleştirir. Denetim yalnız manifestteki girdileri kapsar; manifest oluşturulurken depoda bulunmayan kayıtlar atlanabildiğinden tam envanter veya yedek kurtarılabilirliği kanıtı değildir.
 - Depoda içeriği olmayan dosya `yazılamaz` olarak sayılır — uydurma başarı yok.
-- `shaScope: "cipher"` girdiler ayrı listelenir: **bütünlük** doğrulanır, **içerik**
-  doğrulanamaz (anahtar yoksa).
-- Fazla dosyalar `extra` olarak raporlanır, **silinmez**.
+- `shaScope: "cipher"` girdiler için yalnız depodaki bayt özeti karşılaştırılır;
+  bunun şifreli içerik olduğunu veya açık içeriğin doğrulandığını kanıtlamaz.
+- Önceki sürümlerde, başarıyla çözülen depolanmış baytlar için manifestte
+  `encrypted: false` yanlış yazılmış olabilir. Bu eski manifestler değiştirilmez;
+  yetkili ekip özgün anahtarlarla kaynağı incelemeli ve gerekirse yeni manifest
+  üretmelidir. Yeni manifest de bağımsız yedek veya kurtarılabilirlik kanıtı değildir.
+- Bu uç yalnız manifestteki anahtarları okur; manifest dışı nesneler taranmadığından `extra: []` depoda fazla nesne olmadığı anlamına gelmez (`extraScope: not-enumerated`). Hiçbir nesne silinmez.
 - **Veritabanı kapsam dışıdır** (`pg_dump`/`pg_restore`, madde 2).
-- DR plan raporu depo anahtarları, sayaçlar ve işlemi yapan kullanıcıyı içerir;
+- DR plan raporu dosya adları, hata/uyarılar, depo anahtarları, sayaçlar ve işlemi yapan kullanıcıyı içerir;
   anahtarlar veya kullanıcı adı kişisel/hassas bilgi içerebilir. Raporu kurumun
   erişim ve saklama politikalarına göre koruyun.
 - Test: `npm run test:restore-wizard` (saf mantık; gerçek geri yükleme değildir).

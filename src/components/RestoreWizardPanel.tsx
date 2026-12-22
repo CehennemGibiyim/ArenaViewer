@@ -17,7 +17,7 @@ import { parseManifest, stringifyManifest, type BackupManifest } from "@/lib/bac
 import { useFocusTrap } from "@/lib/useFocusTrap";
 import { useEscapeKey } from "@/lib/useEscapeKey";
 import {
-  buildRestoreReport, canAdvance, initialWizardState, restoreLimits, stepStates, summarizePlan, verdict,
+  acceptRestorePlan, beginRestoreVerification, buildRestoreReport, canAdvance, initialWizardState, restoreLimits, stepStates, summarizePlan, verdict,
   type ReportInput, type RestoreResult, type VerifySummary, type WizardState,
 } from "@/lib/restoreWizard";
 
@@ -33,7 +33,7 @@ const btn = "cursor-pointer rounded-md border border-[var(--t39)] bg-[var(--t15)
 export default function RestoreWizardPanel({ flash, user = "" }: Props) {
   const [state, setState] = useState<WizardState>(initialWizardState);
   const [manifest, setManifest] = useState<BackupManifest | null>(null);
-  const [busy, setBusy] = useState<"" | "verify" | "plan">("");
+  const [busy, setBusy] = useState<"" | "read" | "verify" | "plan">("");
   const [err, setErr] = useState("");
   const [open, setOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
@@ -48,10 +48,11 @@ export default function RestoreWizardPanel({ flash, user = "" }: Props) {
     setState((s) => ({ ...s, step: target, blocked: "" }));
   };
 
-  /** 1. adım: manifesti oku ve biçimini doğrula (bozuk/elle düzenlenmiş reddedilir). */
+  /** 1. adım: manifest biçimini oku; köken veya özgünlük doğrulanmaz. */
   const pickFile = async (file: File | null | undefined) => {
     setErr("");
-    if (!file) return;
+    if (!file || busy) return;
+    setBusy("read"); setManifest(null); setState(initialWizardState);
     try {
       const text = await file.text();
       const m = parseManifest(text);
@@ -63,7 +64,7 @@ export default function RestoreWizardPanel({ flash, user = "" }: Props) {
       const msg = e instanceof Error ? e.message : "Manifest okunamadı";
       setErr(msg);
       setState({ ...initialWizardState, blocked: msg });
-    }
+    } finally { setBusy(""); }
   };
 
   /** 2. adım: sunucuda bütünlük denetimi. */
@@ -72,6 +73,7 @@ export default function RestoreWizardPanel({ flash, user = "" }: Props) {
     const pre = canAdvance(state, "denetim");
     if (!pre.ok) { setErr(pre.reason); return; }
     setBusy("verify"); setErr("");
+    setState((s) => beginRestoreVerification(s));
     try {
       const r = await apiFetch("/api/admin/backup", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -81,7 +83,7 @@ export default function RestoreWizardPanel({ flash, user = "" }: Props) {
       if (!r.ok) { setErr(d.error ?? "Bütünlük denetimi yapılamadı"); return; }
       const v: VerifySummary = { ok: !!d.ok, checked: d.checked ?? 0, errors: d.errors ?? [], warnings: d.warnings ?? [] };
       setState((s) => ({ ...s, verified: v, step: "denetim" }));
-      flash(v.ok ? `Denetim temiz: ${v.checked} dosya, özetler tutuyor.` : `Denetim ${v.errors.length} hata verdi — plan üretilmedi.`, 8000);
+      flash(v.ok ? `Denetim temiz: ${v.checked} dosya, özetler tutuyor.` : `Denetim başarısız (${v.errors.length} hata) — plan üretilmedi.`, 8000);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Denetim başarısız");
     } finally { setBusy(""); }
@@ -93,14 +95,17 @@ export default function RestoreWizardPanel({ flash, user = "" }: Props) {
     const pre = canAdvance(state, "plan");
     if (!pre.ok) { setErr(pre.reason); return; }
     setBusy("plan"); setErr("");
+    setState((s) => ({ ...s, step: "denetim", planned: null, result: null, acknowledged: false }));
     try {
       const r = await apiFetch("/api/admin/backup", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ restore: stringifyManifest(manifest) }),
       });
       const d = (await r.json().catch(() => ({}))) as RestoreResult & { error?: string };
-      if (!r.ok) { setErr(d.error ?? "Plan üretilemedi"); return; }
-      setState((s) => ({ ...s, planned: d.plan, step: "plan" }));
+      if (!r.ok || d.ok !== true || !d.plan || !Array.isArray(d.plan.write) || !Array.isArray(d.plan.skip) || !Array.isArray(d.plan.extra) || !Array.isArray(d.missing)) {
+        setErr(d.error ?? "Plan üretilemedi veya yanıt geçersiz"); return;
+      }
+      setState((s) => acceptRestorePlan(s, d));
       flash(summarizePlan(d.plan, d.missing), 10000);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Plan üretilemedi");
@@ -112,10 +117,10 @@ export default function RestoreWizardPanel({ flash, user = "" }: Props) {
    * Bayt yazma yok — plan zaten sunucudan alındı; burada kanıt metni hazırlanır.
    */
   const makeReport = () => {
-    if (!manifest || !state.planned) return;
-    const pre = canAdvance({ ...state, acknowledged: true }, "bitti");
+    if (!manifest || !state.planned || !state.result) return;
+    const pre = canAdvance(state, "bitti");
     if (!pre.ok) { setErr(pre.reason); return; }
-    const res: RestoreResult = { ok: true, plan: state.planned, missing: state.result?.missing ?? [] };
+    const res = state.result;
     const at = new Date().toISOString();
     const input: ReportInput = {
       at,
@@ -156,16 +161,16 @@ export default function RestoreWizardPanel({ flash, user = "" }: Props) {
         <div className="ml-auto flex flex-wrap gap-2">
           <input
             aria-label="Yedek manifest dosyası (JSON)"
-            ref={fileRef} type="file" accept=".json,application/json" className="hidden" data-restore-input="1"
+            ref={fileRef} type="file" accept=".json,application/json" disabled={busy !== ""} className="hidden" data-restore-input="1"
             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; void pickFile(f); }}
           />
-          <button className={btn} onClick={() => fileRef.current?.click()} title="Daha önce indirilmiş yedek manifestini seçer; biçim ve sürüm doğrulanır">
+          <button className={btn} disabled={busy !== ""} onClick={() => fileRef.current?.click()} title="Daha önce indirilmiş yedek manifestini seçer; biçim ve sürüm doğrulanır">
             📂 Manifest seç…
           </button>
           <button className={btn} disabled={!manifest || busy !== ""} onClick={() => void verify()} title="Sunucu depodaki dosyaları manifeste karşı doğrular; hiçbir şey yazmaz">
             {busy === "verify" ? "Denetleniyor…" : "🔍 Bütünlüğü denetle"}
           </button>
-          <button className={btn} disabled={!manifest || busy !== ""} onClick={() => void makePlan()} title="Yazılacak / atlanacak / fazla dosyaları listeler; yazma yapmaz">
+          <button className={btn} disabled={!manifest || busy !== ""} onClick={() => void makePlan()} title="Manifest girdilerini karşılaştırır; manifest dışı nesneleri taramaz ve yazma yapmaz">
             {busy === "plan" ? "Planlanıyor…" : "🗂 Plan çıkar"}
           </button>
           <button
@@ -199,7 +204,7 @@ export default function RestoreWizardPanel({ flash, user = "" }: Props) {
       {err && <div role="alert" className="mt-2 rounded border border-rose-500/40 bg-rose-500/10 px-2 py-1 text-[11px] text-[var(--ac-rose200)]">{err}</div>}
       {state.verified && (
         <div className={`mt-2 rounded border px-2 py-1 text-[11px] ${state.verified.ok ? "border-emerald-400/40 bg-emerald-400/10 text-[var(--ac-emerald200)]" : "border-rose-500/40 bg-rose-500/10 text-[var(--ac-rose200)]"}`} data-testid="restore-verify">
-          Denetim: {state.verified.checked} dosya · {state.verified.ok ? "özetler tutuyor" : `${state.verified.errors.length} hata`}
+          Denetim: {state.verified.checked} dosya · {state.verified.ok ? "özetler tutuyor" : `başarısız (${state.verified.errors.length} hata)`}
           {state.verified.warnings.length ? ` · ${state.verified.warnings.length} uyarı` : ""}
           {state.verified.errors.length > 0 && <div className="mt-1">{state.verified.errors.slice(0, 5).join("; ")}</div>}
         </div>
@@ -208,7 +213,7 @@ export default function RestoreWizardPanel({ flash, user = "" }: Props) {
         <div className="mt-2 rounded border border-[var(--t30)] bg-[var(--t05)] px-2 py-1 text-[11px] text-[var(--sl300)]" data-testid="restore-plan">
           <b>Plan:</b> {summarizePlan(state.planned, state.result?.missing ?? [])}
           {limits && limits.unverified.length > 0 && (
-            <span className="ml-1 text-[var(--ac-amber300)]">· {limits.unverified.length} dosyanın yalnız şifreli hâli doğrulanabildi (içerik doğrulanamadı)</span>
+            <span className="ml-1 text-[var(--ac-amber300)]">· {limits.unverified.length} girdi için yalnız depodaki bayt özeti denetlendi (açık içerik doğrulanmadı)</span>
           )}
         </div>
       )}
@@ -218,7 +223,7 @@ export default function RestoreWizardPanel({ flash, user = "" }: Props) {
           <span>
             Planı okudum: rapor yalnız manifestteki dosyaları listeler, <b>hiçbir dosya silinmez</b>.
             Manifest içeriği taşımaz — depoda olmayan dosya geri yüklenemez. Bu ekran <b>bayt yazmaz</b>;
-            veritabanı bu işin <b>kapsamı dışındadır</b> (pg_dump/pg_restore).
+            veritabanı bu işin <b>kapsamı dışındadır</b> (pg_dump/pg_restore). Rapor kişisel veya hassas bilgi içerebilir.
           </span>
         </label>
       )}
