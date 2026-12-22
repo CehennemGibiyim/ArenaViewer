@@ -45,6 +45,24 @@ jobs:
       - name: Compose loopback ağ testi (sentetik)
         run: bash scripts/ci/compose-loopback-probe.sh
 
+      # PowerShell 5.1 BOM'suz UTF-8 .ps1 dosyalarını ANSI (Windows-1252) okur.
+      - name: Windows kurulum betiği kodlama denetimi (BOM/CRLF)
+        run: |
+          python3 - <<'PY'
+          import glob, sys
+          bad = []
+          for p in sorted(glob.glob("windows/*.ps1")):
+              b = open(p, "rb").read()
+              if b[:3] != b"\xef\xbb\xbf":
+                  bad.append(f"{p}: UTF-8 BOM eksik")
+              if b"\r\n" not in b:
+                  bad.append(f"{p}: CRLF satır sonu eksik")
+          if bad:
+              print("\n".join(bad), file=sys.stderr)
+              sys.exit(1)
+          print("Windows .ps1 kodlama denetimi geçti.")
+          PY
+
       - name: Veritabanı şemasını uygula
         run: npx drizzle-kit push --config=drizzle.config.ts --force && npm run db:check
 
