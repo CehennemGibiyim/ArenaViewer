@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
   ATIKVIEWER — Windows otomatik kurulum betiği
   =============================================
@@ -281,7 +281,9 @@ print("imports-ok")
         } catch {
             $key = [Convert]::ToBase64String((New-Object System.Security.Cryptography.SHA256Managed).ComputeHash([Guid]::NewGuid().ToByteArray()))
         }
-        (Get-Content $EnvFile -Raw) -replace '(?m)^DATA_ENCRYPTION_KEY=$', "DATA_ENCRYPTION_KEY=$key" | Set-Content $EnvFile -Encoding UTF8 -ErrorAction Stop
+        $envRaw = [System.IO.File]::ReadAllText($EnvFile, (New-Object System.Text.UTF8Encoding($false)))
+        $envUpdated = $envRaw -replace '(?m)^DATA_ENCRYPTION_KEY=$', "DATA_ENCRYPTION_KEY=$key"
+        [System.IO.File]::WriteAllText($EnvFile, $envUpdated, (New-Object System.Text.UTF8Encoding($false)))
         Write-Ok ".env oluşturuldu (.env.example kopyası + otomatik şifreleme anahtarı)"
     } else {
         Write-Ok ".env mevcut, atlandı"
