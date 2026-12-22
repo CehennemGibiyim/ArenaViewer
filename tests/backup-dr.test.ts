@@ -99,7 +99,7 @@ async function main() {
     }
     if (method === "GET" && new URL(u).searchParams.get("list-type")) {
       // Gerçek S3 gibi sayfalar (burada sayfa başına tek nesne); belirteç XML'de kaçışlıdır.
-      const from = Number((new URL(u).searchParams.get("continuation-token") ?? "0&").replace("&", ""));
+      const from = Number((new URL(u).searchParams.get("continuation-token") ?? "0&").replace(/&/g, ""));
       const page = [...store.entries()].slice(from, from + 1);
       const more = from + 1 < store.size;
       const body = page.map(([k, v]) => `<Contents><Key>${k}</Key><Size>${v.length}</Size></Contents>`).join("");

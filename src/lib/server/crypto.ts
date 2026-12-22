@@ -100,11 +100,18 @@ function baseKey(): Buffer {
   }
   const file = path.join(DATA_DIR, "enc.key");
   fs.mkdirSync(DATA_DIR, { recursive: true });
-  if (fs.existsSync(file)) {
+  try {
     state.base = Buffer.from(fs.readFileSync(file, "utf8").trim(), "base64");
-  } else {
-    state.base = randomBytes(32);
-    fs.writeFileSync(file, state.base.toString("base64"), { mode: 0o600 });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+    const created = randomBytes(32);
+    try {
+      fs.writeFileSync(file, created.toString("base64"), { mode: 0o600, flag: "wx" });
+      state.base = created;
+    } catch (w) {
+      if ((w as NodeJS.ErrnoException).code !== "EEXIST") throw w;
+      state.base = Buffer.from(fs.readFileSync(file, "utf8").trim(), "base64");
+    }
   }
   state.baseSource = "file";
   return state.base;
