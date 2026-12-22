@@ -20,7 +20,8 @@ const KEY_LEN = 32;
 const COST = { N: 16384, r: 8, p: 1 } as const;
 
 function secret(): string {
-  return process.env.SESSION_SECRET ?? process.env.DATA_ENCRYPTION_KEY ?? "";
+  // `||`: `.env` şablonundaki boş `SESSION_SECRET=` tanımsız sayılır.
+  return process.env.SESSION_SECRET || process.env.DATA_ENCRYPTION_KEY || "";
 }
 
 /** Kodu scrypt ile özetler. Boş/geçersiz kod için hata (çağıran doğrular). */

@@ -49,6 +49,17 @@ export function cleanPatientId(v: unknown): string | null {
   return s;
 }
 
+/**
+ * Hastayı **ayırt etmeyen** numara mı? Boş değer, numara gelmediğinde yazılan `-`,
+ * anonimleştirmenin ortak karşılığı (`TR-000000`) ve anonimleştirme araçlarının numara
+ * yerine yazdığı sözcük (`ANONIM`, `ANONYMOUS`) birçok hastada aynıdır.
+ * Bunlarla gruplama ya da toplu güncelleme farklı kişileri tek hasta sayar.
+ */
+export function isPlaceholderPatientId(id: string | null | undefined): boolean {
+  const s = (id ?? "").trim();
+  return s === "" || /^-+$/.test(s) || /^TR-000000(-|$)/.test(s) || /^anon([ıiIİ]m|ym(ous|i[sz]ed)?)?$/i.test(s);
+}
+
 export type AliasParse =
   | { ok: true; alias: string; canonical: string; reason: string }
   | { ok: false; error: string };

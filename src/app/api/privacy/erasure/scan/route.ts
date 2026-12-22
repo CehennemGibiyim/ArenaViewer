@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorize } from "@/lib/server/auth";
 import { audit } from "@/lib/server/audit";
-import { scanIdentityLeaksForErasure, scanTextForAdmin } from "@/lib/server/privacyScanRepo";
+import { scanIdentityLeaksForErasure, scanTextForAdmin, studyIdentityForErasure } from "@/lib/server/privacyScanRepo";
+import { enterTenantScope } from "@/lib/server/tenantContext";
+import { scopeForUser } from "@/lib/server/tenantRepo";
 import { leakAuditSummary } from "@/lib/identityLeakScan";
 
 export const dynamic = "force-dynamic";
@@ -27,8 +29,15 @@ export async function POST(req: NextRequest) {
   if (accession.length > 64 || patientName.length > 120) {
     return NextResponse.json({ error: "Erişim numarası en çok 64, ad en çok 120 karakter." }, { status: 400 });
   }
+  const scope = scopeForUser(a.user);
+  enterTenantScope(scope);
   try {
-    const outcome = await scanIdentityLeaksForErasure({ patientId, accession, patientName });
+    const ident = await studyIdentityForErasure(patientId, accession, scope);
+    const outcome = await scanIdentityLeaksForErasure({
+      patientId, accession,
+      patientNames: patientName ? [patientName, ...ident.patientNames] : ident.patientNames,
+      studyIds: ident.studies.map((r) => r.id),
+    });
     await audit(a.user, "privacy.erasure_scan", "erasure_request", 0, {
       patientId,
       ...leakAuditSummary(outcome.scan),
@@ -40,7 +49,8 @@ export async function POST(req: NextRequest) {
       studyCount: outcome.studyCount,
       reportCount: outcome.reportCount,
       scan: outcome.scan,
-      text: scanTextForAdmin(outcome),
+      text: scanTextForAdmin(outcome) +
+        (ident.unreadable > 0 ? ` ${ident.unreadable} çalışmanın hasta numarası okunamadı; bu çalışmalar taranmadı.` : ""),
       note: "Tarama yalnız okur; hiçbir rapor metni değiştirilmedi. Maskeli bağlamlar elle inceleme içindir.",
     });
   } catch (e) {

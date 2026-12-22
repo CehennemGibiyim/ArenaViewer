@@ -10,13 +10,14 @@
  * taşımıyorsa accession ile eşleşir. İkisi de yoksa olay **reddedilir** —
  * "en yakın çalışmaya yaz" gibi bir tahmin yanlış hastayı işaretler.
  */
-import { eq } from "drizzle-orm";
+import { and, eq, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { studies } from "@/db/schema";
 import { audit } from "@/lib/server/audit";
 import { decideMppsEffect, type MppsReadResult } from "@/lib/mpps";
-import { canSeeStudyOrg, ingestOrg, tenantConfig } from "@/lib/tenant";
-import { studyOrgLookupById, studyOrgLookupByUid } from "./tenantRepo";
+import { ingestOrg, tenantConfig, type TenantScope } from "@/lib/tenant";
+import { withTenantScope } from "./tenantContext";
+import { studyOrgCondition, studyOrgLookupByUid } from "./tenantRepo";
 
 export interface MppsApplyResult {
   applied: boolean;
@@ -32,35 +33,42 @@ export function mppsTenantOrg(): { enabled: boolean; org: string } {
   return { enabled: cfg.enabled, org: ingestOrg({ envOrg: process.env.INGEST_ORG, cfg }) };
 }
 
+/** Kapsam içindeki çalışmayı bulur (aynı UID/erişim no başka kurumda da olabilir). */
+async function findStudy(match: SQL, scope: TenantScope) {
+  const org = studyOrgCondition(scope);
+  return (await db.select({ id: studies.id, workStatus: studies.workStatus }).from(studies)
+    .where(org ? and(match, org) : match)
+    .orderBy(studies.id)
+    .limit(1))[0];
+}
+
 export async function applyMppsEvent(ev: MppsReadResult, actor = "mpps-bridge"): Promise<MppsApplyResult> {
-  // Eşleşecek çalışma yoksa karar verilemez; UID/erişim numarası zorunlu.
-  let row: { id: number; workStatus: string; org?: string } | undefined;
-  if (ev.studyUid) {
-    row = (await db.select({ id: studies.id, workStatus: studies.workStatus, org: studies.org }).from(studies).where(eq(studies.studyUid, ev.studyUid)).limit(1))[0];
-  }
-  if (!row && ev.accession) {
-    row = (await db.select({ id: studies.id, workStatus: studies.workStatus, org: studies.org }).from(studies).where(eq(studies.accession, ev.accession)).limit(1))[0];
-  }
   // Kurum izolasyonu: oturumsuz makine köprüsü kurumu `INGEST_ORG`'dan alır.
   // Tanımsızsa olay **uygulanmaz** (fail-closed) — yanlış kurumun çalışma
   // durumunu değiştirmektense olayı reddetmek doğrudur.
-  if (row) {
-    const t = mppsTenantOrg();
-    if (t.enabled) {
-      if (!t.org) {
-        await audit(null, "mpps.ignored", "study", row.id, { reason: "INGEST_ORG tanımsız", actor });
-        return { applied: false, studyId: row.id, workStatus: row.workStatus, reason: "Kurum izolasyonu açık ama INGEST_ORG tanımsız — olay uygulanmadı" };
-      }
-      const look = ev.studyUid ? await studyOrgLookupByUid(ev.studyUid) : await studyOrgLookupById(row.id);
-      if (look.status === "hata") {
-        return { applied: false, studyId: row.id, workStatus: row.workStatus, reason: "Kurum bilgisi okunamadı (geçici hata) — olay uygulanmadı" };
-      }
-      if (look.status === "ok" && !canSeeStudyOrg({ mode: "org", org: t.org, includeUnassigned: true }, look.org)) {
-        await audit(null, "mpps.ignored", "study", row.id, { reason: "başka kurum", actor });
-        return { applied: false, studyId: row.id, workStatus: row.workStatus, reason: "Çalışma başka kurumda — olay uygulanmadı" };
-      }
+  const t = mppsTenantOrg();
+  if (t.enabled && !t.org) {
+    await audit(null, "mpps.ignored", "study", ev.studyUid || ev.accession, { reason: "INGEST_ORG tanımsız", actor });
+    return { applied: false, studyId: null, workStatus: "", reason: "Kurum izolasyonu açık ama INGEST_ORG tanımsız — olay uygulanmadı" };
+  }
+  const scope: TenantScope = t.enabled ? { mode: "org", org: t.org, includeUnassigned: true } : { mode: "tum" };
+  return withTenantScope(scope, () => applyInScope(ev, actor, scope));
+}
+
+async function applyInScope(ev: MppsReadResult, actor: string, scope: TenantScope): Promise<MppsApplyResult> {
+  // Eşleşecek çalışma yoksa karar verilemez; UID/erişim numarası zorunlu.
+  let row = ev.studyUid ? await findStudy(eq(studies.studyUid, ev.studyUid), scope) : undefined;
+  if (!row && scope.mode === "org" && ev.studyUid) {
+    const look = await studyOrgLookupByUid(ev.studyUid);
+    if (look.status === "hata") {
+      return { applied: false, studyId: null, workStatus: "", reason: "Kurum bilgisi okunamadı (geçici hata) — olay uygulanmadı" };
+    }
+    if (look.status === "ok") {
+      await audit(null, "mpps.ignored", "study", ev.studyUid, { reason: "başka kurum", actor });
+      return { applied: false, studyId: null, workStatus: "", reason: "Çalışma başka kurumda — olay uygulanmadı" };
     }
   }
+  if (!row && ev.accession) row = await findStudy(eq(studies.accession, ev.accession), scope);
   if (!row) {
     if (ev.status === "DISCONTINUED") {
       await audit(null, "mpps.discontinued", "study", ev.studyUid || ev.accession, { accession: ev.accession, actor });

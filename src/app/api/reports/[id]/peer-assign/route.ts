@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { reports, users } from "@/db/schema";
+import { reports } from "@/db/schema";
 import { authorize } from "@/lib/server/auth";
 import {
+  assignableRadiologists,
   assignmentForReport,
   createAssignment,
   dispatchAssignmentNotice,
@@ -13,6 +14,8 @@ import {
   studyUidForReport,
 } from "@/lib/server/peerAssignRepo";
 import { canAssign, validateAssignment } from "@/lib/peerAssign";
+import { enterTenantScope } from "@/lib/server/tenantContext";
+import { canAccessReportId, scopeForUser } from "@/lib/server/tenantRepo";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +27,10 @@ const displayName = (u: { title?: string | null; fullName: string }) => `${u.tit
 export async function GET(req: NextRequest, { params }: Ctx) {
   const a = await authorize(req, ["radyolog", "yonetici"]);
   if ("error" in a) return a.error;
+  const scope = scopeForUser(a.user);
+  enterTenantScope(scope); // kurum kapsamı → bağlantı GUC'u (RLS)
   const id = Number((await params).id);
+  if (!(await canAccessReportId(id, scope))) return NextResponse.json({ error: "Rapor bulunamadı" }, { status: 404 });
   const assignment = await assignmentForReport(id);
   return NextResponse.json({ assignment }, { headers: { "cache-control": "no-store" } });
 }
@@ -41,6 +47,9 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   if ("error" in a) return a.error;
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: "Geçersiz rapor" }, { status: 400 });
+  const scope = scopeForUser(a.user);
+  enterTenantScope(scope); // kurum kapsamı → bağlantı GUC'u (RLS)
+  if (!(await canAccessReportId(id, scope))) return NextResponse.json({ error: "Rapor bulunamadı" }, { status: 404 });
 
   const r = (await db.select({ status: reports.status, createdBy: reports.createdBy }).from(reports).where(eq(reports.id, id)).limit(1))[0];
   if (!r) return NextResponse.json({ error: "Rapor bulunamadı" }, { status: 404 });
@@ -53,14 +62,13 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const v = validateAssignment(await req.json().catch(() => null), { actorId: a.user.id, authorId: r.createdBy ?? null });
   if (!v.ok) return NextResponse.json({ error: v.error }, { status: 400 });
 
-  const target = (await db.select({ id: users.id, fullName: users.fullName, title: users.title, role: users.role, active: users.active })
-    .from(users).where(eq(users.id, v.value.assignedTo)).limit(1))[0];
-  if (!target || !target.active) return NextResponse.json({ error: "Hedef hesap bulunamadı veya pasif" }, { status: 400 });
-  if (target.role !== "radyolog" && target.role !== "yonetici") return NextResponse.json({ error: "İkinci okuma yalnız radyolog/yöneticiye atanır" }, { status: 400 });
+  // Aday listesiyle aynı kural: etkin radyolog/yönetici, izolasyon açıksa bu kurumun üyesi.
+  const target = (await assignableRadiologists(scope)).find((u) => u.id === v.value.assignedTo);
+  if (!target) return NextResponse.json({ error: "İkinci okuma yalnız etkin bir radyolog/yöneticiye (izolasyon açıksa bu kurumun üyesine) atanır" }, { status: 400 });
 
   const payload = {
     assignedTo: target.id,
-    assignedToName: displayName(target),
+    assignedToName: target.name,
     assignedBy: a.user.id,
     assignedByName: displayName(a.user),
     note: v.value.note,

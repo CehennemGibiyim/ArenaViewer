@@ -1,49 +1,29 @@
 import { NextRequest, NextResponse } from "next/server";
-import { count } from "drizzle-orm";
-import { db } from "@/db";
-import { auditLogs, reports, storedFiles, studies, users } from "@/db/schema";
 import { audit } from "@/lib/server/audit";
 import { authorize } from "@/lib/server/auth";
-import { encryptText, isEncrypted, isCurrentKey, keySource } from "@/lib/server/crypto";
+import { keyringProblem, keySource } from "@/lib/server/crypto";
+import { rotationStatus } from "@/lib/server/keyRotationRun";
 import { getSetting } from "@/lib/server/settings";
 import { maintenanceDecision, maintenanceScopeLabel } from "@/lib/maintenanceScope";
-import { encryptLegacyInScope, purgeExpiredDrafts } from "@/lib/server/adminMaintenance";
+import { encryptLegacyInScope, maintenanceCounts, purgeExpiredDrafts } from "@/lib/server/adminMaintenance";
 import { scopeForUser } from "@/lib/server/tenantRepo";
 
 export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ action: string }> };
 
-async function plaintextCounts() {
-  const st = await db.select({ n: studies.patientName, p: studies.patientId }).from(studies);
-  const rp = await db.select({ k: reports.keyImageDataUrl, c: reports.clinicalInfo }).from(reports);
-  return {
-    studies: st.filter((s) => !isEncrypted(s.n) || !isEncrypted(s.p)).length,
-    reports: rp.filter((r) => (r.k && !isEncrypted(r.k)) || (r.c && !isEncrypted(r.c))).length,
-  };
-}
-
-/** Eski (aktif olmayan) anahtarla şifrelenmiş kayıt sayısı. */
-async function staleKeyCount() {
-  const st = await db.select({ n: studies.patientName, p: studies.patientId }).from(studies);
-  const rp = await db.select({ k: reports.keyImageDataUrl, c: reports.clinicalInfo }).from(reports);
-  const stale = (v: string) => isEncrypted(v) && !isCurrentKey(v);
-  return st.filter((s) => stale(s.n) || stale(s.p)).length + rp.filter((r) => stale(r.k) || stale(r.c)).length;
-}
-
 export async function GET(req: NextRequest, { params }: Ctx) {
   const a = await authorize(req, ["yonetici"]);
   if ("error" in a) return a.error;
   if ((await params).action !== "status") return NextResponse.json({ error: "Bulunamadı" }, { status: 404 });
-  const c = async (t: typeof users | typeof studies | typeof reports | typeof storedFiles | typeof auditLogs) => (await db.select({ n: count() }).from(t))[0].n;
   // Kapsam: izolasyon açıkken yönetici de **etkin kurumunun** sınırındadır.
   const scope = scopeForUser(a.user);
   const decision = maintenanceDecision({ userOrg: a.user.org });
   return NextResponse.json({
-    keySource: keySource(),
-    plaintext: await plaintextCounts(),
-    totals: { users: await c(users), studies: await c(studies), reports: await c(reports), files: await c(storedFiles), audit: await c(auditLogs) },
-    // Anahtar rotasyonu ilerlemesi: eski anahtarla kalan kayıt sayısı (g-kms).
-    staleKey: await staleKeyCount(),
+    // Halka kurulamadıysa (KMS yanıt vermedi) kaynak ve ilerleme bilinmez.
+    keySource: keyringProblem() ? "yok" : keySource(),
+    ...(await maintenanceCounts(scope)),
+    // Anahtar rotasyonu ilerlemesi: eski anahtarda kalan kayıt + denetlenecek dosya (g-kms).
+    staleKey: keyringProblem() ? null : (await rotationStatus()).pending,
     retentionDraftDays: Number(await getSetting("retentionDraftDays", "0")),
     /** Bakım işlemlerinin kapsamı (izolasyon kapalıyken "global"). */
     scope: {

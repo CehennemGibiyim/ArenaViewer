@@ -12,8 +12,10 @@ import { createHash } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
-import { userMemberships } from "@/db/schema";
+import { userMemberships, users } from "@/db/schema";
+import { tenantConfig } from "@/lib/tenant";
 import {
+  defaultActiveOrg,
   normalizeMemberships,
   parseMembershipGroups,
   type Membership,
@@ -94,6 +96,18 @@ export async function listMemberships(userId: number): Promise<{ memberships: Me
   }
 }
 
+/**
+ * Kullanıcının kendiliğinden etkinleşecek kurumu (`defaultActiveOrg`). İzolasyon
+ * kapalıyken boştur: orada kurum seçimi görünürlüğü değil yalnız rolü değiştirir.
+ */
+export async function defaultOrgForUser(userId: number): Promise<string> {
+  if (!tenantConfig().enabled) return "";
+  const { memberships } = await listMemberships(userId);
+  if (memberships.length !== 1) return "";
+  const row = (await db.select({ role: users.role }).from(users).where(eq(users.id, userId)).limit(1))[0];
+  return row ? defaultActiveOrg(row.role, memberships) : "";
+}
+
 /** Üyelik ekler/günceller (aynı kurumda rol değişir). */
 export async function setMembership(
   userId: number,
@@ -110,6 +124,9 @@ export async function setMembership(
         target: [userMemberships.userId, userMemberships.org],
         set: { role, source },
       });
+    // İlk kurumu atanan kullanıcı açık oturumunda boş listeyle kalmasın.
+    const org0 = await defaultOrgForUser(userId);
+    if (org0) await db.execute(sql`update user_sessions set active_org = ${org0} where user_id = ${userId} and active_org = '' and revoked_at is null`);
     return true;
   } catch (e) {
     markDbDown(e);

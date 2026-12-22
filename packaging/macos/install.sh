@@ -64,7 +64,7 @@ ok "bağımlılıklar hazır"
 
 if command -v psql >/dev/null 2>&1; then
   info "Drizzle şeması uygulanıyor"
-  npx drizzle-kit push --config=drizzle.config.ts && ok "şema uygulandı" || warn "şema uygulanamadı (veritabanı ayarlarını kontrol edin)"
+  npx drizzle-kit push --config=drizzle.config.ts && npm run db:check && ok "şema uygulandı ve doğrulandı" || warn "şema uygulanamadı veya doğrulanamadı (veritabanı ayarlarını kontrol edin)"
 fi
 
 info "Üretim derlemesi"

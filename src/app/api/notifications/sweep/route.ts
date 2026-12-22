@@ -3,6 +3,8 @@ import { audit } from "@/lib/server/audit";
 import { cronAuth } from "@/lib/server/cronAuth";
 import { parseEscalationTarget, runCloseLoopSweep } from "@/lib/server/closeLoopSweep";
 import { sweepDrlQueueNotify } from "@/lib/server/doseDrlNotifyRepo";
+import { withTenantScope } from "@/lib/server/tenantContext";
+import { systemTenantScope } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +51,7 @@ export async function POST(req: NextRequest) {
   // DRL onay kuyruğu: yalnız gerçek turda (dryRun'da dış çağrı yapılmaz).
   const drlQueue = body.dryRun === true
     ? { orgs: 0, sent: 0, ok: 0, skipped: [], failed: 0 }
-    : await sweepDrlQueueNotify();
+    : await withTenantScope(systemTenantScope(), () => sweepDrlQueueNotify());
   await audit(
     actor ?? { id: null, username: "cron" },
     "notify.sweep",

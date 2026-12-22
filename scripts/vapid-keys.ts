@@ -20,7 +20,7 @@ if (!isP256Point(fromB64url(keys.publicKey)) || fromB64url(keys.privateKey).leng
 console.log("# .env dosyasına ekleyin (özel anahtarı paylaşmayın):");
 console.log(`VAPID_PUBLIC_KEY=${keys.publicKey}`);
 console.log(`VAPID_PRIVATE_KEY=${keys.privateKey}`);
-console.log(`VAPID_SUBJECT=mailto:${process.env.VAPID_CONTACT_EMAIL ?? "radyoloji@kurum.example"}`);
+console.log(`VAPID_SUBJECT=mailto:${process.env.VAPID_CONTACT_EMAIL || "radyoloji@kurum.example"}`);
 console.log("");
 console.log("# VAPID_SUBJECT: push servisinin (FCM/Mozilla/Apple) sorunlu gönderimi");
 console.log("# bildireceği iletişim adresi. https: adresi de kabul edilir. localhost kullanılmaz.");

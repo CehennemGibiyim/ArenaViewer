@@ -20,6 +20,26 @@ export type ShareKind = (typeof SHARE_KINDS)[number];
 /** Paylaşım sayfasında gösterilecek en fazla anahtar kesit sayısı. */
 export const MAX_SHARED_KEY_IMAGES = 12;
 
+const KEY_IMAGE_URL = /^data:image\/[a-zA-Z+.-]+;base64,[A-Za-z0-9+/=]+$/i;
+
+/**
+ * Raporun saklı anahtar kesitleri → gösterilecek veri URL'leri. İstasyon bir JSON
+ * dizisi (`[{ dataUrl }]`), eski kayıtlar tek veri URL'i saklar. Biçimi görüntü
+ * veri URL'i olmayan değer sayfaya konmaz.
+ */
+export function sharedKeyImages(stored: string): string[] {
+  const raw = stored.trim();
+  let urls: unknown[] = [raw];
+  if (raw.startsWith("[")) {
+    try {
+      urls = (JSON.parse(raw) as { dataUrl?: unknown }[]).map((k) => k?.dataUrl);
+    } catch {
+      urls = [];
+    }
+  }
+  return urls.filter((u): u is string => typeof u === "string" && KEY_IMAGE_URL.test(u)).slice(0, MAX_SHARED_KEY_IMAGES);
+}
+
 export interface ShareRow {
   id: number;
   token: string;

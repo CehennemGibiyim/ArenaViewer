@@ -46,7 +46,7 @@ jobs:
         run: bash scripts/ci/compose-loopback-probe.sh
 
       - name: Veritabanı şemasını uygula
-        run: npx drizzle-kit push --config=drizzle.config.ts --force
+        run: npx drizzle-kit push --config=drizzle.config.ts --force && npm run db:check
 
       - name: Next.js tip üretimi
         run: npx next typegen
@@ -211,6 +211,20 @@ jobs:
         env:
           CD_EXPORT_INTEGRATION: "1"
         run: npm run test:cd-export-integration
+
+      # Hasta kayıtları (6 tablo) — şifreleme/anonimleştirme entegrasyonu.
+      - name: PostgreSQL hasta kayıtları entegrasyon testi
+        run: npm run test:patient-records-integration
+
+      # Kurum sınırı uçları — gerçek rota işleyicileriyle iki kurum izolasyonu.
+      - name: PostgreSQL kurum sınırı uç entegrasyon testi
+        run: npm run test:tenant-routes-integration
+
+      # Denetim → SIEM/syslog teslimatı — gerçek PostgreSQL, HTTP ve UDP.
+      - name: PostgreSQL denetim teslimatı entegrasyon testi
+        env:
+          AUDIT_DELIVERY_INTEGRATION: "1"
+        run: npm run test:audit-delivery-integration
 
       # a-modelops: atamanın gerçek /api/analyze isteğine bağlanması (koşu izi,
       # tekilleştirme) + kanarya metrikleriyle **açık onaylı** otomatik geri alma.
@@ -463,7 +477,7 @@ jobs:
       - run: npm ci
 
       - name: Veritabanı şemasını uygula
-        run: npx drizzle-kit push --config=drizzle.config.ts --force
+        run: npx drizzle-kit push --config=drizzle.config.ts --force && npm run db:check
 
       - name: Playwright chromium kur
         run: npx playwright install --with-deps chromium

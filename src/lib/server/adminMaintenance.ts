@@ -6,9 +6,9 @@
  * fonksiyonlar verilen `TenantScope` dışına **hiç** dokunmaz.
  * `mode: "tum"` = eski sistem geneli davranış.
  */
-import { and, eq, lt, sql } from "drizzle-orm";
+import { and, count, eq, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { reports, studies } from "@/db/schema";
+import { auditLogs, reports, storedFiles, studies, users } from "@/db/schema";
 import type { TenantScope } from "@/lib/tenant";
 import { encryptText, isEncrypted } from "./crypto";
 import { studyOrgCondition, studyOrgConditionFor } from "./tenantRepo";
@@ -41,6 +41,30 @@ async function purgeExpiredDraftsInner(scope: TenantScope, days: number): Promis
     .where(orgCond ? and(base, orgCond) : base)
     .returning({ id: reports.id });
   return del.length;
+}
+
+/** Bakım kartının sayaçları: kapsamdaki kayıtlar ve bunların kaçında açık kimlik alanı kaldığı. */
+export async function maintenanceCounts(scope: TenantScope) {
+  return withTenantScope(scope, async () => {
+    const inStudies = scope.mode === "yok" ? sql`false` : studyOrgCondition(scope);
+    const inReports = reportsScopeCondition(scope);
+    const st = await db.select({ n: studies.patientName, p: studies.patientId }).from(studies).where(inStudies);
+    const rp = await db.select({ k: sql<string>`left(${reports.keyImageDataUrl}, 16)`, c: reports.clinicalInfo }).from(reports).where(inReports);
+    const files = await db.select({ n: count() }).from(storedFiles).innerJoin(studies, eq(studies.id, storedFiles.studyId)).where(inStudies);
+    return {
+      plaintext: {
+        studies: st.filter((s) => !isEncrypted(s.n) || !isEncrypted(s.p)).length,
+        reports: rp.filter((r) => (r.k && !isEncrypted(r.k)) || (r.c && !isEncrypted(r.c))).length,
+      },
+      totals: {
+        users: (await db.select({ n: count() }).from(users))[0]!.n,
+        studies: st.length,
+        reports: rp.length,
+        files: files[0]!.n,
+        audit: (await db.select({ n: count() }).from(auditLogs))[0]!.n,
+      },
+    };
+  });
 }
 
 export interface EncryptLegacyResult {

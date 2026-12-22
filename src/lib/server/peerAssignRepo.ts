@@ -8,14 +8,17 @@
  *
  * Sınır: bu modül karar vermez — kurallar `src/lib/peerAssign.ts`.
  */
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { notifications, peerAssignments, reports, studies, users } from "@/db/schema";
+import { notifications, peerAssignments, reports, studies, userMemberships, users } from "@/db/schema";
 import { canRunDdl } from "./schemaDdl";
 import { dbDownRecently } from "./dbGuard";
 import { audit } from "./audit";
 import { loadNotifyChannels, sendToChannels, summarizeSend } from "./notifyDispatch";
 import { peerAssignEvent, reminderDecision, type PeerAssignRow } from "@/lib/peerAssign";
+import type { TenantScope } from "@/lib/tenant";
+import { withTenantScope } from "./tenantContext";
+import { studyOrgConditionFor } from "./tenantRepo";
 
 let schemaState: boolean | null = null;
 
@@ -81,6 +84,12 @@ const map = (r: typeof peerAssignments.$inferSelect): PeerAssignRow => ({
   lastReminderAt: iso(r.lastReminderAt),
   escalatedAt: iso(r.escalatedAt),
 });
+
+/** Atamayı raporunun kurumuna bağlayan koşul (`peer_assignments` kurum sütunu taşımaz). */
+function assignmentScopeCondition(scope: TenantScope | undefined): SQL | undefined {
+  if (!scope || scope.mode === "tum") return undefined;
+  return sql`${peerAssignments.reportId} in (select r.id from reports r join studies s on s.id = r.study_id where ${studyOrgConditionFor(scope, sql`s.org`)})`;
+}
 
 /** Rapor için mevcut atama (yoksa null). */
 export async function assignmentForReport(reportId: number): Promise<PeerAssignRow | null> {
@@ -152,13 +161,10 @@ export async function reassign(
 }
 
 /** Listeleme: `assignedTo` verilirse yalnız o hekimin atamaları (kuyruk). */
-export async function listAssignments(opts: { assignedTo?: number; limit?: number } = {}): Promise<PeerAssignRow[]> {
+export async function listAssignments(opts: { assignedTo?: number; limit?: number; scope?: TenantScope } = {}): Promise<PeerAssignRow[]> {
   if (!(await ensurePeerAssignSchema())) return [];
-  const q = db.select().from(peerAssignments).$dynamic();
-  const rows = await (opts.assignedTo
-    ? q.where(eq(peerAssignments.assignedTo, opts.assignedTo))
-    : q
-  )
+  const rows = await db.select().from(peerAssignments)
+    .where(and(opts.assignedTo ? eq(peerAssignments.assignedTo, opts.assignedTo) : undefined, assignmentScopeCondition(opts.scope)))
     .orderBy(desc(peerAssignments.createdAt))
     .limit(Math.min(Math.max(opts.limit ?? 200, 1), 1000));
   return rows.map(map);
@@ -168,12 +174,15 @@ export async function listAssignments(opts: { assignedTo?: number; limit?: numbe
 export async function closeAssignment(
   id: number,
   status: "tamamlandi" | "iptal",
-  opts: { assignedTo?: number } = {}
+  opts: { assignedTo?: number; scope?: TenantScope } = {}
 ): Promise<PeerAssignRow | null> {
   if (!(await ensurePeerAssignSchema())) return null;
-  const where = opts.assignedTo
-    ? and(eq(peerAssignments.id, id), eq(peerAssignments.assignedTo, opts.assignedTo), eq(peerAssignments.status, "bekliyor"))
-    : and(eq(peerAssignments.id, id), eq(peerAssignments.status, "bekliyor"));
+  const where = and(
+    eq(peerAssignments.id, id),
+    eq(peerAssignments.status, "bekliyor"),
+    opts.assignedTo ? eq(peerAssignments.assignedTo, opts.assignedTo) : undefined,
+    assignmentScopeCondition(opts.scope),
+  );
   const upd = await db
     .update(peerAssignments)
     .set({ status, completedAt: status === "tamamlandi" ? new Date() : null })
@@ -238,12 +247,19 @@ export async function studyUidForReport(reportId: number): Promise<string> {
   return (rows[0]?.uid ?? "").slice(0, 64);
 }
 
-/** Atanabilir hekimler: etkin, rolü radyolog/yönetici. Parola/2FA alanı dönmez. */
-export async function assignableRadiologists(): Promise<{ id: number; name: string; role: string }[]> {
-  const rows = await db
-    .select({ id: users.id, fullName: users.fullName, title: users.title, role: users.role })
-    .from(users)
-    .where(and(eq(users.active, true), inArray(users.role, ["radyolog", "yonetici"])));
+/**
+ * Atanabilir hekimler: etkin, rolü radyolog/yönetici. İzolasyon açıkken yalnız
+ * etkin kurumun üyeleri ve **o kurumdaki** rolleri. Parola/2FA alanı dönmez.
+ */
+export async function assignableRadiologists(scope: TenantScope = { mode: "tum" }): Promise<{ id: number; name: string; role: string }[]> {
+  if (scope.mode === "yok") return [];
+  const roles = ["radyolog", "yonetici"];
+  const base = { id: users.id, fullName: users.fullName, title: users.title };
+  const rows = scope.mode === "org" && scope.org
+    ? await db.select({ ...base, role: userMemberships.role }).from(users)
+        .innerJoin(userMemberships, and(eq(userMemberships.userId, users.id), eq(userMemberships.org, scope.org)))
+        .where(and(eq(users.active, true), inArray(userMemberships.role, roles)))
+    : await db.select({ ...base, role: users.role }).from(users).where(and(eq(users.active, true), inArray(users.role, roles)));
   return rows.map((r) => ({ id: r.id, name: `${r.title ? r.title + " " : ""}${r.fullName}`, role: r.role }));
 }
 
@@ -309,12 +325,21 @@ export interface PeerAssignSweepResult {
  *  - Kanal iletisi kimliksizdir (rapor no + hekim adı); hasta verisi yok.
  *  - Her işlem denetime yazılır (`peer.assign_remind` / `peer.assign_escalate`).
  *  - Hata tek satırı düşürür, tarama devam eder.
+ *  - `dispatch: false` yalnız karar verir: bildirim yazmaz, kanal çağırmaz,
+ *    satır güncellemez (yoksa önizleme gerçek hatırlatmayı 3 gün susturur).
+ *  - `scope` zorunludur: RLS altında kapsamsız sorgu çalışmayı göremez ve her
+ *    atama "çalışması yok" diye atlanırdı.
  */
 export async function sweepPeerAssignments(p: {
   now?: number;
   actor: { id: number; username: string } | null;
   dispatch?: boolean;
+  scope: TenantScope;
 }): Promise<PeerAssignSweepResult> {
+  return withTenantScope(p.scope, () => sweepInScope(p));
+}
+
+async function sweepInScope(p: Parameters<typeof sweepPeerAssignments>[0]): Promise<PeerAssignSweepResult> {
   const now = p.now ?? Date.now();
   const out: PeerAssignSweepResult = { scanned: 0, reminded: 0, escalated: 0, skippedNoStudy: 0, details: [] };
   if (!(await ensurePeerAssignSchema())) return out;
@@ -324,7 +349,7 @@ export async function sweepPeerAssignments(p: {
     .from(peerAssignments)
     .leftJoin(reports, eq(reports.id, peerAssignments.reportId))
     .leftJoin(studies, eq(studies.id, reports.studyId))
-    .where(eq(peerAssignments.status, "bekliyor"))
+    .where(and(eq(peerAssignments.status, "bekliyor"), assignmentScopeCondition(p.scope)))
     .limit(500);
 
   for (const { a, uid } of rows) {
@@ -338,6 +363,15 @@ export async function sweepPeerAssignments(p: {
       continue;
     }
     const escalate = d.action === "eskalasyon";
+    const count = () => {
+      if (escalate) out.escalated++;
+      else out.reminded++;
+      out.details.push({ id: row.id, reportId: row.reportId, action: d.action, ageDays: d.ageDays });
+    };
+    if (p.dispatch === false) {
+      count();
+      continue;
+    }
     try {
       await db.insert(notifications).values({
         kind: "peer",
@@ -349,14 +383,12 @@ export async function sweepPeerAssignments(p: {
         reportId: row.reportId,
         status: "acik",
       });
-      if (p.dispatch !== false) {
-        await dispatchAssignmentNotice({
-          reportId: row.reportId,
-          studyUid,
-          assignedToName: row.assignedToName,
-          byName: escalate ? "sistem (eşik yükseltme)" : row.assignedByName,
-        }).catch(() => ({}));
-      }
+      await dispatchAssignmentNotice({
+        reportId: row.reportId,
+        studyUid,
+        assignedToName: row.assignedToName,
+        byName: escalate ? "sistem (eşik yükseltme)" : row.assignedByName,
+      }).catch(() => ({}));
       await db
         .update(peerAssignments)
         .set({
@@ -370,9 +402,7 @@ export async function sweepPeerAssignments(p: {
         ageDays: d.ageDays,
         reminderCount: (row.reminderCount ?? 0) + 1,
       });
-      if (escalate) out.escalated++;
-      else out.reminded++;
-      out.details.push({ id: row.id, reportId: row.reportId, action: d.action, ageDays: d.ageDays });
+      count();
     } catch {
       // Tek satır hatası taramayı durdurmaz.
     }

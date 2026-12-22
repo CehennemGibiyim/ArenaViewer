@@ -12,7 +12,7 @@
 const args = new Set(process.argv.slice(2));
 const untilDone = args.has("--until-done");
 const secret = (process.env.CRON_SECRET ?? "").trim();
-const appUrl = (process.env.APP_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
+const appUrl = (process.env.APP_URL || "http://127.0.0.1:3000").replace(/\/$/, "");
 
 async function runOnce() {
   if (!secret) {

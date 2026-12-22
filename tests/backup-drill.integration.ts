@@ -21,6 +21,7 @@ async function main() {
   const { encryptBuffer } = await import("../src/lib/server/crypto");
   const { setStorage, resetStorage } = await import("../src/lib/server/storage");
   const { GET, POST } = await import("../src/app/api/admin/backup/drill/route");
+  const { GET: MANIFEST_GET } = await import("../src/app/api/admin/backup/route");
   const { POST: LEDGER_POST } = await import("../src/app/api/admin/backup/ledger/route");
   const tag = randomUUID();
   const userIds: number[] = [];
@@ -59,6 +60,19 @@ async function main() {
     const reader = await cookieFor("radyolog");
     assert.equal((await POST(req("", "POST", {}))).status, 401);
     assert.equal((await POST(req(reader, "POST", {}))).status, 403);
+    assert.equal((await MANIFEST_GET(req())).status, 401);
+    assert.equal((await MANIFEST_GET(req(reader))).status, 403);
+    const manifestReq = () => new NextRequest("http://localhost/api/admin/backup?download=1", { headers: { cookie: admin } });
+    const expectFailure = async (code: string, status: number) => {
+      const response = await MANIFEST_GET(manifestReq());
+      assert.equal(response.status, status);
+      assert.equal(response.headers.get("content-disposition"), null);
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      const text = await response.text();
+      assert.equal(JSON.parse(text).code, code);
+      assert.ok(!text.includes(`test-${tag}`));
+    };
+    if (baseCount === 0) await expectFailure("BACKUP_INVENTORY_EMPTY", 409);
 
     await db.insert(appSettings).values({ key: "drill.last", value: JSON.stringify({ at: new Date().toISOString(), ok: true, summary: "legacy", checked: 0 }) })
       .onConflictDoUpdate({ target: appSettings.key, set: { value: JSON.stringify({ at: new Date().toISOString(), ok: true, summary: "legacy", checked: 0 }) } });
@@ -83,7 +97,12 @@ async function main() {
     await db.insert(storedFiles).values([present, missing, failedKey].map((path) => ({ studyId: study.id, name: "synthetic", size: 3, path, sha256: "test" })));
     keys.set(present, encryptBuffer(Buffer.from("one")));
     keys.set(failedKey, encryptBuffer(Buffer.from("two")));
+    failKey = "";
+    await expectFailure("BACKUP_OBJECT_MISSING", 409);
+    keys.set(missing, encryptBuffer(Buffer.from("three")));
     failKey = failedKey;
+    await expectFailure("BACKUP_STORE_READ_FAILED", 503);
+    keys.delete(missing);
     const bad = await (await POST(req(admin, "POST", { restoreTrial: true }))).json();
     assert.equal(bad.ok, false);
     assert.equal(bad.report.results.find((x: { key: string }) => x.key === missing)?.state, "eksik");
@@ -113,6 +132,18 @@ async function main() {
     const download = await POST(req(admin, "POST", { download: true }));
     assert.equal(download.status, 200);
     assert.match(download.headers.get("content-disposition") ?? "", /attachment/);
+    const drillManifest = await download.json();
+    const drillEntry = drillManifest.entries.find((entry: { key: string }) => entry.key === present);
+    assert.equal(drillEntry.encrypted, true);
+    assert.equal(drillEntry.shaScope, "plain");
+    const manifestDownload = await MANIFEST_GET(manifestReq());
+    assert.equal(manifestDownload.status, 200);
+    assert.match(manifestDownload.headers.get("content-disposition") ?? "", /attachment/);
+    const manifest = await manifestDownload.json();
+    assert.equal(manifest.entries.length, baseCount + 3);
+    const entry = manifest.entries.find((x: { key: string }) => x.key === present);
+    assert.equal(entry.encrypted, true);
+    assert.equal(entry.shaScope, "plain");
     console.log("backup-drill entegrasyonu: PASS (gerçek PostgreSQL + rota, sahte depolama)");
   } finally {
     resetStorage();

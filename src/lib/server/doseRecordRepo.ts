@@ -6,17 +6,26 @@
  * DDL hiç denenmez; tablo yoksa özellik sessizce çalışıyor görünmez —
  * `saveDoseRecord` `null` döner, uç 503 verir.
  *
+ * Hasta numarası `studies` gibi burada da **şifreli** saklanır ve her yazımda
+ * farklı şifreli metin üretir. Bu yüzden aynı hastanın kayıtları SQL'de
+ * `patient_id` karşılaştırılarak bulunamaz: kurumun kayıtları okunup numara
+ * **çözülerek** eşleştirilir. (Önceki sürüm şifreli metinleri karşılaştırıyor,
+ * kümülatif toplam sessizce yalnız açık çalışmayı gösteriyordu.)
+ *
  * Sınır: karar vermez — kurallar `src/lib/doseCumulative.ts`.
  */
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { doseRecords, studies } from "@/db/schema";
+import type { TenantScope } from "@/lib/tenant";
 import { audit } from "./audit";
+import { decryptText, encryptText, UNREADABLE_TEXT } from "./crypto";
 import { canRunDdl } from "./schemaDdl";
 import { dbDownRecently } from "./dbGuard";
 import { getSetting } from "./settings";
+import { studyOrgConditionFor } from "./tenantRepo";
 import { CUM_THRESHOLD_KEY, parseCumThresholds, type CumStudy, type CumThresholds, type DoseRecordInput } from "@/lib/doseCumulative";
-import { patientFamily } from "@/lib/patientIdentity";
+import { isPlaceholderPatientId, patientFamily } from "@/lib/patientIdentity";
 import { listPatientAliases, type PatientAlias } from "./patientAliasRepo";
 
 let schemaState: boolean | null = null;
@@ -67,7 +76,6 @@ export async function ensureDoseRecordSchema(): Promise<boolean> {
         captured_by_name text NOT NULL DEFAULT ''
       )`));
     await db.execute(sql.raw(`CREATE UNIQUE INDEX IF NOT EXISTS dose_records_org_study_uq ON dose_records (org, study_uid)`));
-    await db.execute(sql.raw(`CREATE INDEX IF NOT EXISTS dose_records_patient_idx ON dose_records (org, patient_id)`));
     schemaState = true;
     return true;
   } catch {
@@ -96,14 +104,48 @@ export interface StoredDose extends CumStudy {
   eventCount: number;
 }
 
-/** Çalışmayı kurum kapsamında bulur (yoksa hasta bağı kurulamaz). */
+/**
+ * Saklanan numarayı gruplama anahtarına çevirir. Okunamayan ya da hastayı
+ * ayırt etmeyen değer **boş** döner: bu kayıtlar tek hasta sayılıp toplanmaz.
+ */
+function groupingId(stored: string): string {
+  const id = decryptText(stored).trim();
+  return id === UNREADABLE_TEXT || isPlaceholderPatientId(id) ? "" : id;
+}
+
+/**
+ * Hasta numarası verilen kümede olan doz kayıtlarının kimlikleri. Numara
+ * çözülerek karşılaştırılır; tarama kapsam içinde ve kimlik sırasıyla sayfalıdır.
+ */
+export async function doseRecordIdsOfPatient(members: ReadonlySet<string>, scope: TenantScope): Promise<number[]> {
+  if (!(await ensureDoseRecordSchema())) return [];
+  const out: number[] = [];
+  const PAGE = 1000;
+  const org = studyOrgConditionFor(scope, sql`${doseRecords.org}`);
+  let last = 0;
+  for (;;) {
+    const after = gt(doseRecords.id, last);
+    const rows = await db.select({ id: doseRecords.id, patientId: doseRecords.patientId }).from(doseRecords)
+      .where(org ? and(after, org) : after)
+      .orderBy(asc(doseRecords.id))
+      .limit(PAGE);
+    for (const r of rows) {
+      const id = groupingId(r.patientId);
+      if (id && members.has(id)) out.push(r.id);
+    }
+    if (rows.length < PAGE) return out;
+    last = rows[rows.length - 1]!.id;
+  }
+}
+
+/** Çalışmayı kurum kapsamında bulur (yoksa hasta bağı kurulamaz); numara çözülmüş döner. */
 async function studyRow(studyUid: string, org: string) {
   const rows = await db
     .select({ patientId: studies.patientId, org: studies.org, stationName: studies.stationName, protocolName: studies.protocolName })
     .from(studies)
     .where(org ? and(eq(studies.studyUid, studyUid), eq(studies.org, org)) : eq(studies.studyUid, studyUid))
     .limit(1);
-  return rows[0] ?? null;
+  return rows[0] ? { ...rows[0], patientId: groupingId(rows[0].patientId) } : null;
 }
 
 /**
@@ -121,6 +163,7 @@ export async function saveDoseRecord(p: {
   const org = (p.org ?? p.actor.org ?? "").trim();
   const study = await studyRow(p.record.studyUid, org);
   const patientId = study?.patientId ?? "";
+  const storedPatientId = encryptText(patientId);
   // Cihaz/protokol çalışma satırından kopyalanır; çalışma yoksa boş (uydurma yok).
   const stationName = study?.stationName ?? "";
   const protocolName = study?.protocolName ?? "";
@@ -131,7 +174,7 @@ export async function saveDoseRecord(p: {
     .values({
       studyUid: p.record.studyUid,
       org,
-      patientId,
+      patientId: storedPatientId,
       totalDlp: p.record.totalDlp,
       meanCtdiVol: p.record.meanCtdiVol ?? 0,
       maxCtdiVol: p.record.maxCtdiVol ?? 0,
@@ -146,7 +189,7 @@ export async function saveDoseRecord(p: {
     .onConflictDoUpdate({
       target: [doseRecords.org, doseRecords.studyUid],
       set: {
-        patientId,
+        patientId: storedPatientId,
         totalDlp: p.record.totalDlp,
         meanCtdiVol: p.record.meanCtdiVol ?? 0,
         maxCtdiVol: p.record.maxCtdiVol ?? 0,
@@ -200,7 +243,7 @@ export async function patientDoseForStudy(p: {
     totalDlp: r.totalDlp,
     capturedAt: r.capturedAt instanceof Date ? r.capturedAt.toISOString() : String(r.capturedAt ?? ""),
     source: r.source,
-    patientId: r.patientId,
+    patientId: groupingId(r.patientId),
     meanCtdiVol: r.meanCtdiVol,
     maxCtdiVol: r.maxCtdiVol,
     eventCount: r.eventCount,
@@ -225,9 +268,8 @@ export async function patientDoseForStudy(p: {
   const aliasRows: PatientAlias[] = (await listPatientAliases(study.org)) ?? [];
   const fam = patientFamily(study.patientId, aliasRows);
   const members = fam.cycle ? [study.patientId] : [...new Set([study.patientId, ...fam.members])];
-  const rows = await db.select().from(doseRecords)
-    .where(and(eq(doseRecords.org, study.org), inArray(doseRecords.patientId, members)))
-    .limit(500);
+  const ids = await doseRecordIdsOfPatient(new Set(members), { mode: "org", org: study.org, includeUnassigned: false });
+  const rows = ids.length ? await db.select().from(doseRecords).where(inArray(doseRecords.id, ids)) : [];
   const aliases = fam.cycle ? [] : members.filter((m) => m !== fam.root);
   return {
     patientKnown: true,

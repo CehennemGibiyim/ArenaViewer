@@ -1,9 +1,10 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
 import { audit } from "@/lib/server/audit";
 import { createSession } from "@/lib/server/sessionStore";
+import { clientIp, externalOrigin, redirectLocal } from "@/lib/server/requestOrigin";
 import { issueSessionCookie, SESSION_COOKIE } from "@/lib/server/session";
 import { findAccountByUsername, recordSuccessfulLogin } from "@/lib/server/accounts";
 import { sessionTtlMs } from "@/lib/sessionPolicy";
@@ -16,6 +17,12 @@ import { syncMembershipsFromGroups } from "@/lib/server/membershipRepo";
 import { returnPathOr } from "@/lib/returnPath";
 
 export const dynamic = "force-dynamic";
+
+/** Akış çerezlerini siler; her çerez **yazıldığı yolla** silinmelidir, yoksa tarayıcıda kalır. */
+function clearFlowCookies(res: ReturnType<typeof redirectLocal>) {
+  for (const name of [SSO_STATE_COOKIE, SSO_NONCE_COOKIE, SSO_VERIFIER_COOKIE]) res.cookies.set(name, "", { path: SSO_COOKIE_PATH, maxAge: 0 });
+  res.cookies.set("av_sso_next", "", { path: "/", maxAge: 0 });
+}
 
 /** Denetim yazımı giriş akışını bozmamalı (DB hatasında sessizce geç). */
 async function safeAudit(action: string, userId: number | null, details: Record<string, unknown>) {
@@ -32,12 +39,9 @@ async function safeAudit(action: string, userId: number | null, details: Record<
  * Otomatik hesap açılmaz; eşleşmeyen kimlik reddedilir ve denetime yazılır.
  */
 export async function GET(req: NextRequest) {
-  const origin = req.nextUrl.origin;
   const fail = (code: string) => {
-    const r = NextResponse.redirect(new URL(`/giris?sso=${code}`, origin));
-    for (const name of [SSO_STATE_COOKIE, SSO_NONCE_COOKIE, SSO_VERIFIER_COOKIE, "av_sso_next"]) {
-      r.cookies.set(name, "", { path: SSO_COOKIE_PATH, maxAge: 0 });
-    }
+    const r = redirectLocal(`/giris?sso=${code}`);
+    clearFlowCookies(r);
     return r;
   };
 
@@ -48,7 +52,7 @@ export async function GET(req: NextRequest) {
     return fail("hata");
   }
 
-  const redirectUri = (process.env.OIDC_REDIRECT_URL ?? "").trim() || `${origin}/api/auth/oidc/callback`;
+  const redirectUri = (process.env.OIDC_REDIRECT_URL ?? "").trim() || `${externalOrigin(req)}/api/auth/oidc/callback`;
   const r = await ssoComplete({
     code: q.get("code") ?? "",
     state: q.get("state") ?? "",
@@ -97,13 +101,13 @@ export async function GET(req: NextRequest) {
   const memberships = await syncMembershipsFromGroups(
     acc.id,
     claimGroups(r.claims),
-    process.env.SSO_MEMBERSHIP_PREFIX ?? "atik"
+    process.env.SSO_MEMBERSHIP_PREFIX || "atik"
   ).catch(() => ({ applied: 0, ignored: 0 }));
 
   const ttlMs = sessionTtlMs();
   const record = await createSession({
     userId: acc.id, ttlMs,
-    ip: req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "",
+    ip: clientIp(req),
     userAgent: req.headers.get("user-agent") ?? "",
     // Oturum IdP kimliğine bağlanır: back-channel logout bu kayıtları düşürür.
     idpSub: r.subject,
@@ -129,14 +133,11 @@ export async function GET(req: NextRequest) {
     await safeAudit("auth.sso_role_sync", acc.id, { provider: "oidc", to: "arator" });
   }
 
-  const next = returnPathOr(req.cookies.get("av_sso_next")?.value);
-  const res = NextResponse.redirect(new URL(next, origin));
+  const res = redirectLocal(returnPathOr(req.cookies.get("av_sso_next")?.value));
   res.cookies.set(SESSION_COOKIE, cookie, {
     httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production",
     path: "/", maxAge: Math.floor(ttlMs / 1000),
   });
-  for (const name of [SSO_STATE_COOKIE, SSO_NONCE_COOKIE, SSO_VERIFIER_COOKIE, "av_sso_next"]) {
-    res.cookies.set(name, "", { path: name === "av_sso_next" ? "/" : SSO_COOKIE_PATH, maxAge: 0 });
-  }
+  clearFlowCookies(res);
   return res;
 }

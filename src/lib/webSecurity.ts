@@ -734,7 +734,7 @@ export function tlsPolicy(env: Record<string, string | undefined> = process.env)
   const raw = (env.REQUIRE_TLS ?? "0").trim().toLowerCase();
   const mode: TlsMode =
     raw === "direct" ? "direct" : raw === "1" || raw === "true" || raw === "forward" || raw === "yes" ? "forward" : "off";
-  const hstsRaw = Number(env.HSTS_MAX_AGE ?? "31536000");
+  const hstsRaw = Number(env.HSTS_MAX_AGE || "31536000");
   const hstsMaxAge = mode === "off" ? 0 : Number.isFinite(hstsRaw) && hstsRaw >= 0 && hstsRaw <= 63072000 ? Math.floor(hstsRaw) : 31536000;
   return {
     mode,

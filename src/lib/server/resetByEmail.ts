@@ -5,17 +5,22 @@
  * jeton → SMTP → kullanıcıya **her durumda aynı** yanıt.
  *
  * Dürüstlük ve güvenlik:
- *  - `SMTP_HOST` yoksa gönderim yapılmaz; "gönderildi" denmez (503).
- *  - Hesap yok / adres yok / pasif hesap → aynı 200 mesajı (numaralandırma yok);
- *    ayrım yalnız denetim kaydında ve maskeli adresle.
+ *  - `SMTP_HOST` ya da (üretimde) `APP_URL` yoksa gönderim yapılmaz; "gönderildi"
+ *    denmez (503). Bağlantı adresi istek başlığından alınmaz (bkz. `mailOrigin`).
+ *  - Hesap yok / adres yok / pasif hesap / hesap sınırı dolu → aynı 200 mesajı
+ *    (numaralandırma yok); ayrım yalnız denetim kaydında ve maskeli adresle.
+ *  - Jeton üretimi ve SMTP görüşmesi yanıttan **sonra** koşar (`deliver`): gönderim
+ *    hatası ya da yanıt süresi de adresin kayıtlı olduğunu söylemez.
  *  - Jeton DB'de yalnız SHA-256 özetiyle durur; kullanımda tüm oturumlar kapanır.
- *  - IP başına sınır **süreç içi** sayaçtır (tek örnek); çok örnekli kurulumda
- *    ters vekil/WAF hız sınırı birlikte kullanılmalıdır — bu sınır yazılıdır.
+ *  - IP başına sınır **süreç içi** sayaçtır (tek örnek) ve IP yalnız güvenilir vekil
+ *    arkasında bilinir (`TRUST_PROXY=1`); çok örnekli kurulumda ters vekil/WAF hız
+ *    sınırı birlikte kullanılmalıdır. Hesap başına sınır her kurulumda geçerlidir.
  */
 import { audit } from "@/lib/server/audit";
 import {
   buildResetMail,
   decideResetRequest,
+  GENERIC_RESET_MESSAGE,
   isValidEmail,
   maskEmail,
   normalizeEmail,
@@ -30,28 +35,18 @@ import { smtpConfigFromEnv, sendMail, type SmtpConfig } from "@/lib/server/smtp"
 
 export interface ResetRequestOutcome {
   decision: ResetRequestDecision;
-  /** Gönderim denendi ve başarılı mı? (kullanıcıya gösterilmez) */
-  delivered: boolean;
-  /** SMTP hata aşaması (varsa) — yalnız denetim/log. */
-  stage?: string;
+  /** Gönderim işi; yalnız `action === "send"` iken vardır ve yanıttan sonra çalıştırılır. */
+  deliver?: () => Promise<boolean>;
 }
 
 /**
- * Talep akışının kararını uygular. `origin` bağlantı tabanıdır (göreli yol
- * üretilmez; e-posta mutlak bağlantı ister).
+ * Talebin kararını verir. `origin` bağlantı tabanıdır (göreli yol üretilmez;
+ * e-posta mutlak bağlantı ister); boşsa gönderim yapılmaz.
  */
 export async function requestPasswordReset(emailRaw: string, origin: string, ip = ""): Promise<ResetRequestOutcome> {
   const email = normalizeEmail(emailRaw);
   if (!isValidEmail(email)) {
-    return {
-      decision: {
-        action: "silent",
-        httpStatus: 200,
-        message: "Bu e-posta sistemde kayıtlıysa parola sıfırlama bağlantısı gönderildi. Gelen kutunuzu ve spam klasörünü kontrol edin. Bağlantı 30 dakika geçerlidir ve yalnız bir kez kullanılabilir.",
-        reason: "bicim-gecersiz",
-      },
-      delivered: false,
-    };
+    return { decision: { action: "silent", httpStatus: 200, message: GENERIC_RESET_MESSAGE, reason: "bicim-gecersiz" } };
   }
 
   const cfg: SmtpConfig | null = smtpConfigFromEnv();
@@ -60,6 +55,7 @@ export async function requestPasswordReset(emailRaw: string, origin: string, ip 
   const recent = user ? withinHour(await recentResetTokenTimes(user.id)) : 0;
   const decision = decideResetRequest({
     smtpReady: !!cfg,
+    linkReady: !!origin,
     userFound: !!user && user.active,
     emailOnFile: true,
     recentUserRequests: recent,
@@ -67,47 +63,39 @@ export async function requestPasswordReset(emailRaw: string, origin: string, ip 
   });
 
   const masked = maskEmail(email);
-  if (decision.action !== "send") {
+  if (decision.action !== "send" || !cfg || !user) {
     await audit(null, "auth.password_reset_requested", "user", user?.id ?? 0, {
       outcome: decision.reason,
       email: masked,
       delivered: false,
     });
-    return { decision, delivered: false };
+    return { decision };
   }
-  const smtp = cfg!;
-  const issued = await issueResetTokenForUser(user!.id, user!.username);
+  return { decision, deliver: () => deliverResetMail(cfg, user, email, origin) };
+}
+
+/** Jeton üretir ve bağlantıyı gönderir; sonuç denetime yazılır, talep edene bildirilmez. */
+async function deliverResetMail(cfg: SmtpConfig, user: { id: number; username: string }, email: string, origin: string): Promise<boolean> {
+  const masked = maskEmail(email);
+  const issued = await issueResetTokenForUser(user.id, user.username);
   if (!issued) {
-    await audit(null, "auth.password_reset_requested", "user", user!.id, { outcome: "jeton-uretilemedi", email: masked });
-    return { decision: { ...decision, action: "silent", reason: "jeton-uretilemedi" }, delivered: false };
+    await audit(null, "auth.password_reset_requested", "user", user.id, { outcome: "jeton-uretilemedi", email: masked, delivered: false });
+    return false;
   }
   const link = resetLink(origin, issued.token);
   const mail = buildResetMail({ username: issued.username, link, expiresMinutes: RESET_TTL_MINUTES, appName: "ATIKVIEWER" });
-  const sent = await sendMail(smtp, { to: email, subject: mail.subject, text: mail.text });
+  const sent = await sendMail(cfg, { to: email, subject: mail.subject, text: mail.text });
   if (!sent.ok) {
-    await audit(null, "auth.password_reset_delivery_failed", "user", user!.id, {
-      stage: sent.stage,
-      code: sent.code,
-      email: masked,
-    });
-    return {
-      decision: {
-        action: "unavailable",
-        httpStatus: 502,
-        message: "Parola sıfırlama e-postası gönderilemedi. Yöneticinizden tek kullanımlık bağlantı isteyin.",
-        reason: "gonderim-basarisiz",
-      },
-      delivered: false,
-      stage: sent.stage,
-    };
+    await audit(null, "auth.password_reset_delivery_failed", "user", user.id, { stage: sent.stage, code: sent.code, email: masked });
+    return false;
   }
-  await audit(null, "auth.password_reset_requested", "user", user!.id, {
+  await audit(null, "auth.password_reset_requested", "user", user.id, {
     outcome: "gonderildi",
     email: masked,
     expiresMinutes: RESET_TTL_MINUTES,
     delivered: true,
   });
-  return { decision, delivered: true };
+  return true;
 }
 
 /** Yönetici ekranı için sınır bilgisi (hasta/kimlik verisi yok). */

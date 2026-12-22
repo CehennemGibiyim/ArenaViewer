@@ -105,7 +105,9 @@ export type MonthState =
   | "kismi-ay"
   /** Ay tamamen canlı pencerede → silinecek kayıt yok. */
   | "pencere-ici"
-  /** Arşivde o ayın yalnız bir parçası var → kilitli (delil eksiği). */
+  /** Ayın satırları arşivde, canlı tabloda satır kalmamış → yapılacak iş yok. */
+  | "ayrilmis"
+  /** Arşivdeki satır sayısı canlı tablodakiyle tutmuyor → kilitli (delil eksiği). */
   | "kismi-arsiv"
   /** Arşivde o aya ait doğrulanmış kayıt yok → kilitli. */
   | "arsiv-yok"
@@ -158,10 +160,11 @@ function qi(ident: string): string {
 /**
  * Ayın **tamamının** arşivde olduğunu kanıtlar.
  *
- * Karar yalnız sayı karşılaştırmasıyla verilir: `archivedRows` (doğrulanmış arşiv
- * parçalarının toplamı) **eşitse** `liveRows` (o ayın canlı tabloda kalan satır
- * sayısı) o ayın hiç kaydı kalmamış demektir. Eksik/fazla her durum kilitlidir —
- * "muhtemelen tamamdır" diye silme planı üretilmez.
+ * Karar yalnız sayı karşılaştırmasıyla verilir: doğrulanmış arşiv parçalarındaki
+ * satır sayısı, o ayın canlı tablodaki satır sayısına **eşitse** (`liveRows`) ayın
+ * tamamı arşivdedir. Uygulama canlı tablodan silmez, bu yüzden canlı satırların
+ * durması beklenen hâldir. Eksik/fazla her durum kilitlidir — "muhtemelen
+ * tamamdır" diye silme planı üretilmez.
  */
 function evidenceFor(
   parts: ArchivedMonthPart[],
@@ -183,17 +186,15 @@ function evidenceFor(
   const rows = used.reduce((a, p) => a + p.rows, 0);
   if (unverified.length > 0) return { state: "arsiv-gecersiz", rows };
   if (!Number.isFinite(liveRows) || liveRows < 0) return { state: "kismi-arsiv", rows };
-  // Canlıda hâlâ satır var → o ayın tamamı arşivde değil.
-  if (liveRows > 0) return { state: "kismi-arsiv", rows };
-  return { state: "silinebilir", rows };
+  if (liveRows === 0) return { state: "ayrilmis", rows };
+  return { state: liveRows === rows ? "silinebilir" : "kismi-arsiv", rows };
 }
 
 /**
  * Ay-bazlı silme planı üretir. **Hiçbir şey silmez**, SQL **çalıştırmaz**.
  *
- * `archivedMonths`: ay bazlı kanıt. `parts` doğrulanmış arşiv parçaları,
- * `liveRows` o ayın canlı tabloda kalan satır sayısıdır (`SELECT count(*)`).
- * İkisini karşılaştırmak çağıranın işidir; burada eşitsizlik kilit üretir.
+ * `archivedMonths`: ay bazlı kanıt. `parts` arşivlerin o aya düşen satırları
+ * (tekrarlar sayılmadan), `liveRows` o ayın canlı tablodaki satır sayısıdır.
  */
 export function planPurge(
   cfg: PurgeConfig,
@@ -220,7 +221,8 @@ export function planPurge(
       "silinebilir": `${rows} satır doğrulanmış arşivde; ay politika sınırının tamamen dışında.`,
       "kismi-ay": "Eşik bu ayın içinde — ayın bir kısmı hâlâ canlı pencerede, tamamı silinemez.",
       "pencere-ici": "Ay canlı pencerenin içinde — silinecek kayıt yok.",
-      "kismi-arsiv": "Bu aydan hâlâ canlı tabloda satır var ya da arşiv eksik — tam kanıt olmadan silinmez.",
+      "ayrilmis": "Bu ayın kayıtları arşivde; canlı tabloda satır kalmamış — yapılacak iş yok.",
+      "kismi-arsiv": `Arşivde ${rows}, canlı tabloda ${Number.isFinite(entry.liveRows) ? entry.liveRows : "okunamayan sayıda"} satır var — sayılar eşit olmadan silinmez.`,
       "arsiv-yok": "Bu ay için arşiv kaydı yok — silme için kanıt yok.",
       "arsiv-gecersiz": "Bu ayın arşivi doğrulanamadı (imza/zincir) — silme reddedildi.",
       "kapali": "Politika kapalı.",

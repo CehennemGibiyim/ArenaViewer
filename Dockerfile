@@ -35,9 +35,11 @@ COPY --from=builder /app/next.config.ts ./next.config.ts
 # Şema uygulaması (drizzle-kit push) için gerekli dosyalar
 COPY --from=builder /app/drizzle.config.ts ./drizzle.config.ts
 COPY --from=builder /app/src/db/schema.ts ./src/db/schema.ts
-# Kurulum/denetim betikleri (compose: rol kurulumu + RLS politikası). Politika
-# SQL'i `src/lib/tenantRlsSql.ts`'ten gelir — kopya metin yok.
+# Kurulum/denetim betikleri (compose: rol kurulumu + şema denetimi + bütünlük + RLS).
+# SQL metni uygulamayla ortak dosyalardan gelir — kopya metin yok.
 COPY --from=builder /app/src/lib/tenantRlsSql.ts ./src/lib/tenantRlsSql.ts
+COPY --from=builder /app/src/lib/ownerSchemaSql.ts ./src/lib/ownerSchemaSql.ts
+COPY --from=builder /app/scripts/schema-check.ts ./scripts/schema-check.ts
 COPY --from=builder /app/scripts/rls-setup.ts ./scripts/rls-setup.ts
 COPY --from=builder /app/scripts/docker ./scripts/docker
 RUN mkdir -p /app/.data && chown -R app:app /app
@@ -45,11 +47,11 @@ USER app
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD curl -fsS http://127.0.0.1:3000/api/health || exit 1
-# Varsayılan CMD (Render gibi tek-konteyner dağıtımları): şemayı uygular, sonra
-# uygulamayı başlatır. Bu yol **sahip rolle** bağlanır — yani RLS atlanır; bu
+# Varsayılan CMD (Render gibi tek-konteyner dağıtımları): şemayı uygular, uygulandığını
+# denetler, sonra uygulamayı başlatır (eksik şemayla açılmaz). Bu yol **sahip rolle** bağlanır — yani RLS atlanır; bu
 # yüzden üretimde önerilen yol `docker compose`'dur (rol ayrımı + FORCE + RLS
 # denetimi; `docker-compose.yml` → db-init / migrate / app).
-CMD ["sh", "-c", "./node_modules/.bin/drizzle-kit push --config=drizzle.config.ts --force && npm start"]
+CMD ["sh", "-c", "./node_modules/.bin/drizzle-kit push --config=drizzle.config.ts --force && ./node_modules/.bin/tsx scripts/schema-check.ts && npm start"]
 
 # ── f-batch: toplu içe aktarma worker imajı ──────────────────────────────────
 # Uygulama imajı (`runner`) yalnız `.next` taşır; worker `scripts/batch-worker.ts`

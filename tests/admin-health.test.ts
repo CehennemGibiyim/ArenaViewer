@@ -61,6 +61,11 @@ ok(ldapRow?.level === "ok", `ldaps:// → ok (${String(ldapRow?.level)})`);
 ok(!!ldapRow?.value.includes("arama"), "arama modu değerde yazılı");
 ok(!!ldapRow?.value.includes("yalnız tanımlı"), "otomatik hesap kapalıyken açıkça belirtilir");
 // Şifresiz ldap:// üretimde KRİTİK: parola ağda açık gider.
+ok(evaluateEnv(base).every((c) => c.id !== "reset-mail"), "SMTP kapalıyken sıfırlama satırı eklenmez");
+const resetMail = (over: Partial<EnvSnapshot>) => evaluateEnv({ ...base, ...over }).find((c) => c.id === "reset-mail")?.level;
+ok(resetMail({ resetMail: { smtp: true, appUrl: false } }) === "uyari", "SMTP var, APP_URL yok → uyarı (e-posta gitmez)");
+ok(resetMail({ resetMail: { smtp: true, appUrl: true } }) === "ok", "SMTP + APP_URL → açık");
+ok(resetMail({ nodeEnv: "development", resetMail: { smtp: true, appUrl: false } }) === "ok", "geliştirmede APP_URL aranmaz");
 const ldapPlain = evaluateEnv({ ...base, ldap: { enabled: true, mode: "sablon", tls: false, autoProvision: true } });
 ok(ldapPlain.find((c) => c.id === "ldap")?.level === "kritik", "üretimde ldap:// → kritik");
 ok(evaluateEnv({ ...base, nodeEnv: "development", ldap: { enabled: true, mode: "sablon", tls: false, autoProvision: true } })

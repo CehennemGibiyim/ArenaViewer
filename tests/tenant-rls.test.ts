@@ -90,7 +90,7 @@ async function pureSection(): Promise<void> {
   // `measurement_history` de org sütunu taşır (t-privacy) ama RLS yerine
   // **uygulama katmanında** kapsanır (gerekçe `RLS_EXCLUSIONS`ta): satır sahibi
   // hasta numarasıyla belirsizdi, politika iki kurumun aynı hastasını ayıramaz.
-  eq(orgTables.length, 14, `şemada 14 org sütunlu tablo var (${orgTables.join(", ")})`);
+  eq(orgTables.length, 17, `şemada 17 org sütunlu tablo var (${orgTables.join(", ")})`);
   ok(orgTables.includes("measurement_history"), "ölçüm geçmişi org sütunu taşır (t-privacy)");
   const uncovered = orgTables.filter((t) => !RLS_TABLES.includes(t) && !(t in RLS_EXCLUSIONS));
   eq(uncovered, [], "org sütunlu her tablo kapsamda ya da gerekçeli muafiyette");

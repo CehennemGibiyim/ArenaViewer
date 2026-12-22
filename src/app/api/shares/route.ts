@@ -17,11 +17,13 @@ import { enterTenantScope } from "@/lib/server/tenantContext";
 
 export const dynamic = "force-dynamic";
 
-/** Paylaşım bağlantısı listesi (yalnızca oluşturan kullanıcı; yönetici tümü). */
+/** Paylaşım bağlantısı listesi (yalnızca oluşturan kullanıcı; yönetici kendi kurumunun tümü). */
 export async function GET(req: NextRequest) {
   const a = await authorize(req, ["radyolog", "yonetici"]);
   if ("error" in a) return a.error;
-  const rows = await listShares(a.user.role === "yonetici" ? "all" : a.user.id);
+  const scope = scopeForUser(a.user);
+  enterTenantScope(scope); // kurum kapsamı → bağlantı GUC'u (RLS)
+  const rows = await listShares(a.user.role === "yonetici" ? { scope } : { userId: a.user.id });
   return NextResponse.json({ shares: rows });
 }
 

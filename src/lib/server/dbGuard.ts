@@ -12,6 +12,10 @@
  * ekranı) gider. Süre sonunda yeniden denenir, böylece veritabanı ayağa
  * kalkınca uygulama kendiliğinden normale döner (yeniden başlatma gerekmez).
  *
+ * Yalnız **erişim** hatası sayılır. Yetki, kısıt ya da eksik tablo hatasında
+ * sunucu yanıt vermiştir; bunu «kapalı» saymak tek bir hatalı sorgu yüzünden
+ * herkesin oturumunu 10 sn boyunca düşürüyordu.
+ *
  * Sır/veri sızdırmaz: yalnız «erişilebilir/erişilemez» durumu tutulur.
  */
 const DEFAULT_BACKOFF_MS = 10_000;
@@ -19,8 +23,21 @@ const DEFAULT_BACKOFF_MS = 10_000;
 /** globalThis: geliştirme modunda modül yeniden yüklenince sayaç sıfırlanmasın. */
 const g = globalThis as unknown as { __avDbDownUntil?: number; __avDbLastError?: string };
 
-/** Bir DB hatası görüldü: kısa süre sorgu denenmez. */
+/** Sunucunun hizmet veremediğini söyleyen SQLSTATE sınıfları (bağlantı, kimlik, yok DB, kaynak, kapanış, sistem). */
+const UNAVAILABLE_STATE = /^(08|28|3D|53|57P|58)/;
+
+/** Hata «sunucuya ulaşılamıyor» mu, yoksa çalışan sunucunun verdiği bir SQL hatası mı? */
+export function isDbUnavailable(err: unknown): boolean {
+  const e = err as { code?: unknown; cause?: { code?: unknown } } | null | undefined;
+  // drizzle sürücü hatasını `cause` içine sarar.
+  const code = String(e?.code ?? e?.cause?.code ?? "");
+  // SQLSTATE 5 karakterdir ve rakam içerir (`EPIPE` gibi ağ kodları içermez).
+  return !/^(?=.*\d)[0-9A-Z]{5}$/.test(code) || UNAVAILABLE_STATE.test(code);
+}
+
+/** Bir DB hatası görüldü: sunucuya ulaşılamıyorsa kısa süre sorgu denenmez. */
 export function markDbDown(err?: unknown, backoffMs = DEFAULT_BACKOFF_MS): void {
+  if (!isDbUnavailable(err)) return;
   const raw = Number(process.env.DB_BACKOFF_MS);
   const ms = Number.isFinite(raw) && raw >= 0 ? raw : backoffMs;
   g.__avDbDownUntil = Date.now() + ms;

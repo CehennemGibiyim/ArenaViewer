@@ -22,6 +22,8 @@ import {
   type PullRunRecord, type PullSchedule, type PullStatus, type ScheduleSource,
 } from "@/lib/resultPullSchedule";
 import { bundleToResults, resultPullConfigFromEnv, validateResultConfig } from "@/lib/resultPull";
+import { tenantConfig, tenantScope } from "@/lib/tenant";
+import { machineTenantScope } from "./machineScope";
 
 /** Kurum kodu (boş = kurulum geneli). Anahtar üretiminde normalize edilir. */
 export type PullScope = string;
@@ -216,10 +218,13 @@ export async function runResultPull(opts: RunPullOptions = {}): Promise<RunPullR
     }
   }
 
+  // Çekilen sonuç yalnız bu kurumun takip görevini kapatır. Kurulum geneli turda
+  // kurum, makine isteklerindeki gibi INGEST_ORG'dan gelir.
+  const target = org ? { ok: true as const, scope: tenantScope({ org }, tenantConfig()) } : machineTenantScope();
   const cfg = resultPullConfigFromEnv();
-  const cfgError = opts.fetchBundle ? null : validateResultConfig(cfg);
-  if (cfgError) {
-    const missing = missingPullEnv(process.env);
+  const cfgError = target.ok ? (opts.fetchBundle ? "" : validateResultConfig(cfg) ?? "") : target.error;
+  if (!target.ok || cfgError) {
+    const missing = target.ok ? missingPullEnv(process.env) : ["INGEST_ORG"];
     if (!dryRun) {
       await recordRun({
         at: now.toISOString(), ok: false, dryRun: false, accepted: 0, skipped: 0, matched: 0,
@@ -267,7 +272,7 @@ export async function runResultPull(opts: RunPullOptions = {}): Promise<RunPullR
       const res = await enqueueResults(results, batchId);
       if (!res.ok) throw new Error(res.error);
       accepted = res.accepted;
-      const applied = await applyResultMatches(batchId, opts.actor?.username ?? "zamanlayici");
+      const applied = await applyResultMatches(batchId, target.scope, opts.actor?.username ?? "zamanlayici");
       matched = applied.matched;
       unmatched = applied.unmatched;
     }

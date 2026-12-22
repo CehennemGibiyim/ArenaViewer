@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { ACCESS_COOKIE } from "@/lib/server/access";
+import { ACCESS_COOKIE, checkAccess } from "@/lib/server/access";
 import { audit } from "@/lib/server/audit";
 import { currentUser } from "@/lib/server/auth";
+import { externalOrigin } from "@/lib/server/requestOrigin";
 import { SESSION_COOKIE, sessionFromRequest } from "@/lib/server/session";
 import { revokeSession } from "@/lib/server/sessionStore";
 import { ssoLogoutUrl } from "@/lib/server/oidcSso";
@@ -31,7 +32,7 @@ export async function POST(req: NextRequest) {
   // engellemez; istemci adresi yoksa normal akış sürer.
   let ssoLogout = "";
   try {
-    ssoLogout = await ssoLogoutUrl(`${req.nextUrl.origin}/giris`);
+    ssoLogout = await ssoLogoutUrl(`${externalOrigin(req)}/giris`);
   } catch {
     ssoLogout = "";
   }
@@ -41,10 +42,13 @@ export async function POST(req: NextRequest) {
   return res;
 }
 
-/** Şu anki oturumun kim olduğunu bildirir (istemci üst çubukta adı gösterebilir). */
+/**
+ * Şu anki oturumun kim olduğunu ve erişim kapısının açık olup olmadığını bildirir.
+ * Giriş formu bununla tarayıcının çerezi gerçekten kabul edip etmediğini anlar.
+ */
 export async function GET(req: NextRequest) {
   const { getUserById } = await import("@/lib/server/auth");
   const payload = sessionFromRequest(req);
   const u = await getUserById(payload?.uid ?? null);
-  return NextResponse.json({ uid: payload?.uid ?? null, user: u });
+  return NextResponse.json({ uid: payload?.uid ?? null, user: u, access: checkAccess(req) });
 }

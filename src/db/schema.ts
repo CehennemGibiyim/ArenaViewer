@@ -101,6 +101,8 @@ export const erasureRequests = pgTable("erasure_requests", {
   residualHits: integer("residual_hits").notNull().default(-1),
   residualRisk: text("residual_risk").notNull().default(""),
   verifiedAt: timestamp("verified_at"),
+  /** Başvurunun açıldığı kurum: aynı hasta no başka kurumda başka kişi olabilir. */
+  org: text("org").notNull().default(""),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => [
   index("erasure_status_idx").on(t.status),
@@ -163,7 +165,12 @@ export const userSessions = pgTable(
      */
     activeOrg: text("active_org").notNull().default(""),
   },
-  (t) => [index("user_sessions_user_idx").on(t.userId), index("user_sessions_exp_idx").on(t.expiresAt)]
+  (t) => [
+    index("user_sessions_user_idx").on(t.userId),
+    index("user_sessions_exp_idx").on(t.expiresAt),
+    index("user_sessions_idp_sub_idx").on(t.idpSub),
+    index("user_sessions_idp_sid_idx").on(t.idpSid),
+  ]
 );
 
 /**
@@ -274,6 +281,10 @@ export const studies = pgTable("studies", {
   index("studies_org_idx").on(t.org),
   /** Kurum içinde UID tekil; kurumlar arasında değil. */
   uniqueIndex("studies_org_uid_uq").on(t.org, t.studyUid),
+  index("studies_assigned_to_idx").on(t.assignedTo),
+  // `studies_org_id_uq` bilerek burada DEĞİL: `reports_org_study_fk` onu kullanırken
+  // drizzle-kit dizini göremez, "yok" sanıp yeniden kurmaya çalışır ve push yarıda
+  // kalır. İkisini de sahip rolle `src/lib/ownerSchemaSql.ts` kurar.
 ]);
 
 export const reports = pgTable("reports", {
@@ -322,7 +333,10 @@ export const reports = pgTable("reports", {
   org: text("org").notNull().default(""),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
-}, (t) => [index("reports_org_idx").on(t.org)]);
+}, (t) => [
+  index("reports_org_idx").on(t.org),
+  index("reports_created_by_idx").on(t.createdBy),
+]);
 
 /**
  * Gölge mod (shadow mode) kaydı: henüz doğrulanmamış model çıktılarının rapora
@@ -481,7 +495,7 @@ export const doseRecords = pgTable(
     studyUid: text("study_uid").notNull(),
     /** Kurum kodu (tenant); boş = tek kurumlu kurulum. */
     org: text("org").notNull().default(""),
-    /** Hasta grubu — çalışma kaydından kopyalanır (yoksa boş). */
+    /** Hasta grubu — çalışma kaydından kopyalanır (yoksa boş); şifreli. */
     patientId: text("patient_id").notNull().default(""),
     totalDlp: real("total_dlp").notNull().default(0),
     meanCtdiVol: real("mean_ctdi_vol").notNull().default(0),
@@ -804,7 +818,7 @@ export const hisResults = pgTable("his_results", {
   status: text("status").notNull().default("pending"), // pending | matched | unmatched | closed
   matchedTaskId: integer("matched_task_id").notNull().default(0),
   createdAt: timestamp("created_at").notNull().defaultNow(),
-});
+}, (t) => [index("his_results_batch_idx").on(t.batchId, t.status)]);
 
 export const notifications = pgTable("notifications", {
   id: serial("id").primaryKey(),
@@ -1173,6 +1187,51 @@ export const modelChangeRequests = pgTable(
   (t) => [
     index("model_change_requests_status_idx").on(t.org, t.status, t.createdAt),
     index("model_change_requests_model_idx").on(t.name, t.version),
+  ],
+);
+
+/**
+ * Birleştirilmiş (emekli) hasta kimlikleri — HL7 ADT A40/A41.
+ *
+ * Neden şemada: tablo önce yalnız çalışma anında açılıyordu. `drizzle-kit push
+ * --force` şemada olmayan tabloyu **verisiyle düşürdüğü** için her dağıtım
+ * birleştirme geçmişini siliyordu; DDL yapamayan uygulama rolünde ise tablo hiç
+ * açılamıyordu. Aynı nedenle `push_subscriptions` de buradadır.
+ */
+export const legacyPatientIds = pgTable("legacy_patient_ids", {
+  id: serial("id").primaryKey(),
+  oldId: text("old_id").notNull(),
+  newId: text("new_id").notNull(),
+  event: text("event").notNull().default("A40"),
+  org: text("org").notNull().default(""),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+/**
+ * Web Push cihaz abonelikleri (a-notify). `endpoint`/`p256dh`/`auth` **şifreli**
+ * saklanır (uç adresi taşıyıcı sırdır); `tag` uç özetinin 12 hex kısaltmasıdır.
+ */
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id").notNull(),
+    username: text("username").notNull().default(""),
+    org: text("org").notNull().default(""),
+    tag: text("tag").notNull(),
+    endpointEnc: text("endpoint_enc").notNull(),
+    p256dhEnc: text("p256dh_enc").notNull(),
+    authEnc: text("auth_enc").notNull(),
+    label: text("label").notNull().default(""),
+    keyFp: text("key_fp").notNull().default(""),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    lastOkAt: timestamp("last_ok_at"),
+    failCount: integer("fail_count").notNull().default(0),
+    deadAt: timestamp("dead_at"),
+  },
+  (t) => [
+    uniqueIndex("push_subscriptions_tag_idx").on(t.tag),
+    index("push_subscriptions_user_idx").on(t.userId),
   ],
 );
 

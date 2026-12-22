@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { audit } from "@/lib/server/audit";
 import { fhirResourcesToOrders } from "@/lib/fhirIn";
+import { enterMachineScope } from "@/lib/server/machineScope";
 import { applyFhirOrders, fetchFhirBundle, fhirQueryUrl, loadFhirConfig, saveFhirConfig } from "@/lib/server/fhirRepo";
 
 export const dynamic = "force-dynamic";
@@ -29,6 +30,9 @@ export async function POST(req: NextRequest) {
   if (!process.env.HIS_API_KEY) return NextResponse.json({ error: "FHIR alıcısı yapılandırılmamış (HIS_API_KEY)" }, { status: 503 });
   if (!authorized(req)) return NextResponse.json({ error: "Yetkisiz" }, { status: 401 });
 
+  const machine = enterMachineScope();
+  if (!machine.ok) return NextResponse.json({ error: machine.error }, { status: machine.status });
+
   const body = (await req.json().catch(() => null)) as unknown;
   if (!body || typeof body !== "object") return NextResponse.json({ error: "FHIR JSON nesnesi olmalı" }, { status: 400 });
   const orders = fhirResourcesToOrders(body);
@@ -39,7 +43,7 @@ export async function POST(req: NextRequest) {
     );
   }
   const cfg = await loadFhirConfig();
-  const out = await applyFhirOrders(orders, cfg ?? { baseUrl: "", token: "", username: "", password: "", timeoutMs: 15000, defaultModality: "" });
+  const out = await applyFhirOrders(orders, cfg ?? { baseUrl: "", token: "", username: "", password: "", timeoutMs: 15000, defaultModality: "" }, machine.org);
   await audit(null, "fhir.ingest", "study", "", {
     accepted: orders.length,
     created: out.created,
@@ -53,6 +57,9 @@ export async function POST(req: NextRequest) {
 export async function GET(req: NextRequest) {
   if (!process.env.HIS_API_KEY) return NextResponse.json({ error: "FHIR alıcısı yapılandırılmamış (HIS_API_KEY)" }, { status: 503 });
   if (!authorized(req)) return NextResponse.json({ error: "Yetkisiz" }, { status: 401 });
+
+  const machine = enterMachineScope();
+  if (!machine.ok) return NextResponse.json({ error: machine.error }, { status: machine.status });
 
   const cfg = await loadFhirConfig();
   if (!cfg) {
@@ -69,7 +76,7 @@ export async function GET(req: NextRequest) {
     await audit(null, "fhir.pull", "study", "", { type, error: msg });
     return NextResponse.json({ error: msg }, { status: 502 });
   }
-  const out = await applyFhirOrders(orders, cfg);
+  const out = await applyFhirOrders(orders, cfg, machine.org);
   await audit(null, "fhir.pull", "study", "", { type, pulled: orders.length, created: out.created, updated: out.updated, skipped: out.skipped, errors: out.errors.slice(0, 5) });
   return NextResponse.json({ ok: true, pulled: orders.length, ...out }, { status: 200 });
 }

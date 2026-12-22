@@ -9,6 +9,8 @@
  * otomatik temizlenmez; bunlar için ayrı elle işlem gerekir.
  */
 
+import { isPlaceholderPatientId } from "./patientIdentity";
+
 export type ErasureStatus = "talep" | "onaylandi" | "reddedildi";
 
 export const ERASURE_STATUSES: readonly ErasureStatus[] = ["talep", "onaylandi", "reddedildi"];
@@ -42,6 +44,8 @@ export function validateErasureRequest(input: ErasureInput | null | undefined): 
   const reason = typeof input?.reason === "string" ? input.reason.trim() : "";
   if (patientId.length < 2) return { ok: false, error: "Hasta numarası gerekli (en az 2 karakter)." };
   if (patientId.length > 64) return { ok: false, error: "Hasta numarası çok uzun (en fazla 64)." };
+  // `--`/`TR-000000` birçok kişide aynıdır; onay başkalarının kaydını da değiştirirdi.
+  if (isPlaceholderPatientId(patientId)) return { ok: false, error: "Bu değer tek bir hastayı göstermiyor; veri sahibinin gerçek hasta numarasını girin." };
   if (accession.length > 64) return { ok: false, error: "Erişim numarası çok uzun (en fazla 64)." };
   if (reason.length < ERASURE_REASON_MIN) return { ok: false, error: `Gerekçe en az ${ERASURE_REASON_MIN} karakter olmalı (başvuru dayanağı yazılmalı).` };
   if (reason.length > ERASURE_REASON_MAX) return { ok: false, error: `Gerekçe en fazla ${ERASURE_REASON_MAX} karakter olabilir.` };
@@ -59,6 +63,15 @@ export function canTransition(from: ErasureStatus, to: ErasureStatus, role: stri
   if (from !== "talep") return { ok: false, error: "Başvuru zaten sonuçlanmış; karar değiştirilemez." };
   if (to !== "onaylandi" && to !== "reddedildi") return { ok: false, error: "Karar 'onaylandi' veya 'reddedildi' olmalı." };
   return { ok: true };
+}
+
+/**
+ * Ölçüm, lezyon ve doz kayıtlarına yazılan **başvuruya özgü** numara. Ortak
+ * `TR-000000` yazılsaydı iki anonim hastanın ölçümleri tek hastanın geçmişi gibi
+ * birleşir, büyüme hesabı farklı kişileri karşılaştırırdı.
+ */
+export function anonymizedRecordId(requestId: number): string {
+  return `${ANON_PATIENT_ID}-${requestId}`;
 }
 
 /** Onayda yazılacak anonim alanlar (kimlik taşımayan değerler). */

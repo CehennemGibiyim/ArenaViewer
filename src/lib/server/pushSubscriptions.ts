@@ -1,8 +1,9 @@
 /**
  * a-notify — push aboneliği deposu (PostgreSQL).
  *
- * Tablo `push_subscriptions` ilk kullanımda açılır (`canRunDdl` kapısı; DDL
- * yetkisi yoksa bellek içi moda düşülür ve panelde bu **açıkça** görünür).
+ * Tablo `push_subscriptions` şemadadır (`src/db/schema.ts`); yükseltilmemiş
+ * kurulumda ilk kullanımda açılır. Tablo yoksa ve DDL yetkisi de yoksa abonelik
+ * yazılmaz ve uç bunu **açıkça** söyler (`ddl-yok`).
  *
  * Güvenlik/gizlilik kararları:
  *  - `endpoint` push servisinin kişiye özel adresidir: **bearer sırdır**.
@@ -15,8 +16,8 @@
  *    satır düşer (yeni cihaz sessizce reddedilmez).
  */
 import { sql } from "drizzle-orm";
-import { canRunDdl } from "./schemaDdl";
-import { decryptText, encryptText } from "./crypto";
+import { ensureTable } from "./schemaDdl";
+import { decryptText, encryptText, UNREADABLE_TEXT } from "./crypto";
 import { PUSH_MAX_PER_USER, summarySubscriptions, type PushSubscriptionView } from "@/lib/pushAlerts";
 
 let tableReady = false;
@@ -29,9 +30,8 @@ async function db() {
 
 export async function ensurePushTable(): Promise<boolean> {
   if (tableReady) return true;
-  if (!(await canRunDdl())) return false;
-  const d = await db();
-  await d.execute(sql.raw(`CREATE TABLE IF NOT EXISTS push_subscriptions (
+  tableReady = await ensureTable("push_subscriptions", [
+    `CREATE TABLE IF NOT EXISTS push_subscriptions (
     id serial PRIMARY KEY,
     user_id integer NOT NULL,
     username text NOT NULL DEFAULT '',
@@ -46,11 +46,11 @@ export async function ensurePushTable(): Promise<boolean> {
     last_ok_at timestamp NULL,
     fail_count integer NOT NULL DEFAULT 0,
     dead_at timestamp NULL
-  )`));
-  await d.execute(sql.raw(`CREATE UNIQUE INDEX IF NOT EXISTS push_subscriptions_tag_idx ON push_subscriptions (tag)`));
-  await d.execute(sql.raw(`CREATE INDEX IF NOT EXISTS push_subscriptions_user_idx ON push_subscriptions (user_id)`));
-  tableReady = true;
-  return true;
+  )`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS push_subscriptions_tag_idx ON push_subscriptions (tag)`,
+    `CREATE INDEX IF NOT EXISTS push_subscriptions_user_idx ON push_subscriptions (user_id)`,
+  ]);
+  return tableReady;
 }
 
 export interface StoredSubscription {
@@ -73,15 +73,19 @@ export interface StoredSubscription {
 /** Satırı çözer. Bozuk/şifresi çözülemeyen satır **atlanır** (tek satır tüm gönderimi düşürmez). */
 function decodeRow(r: Record<string, unknown>): StoredSubscription | null {
   try {
+    // `decryptText` anahtar halkada yoksa istisna atmaz, işaret metni döndürür;
+    // o metin uç adresi sanılıp gönderim denenmesin.
+    const secrets = [r.endpoint_enc, r.p256dh_enc, r.auth_enc].map((v) => decryptText(String(v)));
+    if (secrets.some((v) => v === UNREADABLE_TEXT)) return null;
     return {
       id: Number(r.id),
       userId: Number(r.user_id),
       username: String(r.username ?? ""),
       org: String(r.org ?? ""),
       tag: String(r.tag ?? ""),
-      endpoint: decryptText(String(r.endpoint_enc)),
-      p256dh: decryptText(String(r.p256dh_enc)),
-      auth: decryptText(String(r.auth_enc)),
+      endpoint: secrets[0]!,
+      p256dh: secrets[1]!,
+      auth: secrets[2]!,
       label: String(r.label ?? ""),
       keyFp: String(r.key_fp ?? ""),
       createdAt: new Date(String(r.created_at)),

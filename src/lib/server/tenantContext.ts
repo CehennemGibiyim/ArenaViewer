@@ -75,11 +75,14 @@ export function withTenantScope<T>(scope: TenantScope, fn: () => Promise<T>): Pr
 /**
  * İsteğin kapsamını **mevcut asenkron bağlama** yazar (çıkış yok).
  *
- * Neden gerekli: her handler'ı `withTenantScope` ile sarmalamak yerine kapsamı
- * bir kez `authorize()` içinde bildiriyoruz; handler'ın geri kalanı (ve ondan
- * doğan alt işler) kapsamlı çalışır. İstek başına ayrı asenkron bağlam olduğu
- * için başka isteğe sızmaz. Kapsamı **daraltmak** isteyen kod `withTenantScope`
- * ile açıkça sarmalar (iç içe geçer).
+ * Neden gerekli: her handler'ı `withTenantScope` ile sarmalamak yerine uç,
+ * `authorize()`tan hemen sonra kapsamı bir kez bildirir; handler'ın geri kalanı
+ * (ve ondan doğan alt işler) kapsamlı çalışır. İstek başına ayrı asenkron bağlam
+ * olduğu için başka isteğe sızmaz. Kapsamı **daraltmak** isteyen kod
+ * `withTenantScope` ile açıkça sarmalar (iç içe geçer).
+ *
+ * Çağrı handler'ın **kendi gövdesinde** yapılmalıdır: `await` edilen bir yardımcı
+ * (ör. `authorize`) içinde yazılan bağlam çağırana geri dönmez.
  */
 export function enterTenantScope(scope: TenantScope): void {
   als.enterWith(tenantGuc(scope));
@@ -150,7 +153,8 @@ export function installTenantGucHooks(pool: Pool): void {
     const writeGuc = (): Promise<unknown> => {
       const g = als.getStore();
       lastKey = g ? `${g.mode}|${g.org}|${g.includeUnassigned ? "1" : "0"}` : "";
-      return (original(SQL_SET, [g?.org ?? "", g?.mode ?? "", g?.includeUnassigned ? "1" : ""]) as Promise<unknown>).then(
+      // Değer politikanın aradığı metinle aynı olmalı (`tenantRlsSql.ts` → 'on').
+      return (original(SQL_SET, [g?.org ?? "", g?.mode ?? "", g?.includeUnassigned ? "on" : ""]) as Promise<unknown>).then(
         () => { stats.gucSets++; },
         () => { /* bağlantı düşmüşse sorgu yolu zaten hata verir */ },
       );

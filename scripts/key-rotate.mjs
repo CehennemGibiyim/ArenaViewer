@@ -21,7 +21,7 @@ const direct = args.has("--direct");
 const untilDone = args.has("--until-done");
 const limitArg = process.argv.find((a) => a.startsWith("--limit="));
 const limit = limitArg ? Number(limitArg.split("=")[1]) : 200;
-const appUrl = (process.env.APP_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
+const appUrl = (process.env.APP_URL || "http://127.0.0.1:3000").replace(/\/$/, "");
 const cronSecret = (process.env.CRON_SECRET ?? "").trim();
 
 async function viaHttp() {
@@ -59,6 +59,8 @@ async function viaDirect() {
   }
   // Uygulama koduyla AYNI yürütücü (tek yol).
   const { runKeyRotation } = await import("../src/lib/server/keyRotationRun.ts");
+  const { ensureKeyring } = await import("../src/lib/server/kmsKeyring.ts");
+  await ensureKeyring();
   const run = await runKeyRotation({ limit });
   if (!run.ok) {
     console.error(`Rotasyon durduruldu: ${run.blocked?.reason ?? "bilinmeyen"}`);
@@ -71,13 +73,15 @@ async function viaDirect() {
 async function main() {
   let total = 0;
   let tur = 0;
+  let oncekiKalan = Infinity;
+  let ilerlemesiz = 0;
   for (;;) {
     tur++;
     const r = direct ? await viaDirect() : await viaHttp();
     total += Number(r.written ?? 0);
     const kalan = Number(r.remaining ?? 0);
     console.log(
-      `Tur ${tur}: ${r.written ?? 0} kayıt yeniden şifrelendi, kalan ${kalan}` +
+      `Tur ${tur}: ${r.written ?? 0} kayıt/dosya yeniden şifrelendi, kalan ${kalan}` +
         (r.percent !== undefined ? ` (%${r.percent})` : "") +
         (r.safeToDropOldKeys ? " · eski anahtarlar atılabilir" : ""),
     );
@@ -87,9 +91,11 @@ async function main() {
       console.log(`Toplam ${total} kayıt taşındı.`);
       return;
     }
-    if (tur >= 50) {
-      // Sonsuz döngü koruması: beklenmedik "ilerleme yok" durumunda dur.
-      console.error("50 turda bitmedi; elle inceleyin.");
+    // Sonsuz döngü koruması: kalan sayı artık azalmıyorsa dur (büyük arşiv çok tur sürebilir).
+    ilerlemesiz = kalan < oncekiKalan ? 0 : ilerlemesiz + 1;
+    oncekiKalan = Math.min(oncekiKalan, kalan);
+    if (ilerlemesiz >= 5) {
+      console.error(`5 turdur ilerleme yok (kalan ${kalan}); elle inceleyin.`);
       process.exit(1);
     }
   }

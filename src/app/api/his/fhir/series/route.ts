@@ -61,7 +61,7 @@ export async function GET(req: NextRequest) {
     raw = await fetchFhirRaw(cfg, url);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    await audit(null, "fhir.series_map", "study", "", { error: msg, studyUid: studyUid || "" });
+    await audit(a.user, "fhir.series_map", "study", "", { error: msg, studyUid: studyUid || "" });
     return bad(msg, 502);
   }
 
@@ -90,7 +90,7 @@ export async function GET(req: NextRequest) {
 
   const map = imagingStudySeriesMap(resources[0], idx);
   const sel = selectFetchableSeries(map, modality || undefined);
-  await audit(null, "fhir.series_map", "study", "", {
+  await audit(a.user, "fhir.series_map", "study", "", {
     studyUid: map.studyUid,
     total: map.total,
     fetchable: map.fetchable,

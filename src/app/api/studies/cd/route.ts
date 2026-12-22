@@ -39,7 +39,7 @@ export async function GET(req: NextRequest) {
   }
 
   const includeReport = req.nextUrl.searchParams.get("rapor") !== "0";
-  const result = await buildCdExport(studyUid, { includeReport, orgLabel: a.user.org ?? "" });
+  const result = await buildCdExport(studyUid, { includeReport, orgLabel: a.user.org ?? "", scope });
   if (!result.ok) {
     return NextResponse.json(
       { error: result.error, code: result.code, excluded: result.excluded?.slice(0, 20) ?? [] },

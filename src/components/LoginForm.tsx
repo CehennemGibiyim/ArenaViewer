@@ -87,6 +87,15 @@ export default function LoginForm({ mode }: { mode: LoginMode }) {
         setError(d?.error ?? `Giriş reddedildi (${r.status})`);
         return;
       }
+      // Çerez üretimde yalnız HTTPS'te (ya da localhost'ta) saklanır. Tarayıcı onu
+      // reddettiyse yönlendirme kullanıcıyı sessizce bu forma geri döndürürdü.
+      const s = (await fetch("/api/auth/logout", { cache: "no-store" }).then((x) => x.json()).catch(() => null)) as { uid?: number | null; access?: boolean } | null;
+      if (s && ((mode.authRequired && !s.uid) || (mode.accessEnabled && !s.access))) {
+        setError(window.isSecureContext
+          ? "Giriş doğrulandı ama tarayıcı oturum çerezini saklamadı. Bu site için çerezlere izin verip yeniden deneyin."
+          : "Giriş doğrulandı ama tarayıcı oturum çerezini saklamadı: bu adres HTTPS değil. Uygulamayı HTTPS adresinden ya da sunucunun kendisinde http://localhost üzerinden açın.");
+        return;
+      }
       router.replace(next);
     } catch {
       setError("Sunucuya ulaşılamadı.");

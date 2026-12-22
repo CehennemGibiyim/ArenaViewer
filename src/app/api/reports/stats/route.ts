@@ -3,6 +3,8 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { reports, studies } from "@/db/schema";
 import { authorize } from "@/lib/server/auth";
+import { enterTenantScope } from "@/lib/server/tenantContext";
+import { scopeForUser, studyOrgCondition } from "@/lib/server/tenantRepo";
 import { summarizeStats, tatAlerts, tatTarget, weeklyTrend } from "@/lib/workflowStats";
 
 export const dynamic = "force-dynamic";
@@ -14,6 +16,8 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const a = await authorize(req, ["radyolog", "yonetici"]);
   if ("error" in a) return a.error;
+  const scope = scopeForUser(a.user);
+  enterTenantScope(scope); // kurum kapsamı → bağlantı GUC'u (RLS)
   const rows = await db
     .select({
       status: reports.status,
@@ -23,7 +27,8 @@ export async function GET(req: NextRequest) {
       approvedBy: reports.approvedBy,
     })
     .from(reports)
-    .innerJoin(studies, eq(reports.studyId, studies.id));
+    .innerJoin(studies, eq(reports.studyId, studies.id))
+    .where(studyOrgCondition(scope));
 
   const stats = summarizeStats(rows);
   // Hedef TAT: yönetici ayarı yoksa 24 saat (f-tat). ?targetHours= ile sorgulanabilir.

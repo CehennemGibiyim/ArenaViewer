@@ -26,9 +26,10 @@ yazılamaz** (Postgres `23503`). Test: `tests/tenant-integrity.test.ts`
 (gerçek veritabanı; DB yoksa bölüm **ATLANDI** der).
 
 **Kurulum notu:** `drizzle-kit push` şemada tanımlı olmayan kısıtları (bu FK ve
-trigger dahil) düşürür. Bu yüzden kurulum süreç açılışında
+trigger dahil) düşürür. Bu yüzden her `drizzle-kit push` sonrası **`npm run db:check`**
+ile şema doğrulanır ve kurulum süreç açılışında
 (`src/instrumentation.ts` → `ensureTenantSchema`) yeniden yapılır. Yani doğru
-sıra: **push/deploy → uygulamayı başlat → kontrol et**. Durum Yönetim → Sistem
+sıra: **push/deploy → `npm run db:check` → uygulamayı başlat → kontrol et**. Durum Yönetim → Sistem
 sağlığı «Kurum bütünlüğü (şema)» satırında görünür; eksik ya da tutarsız satır
 varsa **kritik** olarak işaretlenir, "okunamadı" ise uydurma değer yazılmaz.
 
@@ -343,7 +344,7 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO arena_app;
 ```
 
 Tek komutlu kurulum bunu **hazır** getirir: `docker compose` → `db-init` (rol) →
-`migrate` (`drizzle-kit push` + `db:rls` + denetim) → `app` (`TENANT_RLS=force`,
+`migrate` (`drizzle-kit push` + `npm run db:check` + `db:rls` + denetim) → `app` (`AUTH_MODE=hesap`, `TENANT_RLS=force`,
 `RLS_STRICT_START=1`); denetim kırılırsa uygulama başlamaz (`docker-compose.yml`,
 `docs/KURULUM_VE_KULLANIM.md` §3.4). Elle kurulumda:
 

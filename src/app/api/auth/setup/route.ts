@@ -6,7 +6,11 @@ import { db } from "@/db";
 import { users } from "@/db/schema";
 import { accessEnabled, checkToken } from "@/lib/server/access";
 import { audit } from "@/lib/server/audit";
+import { canSignSessions } from "@/lib/server/session";
 import { checkPasswordStrength, hasAnyActiveUser, makePasswordHash, totpRequiredFor } from "@/lib/server/accounts";
+import { setMembership } from "@/lib/server/membershipRepo";
+import { isOrgCode } from "@/lib/membership";
+import { ingestOrg, tenantConfig } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +25,12 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   if (await hasAnyActiveUser()) return NextResponse.json({ error: "Kurulum zaten tamamlanmış." }, { status: 409 });
+  // İmza anahtarı yokken açılan hesapla giriş yapılamaz ve kurulum formu da kapanırdı.
+  if (!canSignSessions()) {
+    return NextResponse.json({
+      error: "Oturum imzalama anahtarı yok: .env içinde SESSION_SECRET ya da DATA_ENCRYPTION_KEY tanımlayıp uygulamayı yeniden başlatın. Hesap oluşturulmadı.",
+    }, { status: 503 });
+  }
 
   const b = (await req.json().catch(() => null)) as {
     token?: string;
@@ -74,7 +84,11 @@ export async function POST(req: NextRequest) {
       twoFactorEnabled: totpEnabled,
     })
     .returning({ id: users.id });
-  await audit({ id: ins[0].id, username }, "auth.setup", "user", ins[0].id, { mfa: totpEnabled });
+  // Kurum izolasyonu açıkken kurumsuz yönetici hiçbir çalışma göremez. Kurulumun
+  // kurumu `INGEST_ORG`'dur; ilk yönetici o kurumun üyesi olarak başlar.
+  const org = ingestOrg({ envOrg: process.env.INGEST_ORG, cfg: tenantConfig() });
+  const joined = isOrgCode(org) && (await setMembership(ins[0].id, org, "yonetici"));
+  await audit({ id: ins[0].id, username }, "auth.setup", "user", ins[0].id, { mfa: totpEnabled, org: joined ? org : "" });
   return NextResponse.json({ ok: true, id: ins[0].id });
 }
 

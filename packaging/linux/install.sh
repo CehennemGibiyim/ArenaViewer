@@ -89,7 +89,7 @@ if [ -n "${DB_URL:-}" ] && command -v psql >/dev/null 2>&1; then
       CREATEDB_URL="$(printf '%s' "$DB_URL" | sed -E "s#/[^/?]+(#/?|$)#/postgres\1#")"
       psql "$CREATEDB_URL" -c "CREATE DATABASE \"$DB_NAME\"" >/dev/null 2>&1 || warn "Veritabanı oluşturulamadı (izin?). Elle oluşturun: createdb $DB_NAME"
     fi
-    npx drizzle-kit push --config=drizzle.config.ts && ok "Drizzle şeması uygulandı" || warn "Şema uygulanamadı — veritabanı ayarlarını kontrol edin"
+    npx drizzle-kit push --config=drizzle.config.ts && npm run db:check && ok "Drizzle şeması uygulandı ve doğrulandı" || warn "Şema uygulanamadı veya doğrulanamadı — veritabanı ayarlarını kontrol edin"
   fi
 else
   warn "psql yok — şema elle uygulanmalı: npx drizzle-kit push --config=drizzle.config.ts"

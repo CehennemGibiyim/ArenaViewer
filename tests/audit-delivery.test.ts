@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
   afterAttempt, DELIVERY_BATCH, dueForDelivery, MAX_DELIVERY_ATTEMPTS,
-  retryDelayMs, siemConfigured, signatureHeader,
+  retryDelayMs, siemConfigured, signatureHeader, targetUnavailable,
 } from "../src/lib/server/auditDelivery";
 
 let failed = 0;
@@ -37,6 +37,10 @@ ok(afterAttempt({ attempts: 3 }, false, "hata".repeat(400)).lastError.length ===
 const a3 = afterAttempt({ attempts: 5 }, true);
 ok(a3.status === "gonderildi" && a3.lastError === "", "başarı: gonderildi, hata temizlenir");
 
+const a4 = afterAttempt({ attempts: MAX_DELIVERY_ATTEMPTS - 1 }, false, "HTTP 503", true);
+ok(a4.status === "denendi" && a4.attempts === MAX_DELIVERY_ATTEMPTS - 1 && a4.lastError === "HTTP 503", "hedefe ulaşılamadı: olay denemesini tüketmez");
+ok([0, 401, 403, 404, 429, 500, 503].every(targetUnavailable) && ![400, 413, 422].some(targetUnavailable), "olay reddi ile hedef arızası ayrılır");
+
 // ── imza ──
 const secret = "s3cr3t";
 const body = JSON.stringify({ source: "ArenaViewer", cef: "CEF:0|..." });
@@ -53,7 +57,7 @@ ok(DELIVERY_BATCH >= 100 && DELIVERY_BATCH <= 1000, "tur başına toplu gönderi
 // ── entegrasyon iddiaları (kaynak düzeyi) ──
 const root = path.resolve(__dirname, "..");
 const audit = readFileSync(path.join(root, "src/lib/server/audit.ts"), "utf8");
-ok(audit.includes("enqueueDelivery(tx") && audit.includes("inserted[0]?.id"), "denetim satırıyla aynı işlemde kuyruğa yazılıyor");
+ok(audit.includes("tx.transaction((sp) => enqueueDelivery(sp") && audit.includes("inserted[0]?.id"), "denetim satırıyla aynı işlemde, kayıt noktasıyla kuyruğa yazılıyor");
 ok(audit.includes("catch") && audit.includes("denetim kuyruğa yazılamadı"), "kuyruk hatası denetim kaydını düşürmüyor");
 const repo = readFileSync(path.join(root, "src/lib/server/auditDeliveryRepo.ts"), "utf8");
 ok(repo.includes("X-Atik-Signature") && repo.includes("createHmac"), "SIEM gönderimi HMAC ile imzalanıyor");
@@ -64,6 +68,7 @@ ok(schema.includes('pgTable(\n  "audit_delivery"') || schema.includes('"audit_de
 const route = readFileSync(path.join(root, "src/app/api/audit/export/route.ts"), "utf8");
 ok(route.includes('sp.get("siem")') && route.includes("deliveryStats"), "kuyruk durumu yönetici ucundan okunuyor");
 ok(route.includes("deliverPending") && route.includes("audit.siem_flush"), "elle boşaltma denetim kaydına yazılıyor");
+ok(readFileSync(path.join(root, "src/instrumentation.ts"), "utf8").includes("startDeliveryTimer()"), "kuyruk sunucu açılışında kurulan zamanlayıcıyla boşalıyor");
 const admin = readFileSync(path.join(root, "src/components/AdminPanel.tsx"), "utf8");
 ok(admin.includes("SIEM kuyruğu") && admin.includes("siem.pending"), "yönetici ekranında kuyruk görünür");
 

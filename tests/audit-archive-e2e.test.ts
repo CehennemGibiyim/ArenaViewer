@@ -10,6 +10,8 @@ import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 
 let pass = 0, fail = 0;
 const ok = (c: boolean, m: string) => { if (c) { pass++; console.log(`PASS ${m}`); } else { fail++; console.log(`FAIL ${m}`); } };
@@ -28,10 +30,17 @@ type Row = {
   entityType: string; entityId: string; details: string; hash: string; prevHash: string;
 };
 let rows: Row[] = [];
+const dialect = new PgDialect();
 const fakeDb = {
   select: () => ({
     from: () => ({
-      where: () => ({ orderBy: () => ({ limit: (n: number) => Promise.resolve(rows.slice(0, n)) }) }),
+      // Yürütücünün tek koşulu `id > son arşivlenen`; parametresi gerçek SQL'den okunur.
+      where: (cond: SQL) => {
+        const q = dialect.sqlToQuery(cond);
+        if (!/"id" > \$1$/.test(q.sql)) throw new Error(`beklenmeyen koşul: ${q.sql}`);
+        const after = Number(q.params[0]);
+        return { orderBy: () => ({ limit: (n: number) => Promise.resolve(rows.filter((r) => r.id > after).slice(0, n)) }) };
+      },
       orderBy: () => Promise.resolve(rows),
     }),
   }),
@@ -63,11 +72,11 @@ async function main() {
 
 
   // ── Zincirli örnek veri: 5 eski (400+ gün) + 2 taze ──
-  function build(): Row[] {
+  function build(ages = [401, 402, 403, 404, 405, 1, 1]): Row[] {
     const out: Row[] = [];
     let prev = "GENESIS";
-    for (let i = 1; i <= 7; i++) {
-      const ts = new Date(now.getTime() - (i <= 5 ? 400 + i : 1) * day);
+    for (let i = 1; i <= ages.length; i++) {
+      const ts = new Date(now.getTime() - ages[i - 1]! * day);
       const base = { ts, userId: 1, username: "dr@x", action: "report.approve", entityType: "report", entityId: String(i), details: "{}" };
       const hash = computeAuditHash(base, prev);
       out.push({ id: i, ...base, hash, prevHash: prev });
@@ -150,17 +159,82 @@ async function main() {
     ok(!v3.ok && !v3.archives[0].signatureOk, "manifesto değiştirilirse imza düşer");
     writeFileSync(manPath, JSON.stringify(manOrig));
 
-    // ── 7. Aynı veri ikinci kez arşivlenmez (idempotent) ──
-    // NOT: Canlı tablodan silme yapılmadığı için aynı satırlar yeniden seçilir;
-    // bu, dosya adının (zaman damgası) farklı olmasıyla ayrı arşiv üretir —
-    // istenmeyen bir durumdur ve politika tarafında (tek koşu/gün) ele alınır.
+    // ── 7. Sonraki koşu kaldığı yerden sürer ──
     const run2 = await runArchive(new Date(now.getTime() + 1000), deps);
-    ok(run2.archived === 5, "yaşam döngüsü: silme olmadığı için satırlar canlı tabloda kalır (yeniden seçilir)");
-    ok((await verifyArchiveDir(deps)).archives.length === 2, "iki arşiv de ayrı ayrı doğrulanabilir");
+    ok(run2.archived === 0 && /son arşivlenen kayıt 5/.test(run2.summary), "aynı satırlar ikinci kez arşivlenmez");
+    process.env.AUDIT_ARCHIVE_BATCH = "3";
+    rows = build([401, 402, 403, 404, 405, 390, 389, 388, 387, 1, 386]);
+    const run3 = await runArchive(new Date(now.getTime() + 2000), deps);
+    const run4 = await runArchive(new Date(now.getTime() + 3000), deps);
+    ok(run3.manifest?.firstId === 6 && run3.manifest?.lastId === 8 && run4.archived === 1 && run4.manifest?.lastId === 9, "parti sınırı aşılsa da bütün eski kayıtlar sırayla arşivlenir");
+    ok((await runArchive(new Date(now.getTime() + 4000), deps)).archived === 0, "araya giren yeni kayıtta durulur (10), sonrası beklenir");
+    const v4 = await verifyArchiveDir(deps);
+    ok(v4.ok && v4.archives.length === 3, "üç arşiv birbirine bağlanarak doğrulanır");
+    const months = v4.archives.flatMap((a) => Object.entries(a.months)).reduce<Record<string, number>>((m, [k, n]) => ({ ...m, [k]: (m[k] ?? 0) + n }), {});
+    ok(Object.values(months).reduce((a, b) => a + b, 0) === 9 && !("2026-11" in months), `satırlar kendi aylarına yazılır, koşu ayına değil (${JSON.stringify(months)})`);
+
+    // ── 7b. Aradaki arşiv silinirse boşluk görünür ──
+    const mid = `audit-archive/${run3.manifest!.name}`;
+    const midBytes = (await storage.fileStorage().get(mid))!;
+    const midMan = (await storage.fileStorage().get(`${mid}.manifest.json`))!;
+    await storage.fileStorage().delete(mid);
+    await storage.fileStorage().delete(`${mid}.manifest.json`);
+    const v5 = await verifyArchiveDir(deps);
+    ok(!v5.ok && /5 → 9/.test(v5.reason), `eksik arşiv yakalanır: ${v5.reason}`);
+    await storage.fileStorage().put(mid, midBytes);
+    await storage.fileStorage().put(`${mid}.manifest.json`, midMan);
+
+    // ── 7c. Satır içeriği değişirse özet tutmaz (imza ve şifre geçerli olsa bile) ──
+    {
+      const { signManifest } = await import("../src/lib/auditArchivePlan");
+      const { createHash } = await import("node:crypto");
+      const forged = crypto.encryptBuffer(Buffer.from(crypto.decryptBuffer(midBytes).toString("utf8").replace("report.approve", "report.reject")));
+      const m = { ...JSON.parse(midMan.toString("utf8")).manifest, cipherSha256: createHash("sha256").update(forged).digest("hex") };
+      await storage.fileStorage().put(mid, forged);
+      await storage.fileStorage().put(`${mid}.manifest.json`, Buffer.from(JSON.stringify({ manifest: m, signature: signManifest(m, archiveKey()!) })));
+      const v6 = await verifyArchiveDir(deps);
+      ok(!v6.ok && v6.archives.some((a) => a.signatureOk && !a.chainOk), "değiştirilmiş satır, özeti yeniden üretilerek yakalanır");
+      await storage.fileStorage().put(mid, midBytes);
+      await storage.fileStorage().put(`${mid}.manifest.json`, midMan);
+    }
+
+    // ── 7d. Son manifesto bozuksa satır atlanmaz, koşu durur ──
+    const lastMan = `audit-archive/${run4.manifest!.name}.manifest.json`;
+    const lastManBytes = (await storage.fileStorage().get(lastMan))!;
+    await storage.fileStorage().put(lastMan, Buffer.from(JSON.stringify({ ...JSON.parse(lastManBytes.toString("utf8")), signature: "00".repeat(32) })));
+    ok(/doğrulanamadı/.test((await runArchive(new Date(now.getTime() + 5000), deps)).summary), "imzası tutmayan son arşive dayanılmaz");
+    await storage.fileStorage().put(lastMan, lastManBytes);
+
+    // ── 7e. Veri anahtarı rotasyonu ve sonradan verilen imza anahtarı eski arşivi geçersiz kılmaz ──
+    const eskiAnahtar = process.env.DATA_ENCRYPTION_KEYS!;
+    process.env.DATA_ENCRYPTION_KEYS = `${eskiAnahtar},${randomBytes(32).toString("base64")}`;
+    crypto.resetKeyring();
+    ok((await verifyArchiveDir(deps)).ok, "rotasyondan sonra eski arşivin imzası geçerli kalır");
+    process.env.AUDIT_ARCHIVE_KEY = "kurum-imza-anahtari";
+    ok((await verifyArchiveDir(deps)).ok, "sonradan tanımlanan imza anahtarı eski arşivi geçersiz kılmaz");
+    delete process.env.AUDIT_ARCHIVE_KEY;
+    process.env.DATA_ENCRYPTION_KEYS = eskiAnahtar;
+    crypto.resetKeyring();
+    // Anahtar kimliği her kayıtta açık yazar: imza ona dayanırsa herkes üretebilir.
+    ok(!archiveKey()!.toString("utf8").includes(crypto.getKeyring().current), "imza anahtarı açık bir değerden türetilmez");
+
+    // ── 7f. WORM aktarımı gerçek arşiv adlarını tanır ──
+    const { uploadArchivesToWorm } = await import("../src/lib/server/auditWorm");
+    const wormRoot = mkdtempSync(path.join(tmpdir(), "av-worm-"));
+    const target = new FsStorage(wormRoot);
+    // Object Lock'ı yerel disk sağlamaz; burada yalnız hangi nesnelerin gittiği sınanır.
+    const worm = { kind: "s3" as const, put: (k: string, b: Buffer) => target.put(k, b), get: (k: string) => target.get(k), delete: (k: string) => target.delete(k), list: (p?: string) => target.list(p), describe: () => "s3:test" };
+    const wormEnv = { AUDIT_WORM_BUCKET: "b", AUDIT_WORM_ENDPOINT: "https://s3.test", AUDIT_WORM_ACCESS_KEY_ID: "a", AUDIT_WORM_SECRET_ACCESS_KEY: "s" };
+    const up = await uploadArchivesToWorm({ source: new FsStorage(root), worm, env: wormEnv, now });
+    ok(up.uploaded.length === 6 && up.failed.length === 0, `üç arşiv ve manifestoları kilitli depoya gider (${up.summary})`);
+    const nextMonthRun = await uploadArchivesToWorm({ source: new FsStorage(root), worm, env: wormEnv, now: new Date(now.getTime() + 40 * day) });
+    ok(nextMonthRun.uploaded.length === 0, "sonraki ay aynı arşivler yeniden yüklenmez");
+    rmSync(wormRoot, { recursive: true, force: true });
+    delete process.env.AUDIT_ARCHIVE_BATCH;
 
     // ── 8. Durum özeti ──
     const st = await archiveStatus(deps);
-    ok(st.days === 365 && st.archives.length === 2 && /^fs:/.test(st.storage), "durum: politika + arşiv listesi + depolama");
+    ok(st.days === 365 && st.archives.length === 3 && /^fs:/.test(st.storage), "durum: politika + arşiv listesi + depolama");
     ok(st.archives.every((x) => x.key.endsWith(".enc")), "durumda yalnız arşiv dosyaları listelenir");
   }
 

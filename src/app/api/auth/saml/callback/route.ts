@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { audit } from "@/lib/server/audit";
 import { recordSuccessfulLogin, totpRequiredFor } from "@/lib/server/accounts";
+import { clientIp, redirectLocal } from "@/lib/server/requestOrigin";
 import { issueSessionCookie, SESSION_COOKIE } from "@/lib/server/session";
 import { SAML_COOKIE, samlConfig, verifySamlResponse, verifySamlState } from "@/lib/server/saml";
 import { consumeAssertion, pruneReplay, resolveSamlAccount } from "@/lib/server/samlAccounts";
@@ -23,11 +24,8 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(req: NextRequest) {
   const cfg = samlConfig();
-  const origin = req.nextUrl.origin;
   const fail = (code: string) => {
-    const target = new URL("/giris", origin);
-    target.searchParams.set("saml_error", code.slice(0, 60));
-    const res = NextResponse.redirect(target, 303);
+    const res = redirectLocal(`/giris?saml_error=${encodeURIComponent(code.slice(0, 60))}`);
     res.cookies.set(SAML_COOKIE, "", { httpOnly: true, path: "/", maxAge: 0 });
     return res;
   };
@@ -76,18 +74,18 @@ export async function POST(req: NextRequest) {
   // IdP kimliği doğruladı; uygulama TOTP'si bu akışta sorulamaz — sessizce atlanmaz.
   if (!cfg.skipTotp && (acc.twoFactorEnabled || totpRequiredFor(acc.role))) return fail("mfa_gerekli");
 
-  const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim();
-  const ttlMs = sessionTtlMs();
-  const record = await createSession({ userId: acc.id, ttlMs, ip, userAgent: req.headers.get("user-agent") ?? "" });
-  const cookie = issueSessionCookie(acc.id, record?.id, ttlMs);
-  if (!cookie) return fail("oturum");
-
   // IdP grupları → çoklu üyelik (biçim `<önek>:<kurum>:<rol>`); yerel üyelik silinmez.
+  // Oturumdan önce yazılır: tek kurumlu kullanıcının etkin kurumu oturum açılırken seçilir.
   const memberships = await syncMembershipsFromGroups(
     acc.id,
     check.identity.groups,
-    process.env.SSO_MEMBERSHIP_PREFIX ?? "atik"
+    process.env.SSO_MEMBERSHIP_PREFIX || "atik"
   ).catch(() => ({ applied: 0, ignored: 0 }));
+
+  const ttlMs = sessionTtlMs();
+  const record = await createSession({ userId: acc.id, ttlMs, ip: clientIp(req), userAgent: req.headers.get("user-agent") ?? "" });
+  const cookie = issueSessionCookie(acc.id, record?.id, ttlMs);
+  if (!cookie) return fail("oturum");
 
   await recordSuccessfulLogin(acc.id);
   try {
@@ -107,8 +105,7 @@ export async function POST(req: NextRequest) {
 
   // `stored.x` imzalı çerezden gelir; yine de **aynı kökende** kalmalı
   // (`/\evil.example` imzalı olsa da dış kökene çözümlenir → açık yönlendirme).
-  const hedef = new URL(returnPathOr(stored.x), origin);
-  const res = NextResponse.redirect(hedef, 303);
+  const res = redirectLocal(returnPathOr(stored.x));
   res.cookies.set(SESSION_COOKIE, cookie, {
     httpOnly: true,
     sameSite: "lax",
@@ -121,8 +118,6 @@ export async function POST(req: NextRequest) {
 }
 
 /** Kullanıcı IdP'den GET ile dönerse (bazı IdP'ler böyle yapar) nazik yönlendirme. */
-export async function GET(req: NextRequest) {
-  const target = new URL("/giris", req.nextUrl.origin);
-  target.searchParams.set("saml_error", "bicim");
-  return NextResponse.redirect(target, 303);
+export async function GET() {
+  return redirectLocal("/giris?saml_error=bicim");
 }

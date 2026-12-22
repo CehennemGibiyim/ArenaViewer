@@ -217,7 +217,8 @@ async function main() {
   assert.ok(route.includes("security.key_rotate") && route.includes("security.key_generated") && route.includes("security.key_drop_old"), "tüm adımlar denetimde");
   assert.ok(route.includes("409"), "çözülemeyen kayıtta rotasyon reddedilir");
   assert.ok(route.includes("dataEncryptionKeys"), "operatöre ortam değeri verilir");
-  assert.ok(route.includes("resetKeyring"), "halka her istekte tazelenir");
+  // Halkayı unutturmak KMS'ten çözülen anahtarları düşürür; uç yerel anahtara geçerdi.
+  assert.ok(!route.includes("resetKeyring"), "durum ucu kurulu halkayı düşürmez");
   const crypto = read("src/lib/server/crypto.ts");
   assert.ok(crypto.includes("DATA_ENCRYPTION_KEYS"), "çok anahtarlı ortam değişkeni");
   assert.ok(crypto.includes("ENC_PREFIX_V2"), "anahtar kimlikli biçim");

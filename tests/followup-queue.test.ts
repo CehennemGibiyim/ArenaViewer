@@ -70,6 +70,17 @@ ok(matchReturnedResult({ modality: "US", text: "x" }, open).reason.includes("Eş
 const ambig = [t({ id: 42, modality: "BT" }), t({ id: 43, modality: "BT" })];
 ok(matchReturnedResult({ modality: "BT", text: "x" }, ambig).task === null && matchReturnedResult({ modality: "BT", text: "x" }, ambig).reason.includes("aday"), "çok aday → hekim seçmeli");
 
+// Hasta sınırı: yanlış hastanın sonucu takibi sessizce kapatırdı.
+const p7 = [t({ id: 46, reportId: 7, studyUid: "1.2.3", modality: "BT", bodyRegion: "TORAKS", patientId: "7", createdAt: "2026-06-01T09:00:00Z" })];
+const same7 = { patientId: "7", modality: "BT", bodyRegion: "TORAKS", text: "x" };
+ok(matchReturnedResult(same7, p7).certain, "aynı hasta + modalite + bölge kesin eşleşmedir");
+ok(matchReturnedResult({ ...same7, patientId: "8", studyUid: "1.2.3", reportId: 7 }, p7).task === null, "farklı hasta numarası UID/rapor kimliğiyle bile eşleşmez");
+ok(!matchReturnedResult({ modality: "BT", bodyRegion: "TORAKS", text: "x" }, p7).certain, "hastası bilinmeyen sonuç yalnız öneridir");
+ok(!matchReturnedResult({ ...same7, bodyRegion: "" }, p7).certain, "bölgesi eksik sonuç yalnız öneridir");
+const early = matchReturnedResult({ ...same7, studyUid: "1.2.3", at: "2026-05-31T10:00:00Z" }, p7);
+ok(early.task === null && early.reason.includes("önceki"), "takibi öneren raporun kendisi (görevden önceki sonuç) görevi kapatmaz");
+ok(matchReturnedResult({ ...same7, at: "2026-12-01T10:00:00Z" }, p7).certain, "görevden sonraki sonuç eşleşir");
+
 // ── sonuçla kapatma ──
 const closed = closeWithOutcome(t({ id: 50, dueDate: "2026-11-20" }), { text: "  Kontrol BT: nodül stabil  " }, NOW);
 ok(closed.status === "tamamlandi" && closed.outcome === "Kontrol BT: nodül stabil", "sonuç kaydı + kapanış");

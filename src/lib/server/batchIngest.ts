@@ -10,11 +10,15 @@
  *   `failed` olur ve neden açıkça yazılır (yeniden denenebilir — çalışma
  *   sonradan açılabilir).
  * - Baytlar diskte/S3'te şifreli tutulur; kuyruk payload'ı da şifrelidir.
+ * - Oturumsuz iştir: kurum, diğer makine alımları gibi `INGEST_ORG`'dan gelir.
  */
-import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { studies } from "@/db/schema";
+import type { TenantScope } from "@/lib/tenant";
+import { machineTenantScope } from "./machineScope";
 import { storeStudyFileBytes } from "./studyFileRepo";
+import { withTenantScope } from "./tenantContext";
+import { studyUidCondition } from "./tenantRepo";
 
 export const BATCH_MAX_FILE_BYTES = 300 * 1024 * 1024;
 
@@ -34,9 +38,13 @@ export async function ingestBatchBytes(p: {
   if (p.bytes.byteLength > BATCH_MAX_FILE_BYTES) {
     return { ok: false, error: `dosya çok büyük (${p.bytes.byteLength} bayt > ${BATCH_MAX_FILE_BYTES})` };
   }
-  const row = (
-    await db.select({ id: studies.id }).from(studies).where(eq(studies.studyUid, studyUid)).limit(1)
-  )[0];
+  const m = machineTenantScope();
+  if (!m.ok) return { ok: false, error: m.error };
+  return withTenantScope(m.scope, () => storeInScope(studyUid, p, m.scope));
+}
+
+async function storeInScope(studyUid: string, p: { name: string; bytes: Uint8Array }, scope: TenantScope): Promise<BatchIngestResult> {
+  const row = (await db.select({ id: studies.id }).from(studies).where(studyUidCondition(studyUid, scope)).limit(1))[0];
   if (!row) {
     return {
       ok: false,

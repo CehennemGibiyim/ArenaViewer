@@ -2,9 +2,9 @@
  * HBYS/RIS sonuç çekimi sözleşmesi — HL7 v2 ORU^R01 + FHIR DiagnosticReport (d-followup).
  *
  * Takip önerileri (`followupQueue.ts`) açık görevleri, HBYS/RIS'ten çekilen sonuca
- * pas edecek şekilde tasarlandı: bir `ReturnedResult` (rapor kimliği → çalışma
- * UID → tek modalite/bölge aday) açık görevi belirlirse `matchReturnedResult`,
- * belirsizse eşleşme YAPILMAZ. Bu dosya çekim afişinin **saf karar çekirdeği**
+ * pas edecek şekilde tasarlandı: bir `ReturnedResult` (çalışma UID → aynı hastanın
+ * tek modalite/bölge adayı) açık görevi belirlirse `matchReturnedResult`,
+ * belirsizse ya da hasta doğrulanamıyorsa eşleşme YAPILMAZ. Bu dosya çekim afişinin **saf karar çekirdeği**
  * olacak: ayrıştırma, dedupe, eşleme planı ve kapatma planı fonksiyonlar; DB
  * ve HTTP olarak dışarıda.
  *
@@ -145,6 +145,10 @@ export function resultFromHl7(msg: ParsedHl7): Hl7ResultPayload | null {
     at = `${y}-${m}-${d}T${hh}:${mm}:00`;
   }
 
+  // OBR-25 sonuç durumu: yalnız kesin (F) ya da düzeltilmiş (C) sonuç alınır; alan boş olabilir.
+  const resultStatus = (obr?.fields[25] ?? "").trim().toUpperCase();
+  if (resultStatus && resultStatus !== "F" && resultStatus !== "C") return null;
+
   if (!patientId || !accessionNumber || !text) return null;
   return { patientId, accessionNumber, modality, bodyPart, description, text, ...(at ? { at } : {}), sourceType: msg.type || "HL7" };
 }
@@ -158,9 +162,9 @@ function guessModalityFromText(text: string): string {
 /** FHIR DiagnosticReport → sonuç yükü; zorunlu alanlar eksikse null. */
 export function diagnosticReportToResult(dr: FhirResource): FhirResultPayload | null {
   const warnings: string[] = [];
-  const subject = asObj(dr.subject);
-  const identifiers = asArr(subject.identifier);
-  const pid = asStr(identifiers[0]?.value);
+  // FHIR R4'te `Reference.identifier` tek nesnedir; bazı sağlayıcılar dizi döndürür.
+  const subjectId = asObj(dr.subject).identifier;
+  const pid = asStr(asObj(Array.isArray(subjectId) ? subjectId[0] : subjectId).value);
 
   const ids = asArr(dr.identifier);
   let accessionNumber = "";
@@ -171,6 +175,10 @@ export function diagnosticReportToResult(dr: FhirResource): FhirResultPayload | 
     }
   }
   if (!accessionNumber) accessionNumber = asStr(ids[0]?.value) || `FHIR-DR-${asStr(dr.id) || "sonuc"}`;
+
+  // Ön, iptal edilmiş ya da hatalı girilmiş rapor takip görevini kapatamaz.
+  const status = asStr(dr.status);
+  if (status && !["final", "amended", "corrected", "appended"].includes(status)) return null;
 
   const code = asObj(dr.code);
   const modality = modalityFromFhir(asArr(code.coding), (w) => warnings.push(w)) || guessModalityText(asStr(code.text));
@@ -194,7 +202,7 @@ export function diagnosticReportToResult(dr: FhirResource): FhirResultPayload | 
 
   const effective = asStr(dr.effectiveDateTime) || asStr(asObj(dr.effectivePeriod)?.start);
   return {
-    patientId: pid || `FHIR-${asStr(dr.id) || "patient"}`,
+    patientId: pid,
     accessionNumber,
     modality,
     bodyPart: asStr(code.text),
@@ -236,7 +244,7 @@ export function bundleToResults(bundle: unknown): { results: ResultRecordInput[]
     if (!res || res.resourceType !== "DiagnosticReport") continue;
     const out = diagnosticReportToResult(res);
     if (!out) {
-      skipped.push(`DiagnosticReport/${String(res.id ?? "?")}: conclusion eksik`);
+      skipped.push(`DiagnosticReport/${String(res.id ?? "?")}: conclusion eksik ya da rapor kesinleşmemiş (${String(res.status ?? "durum yok")})`);
       continue;
     }
     results.push({
@@ -255,12 +263,15 @@ export function bundleToResults(bundle: unknown): { results: ResultRecordInput[]
   return { results, skipped };
 }
 
-/** Çekilen bir sonuç → `ReturnedResult` (eşleme sözleşmesi). */
+/**
+ * Çekilen bir sonuç → `ReturnedResult` (eşleme sözleşmesi). HBYS'nin erişim numarası
+ * rapor kimliği sayılmaz: iki sayaç birbirinden bağımsızdır, aynı sayı başka hastadır.
+ */
 export function toReturnedResult(r: ResultRecordInput): ReturnedResult {
-  const numeric = Number(r.accessionNumber);
   return {
-    reportId: Number.isFinite(numeric) && /^[0-9]+$/.test(r.accessionNumber) ? numeric : null,
+    reportId: null,
     studyUid: r.studyUid || "",
+    patientId: r.patientId,
     modality: r.modality,
     bodyRegion: r.bodyPart,
     text: r.text,
@@ -329,7 +340,7 @@ export interface ResultMatchPlan {
   unmatched: ResultItemView[];
 }
 
-/** Kuyruk ögelerini açık takip görevlerine eşler (belirsizse eşleşme YAPILMAZ). */
+/** Kuyruk ögelerini açık takip görevlerine eşler (belirsizse ya da hasta doğrulanamadıysa eşleşme YAPILMAZ). */
 export function planResultMatches(items: ResultItemView[], tasks: FollowupTask[]): ResultMatchPlan {
   const matches: ResultMatchPlan["matches"] = [];
   const unmatched: ResultItemView[] = [];
@@ -340,7 +351,7 @@ export function planResultMatches(items: ResultItemView[], tasks: FollowupTask[]
       continue;
     }
     const match = matchReturnedResult(resultItemToReturned(item), tasks);
-    if (!match.task || closedIds.has(match.task.id)) {
+    if (!match.task || !match.certain || closedIds.has(match.task.id)) {
       unmatched.push(item);
       continue;
     }

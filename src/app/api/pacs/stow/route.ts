@@ -3,7 +3,7 @@ import { and, eq, or } from "drizzle-orm";
 import { db } from "@/db";
 import { reports, studies, studyState } from "@/db/schema";
 import { audit } from "@/lib/server/audit";
-import { scopeForUser, studyOrgLookupById, studyOrgLookupByUid } from "@/lib/server/tenantRepo";
+import { scopeForUser, studyOrgLookupById, studyOrgLookupByUid, studyUidCondition } from "@/lib/server/tenantRepo";
 import { canAccessStudyLookup, tenantDeniedMessage } from "@/lib/tenant";
 import { authorize } from "@/lib/server/auth";
 import { loadPacsConfig } from "@/lib/server/pacsConfig";
@@ -101,7 +101,7 @@ export async function POST(req: NextRequest) {
   if (denied) return denied;
   if (body.kind === "anon") return stowAnon(body, a.user);
   if (body.kind === "sr1500") return stowMeasurementSr(body, a.user);
-  if (body.kind === "seg" || body.kind === "rtstruct") return stowDerived(body, a.user);
+  if (body.kind === "seg" || body.kind === "rtstruct") return stowDerived(body, a.user, scope);
   if (body.kind === "ko" || body.kind === "pr") return stowFromSeries(body, a.user, scope);
   const id = Number(body.reportId);
   if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: "Geçersiz rapor kimliği" }, { status: 400 });
@@ -195,12 +195,12 @@ async function stowMeasurementSr(b: StowBody, user: Parameters<typeof audit>[0])
  * PACS'e iletir ve audit'e yazar. Segment içeriği istemciye aittir; doğrulanmaz.
  * Rapor onayı gerekmez (KO/PR ile aynı sınıf); araştırma/triyaj çıktısıdır.
  */
-async function stowDerived(b: StowBody, user: Parameters<typeof audit>[0]) {
+async function stowDerived(b: StowBody, user: Parameters<typeof audit>[0], scope: ReturnType<typeof scopeForUser>) {
   const kind = b.kind as DerivedKind;
   const studyUid = (b.studyUid ?? "").trim();
   if (!isUid(studyUid)) return NextResponse.json({ error: "Geçersiz StudyInstanceUID" }, { status: 400 });
 
-  const row = (await db.select({ s: studies }).from(studies).where(eq(studies.studyUid, studyUid)).limit(1))[0];
+  const row = (await db.select({ s: studies }).from(studies).where(studyUidCondition(studyUid, scope)).limit(1))[0];
   if (!row) return NextResponse.json({ error: "Çalışma kayıtlı değil" }, { status: 404 });
 
   const cfg = await loadPacsConfig();
@@ -262,7 +262,7 @@ async function stowFromSeries(b: StowBody, user: Parameters<typeof audit>[0], sc
   const seriesKey = (b.seriesKey ?? "").trim();
   if (!studyUid || !seriesKey) return NextResponse.json({ error: "Eksik veri (studyUid, seriesKey)" }, { status: 400 });
 
-  const row = (await db.select({ s: studies }).from(studies).where(eq(studies.studyUid, studyUid)).limit(1))[0];
+  const row = (await db.select({ s: studies }).from(studies).where(studyUidCondition(studyUid, scope)).limit(1))[0];
   if (!row) return NextResponse.json({ error: "Çalışma kayıtlı değil" }, { status: 404 });
   const stateOrg = scope.mode === "org"
     ? (scope.includeUnassigned ? or(eq(studyState.org, scope.org), eq(studyState.org, "")) : eq(studyState.org, scope.org))
@@ -285,7 +285,7 @@ async function stowFromSeries(b: StowBody, user: Parameters<typeof audit>[0], sc
 
   const s = row.s;
   const patient = {
-    patientName: s.patientName, patientId: s.patientId, patientSex: s.patientSex,
+    patientName: decryptText(s.patientName), patientId: decryptText(s.patientId), patientSex: s.patientSex,
     studyUid, studyDate: s.studyDate, institution: s.institution,
   };
   // Seri UID'leri istemciden gelir (kesit sırası yalnız istemcide bilinir) ama

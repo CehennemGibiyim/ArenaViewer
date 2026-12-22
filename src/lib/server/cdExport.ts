@@ -21,6 +21,8 @@ import { db } from "@/db";
 import { reports, storedFiles, studies } from "@/db/schema";
 import { decryptBuffer } from "@/lib/server/crypto";
 import { fileStorage } from "@/lib/server/storage";
+import { studyUidCondition } from "@/lib/server/tenantRepo";
+import type { TenantScope } from "@/lib/tenant";
 import { readDicomKeys } from "@/lib/dicomHeader";
 import {
   buildCdIndexHtml, buildCdReadme, buildCdReportText, buildDicomDir, cdExportProblems, CD_FILES, groupCdTree,
@@ -55,14 +57,14 @@ const countTree = (patients: readonly CdPatient[]) => {
 const zipName = safeCdEntryName;
 
 /**
- * Çalışmanın CD paketini üretir. Kurum kapsamı **çağıran rotada** doğrulanır;
- * bu fonksiyon yalnız çalışma UID'siyle dosyaları toplar.
+ * Çalışmanın CD paketini üretir. Aynı UID birden çok kurumda bulunabilir; paket
+ * `scope` içindeki çalışmadan üretilir (verilmezse kurum ayrımı yapılmaz).
  */
-export async function buildCdExport(studyUid: string, opts: { includeReport?: boolean; orgLabel?: string } = {}): Promise<CdExportResult> {
+export async function buildCdExport(studyUid: string, opts: { includeReport?: boolean; orgLabel?: string; scope?: TenantScope } = {}): Promise<CdExportResult> {
   const uid = (studyUid ?? "").trim();
   if (!uid) return { ok: false, status: 400, code: "uid-yok", error: "Çalışma UID'si gerekli." };
 
-  const study = (await db.select().from(studies).where(eq(studies.studyUid, uid)).limit(1))[0];
+  const study = (await db.select().from(studies).where(studyUidCondition(uid, opts.scope ?? { mode: "tum" })).limit(1))[0];
   if (!study) return { ok: false, status: 404, code: "calisma-yok", error: "Çalışma bulunamadı." };
 
   const files = await db

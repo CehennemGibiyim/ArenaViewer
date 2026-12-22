@@ -217,7 +217,7 @@ export interface SamlState {
 }
 
 function stateSecret(env: NodeJS.ProcessEnv): string {
-  return env.SESSION_SECRET ?? env.DATA_ENCRYPTION_KEY ?? "";
+  return env.SESSION_SECRET || env.DATA_ENCRYPTION_KEY || "";
 }
 
 export function signSamlState(p: Omit<SamlState, "t"> & { t?: number }, env: NodeJS.ProcessEnv = process.env): string | null {

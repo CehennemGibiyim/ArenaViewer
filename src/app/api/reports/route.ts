@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { reportVersions, reports, studies } from "@/db/schema";
 import { audit } from "@/lib/server/audit";
 import { authorize, sha256 } from "@/lib/server/auth";
 import { createFollowupFromReport } from "@/lib/server/closeLoop";
 import { authRequired } from "@/lib/server/auth";
-import { visibleReportsFor } from "@/lib/server/privacyRepo";
-import { encryptText } from "@/lib/server/crypto";
+import { reportAccessFor, visibleReportsFor } from "@/lib/server/privacyRepo";
+import { encryptionRefusal, encryptText } from "@/lib/server/crypto";
 import { missingReviewReasons, sanitizeReviewReasons } from "@/lib/findingReview";
 import { mapReport, StudyUidTakenError, upsertStudy, type StudyMeta } from "@/lib/server/studyRepo";
 import { reportHistoryQueryLimit, selectReportHistory } from "@/lib/reportHistory";
@@ -98,19 +98,27 @@ export async function POST(req: NextRequest) {
     const look = await studyOrgLookupByUid(body.study.studyUid);
     if (look.status === "hata") return err("Kurum bilgisi okunamadı (geçici hata)", 503);
   }
-  let studyId: number;
-  try {
-    ({ id: studyId } = await upsertStudy(body.study, "yerel", reportOrg));
-  } catch (e) {
-    if (e instanceof StudyUidTakenError) return err("Bu StudyInstanceUID bu kurumda zaten kayıtlı", 409);
-    throw e;
-  }
-
+  // Var olan rapor, **çalışma yazılmadan önce** denetlenir: göremediği raporu
+  // (başka hekimin ya da başka kurumun) kimliğini bilen biri üzerine yazamaz.
   let current: typeof reports.$inferSelect | undefined;
   if (body.reportId) {
-    current = (await db.select().from(reports).where(eq(reports.id, body.reportId)).limit(1))[0];
-    if (!current) return err("Rapor bulunamadı", 404);
+    const acc = await reportAccessFor(user, Number(body.reportId));
+    if (!acc.ok) return err("Rapor bulunamadı", 404);
+    current = acc.row.r;
     if (current.status === "onaylandi") return err("Onaylı rapor değiştirilemez. Düzeltme için addendum ekleyin.", 409);
+    if (acc.row.s.studyUid !== body.study.studyUid) return err("Rapor başka bir çalışmaya ait; bu çalışmaya taşınamaz.", 409);
+  }
+  let studyId: number;
+  let sealed: { clinicalInfo: string; keyImageDataUrl: string };
+  try {
+    // Şifreleme reddi hiçbir kayıt yazılmadan anlaşılır.
+    sealed = { clinicalInfo: encryptText(r.clinicalInfo ?? ""), keyImageDataUrl: encryptText(r.keyImageDataUrl ?? "") };
+    ({ id: studyId } = await upsertStudy(body.study, "yerel", reportOrg));
+  } catch (e) {
+    const refusal = encryptionRefusal(e);
+    if (refusal) return err(refusal.error, refusal.status);
+    if (e instanceof StudyUidTakenError) return err("Bu StudyInstanceUID bu kurumda zaten kayıtlı", 409);
+    throw e;
   }
 
   let approvedAt: Date | null = null;
@@ -153,18 +161,21 @@ export async function POST(req: NextRequest) {
 
   const values = {
     studyId, status: approve ? "onaylandi" : "taslak", version, mode: r.mode,
-    clinicalInfo: encryptText(r.clinicalInfo ?? ""), technique: r.technique, findingsText: r.findingsText,
+    clinicalInfo: sealed.clinicalInfo, technique: r.technique, findingsText: r.findingsText,
     impression: r.impression, recommendation: r.recommendation, findingsJson: findings, findingsApproval: approvals,
     findingsReason: reasons, findingLinks,
     triageLevel: r.triageLevel, triageScore: r.triageScore, aiModel: r.aiModel, engine: r.engine, modelCard: r.modelCard,
     approvedBy: approve ? user.fullName : "", doctorTitle: approve ? user.title : "", doctorRegNo: approve ? user.regNo : "",
     institution: r.institution ?? "", approvedAt, contentHash, signatureMeta,
-    keyImageDataUrl: encryptText(r.keyImageDataUrl ?? ""), updatedAt: new Date(),
+    keyImageDataUrl: sealed.keyImageDataUrl, updatedAt: new Date(),
   };
 
   let reportId: number;
   if (current) {
-    await db.update(reports).set(values).where(eq(reports.id, current.id));
+    // Okuma ile yazma arasında başka bir istek raporu onaylamış/kaydetmiş olabilir.
+    const saved = await db.update(reports).set(values)
+      .where(and(eq(reports.id, current.id), eq(reports.version, current.version), eq(reports.status, current.status))).returning({ id: reports.id });
+    if (!saved[0]) return err("Rapor bu sırada başka bir yerden kaydedildi. Raporu yeniden açıp değişikliği uygulayın.", 409);
     reportId = current.id;
   } else {
     reportId = (await db.insert(reports).values({ ...values, createdBy: user.id }).returning({ id: reports.id }))[0].id;

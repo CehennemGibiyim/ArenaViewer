@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { accessEnabled, checkAccess } from "@/lib/server/access";
+import { requestOrigin } from "@/lib/server/requestOrigin";
 import {
   buildCsp,
   checkCsrf,
@@ -90,10 +91,16 @@ function allowedOrigin(req: NextRequest): string | null {
   return null;
 }
 
+/** SAML yanıtının geldiği uç: istek IdP'nin sitesinden, tarayıcının POST'uyla gelir. */
+const SAML_ACS_PATH = "/api/auth/saml/callback";
+
 /** Erişim anahtarı varken kapıdan önce geçmesi gereken yollar. */
 function isPublic(pathname: string): boolean {
   if (
+    // Yük dengeleyici/kapsül yöneticisi anahtar taşımaz (`/live`, `/ready` dahil).
     pathname === "/api/health" ||
+    pathname === "/api/health/live" ||
+    pathname === "/api/health/ready" ||
     pathname === CSP_REPORT_PATH || // tarayıcı CSP raporları çerezsiz/jetonsuz gelir
     pathname === "/giris" ||
     pathname === "/api/auth/login" ||
@@ -110,10 +117,22 @@ function isPublic(pathname: string): boolean {
     pathname === "/api/auth/oidc/callback" ||
     // Back-channel logout: IdP çağırır, çerez taşımaz; kanıt imzalı logout_token.
     pathname === "/api/auth/oidc/backchannel-logout" ||
+    // SSO (SAML): başlatma, IdP dönüşü ve IdP'nin okuduğu SP meta verisi.
+    pathname === "/api/auth/saml/start" ||
+    pathname === SAML_ACS_PATH ||
+    pathname === "/api/auth/saml/metadata" ||
+    // Kurulabilir uygulama dosyaları: tarayıcı bildirimi çerezsiz ister, veri taşımazlar.
+    pathname === "/manifest.webmanifest" ||
+    pathname === "/sw.js" ||
+    pathname === "/offline.html" ||
     pathname === "/favicon.ico"
   ) {
     return true;
   }
+  // Süreli paylaşım: alıcı kurum dışındadır, elinde yalnız bağlantı (ve varsa kod)
+  // bulunur. Jeton, süre ve kod bu uçlarda denetlenir; bağlantı **yönetimi**
+  // (`/api/shares`, `DELETE /api/shares/<jeton>`) kapının arkasında kalır.
+  if (/^\/paylas\/[^/]+$/.test(pathname) || /^\/api\/share\//.test(pathname) || /^\/api\/shares\/[^/]+\/unlock$/.test(pathname)) return true;
   return (
     pathname.startsWith("/_next/") ||
     // Statik çözücü kaynakları (JS + WASM) kimlik kapısının dışındadır: herkese açık
@@ -123,14 +142,6 @@ function isPublic(pathname: string): boolean {
     pathname.startsWith("/icons/") ||
     pathname.startsWith("/downloads/")
   );
-}
-
-/** İsteğin kendi kökeni (ters vekil arkasında x-forwarded-host ile). */
-function selfOrigin(req: NextRequest): string | null {
-  const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
-  if (!host) return null;
-  const proto = req.headers.get("x-forwarded-proto") ?? req.nextUrl.protocol.replace(":", "");
-  return `${proto}://${host}`;
 }
 
 export async function proxy(req: NextRequest) {
@@ -183,8 +194,10 @@ export async function proxy(req: NextRequest) {
   // ── 2) CSRF: durum değiştiren API istekleri ──
   // CSP rapor ucu tarayıcılardan çerezsiz ve jetonsuz POST alır; kendi doğrulamasını
   // (16 KB sınırı + gürültü filtresi) yapar — CSRF/jeton kontrolü buraya uygulanmaz.
-  if (path.startsWith("/api/") && path !== CSP_REPORT_PATH && isStateChanging(req.method)) {
-    const csrf = checkCsrf({ method: req.method, headers: req.headers, selfOrigin: selfOrigin(req) });
+  // SAML dönüşü tanım gereği başka kökendendir: kanıtı IdP imzası, imzalı durum
+  // çerezi, InResponseTo ve RelayState eşleşmesidir (uçta denetlenir).
+  if (path.startsWith("/api/") && path !== CSP_REPORT_PATH && path !== SAML_ACS_PATH && isStateChanging(req.method)) {
+    const csrf = checkCsrf({ method: req.method, headers: req.headers, selfOrigin: requestOrigin(req) });
     if (!csrf.ok) {
       return NextResponse.json({ error: csrf.reason ?? "CSRF koruması", needsCsrfToken: !!csrf.needsToken }, { status: 403 });
     }

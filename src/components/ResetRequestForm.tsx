@@ -28,7 +28,7 @@ export default function ResetRequestForm() {
         body: JSON.stringify({ email }),
       });
       const d = (await r.json().catch(() => ({}))) as { message?: string; error?: string };
-      setLevel(r.ok || r.status === 429 || r.status === 503 || r.status === 502 ? "bilgi" : "hata");
+      setLevel(r.ok || r.status === 429 || r.status === 503 ? "bilgi" : "hata");
       setMsg(d.message ?? d.error ?? `Sunucu yanıtı (${r.status})`);
     } catch {
       setLevel("hata");

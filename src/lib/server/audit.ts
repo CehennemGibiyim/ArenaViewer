@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import dgram from "node:dgram";
-import { cefLine } from "@/lib/server/cef";
+import { isIPv6 } from "node:net";
+import { hostname } from "node:os";
+import { cefLine, syslogMessage } from "@/lib/server/cef";
 import { log } from "@/lib/server/log";
 
 export { cefLine };
@@ -9,6 +11,7 @@ import { db } from "@/db";
 import { enqueueDelivery } from "@/lib/server/auditDeliveryRepo";
 import { auditLogs } from "@/db/schema";
 import { metricsRegistry } from "@/lib/metricsRegistry";
+import { auditGuardDdl } from "@/lib/ownerSchemaSql";
 import { canRunDdl } from "./schemaDdl";
 
 /**
@@ -43,13 +46,7 @@ async function ensureTrigger() {
 
   // 3) KUR: başarısızlık günlüğe yazılır, istek düşmez.
   try {
-    await db.execute(
-      sql.raw(`CREATE OR REPLACE FUNCTION audit_logs_immutable() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'audit_logs yalnızca eklemeye açıktır'; END; $$ LANGUAGE plpgsql`)
-    );
-    await db.execute(sql.raw(`DROP TRIGGER IF EXISTS audit_logs_guard ON audit_logs`));
-    await db.execute(
-      sql.raw(`CREATE TRIGGER audit_logs_guard BEFORE UPDATE OR DELETE ON audit_logs FOR EACH ROW EXECUTE FUNCTION audit_logs_immutable()`)
-    );
+    for (const stmt of auditGuardDdl()) await db.execute(sql.raw(stmt));
   } catch (e) {
     log().warn("audit", "append-only trigger kurulamadı (audit yazımı sürüyor)", {
       error: e instanceof Error ? e.message.slice(0, 200) : String(e),
@@ -76,7 +73,7 @@ export async function audit(
   details: Record<string, unknown> = {}
 ): Promise<void> {
   await ensureTrigger();
-  await db.transaction(async (tx) => {
+  const cef = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(7001)`);
     const last = await tx.select({ hash: auditLogs.hash }).from(auditLogs).orderBy(desc(auditLogs.id)).limit(1);
     const prevHash = last[0]?.hash ?? "GENESIS";
@@ -101,35 +98,44 @@ export async function audit(
     // SIEM teslimat kuyruğu: denetim satırıyla AYNI işlemde yazılır; böylece
     // kuyruk ile kayıt arasında kaçak oluşmaz. Kuyruk yazılamazsa denetim
     // kaydı yine de tutulur (asıl kaynak audit_logs; dışa aktarma yedeği var).
+    // Kayıt noktası şart: hatayı yalnız yakalamak yetmez, PostgreSQL işlemin
+    // tamamını iptal eder ve denetim satırı da sessizce kaybolurdu.
+    const line = cefLine({ ts, username, action, entityType, entityId: String(entityId), details: detailsStr });
     if (inserted[0]?.id) {
+      const auditId = inserted[0].id;
       try {
-        await enqueueDelivery(tx, inserted[0].id, cefLine({ ts, username, action, entityType, entityId: String(entityId), details: detailsStr }));
+        await tx.transaction((sp) => enqueueDelivery(sp, auditId, line));
       } catch (e) {
         log().error("audit", "denetim kuyruğa yazılamadı", { error: e instanceof Error ? e.message : String(e) });
       }
     }
+    return line;
   });
+  forwardAudit(cef);
 }
 
 /**
- * Denetim kaydını dış toplayıcıya iletmek için UDP/syslog hat askısı.
- * `AUDIT_SYSLOG_HOST`/`AUDIT_SYSLOG_PORT` tanımlıysa her kayıt tek bir CEF satırı
- * olarak gönderilir; hata üretim akışını bloklamaz (ateşle-unut).
+ * `AUDIT_SYSLOG_HOST` tanımlıysa işlenen her denetim kaydını UDP syslog ile bir kez
+ * gönderir. Yanıt beklenmez ve yeniden denenmez: teslim kanıtı gerekiyorsa kuyruklu
+ * `AUDIT_SIEM_URL` kullanılır. Hata isteği düşürmez, yalnız günlüğe yazılır.
  */
-let udpClient: dgram.Socket | null = null;
+const udp: { v4?: dgram.Socket; v6?: dgram.Socket } = {};
 
-export async function forwardAudit(row: { ts: Date | string; username: string; action: string; entityType: string; entityId: string; details: string }): Promise<void> {
-  const host = process.env.AUDIT_SYSLOG_HOST;
+function forwardAudit(cef: string): void {
+  const host = (process.env.AUDIT_SYSLOG_HOST ?? "").trim();
   if (!host) return;
+  const failed = (e: unknown) => log().error("audit", "syslog gönderimi başarısız", { error: e instanceof Error ? e.message : String(e) });
   try {
-    udpClient ??= dgram.createSocket("udp4");
-    const port = Number(process.env.AUDIT_SYSLOG_PORT ?? "514");
-    const payload = Buffer.from(cefLine(row), "utf8");
-    await new Promise<void>((resolve) => {
-      udpClient!.send(payload, port, host, () => resolve());
-    });
+    const family = isIPv6(host) ? "v6" : "v4";
+    if (!udp[family]) {
+      const socket = dgram.createSocket(family === "v6" ? "udp6" : "udp4");
+      socket.on("error", failed); // dinleyici yoksa hata süreci düşürür
+      socket.unref(); // açık soket betiklerin bitmesini engellemesin
+      udp[family] = socket;
+    }
+    udp[family].send(Buffer.from(syslogMessage(cef, hostname()), "utf8"), Number(process.env.AUDIT_SYSLOG_PORT || "514"), host, (e) => { if (e) failed(e); });
   } catch (e) {
-    log().error("audit", "denetim dışa aktarımı başarısız", { error: e instanceof Error ? e.message : String(e) });
+    failed(e);
   }
 }
 

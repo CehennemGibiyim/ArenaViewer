@@ -568,14 +568,21 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
     loadedKey.current = "";
     const key = stateKey;
     const controller = new AbortController();
+    const notLoaded = (why?: string) => toast(`Kayıtlı ölçüm ve anahtar kesitler yüklenemedi; bu seride yapılanlar kaydedilmiyor. ${why ?? "Sayfayı yenileyin."}`, 8000);
     apiFetch(`/api/state?${new URLSearchParams({ studyUid: series.studyUid, seriesKey: seriesKey(series) })}`, { signal: controller.signal })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { annotations: Annotation[]; keyImages: KeyImage[] } | null) => {
+      .then(async (r) => {
+        const d = (await r.json().catch(() => null)) as { annotations?: Annotation[]; keyImages?: KeyImage[]; error?: string } | null;
         if (controller.signal.aborted) return;
-        if (d) { setAnnotations(Array.isArray(d.annotations) ? d.annotations : []); setKeyImages(Array.isArray(d.keyImages) ? d.keyImages : []); }
+        if (!r.ok || !d) {
+          // `loadedKey` boş kalır: okunamayan kaydın üzerine boş liste yazılmaz.
+          notLoaded(d?.error);
+          return;
+        }
+        setAnnotations(Array.isArray(d.annotations) ? d.annotations : []);
+        setKeyImages(Array.isArray(d.keyImages) ? d.keyImages : []);
         loadedKey.current = key;
       })
-      .catch(() => {});
+      .catch(() => { if (!controller.signal.aborted) notLoaded(); });
     return () => controller.abort();
     // stateKey seriden türetilir (studyUid + seriesKey); seri kimliği değişimlerini zaten kapsar.
     // eslint-disable-next-line react-hooks/exhaustive-deps

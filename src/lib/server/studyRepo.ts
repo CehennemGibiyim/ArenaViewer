@@ -169,8 +169,9 @@ export async function upsertStudy(m: StudyMeta, source: string, org = ""): Promi
         studyDate: m.studyDate || "",
         institution: m.institution || "",
         modality: m.modality,
-        bodyPart: m.bodyPart,
-        seriesDescription: m.seriesDescription,
+        // Zorunlu sütunlar: alanı göndermeyen istek 500 almasın.
+        bodyPart: m.bodyPart ?? "",
+        seriesDescription: m.seriesDescription ?? "",
         ...meta,
         ...indicationMeta,
         sliceCount: m.sliceCount ?? 1,

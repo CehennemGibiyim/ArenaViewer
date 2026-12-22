@@ -25,7 +25,7 @@ import RestoreWizardPanel from "@/components/RestoreWizardPanel";
 
 type Tab = "profile" | "sessions" | "users" | "audit" | "ai" | "stats" | "security" | "integration" | "providers" | "compliance" | "health" | "backup" | "sharing" | "policy" | "indications" | "packages" | "icd" | "dictate";
 interface AuditRow { id: number; ts: string; username: string; action: string; entityType: string; entityId: string; details: string; hash: string }
-interface UserRow { id: number; username: string; fullName: string; title: string; regNo: string; role: string; active: boolean; twoFactorEnabled: boolean; lastLoginAt: string | null; ldap?: boolean; ldapDn?: string; emailMasked?: string }
+interface UserRow { id: number; username: string; fullName: string; title: string; regNo: string; role: string; active: boolean; twoFactorEnabled: boolean; lastLoginAt: string | null; ldap?: boolean; ldapDn?: string; emailMasked?: string; memberships?: { org: string; role: string; source: string }[] }
 interface SessionRow { id: string; userId: number; username: string; fullName: string; role: string; createdAt: string; lastSeenAt: string; expiresAt: string; revokedAt: string | null; ip: string; client: string; state: "aktif" | "suresi-dolmus" | "iptal-edilmis"; current: boolean }
 interface RegistryRow { id?: number; name: string; version: string; modality: string; task: string; stage: "aday" | "aktif" | "emekli"; trafficPercent: number; fingerprint: string; notes: string; updatedAt?: string }
 interface ServingRunRow { id: number; task: string; model: string; bucket: number; engine: string; studyUidShort: string; at: string }
@@ -787,7 +787,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
   const [keyring, setKeyring] = useState<{ current: string; keys: { kid: string; since: string; current: boolean }[]; rotation: { summary: string; pending: number } } | null>(null);
   // Harici KMS / imzalı anahtar sarmalama (g-kms)
   type KmsView = {
-    configured: boolean; source: "env" | "file" | null; provider: string | null;
+    configured: boolean; canWrap: boolean; source: "env" | "file" | null; provider: string | null;
     endpointHost: string | null; keys: { kid: string; keyId: string; createdAt: string }[];
     error: string | null; usingKms: boolean;
     ring: { current: string; source: string; keys: { kid: string; since: string; current: boolean }[] };
@@ -799,7 +799,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
     const r = await api<KmsView>("/api/admin/kms");
     if (r.ok) setKms(r.data);
   }, []);
-  const [newKey, setNewKey] = useState<{ key: string; kid: string; dataEncryptionKeys: string } | null>(null);
+  const [newKey, setNewKey] = useState<{ key?: string; kid: string; dataEncryptionKeys?: string; dataEncryptionKeysWrapped?: string; note: string } | null>(null);
   const [rotateBusy, setRotateBusy] = useState(false);
   const [mwlEndpoints, setMwlEndpoints] = useState<{ mwlRoot: string; dimseUrl: string }>({ mwlRoot: "", dimseUrl: "" });
   const [pacsTest, setPacsTest] = useState<PacsTestOut | null>(null);
@@ -815,6 +815,8 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
   const [userForm, setUserForm] = useState({ username: "", fullName: "", title: "", regNo: "", role: "radyolog", password: "", email: "" });
   // E-posta satır içi düzenleme (yalnız yönetici; tam adres istemciye gelmez).
   const [emailEdit, setEmailEdit] = useState<{ id: number; value: string } | null>(null);
+  // Kurum üyeliği satır içi ekleme (kurum kodu + o kurumdaki rol).
+  const [orgEdit, setOrgEdit] = useState<{ id: number; org: string; role: string } | null>(null);
   const [mfa, setMfa] = useState<{ enabled: boolean; secret?: string; qr?: string } | null>(null);
   const [mfaCode, setMfaCode] = useState("");
   const [mfaBusy, setMfaBusy] = useState(false);
@@ -1332,7 +1334,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
             )}
             <div className={`${card} overflow-x-auto p-0`}>
               <table className="w-full text-[11px]">
-                <thead className="bg-[var(--t06)] text-left text-[var(--sl500)]"><tr>{["#", "Kullanıcı", "Kimlik", "Ad soyad", "E-posta", "Rol", "MFA", "Son giriş", "Durum", ""].map((h) => <th key={h} className="border-b border-[var(--t25)] px-3 py-2 font-semibold">{h}</th>)}</tr></thead>
+                <thead className="bg-[var(--t06)] text-left text-[var(--sl500)]"><tr>{["#", "Kullanıcı", "Kimlik", "Ad soyad", "E-posta", "Rol", "Kurum", "MFA", "Son giriş", "Durum", ""].map((h) => <th key={h} className="border-b border-[var(--t25)] px-3 py-2 font-semibold">{h}</th>)}</tr></thead>
                 <tbody>
                   {userList.map((u) => (
                     <tr key={u.id} className="hover:bg-[var(--t14)]">
@@ -1371,6 +1373,28 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                           <option value="radyolog">radyolog</option><option value="teknisyen">teknisyen</option><option value="arator">arator (salt okunur)</option><option value="yonetici">yonetici</option>
                         </select>
                       </td>
+                      <td className="px-3 py-2" data-testid={`user-orgs-${u.username}`}>
+                        <div className="flex flex-wrap items-center gap-1">
+                          {(u.memberships ?? []).map((m) => (
+                            <span key={m.org} className="inline-flex items-center gap-1 rounded border border-[var(--t30)] bg-[var(--t10)] px-1.5 py-0.5 text-[10px] text-[var(--sl200)]" title={m.source === "yerel" ? "Yönetici atadı" : `Dizinden eşitlenir (${m.source}); kaldırılırsa sonraki girişte geri gelir`}>
+                              {m.org} · {m.role}
+                              <button aria-label={`${u.username} kullanıcısını ${m.org} kurumundan çıkar`} className="cursor-pointer text-[var(--ac-rose300)]" onClick={() => void patchUser(u, { membershipRemove: m.org })}>✕</button>
+                            </span>
+                          ))}
+                          {orgEdit?.id === u.id ? (
+                            <span className="flex items-center gap-1">
+                              <input aria-label={`${u.username} kurum kodu`} value={orgEdit.org} onChange={(e) => setOrgEdit({ ...orgEdit, org: e.target.value })} placeholder="kurum-kodu" className="w-24 rounded border border-[var(--t30)] bg-[var(--t10)] px-1.5 py-1 text-[10.5px] text-[var(--sl100)]" />
+                              <select aria-label={`${u.username} kurumdaki rolü`} value={orgEdit.role} onChange={(e) => setOrgEdit({ ...orgEdit, role: e.target.value })} className="rounded border border-[var(--t30)] bg-[var(--t10)] px-1 py-1 text-[10.5px] text-[var(--sl100)]">
+                                <option value="radyolog">radyolog</option><option value="teknisyen">teknisyen</option><option value="arator">arator (salt okunur)</option><option value="yonetici">yonetici</option>
+                              </select>
+                              <button className="cursor-pointer text-[10px] font-bold text-[var(--ac-emerald300)] disabled:opacity-40" disabled={!orgEdit.org.trim()} onClick={() => { void patchUser(u, { membership: { org: orgEdit.org, role: orgEdit.role } }); setOrgEdit(null); }}>kaydet</button>
+                              <button className="cursor-pointer text-[10px] text-[var(--sl500)]" onClick={() => setOrgEdit(null)}>iptal</button>
+                            </span>
+                          ) : (
+                            <button className="cursor-pointer text-[10px] text-[var(--ac-cyan300)]" title="Kurum izolasyonu açıkken üyeliği olmayan hesap çalışma göremez" onClick={() => setOrgEdit({ id: u.id, org: "", role: u.role })}>kurum ekle</button>
+                          )}
+                        </div>
+                      </td>
                       <td className={`px-3 py-2 ${u.twoFactorEnabled ? "text-[var(--ac-emerald300)]" : "text-[var(--sl500)]"}`}>{u.twoFactorEnabled ? "açık" : "kapalı"}</td>
                       <td className="px-3 py-2 font-mono text-[10px] text-[var(--sl500)]">{u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString("tr-TR") : "—"}</td>
                       <td className="px-3 py-2">
@@ -1388,7 +1412,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                       </td>
                     </tr>
                   ))}
-                  {userList.length === 0 && <tr><td colSpan={9} className="px-3 py-6 text-center text-[var(--sl500)]">Kullanıcı yok.</td></tr>}
+                  {userList.length === 0 && <tr><td colSpan={11} className="px-3 py-6 text-center text-[var(--sl500)]">Kullanıcı yok.</td></tr>}
                 </tbody>
               </table>
             </div>
@@ -1402,7 +1426,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
               <button className={`${btn} bg-cyan-500 text-[var(--sl950)]`} onClick={() => void loadAudit()}>Ara</button>
               <button className={`${btn} border border-emerald-400/40 text-[var(--ac-emerald300)] hover:bg-emerald-400/10`} onClick={async () => { const r = await api<{ ok: boolean; count: number; brokenAtId?: number; reason?: string }>("/api/audit?verify=1"); setChain(r.data); }}>🔗 Hash zincirini doğrula</button>
               <button className={`${btn} border border-[var(--sl400)]/40 text-[var(--sl200)] hover:bg-[var(--sl400)]/10`} title="Ekrandaki filtreli listeyi CSV olarak indir" onClick={exportAuditCsv}>⬇ CSV</button>
-              <button className={`${btn} border border-violet-400/40 text-[var(--ac-violet200)] hover:bg-violet-400/10`} title="SIEM kuyruğunu şimdi boşalt (AUDIT_SIEM_URL gerekir)" onClick={async () => { const r = await api<{ configured: boolean; tried: number; sent: number; failed: number; error?: string }>("/api/audit/export", json("POST", {})); setSiemMsg(r.ok ? (r.data.configured ? `SIEM: ${r.data.sent}/${r.data.tried} gönderildi${r.data.failed ? `, ${r.data.failed} başarısız` : ""}${r.data.error ? ` (${r.data.error})` : ""}` : "AUDIT_SIEM_URL tanımlı değil — olaylar kuyrukta birikiyor.") : "Kuyruk boşaltılamadı (yönetici yetkisi gerekir)"); void loadSiem(); }}>📡 SIEM kuyruğu</button>
+              <button className={`${btn} border border-violet-400/40 text-[var(--ac-violet200)] hover:bg-violet-400/10`} title="Kuyruk kendiliğinden boşalır; bu düğme bekleyen ve vazgeçilen olayları şimdi dener (AUDIT_SIEM_URL gerekir)" onClick={async () => { const r = await api<{ configured: boolean; tried: number; sent: number; failed: number; error?: string }>("/api/audit/export", json("POST", {})); setSiemMsg(r.ok ? (r.data.configured ? `SIEM: ${r.data.sent}/${r.data.tried} gönderildi${r.data.failed ? `, ${r.data.failed} başarısız` : ""}${r.data.error ? ` (${r.data.error})` : ""}` : "AUDIT_SIEM_URL tanımlı değil — olaylar kuyrukta birikiyor.") : "Kuyruk boşaltılamadı (yönetici yetkisi gerekir)"); void loadSiem(); }}>📡 SIEM kuyruğu</button>
               <button className={`${btn} border border-[var(--sl400)]/40 text-[var(--sl200)] hover:bg-[var(--sl400)]/10`} title="Yazdırma penceresinden 'PDF olarak kaydet' seçin" onClick={() => { document.body.classList.add("print-audit"); window.addEventListener("afterprint", () => document.body.classList.remove("print-audit"), { once: true }); window.print(); }}>🖨 PDF</button>
             </div>
             {siem && (
@@ -2572,8 +2596,8 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
             <ErasurePanel />
             <div className={card}>
               <h2 className="text-sm font-bold text-[var(--sl100)]">Şifreleme (hareketsiz veri)</h2>
-              <p className="mt-2 text-xs leading-relaxed text-[var(--sl300)]">Hasta adı/kimliği, klinik bilgi, anahtar kesit görüntüleri ve sunucuda saklanan DICOM dosyaları <b>AES-256-GCM</b> ile şifrelenir. Anahtar kaynağı: <b className={status.keySource === "env" || status.keySource === "kms" ? "text-[var(--ac-emerald300)]" : "text-[var(--ac-amber300)]"}>{status.keySource === "env" ? "ortam değişkeni (DATA_ENCRYPTION_KEY)" : status.keySource === "kms" ? "harici KMS (sarmalanmış anahtarlar)" : "sunucu dosyası (.data/enc.key)"}</b>.</p>
-              {status.keySource !== "env" && status.keySource !== "kms" && <p className="mt-2 rounded border border-amber-400/30 bg-amber-400/5 p-2 text-[11px] text-[var(--ac-amber200)]">Üretimde anahtarı veritabanı/diskten ayrı bir KMS veya gizli yönetim servisinde tutup <code>DATA_ENCRYPTION_KEY</code> (base64, 32 bayt) olarak verin. Anahtar kaybolursa veri geri alınamaz.</p>}
+              <p className="mt-2 text-xs leading-relaxed text-[var(--sl300)]">Hasta adı/kimliği, klinik bilgi, anahtar kesit görüntüleri ve sunucuda saklanan DICOM dosyaları <b>AES-256-GCM</b> ile şifrelenir. Anahtar kaynağı: <b className={status.keySource === "env" || status.keySource === "kms" ? "text-[var(--ac-emerald300)]" : "text-[var(--ac-amber300)]"}>{status.keySource === "env" ? "ortam değişkeni (DATA_ENCRYPTION_KEY)" : status.keySource === "kms" ? "harici KMS (sarmalanmış anahtarlar)" : status.keySource === "yok" ? "alınamadı — şifreli kayıtlar okunamıyor (aşağıdaki KMS kartına bakın)" : "sunucu dosyası (.data/enc.key)"}</b>.</p>
+              {status.keySource === "file" && <p className="mt-2 rounded border border-amber-400/30 bg-amber-400/5 p-2 text-[11px] text-[var(--ac-amber200)]">Üretimde anahtarı veritabanı/diskten ayrı bir KMS veya gizli yönetim servisinde tutup <code>DATA_ENCRYPTION_KEY</code> (base64, 32 bayt) olarak verin. Anahtar kaybolursa veri geri alınamaz.</p>}
               <div className="mt-3 text-xs text-[var(--sl300)]">Düz metin kalan kayıt: <b className={status.plaintext.studies + status.plaintext.reports ? "text-[var(--ac-rose300)]" : "text-[var(--ac-emerald300)]"}>{status.plaintext.studies} çalışma · {status.plaintext.reports} rapor</b></div>
               <button disabled={status.plaintext.studies + status.plaintext.reports === 0} className={`${btn} mt-3 bg-cyan-500 text-[var(--sl950)] disabled:opacity-40`} onClick={async () => { const r = await api<{ studies: number; reports: number; error?: string }>("/api/admin/encrypt-legacy", { method: "POST" }); flash(r.ok ? `Şifrelendi: ${r.data.studies} çalışma, ${r.data.reports} rapor` : r.data.error ?? "Hata"); void loadSettings(); }}>Mevcut kayıtları şifrele</button>
             </div>
@@ -2599,29 +2623,33 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
               )}
               {newKey && (
                 <div className="mt-2 rounded border border-cyan-400/30 bg-cyan-400/5 p-2 text-[10.5px] text-[var(--ac-cyan100)]">
-                  <div className="font-bold">Yeni anahtar (yalnız bir kez gösterilir — güvenli kasaya yazın):</div>
-                  <code className="mt-1 block break-all text-[10px] text-[var(--ac-cyan200)]">{newKey.key}</code>
-                  <div className="mt-1 text-[var(--sl300)]">DATA_ENCRYPTION_KEYS =</div>
-                  <code className="block break-all text-[10px] text-[var(--sl200)]">{newKey.dataEncryptionKeys}</code>
+                  {newKey.key && (
+                    <>
+                      <div className="font-bold">Yeni anahtar (yalnız bir kez gösterilir — güvenli kasaya yazın):</div>
+                      <code className="mt-1 block break-all text-[10px] text-[var(--ac-cyan200)]">{newKey.key}</code>
+                    </>
+                  )}
+                  <div className="mt-1 text-[var(--sl300)]">{newKey.dataEncryptionKeysWrapped ? "DATA_ENCRYPTION_KEYS_WRAPPED" : "DATA_ENCRYPTION_KEYS"} =</div>
+                  <code className="block break-all text-[10px] text-[var(--sl200)]">{newKey.dataEncryptionKeysWrapped ?? newKey.dataEncryptionKeys}</code>
+                  <div className="mt-1 text-[var(--sl300)]">{newKey.note}</div>
                 </div>
               )}
               <div className="mt-3 flex flex-wrap gap-2">
                 <button className={`${btn} bg-[var(--sl700)] text-[var(--sl100)]`} onClick={async () => {
-                  const r = await api<{ key: string; kid: string; dataEncryptionKeys: string; error?: string }>("/api/admin/keyring", json("POST", { action: "generate" }));
+                  const r = await api<{ key: string; kid: string; dataEncryptionKeys: string; note: string; error?: string }>("/api/admin/keyring", json("POST", { action: "generate" }));
                   if (r.ok) { setNewKey(r.data); flash(`Yeni anahtar üretildi (${r.data.kid})`); } else flash(r.data.error ?? "Anahtar üretilemedi");
                 }}>Yeni anahtar üret</button>
                 <button className={`${btn} bg-cyan-500 text-[var(--sl950)] disabled:opacity-40`} disabled={rotateBusy || (keyring?.rotation?.pending ?? 0) === 0} onClick={async () => {
                   setRotateBusy(true);
                   const r = await api<{ written: number; remaining: number; percent: number; note: string; error?: string }>("/api/admin/keyring", json("POST", { action: "rotate" }));
                   setRotateBusy(false);
-                  flash(r.ok ? `${r.data.written} kayıt yeniden şifrelendi (%${r.data.percent}, kalan ${r.data.remaining})` : r.data.error ?? "Rotasyon başarısız");
+                  flash(r.ok ? `${r.data.written} kayıt/dosya yeniden şifrelendi (%${r.data.percent}, kalan ${r.data.remaining}). ${r.data.note}` : r.data.error ?? "Rotasyon başarısız");
                   void loadKeyring();
                 }}>{rotateBusy ? "Rotasyon…" : "Rotasyonu çalıştır"}</button>
-                <button className={`${btn} bg-[var(--sl700)] text-[var(--sl100)] disabled:opacity-40`} disabled={!newKey} onClick={async () => {
-                  if (!newKey) return;
-                  const r = await api<{ dataEncryptionKeys: string; note: string; error?: string }>("/api/admin/keyring", json("POST", { action: "drop-old", currentKey: newKey.key }));
-                  flash(r.ok ? "Eski anahtarlar çıkarıldı — yeni değeri .env'e yazın" : r.data.error ?? "Atma başarısız");
-                  if (r.ok) setNewKey({ ...newKey, dataEncryptionKeys: r.data.dataEncryptionKeys });
+                <button className={`${btn} bg-[var(--sl700)] text-[var(--sl100)] disabled:opacity-40`} disabled={(keyring?.keys.length ?? 0) < 2} onClick={async () => {
+                  const r = await api<{ kid: string; dataEncryptionKeys?: string; dataEncryptionKeysWrapped?: string; note: string; error?: string }>("/api/admin/keyring", json("POST", { action: "drop-old" }));
+                  flash(r.ok ? "Eski anahtarlar çıkarılabilir — yeni değeri .env'e yazın" : r.data.error ?? "Atma başarısız");
+                  if (r.ok) setNewKey(r.data);
                 }}>Eski anahtarları çıkar</button>
               </div>
             </div>
@@ -2634,11 +2662,11 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
               </p>
               <div className="mt-3 space-y-1 text-[11px] text-[var(--sl400)]" data-testid="kms-status">
                 {!kms && <span>KMS durumu okunamadı (sekmeyi yenileyin).</span>}
-                {kms && !kms.configured && <span className="text-[var(--ac-amber300)]">KMS yapılandırılmadı — anahtarlar ortam değişkeni/dosyadan okunuyor (sarmalama yok).</span>}
+                {kms && !kms.configured && <span className="text-[var(--ac-amber300)]">KMS yapılandırılmadı — anahtarlar ortam değişkeni/dosyadan okunuyor (sarmalama yok). {kms.canWrap ? "Bağlantı ayarları hazır: «Yeni DEK üret + sarmala» ile ilk anahtarı üretin." : "Önce KMS_ENDPOINT, KMS_TOKEN, KMS_HMAC_KEY ve KMS_KEY_ID değişkenlerini verin."}</span>}
                 {kms?.configured && (
                   <>
                     <div>Sağlayıcı: <b className="text-[var(--sl200)]">{kms.provider}</b>{kms.endpointHost ? <> · <code>{kms.endpointHost}</code></> : null} · kaynak: <b>{kms.source === "file" ? ".data/enc.keys.wrapped" : "DATA_ENCRYPTION_KEYS_WRAPPED"}</b></div>
-                    <div>Halka: {kms.usingKms ? <b className="text-[var(--ac-emerald300)]">KMS üzerinden kuruldu ({kms.ring.keys.length} anahtar)</b> : <b className="text-[var(--ac-amber300)]">henüz KMS üzerinden kurulmadı</b>}</div>
+                    <div>Halka: {kms.usingKms ? <b className="text-[var(--ac-emerald300)]">KMS üzerinden kuruldu ({kms.keys.length} anahtar)</b> : <b className="text-[var(--ac-amber300)]">henüz KMS üzerinden kurulmadı</b>}</div>
                     <div className="space-y-0.5">
                       {kms.keys.map((k) => (
                         <div key={k.kid} className="flex items-center gap-2">
@@ -2670,9 +2698,9 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                   setKmsMsg(r.ok ? `Halka KMS üzerinden kuruldu (${r.data.kids.length} anahtar).` : (r.data.error ?? "Kurulamadı"));
                   void loadKms(); void loadKeyring();
                 }}>Halkayı KMS üzerinden kur</button>
-                <button className={`${btn} bg-[var(--sl700)] text-[var(--sl100)] disabled:opacity-40`} disabled={!kms?.configured} onClick={async () => {
-                  const r = await api<{ kid: string; fullConfig: string; error?: string }>("/api/admin/kms", json("POST", { action: "generate" }));
-                  if (r.ok) { setKmsWrapped({ kid: r.data.kid, fullConfig: r.data.fullConfig }); setKmsMsg("Yeni veri anahtarı KMS üzerinde sarmalandı; satırı yapılandırmaya ekleyip servisi yeniden başlatın."); }
+                <button className={`${btn} bg-[var(--sl700)] text-[var(--sl100)] disabled:opacity-40`} disabled={!kms?.canWrap} onClick={async () => {
+                  const r = await api<{ kid: string; fullConfig: string; note: string; error?: string }>("/api/admin/kms", json("POST", { action: "generate" }));
+                  if (r.ok) { setKmsWrapped({ kid: r.data.kid, fullConfig: r.data.fullConfig }); setKmsMsg(r.data.note); }
                   else setKmsMsg(r.data.error ?? "Sarmalama başarısız");
                 }}>Yeni DEK üret + sarmala</button>
               </div>
@@ -2868,11 +2896,30 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                 <button className={`${btn} border border-[var(--sl400)]/40 text-[var(--sl300)] disabled:opacity-40`} disabled={drillBusy} onClick={() => void runDrillNow(false)}>
                   Özet denetimi (provasız)
                 </button>
-                <a className={`${btn} border border-emerald-400/40 text-[var(--ac-emerald300)] hover:bg-emerald-400/10`} href={`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/admin/backup?download=1`}>⤓ Manifest indir</a>
+                <button className={`${btn} border border-emerald-400/40 text-[var(--ac-emerald300)] hover:bg-emerald-400/10`} onClick={async () => {
+                  try {
+                    const res = await fetch(`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/admin/backup?download=1`, { cache: "no-store" });
+                    if (!res.ok) {
+                      const body = await res.json().catch(() => null);
+                      flash(typeof body?.error === "string" ? body.error : "Manifest indirilemedi.");
+                      return;
+                    }
+                    const url = URL.createObjectURL(await res.blob());
+                    const link = document.createElement("a");
+                    link.href = url;
+                    link.download = "yedek-manifest.json";
+                    document.body.appendChild(link);
+                    link.click();
+                    link.remove();
+                    setTimeout(() => URL.revokeObjectURL(url), 1000);
+                  } catch {
+                    flash("Manifest indirilemedi; bağlantıyı kontrol edin.");
+                  }
+                }}>⤓ Manifest indir</button>
               </div>
             </div>
             <p className="rounded-lg border border-amber-400/30 bg-amber-400/5 p-2.5 text-[11px] leading-relaxed text-[var(--ac-amber200)]">
-              Bu denetim mevcut kayıtlı dosyaları denetler ve isteğe bağlı baytları belleğe yazıp geri okur; depoya
+              Manifest indirme kayıtlı nesne eksikse veya okunamazsa hata verir; kısmi manifest indirmez. Bu denetim mevcut kayıtlı dosyaları denetler ve isteğe bağlı baytları belleğe yazıp geri okur; depoya
               yazmaz, dosya silmez. Eksik veya boş kayıt başarılı sayılmaz. <b>Bu işlem gerçek yedek veya geri yükleme
               kanıtı değildir:</b> bağımsız yedek, veritabanı, anahtarlar ve izole ortamda geri yükleme ayrıca doğrulanmalıdır
               (docs/YEDEK_VE_DR.md).

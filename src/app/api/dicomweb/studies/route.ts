@@ -11,13 +11,10 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
-import { db } from "@/db";
-import { studies } from "@/db/schema";
-import { eq } from "drizzle-orm";
 import { audit } from "@/lib/server/audit";
 import { upsertStudy } from "@/lib/server/studyRepo";
+import { enterMachineScope } from "@/lib/server/machineScope";
 import { studyOrgLookupByUid } from "@/lib/server/tenantRepo";
-import { ingestOrg, tenantConfig } from "@/lib/tenant";
 import { storeDicomInstance } from "@/lib/server/storeInstance";
 import { parseAllMultipart } from "@/lib/server/pacs";
 import {
@@ -39,6 +36,12 @@ export async function POST(req: NextRequest) {
   if (given.length !== exp.length || !timingSafeEqual(given, exp)) {
     return NextResponse.json({ error: "Yetkisiz" }, { status: 401 });
   }
+
+  // Kurum: makine→makine alımda `INGEST_ORG`. Benzersizlik `(org, study_uid)`
+  // olduğu için satır **doğrudan** kurumla yazılır; başka kurumun kaydı ezilmez.
+  const machine = enterMachineScope();
+  if (!machine.ok) return NextResponse.json({ error: machine.error }, { status: machine.status });
+  const { org } = machine;
 
   const contentType = req.headers.get("content-type") ?? "";
   if (!/multipart\/related/i.test(contentType)) {
@@ -69,11 +72,7 @@ export async function POST(req: NextRequest) {
       continue;
     }
     try {
-      // Kurum: makine→makine alımda `INGEST_ORG` (boş kalırsa satır "atanmamış"
-      // olur ve TENANT_FALLBACK'e uyar). Benzersizlik `(org, study_uid)` olduğu
-      // için satır **doğrudan** kurumla yazılır; başka kurumun kaydı ezilmez
-      // (`upsertStudy` kendi kurumunda arar). Kurum okunamazsa yazmayız.
-      const org = ingestOrg({ envOrg: process.env.INGEST_ORG, cfg: tenantConfig() });
+      // Kurum okunamazsa yazmayız (`upsertStudy` kendi kurumunda arar).
       if (org) {
         const look = await studyOrgLookupByUid(v.info.studyUid);
         if (look.status === "hata") throw new Error("Kurum bilgisi okunamadı (geçici hata)");

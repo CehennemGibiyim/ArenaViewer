@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { audit } from "@/lib/server/audit";
 import { authorize } from "@/lib/server/auth";
-import { keyringInfo, keySource } from "@/lib/server/crypto";
-import { initKeyringFromKms, kmsConfig, kmsStatus, providerFromConfig, wrapNewDek } from "@/lib/server/kmsKeyring";
+import { keyringInfo, keyringProblem } from "@/lib/server/crypto";
+import { canWrap, initKeyringFromKms, kmsConfig, kmsSettings, kmsStatus, providerFromConfig, wrapNewDek } from "@/lib/server/kmsKeyring";
 import { keyId } from "@/lib/server/crypto";
 import { parseWrappedKeyring } from "@/lib/kmsWrap";
 
@@ -27,12 +27,16 @@ export async function GET(req: NextRequest) {
   const a = await authorize(req, ["yonetici"]);
   if ("error" in a) return a.error;
   const status = kmsStatus();
-  const ring = keyringInfo();
+  // KMS yapılandırılmış ama çözülememişse halka yoktur: panel nedeni gösterir ve
+  // «Halkayı KMS üzerinden kur» ile yeniden denenir.
+  const problem = keyringProblem();
+  const ring = problem ? { current: "", keys: [], source: "kms" as const } : keyringInfo();
   return NextResponse.json({
     ...status,
+    error: status.error ?? problem,
     ring: { current: ring.current, keys: ring.keys, source: ring.source },
     // Halka KMS'ten mi kuruldu? (env/file ise sarmalama henüz kullanılmıyor.)
-    usingKms: keySource() === "kms",
+    usingKms: !problem && ring.source === "kms",
     at: new Date().toISOString(),
   });
 }
@@ -43,25 +47,29 @@ export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => ({}))) as { action?: string; existing?: string; keyId?: string };
   const action = body.action ?? "probe";
 
+  // İlk anahtar üretilirken sarmalanmış kayıt henüz yoktur; bağlantı ayarları yeter.
   const cfg = kmsConfig();
-  if (!cfg) {
+  if (!cfg && !(action === "generate" && canWrap())) {
     return NextResponse.json({
-      error: "KMS yapılandırılmadı. `DATA_ENCRYPTION_KEYS_WRAPPED` (ya da .data/enc.keys.wrapped) + KMS_* değişkenlerini tanımlayın.",
+      error: action === "generate"
+        ? "KMS bağlantısı tanımlı değil: KMS_ENDPOINT, KMS_TOKEN, KMS_HMAC_KEY ve KMS_KEY_ID değişkenlerini verip servisi yeniden başlatın."
+        : "KMS yapılandırılmadı. Önce KMS_* değişkenlerini tanımlayın, «Yeni DEK üret + sarmala» ile çıkan satırı `DATA_ENCRYPTION_KEYS_WRAPPED` içine yazın.",
     }, { status: 409 });
   }
 
+  const conn = cfg ?? kmsSettings();
   let provider;
   try {
-    provider = providerFromConfig(cfg);
+    provider = providerFromConfig(conn);
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 400 });
   }
 
   if (action === "generate") {
-    const kekId = (body.keyId ?? cfg.keyId ?? "").trim();
+    const kekId = (body.keyId ?? conn.keyId ?? "").trim();
     if (!kekId) return NextResponse.json({ error: "KMS_KEY_ID tanımlı değil (sarmalama için gerekli)" }, { status: 400 });
     try {
-      const out = await wrapNewDek({ provider, keyId: kekId, existing: body.existing ?? cfg.wrapped });
+      const out = await wrapNewDek({ provider, keyId: kekId, existing: body.existing ?? cfg?.wrapped ?? "" });
       await audit(a.user, "security.kms_wrapped", "system", "", { kid: out.record.kid, kekId, provider: provider.name });
       return NextResponse.json({
         ok: true,
@@ -69,7 +77,7 @@ export async function POST(req: NextRequest) {
         keyId: out.record.keyId,
         packed: out.packed,
         fullConfig: out.fullConfig,
-        note: "Bu satırı `DATA_ENCRYPTION_KEYS_WRAPPED` içine yazıp servisi yeniden başlatın. DEK açık verilmez; eski anahtarlar çözme için listede kalır.",
+        note: "Yeni veri anahtarı KMS üzerinde sarmalandı. Satırı .env'e yazıp servisi yeniden başlatın, sonra rotasyonu çalıştırın. Rotasyon bitene kadar mevcut DATA_ENCRYPTION_KEY(S) satırını ve .data/enc.key dosyasını silmeyin; eski kayıtlar onlarla açılır.",
       });
     } catch (e) {
       return NextResponse.json({ error: `Sarmalama başarısız: ${e instanceof Error ? e.message : String(e)}` }, { status: 502 });
@@ -85,7 +93,7 @@ export async function POST(req: NextRequest) {
 
   // probe: her kaydı KMS'te çöz ve kimliği doğrula (yeniden sarmalama yok).
   try {
-    const records = parseWrappedKeyring(cfg.wrapped);
+    const records = parseWrappedKeyring(cfg!.wrapped);
     const results: { kid: string; ok: boolean; error?: string }[] = [];
     for (const r of records) {
       try {
@@ -101,7 +109,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       ok,
       provider: provider.name,
-      source: cfg.source,
+      source: cfg!.source,
       results,
       note: ok
         ? "KMS sarmalama doğrulandı: her anahtar çözüldü ve kimliği tuttu."

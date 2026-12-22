@@ -11,7 +11,8 @@
  * `applyResultMatches` ile çekilen sonuca pas three verir: açık takip görevleri
  * eşlenir (belirsizse eşleşme YAPILMAZ) ve kapatılır (denetim: notify.followup_outcome).
  */
-import { decryptText, encryptText } from "@/lib/server/crypto";
+import { decryptText, encryptText, UNREADABLE_TEXT } from "@/lib/server/crypto";
+import { isPlaceholderPatientId } from "@/lib/patientIdentity";
 import {
   planResultMatches,
   planResultQueue,
@@ -21,6 +22,7 @@ import {
   type ResultRecordInput,
 } from "@/lib/resultPull";
 import type { FollowupTask } from "@/lib/followupQueue";
+import type { TenantScope } from "@/lib/tenant";
 import { canRunDdl } from "./schemaDdl";
 
 let tableReady = false;
@@ -135,42 +137,58 @@ export function readResultText(cipher: string): string {
   return decryptText(cipher);
 }
 
-/** Açık takip görevlerini (notifications, kind=followup) döndürür. */
-export async function openFollowupTasks(): Promise<FollowupTask[]> {
-  const { and, desc, eq } = await import("drizzle-orm");
+/**
+ * Kapsamdaki **tüm** açık takip görevleri, çalışmalarındaki hasta numarasıyla. Üst
+ * sınır yoktur: en eski görevler vadesi gelenlerdir. Kapsam zorunludur; bir kurumun
+ * HBYS sonucu başka kurumun benzer görevini kapatmamalı.
+ */
+export async function openFollowupTasks(scope: TenantScope): Promise<FollowupTask[]> {
+  const { and, desc, eq, ne } = await import("drizzle-orm");
+  const { notificationScopeCondition, studyOrgCondition } = await import("./tenantRepo");
   const t = await schema();
   const d = await db();
-  const rows = await d.select().from(t.notifications)
-    .where(and(eq(t.notifications.kind, "followup"), eq(t.notifications.status, "acik")))
-    .orderBy(desc(t.notifications.id))
-    .limit(500);
-  return rows.map((r) => ({
-    id: r.id,
-    kind: r.kind ?? "followup",
-    status: (r.status ?? "acik") as FollowupTask["status"],
-    dueDate: r.dueDate ?? "",
-    severity: r.severity,
-    message: r.message,
-    modality: r.modality,
-    bodyRegion: r.bodyRegion,
-    studyUid: r.studyUid,
-    reportId: r.reportId ?? null,
-  }));
+  const n = t.notifications;
+  const rows = await d.select({ n, patient: t.studies.patientId }).from(n)
+    .leftJoin(t.studies, and(ne(n.studyUid, ""), eq(t.studies.studyUid, n.studyUid), studyOrgCondition(scope)))
+    .where(and(eq(n.kind, "followup"), eq(n.status, "acik"), notificationScopeCondition(scope)))
+    .orderBy(desc(n.id));
+  const tasks = new Map<number, FollowupTask>();
+  for (const { n: r, patient } of rows) {
+    const plain = decryptText(patient ?? "").trim();
+    const patientId = plain === UNREADABLE_TEXT || isPlaceholderPatientId(plain) ? "" : plain;
+    const seen = tasks.get(r.id);
+    if (seen) {
+      // Aynı UID'li iki çalışma farklı hastaya aitse görevin hastası bilinmiyordur.
+      if (seen.patientId !== patientId) seen.patientId = "";
+      continue;
+    }
+    tasks.set(r.id, {
+      id: r.id, kind: "followup", status: "acik", dueDate: r.dueDate, severity: r.severity, message: r.message,
+      modality: r.modality, bodyRegion: r.bodyRegion, studyUid: r.studyUid, reportId: r.reportId, patientId, createdAt: r.createdAt,
+    });
+  }
+  return [...tasks.values()];
 }
 
 /** Kuyruktaki pending ögeleri eşler + açık görevleri kapatır (denetim ile). */
 export async function applyResultMatches(
   batchId: string,
+  scope: TenantScope,
   actor = ""
 ): Promise<{ matched: number; unmatched: number; summary: ReturnType<typeof resultPullSummary> }> {
+  const { withTenantScope } = await import("./tenantContext");
+  return withTenantScope(scope, () => applyInScope(batchId, scope, actor));
+}
+
+async function applyInScope(batchId: string, scope: TenantScope, actor: string): ReturnType<typeof applyResultMatches> {
   const items = await listResultItems(batchId);
   const pending = items.filter((i) => i.status === "pending");
-  const tasks = await openFollowupTasks();
-  const plan = planResultMatches(pending, tasks);
+  const plan = planResultMatches(pending, await openFollowupTasks(scope));
 
   const { and, eq } = await import("drizzle-orm");
   const t = await schema();
   const d = await db();
+  const closedBy = new Map<number, number>();
 
   // Kapatılan görevler: durum + sonuç tarihçesi + denetim.
   for (const m of plan.matches) {
@@ -178,14 +196,17 @@ export async function applyResultMatches(
     // turu düşürmemeli: geçersiz damga «şimdi» sayılır, nedeni kayda geçmez.
     const rawStamp = m.task.completedAt ?? "";
     const stamp = rawStamp && Number.isFinite(Date.parse(rawStamp)) ? new Date(rawStamp) : new Date();
-    await d.update(t.notifications)
+    const closed = await d.update(t.notifications)
       .set({
         status: "tamamlandi",
         completedAt: stamp,
         // Sonuç metni görev kaydına eklenir (ayrı sütun yok; tarihçe mesajda tutulur).
         message: `${m.task.message}\n---\nSonuç (${stamp.toISOString().slice(0, 16).replace("T", " ")}): ${m.task.outcome ?? ""}`.slice(0, 8000),
       })
-      .where(and(eq(t.notifications.kind, "followup"), eq(t.notifications.id, m.task.id)));
+      .where(and(eq(t.notifications.id, m.task.id), eq(t.notifications.status, "acik")))
+      .returning({ id: t.notifications.id });
+    if (!closed[0]) continue; // bu arada elle kapatılmış; hekimin kaydı ezilmez
+    closedBy.set(m.item.id, m.task.id);
     const a = await audit();
     await a(null, "notify.followup_outcome", "notification", m.task.id, {
       batch: batchId,
@@ -198,20 +219,17 @@ export async function applyResultMatches(
   }
 
   // Kuyruk öge durumu: eşleşti → matched (kapatıldı), eşleşmedi → unmatched.
-  for (const item of items) {
-    const hit = plan.matches.find((m) => m.item.id === item.id);
-    const next = hit ? "matched" : item.status === "pending" ? "unmatched" : item.status;
-    if (next === item.status) continue;
+  for (const item of pending) {
+    const taskId = closedBy.get(item.id);
     await d.update(t.hisResults)
-      .set({ status: next, matchedTaskId: hit ? hit.task.id : 0 })
+      .set({ status: taskId ? "matched" : "unmatched", matchedTaskId: taskId ?? 0 })
       .where(and(eq(t.hisResults.batchId, batchId), eq(t.hisResults.id, item.id)));
   }
 
-  const final = await listResultItems(batchId);
   return {
-    matched: plan.matches.length,
-    unmatched: plan.unmatched.length,
-    summary: resultPullSummary(final),
+    matched: closedBy.size,
+    unmatched: pending.length - closedBy.size,
+    summary: resultPullSummary(await listResultItems(batchId)),
   };
 }
 

@@ -11,7 +11,7 @@
  * 1 = ulaşılamadı/hata, 2 = yapılandırma kapalı (409).
  */
 const secret = (process.env.CRON_SECRET ?? "").trim();
-const appUrl = (process.env.APP_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
+const appUrl = (process.env.APP_URL || "http://127.0.0.1:3000").replace(/\/$/, "");
 
 if (!secret) {
   console.error("CRON_SECRET tanımlı değil; WORM aktarımı çalıştırılamaz.");

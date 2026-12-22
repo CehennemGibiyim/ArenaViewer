@@ -5,9 +5,10 @@ import { studies, users } from "@/db/schema";
 import { authorize } from "@/lib/server/auth";
 import { audit } from "@/lib/server/audit";
 import { ensureStudyIndicationColumn, mapStudyRow, StudyUidTakenError, upsertStudy, type StudyMeta } from "@/lib/server/studyRepo";
+import { encryptionRefusal } from "@/lib/server/crypto";
 import { studyLabelMap } from "@/lib/server/studyLabelRepo";
 import { fieldVisible, maskIdentifiers } from "@/lib/fieldAccess";
-import { adoptStudyOrg, canAccessStudyUid, scopeForUser, studyOrgCondition } from "@/lib/server/tenantRepo";
+import { adoptStudyOrg, scopeForUser, studyOrgCondition, studyOrgLookupByUid } from "@/lib/server/tenantRepo";
 import { enterTenantScope } from "@/lib/server/tenantContext";
 import { ingestOrg, tenantConfig } from "@/lib/tenant";
 
@@ -77,11 +78,10 @@ export async function POST(req: NextRequest) {
   enterTenantScope(scope); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
   const org = ingestOrg({ userOrg: a.user.org, envOrg: process.env.INGEST_ORG, cfg: tenantConfig() });
   if (org) {
-    // Aynı UID başka kurumda kayıtlıysa kayıt **güncellenmez**: aksi hâlde
-    // bir kurum diğerinin hasta/modality/seri bilgisini ezebilirdi.
-    if (!(await canAccessStudyUid(b.studyUid, scopeForUser(a.user)))) {
-      return NextResponse.json({ error: "Bu StudyInstanceUID başka kuruma kayıtlı" }, { status: 409 });
-    }
+    // Aynı UID iki kurumda meşrudur (`(org, study_uid)` benzersiz): `upsertStudy` yalnız
+    // kendi kurumunda arar/yazar, diğerinin satırına dokunmaz. Kurum okunamazsa yazılmaz.
+    const look = await studyOrgLookupByUid(b.studyUid);
+    if (look.status === "hata") return NextResponse.json({ error: "Kurum bilgisi okunamadı (geçici hata)" }, { status: 503 });
   }
   // Kurum **doğrudan** yazılır: RLS açıkken "boş yaz + sonra sahiplen" akışı
   // `WITH CHECK`e takılır (ölçüldü, tenant-rls-write-e2e).
@@ -89,8 +89,10 @@ export async function POST(req: NextRequest) {
   try {
     r = await upsertStudy(b, b.source === "pacs" ? "pacs" : "yerel", org);
   } catch (e) {
-    // RLS açıkken başka kurumun satırı görünmez; çakışmayı unique ihlali söyler.
-    if (e instanceof StudyUidTakenError) return NextResponse.json({ error: "Bu StudyInstanceUID başka kuruma kayıtlı" }, { status: 409 });
+    const refusal = encryptionRefusal(e);
+    if (refusal) return NextResponse.json({ error: refusal.error }, { status: refusal.status });
+    // Kurum içi yarış: satırı bu sırada başka istek açmış olabilir (unique ihlali).
+    if (e instanceof StudyUidTakenError) return NextResponse.json({ error: "Bu StudyInstanceUID bu kurumda zaten kayıtlı" }, { status: 409 });
     throw e;
   }
   // Mevcut kurum asla sessizce değiştirilmez (yalnız boş kurum sahiplenilir).

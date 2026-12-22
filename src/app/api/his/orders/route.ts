@@ -1,9 +1,9 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { audit } from "@/lib/server/audit";
+import { enterMachineScope } from "@/lib/server/machineScope";
 import { upsertStudy } from "@/lib/server/studyRepo";
 import { studyOrgLookupByUid } from "@/lib/server/tenantRepo";
-import { ingestOrg, tenantConfig } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
@@ -22,12 +22,15 @@ export async function POST(req: NextRequest) {
   const exp = Buffer.from(key);
   if (given.length !== exp.length || !timingSafeEqual(given, exp)) return NextResponse.json({ error: "Yetkisiz" }, { status: 401 });
 
+  // Kurum: makine→makine istemde `INGEST_ORG`. Benzersizlik `(org, study_uid)`
+  // olduğu için başka kurumun kaydı ezilmez; satır doğrudan kurumla yazılır.
+  const machine = enterMachineScope();
+  if (!machine.ok) return NextResponse.json({ error: machine.error }, { status: machine.status });
+  const { org } = machine;
+
   const b = (await req.json().catch(() => null)) as Record<string, string> | null;
   if (!b?.patientId || !b.modality || !b.accessionNumber) return NextResponse.json({ error: "patientId, modality ve accessionNumber gerekli" }, { status: 400 });
   const studyUid = b.studyUid || `his.${b.accessionNumber}`;
-  // Kurum: makine→makine istemde `INGEST_ORG`. Benzersizlik `(org, study_uid)`
-  // olduğu için başka kurumun kaydı ezilmez; satır doğrudan kurumla yazılır.
-  const org = ingestOrg({ envOrg: process.env.INGEST_ORG, cfg: tenantConfig() });
   if (org) {
     const look = await studyOrgLookupByUid(studyUid);
     if (look.status === "hata") return NextResponse.json({ error: "Kurum bilgisi okunamadı (geçici hata)" }, { status: 503 });

@@ -9,8 +9,13 @@
  * Politika SQL'i `src/lib/tenantRlsSql.ts` içinden gelir: testler, sunucu
  * modülü ve bu betik **aynı** metni kullanır.
  *
+ * Aynı nedenle kurum bütünlüğü (`reports.org` tetikleyicisi + bileşik anahtar) ve
+ * denetim defteri koruması da burada kurulur (`src/lib/ownerSchemaSql.ts`):
+ * uygulama rolü DDL yapamaz, `drizzle-kit push` ise bunları taşımaz ve anahtarı
+ * her koşuda düşürür. Bu yüzden betik **her push'tan sonra** çalışmalıdır.
+ *
  * Kullanım:
- *   npm run db:rls            # politikayı kur (TENANT_RLS=force|on)
+ *   npm run db:rls            # bütünlüğü ve politikayı kur (TENANT_RLS=force|on)
  *   npm run db:rls:check      # yalnız denetle (kurulum yapmaz)
  *   npm run db:rls:drop       # politikayı kaldır (geri dönüş)
  *
@@ -23,6 +28,7 @@
  * 2 = yapılandırma ya da yetki hatası. Sessizce "tamam" denmez.
  */
 import pg from "pg";
+import { auditGuardDdl, OWNER_OBJECTS_SQL, tenantIntegrityDdl } from "../src/lib/ownerSchemaSql";
 import { RLS_ORG_TABLES, RLS_POLICY_NAME, RLS_TABLES, rlsDdl, tenantRlsMode, type TenantRlsMode } from "../src/lib/tenantRlsSql";
 
 const args = new Set(process.argv.slice(2));
@@ -70,6 +76,17 @@ async function presentTables(): Promise<Set<string>> {
     [[...RLS_TABLES]],
   )).rows) as { t: string }[];
   return new Set(rows.map((r) => r.t));
+}
+
+/** Sahip rolle kurulması gereken nesnelerden eksik olanlar (Türkçe adlarıyla). */
+async function missingOwnerObjects(): Promise<string[]> {
+  const r = (await client.query(OWNER_OBJECTS_SQL)).rows[0] as Record<string, boolean>;
+  return [
+    r.reports_trigger ? "" : "reports.org tetikleyicisi (reports_org_sync_trg)",
+    r.reports_fk ? "" : "rapor → çalışma kurum anahtarı (reports_org_study_fk)",
+    r.studies_unique ? "" : "studies(org, id) tekil dizini (studies_org_id_uq)",
+    r.audit_guard ? "" : "denetim defteri koruması (audit_logs_guard)",
+  ].filter(Boolean);
 }
 
 async function state() {
@@ -124,6 +141,9 @@ function summarize(s: Awaited<ReturnType<typeof state>>): void {
 async function main(): Promise<number> {
   await client.connect();
   const mode: TenantRlsMode = tenantRlsMode(process.env);
+  // Sahip süper kullanıcı değilse FORCE'lu politika ona da uygulanır; kapsam
+  // yazılmazsa aşağıdaki doldurma sorgusu hiçbir satırı görmezdi.
+  await client.query("select set_config('app.mode', 'tum', false)");
 
   if (DROP) {
     for (const t of RLS_TABLES) {
@@ -148,8 +168,14 @@ async function main(): Promise<number> {
       );
       return 2;
     }
-    // Çalışma anında oluşan tablolar henüz yok olabilir: sessizce atlanmaz.
     const present = await presentTables();
+    if (!present.has("studies") || !present.has("reports")) {
+      console.error("HATA şema kurulu değil: studies/reports tablosu yok. Önce (sahip rolle): npx drizzle-kit push --config=drizzle.config.ts && npm run db:check");
+      return 2;
+    }
+    for (const stmt of [...tenantIntegrityDdl(), ...auditGuardDdl()]) await client.query(stmt);
+    console.log("Kurum bütünlüğü ve denetim defteri koruması kuruldu.");
+    // Çalışma anında oluşan tablolar henüz yok olabilir: sessizce atlanmaz.
     const skip = RLS_TABLES.filter((t) => !present.has(t));
     for (const t of RLS_TABLES) {
       if (!present.has(t)) continue;
@@ -175,6 +201,11 @@ async function main(): Promise<number> {
       "\nNOT: FORCE kapalı. Uygulama rolü tablo sahibi değilse RLS yine uygulanır; " +
         "sahip olacaksa FORCE şart. Kurmak için (sahip rolle): TENANT_RLS=force npm run db:rls",
     );
+  }
+  const missingObjects = await missingOwnerObjects();
+  if (missingObjects.length) {
+    console.error(`\nKURUM BÜTÜNLÜĞÜ EKSİK (sahip rolle \`npm run db:rls\` kurar):\n- ${missingObjects.join("\n- ")}`);
+    if (!problems.length) return 1;
   }
   if (problems.length) {
     console.error(`\nRLS ETKİN DEĞİL:\n- ${problems.join("\n- ")}`);

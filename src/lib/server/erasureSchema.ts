@@ -1,11 +1,11 @@
 /**
- * `erasure_requests` doğrulama sütunları (t-privacy).
+ * `erasure_requests` sonradan eklenen sütunları (t-privacy).
  *
  * Mevcut kurulumlarda tablo zaten var; yeni sütunlar çalışma anında
  * `ADD COLUMN IF NOT EXISTS` ile eklenir (repodaki `ldapSchema.ts` deseniyle
  * aynı) — böylece yükseltmede ayrı geçiş adımı gerekmez.
  *
- * Sütunlar kimlik taşımaz: yalnız eşleşme sayısı, risk etiketi ve zaman.
+ * Sütunlar kimlik taşımaz: eşleşme sayısı, risk etiketi, zaman ve kurum kodu.
  */
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -24,5 +24,6 @@ export async function ensureErasureVerifyColumns(): Promise<void> {
   await db.execute(sql.raw(`ALTER TABLE erasure_requests ADD COLUMN IF NOT EXISTS residual_hits integer NOT NULL DEFAULT -1`));
   await db.execute(sql.raw(`ALTER TABLE erasure_requests ADD COLUMN IF NOT EXISTS residual_risk text NOT NULL DEFAULT ''`));
   await db.execute(sql.raw(`ALTER TABLE erasure_requests ADD COLUMN IF NOT EXISTS verified_at timestamp`));
+  await db.execute(sql.raw(`ALTER TABLE erasure_requests ADD COLUMN IF NOT EXISTS org text NOT NULL DEFAULT ''`));
   ready = true;
 }

@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { audit } from "@/lib/server/audit";
 import { readMppsResponse, type MppsStatus } from "@/lib/mpps";
 import { applyMppsEvent } from "@/lib/server/mppsRepo";
+import { enterMachineScope } from "@/lib/server/machineScope";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +28,9 @@ function authorized(req: NextRequest): boolean {
 export async function POST(req: NextRequest) {
   if (!process.env.HIS_API_KEY) return NextResponse.json({ error: "MPPS köprüsü yapılandırılmamış (HIS_API_KEY)" }, { status: 503 });
   if (!authorized(req)) return NextResponse.json({ error: "Yetkisiz" }, { status: 401 });
+
+  const machine = enterMachineScope();
+  if (!machine.ok) return NextResponse.json({ error: machine.error }, { status: machine.status });
 
   const body = (await req.json().catch(() => null)) as { mppsUid?: string; tags?: Record<string, unknown> } | null;
   if (!body?.mppsUid || !body.tags || typeof body.tags !== "object") {

@@ -4,6 +4,8 @@ import { db } from "@/db";
 import { aiModelRegistry } from "@/db/schema";
 import { authorize } from "@/lib/server/auth";
 import { audit } from "@/lib/server/audit";
+import { enterTenantScope } from "@/lib/server/tenantContext";
+import { scopeForUser } from "@/lib/server/tenantRepo";
 import { decide, describeChange, effectiveStatus } from "@/lib/modelChangeApproval";
 import { stageChangeNote, type ModelStage } from "@/lib/modelRegistry";
 import { getChangeRequest, markApplied, saveDecision } from "@/lib/server/modelApprovalRepo";
@@ -26,6 +28,7 @@ export const dynamic = "force-dynamic";
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const a = await authorize(req, ["yonetici"]);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // onay talepleri kurum satırıdır (RLS)
   const org = a.user.org ?? "";
   const { id: rawId } = await ctx.params;
   const id = Number(rawId);

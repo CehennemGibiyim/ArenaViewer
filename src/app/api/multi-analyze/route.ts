@@ -6,7 +6,7 @@ import { authorize } from "@/lib/server/auth";
 import { audit } from "@/lib/server/audit";
 import { buildAnalysis, type AnalyzeBody } from "@/lib/analyze";
 import type { Finding } from "@/lib/types";
-import { canAccessStudyUid, scopeForUser } from "@/lib/server/tenantRepo";
+import { canAccessStudyUid, scopeForUser, studyUidCondition } from "@/lib/server/tenantRepo";
 import { enterTenantScope } from "@/lib/server/tenantContext";
 import { tenantDeniedMessage } from "@/lib/tenant";
 
@@ -67,12 +67,10 @@ export async function POST(req: NextRequest) {
   }
 
   // Kurum izolasyonu: çoklu analiz de yalnız etkin kurumun çalışmasına yazar.
-  if (body.studyUid) {
-    const scope = scopeForUser(user);
-    enterTenantScope(scope); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
-    if (!(await canAccessStudyUid(body.studyUid, scope))) {
-      return NextResponse.json({ error: tenantDeniedMessage(scope) }, { status: 404 });
-    }
+  const scope = scopeForUser(user);
+  enterTenantScope(scope); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
+  if (body.studyUid && !(await canAccessStudyUid(body.studyUid, scope))) {
+    return NextResponse.json({ error: tenantDeniedMessage(scope) }, { status: 404 });
   }
 
   const url = process.env.LLM_API_URL;
@@ -93,7 +91,7 @@ export async function POST(req: NextRequest) {
           headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
           signal: AbortSignal.timeout(60000),
           body: JSON.stringify({
-            model: process.env.LLM_MODEL ?? "gpt-4o-mini",
+            model: process.env.LLM_MODEL || "gpt-4o-mini",
             temperature: 0.1,
             messages: [
               {
@@ -206,7 +204,7 @@ export async function POST(req: NextRequest) {
 
   try {
     if (body.studyUid) {
-      const st = await db.select({ id: studies.id, workStatus: studies.workStatus }).from(studies).where(eq(studies.studyUid, body.studyUid)).limit(1);
+      const st = await db.select({ id: studies.id, workStatus: studies.workStatus }).from(studies).where(studyUidCondition(body.studyUid, scope)).limit(1);
       if (st[0]) {
         await db.update(studies).set({
           triageLevel: result.triage.level,

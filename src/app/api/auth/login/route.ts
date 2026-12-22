@@ -5,23 +5,13 @@ import { audit } from "@/lib/server/audit";
 import { authRequired } from "@/lib/server/auth";
 import { authenticate, recordSuccessfulLogin, totpRequiredFor, toUserInfo } from "@/lib/server/accounts";
 import { syncMembershipsFromGroups } from "@/lib/server/membershipRepo";
-import { issueSessionCookie, SESSION_COOKIE } from "@/lib/server/session";
+import { canSignSessions, issueSessionCookie, SESSION_COOKIE } from "@/lib/server/session";
 import { lockMessage, sessionTtlMs } from "@/lib/sessionPolicy";
 import { createSession, loginLocked, recordAttempt } from "@/lib/server/sessionStore";
+import { clientIp } from "@/lib/server/requestOrigin";
 import { ldapAuthenticate, type LdapOutcome } from "@/lib/server/ldapAuth";
 import { ldapConfig } from "@/lib/server/ldap";
 import { MemoryRateStore, resetRateSubject, type RateStore } from "@/lib/webSecurity";
-
-/** İstemci IP'si: ters vekil başlıkları (TRUST_PROXY=1) veya soket adresi. */
-function clientIp(req: NextRequest): string {
-  if (process.env.TRUST_PROXY === "1") {
-    const xff = req.headers.get("x-forwarded-for");
-    if (xff) return xff.split(",")[0].trim().slice(0, 64);
-    const real = req.headers.get("x-real-ip");
-    if (real) return real.trim().slice(0, 64);
-  }
-  return "";
-}
 
 export const dynamic = "force-dynamic";
 
@@ -148,7 +138,7 @@ export async function POST(req: NextRequest) {
   // gruplar girişi engellemez; yalnız sayı denetime yazılır (grup metni değil).
   let membershipsApplied = 0;
   if (viaLdap) {
-    const m = await syncMembershipsFromGroups(acc.id, viaLdap.groups, process.env.SSO_MEMBERSHIP_PREFIX ?? "atik").catch(() => ({ applied: 0, ignored: 0 }));
+    const m = await syncMembershipsFromGroups(acc.id, viaLdap.groups, process.env.SSO_MEMBERSHIP_PREFIX || "atik").catch(() => ({ applied: 0, ignored: 0 }));
     membershipsApplied = m.applied;
   }
 
@@ -215,7 +205,7 @@ export async function GET() {
   return NextResponse.json({
     accessEnabled: accessEnabled(),
     authRequired: authRequired(),
-    hasSigningKey: !!(process.env.SESSION_SECRET || process.env.DATA_ENCRYPTION_KEY),
+    hasSigningKey: canSignSessions(),
     // Giriş sayfası «Kurumsal dizin ile giriş» ipucunu buna göre gösterir.
     ldapEnabled: !!ldapConfig(),
   });

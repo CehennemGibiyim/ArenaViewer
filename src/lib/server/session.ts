@@ -19,8 +19,12 @@ export const SESSION_COOKIE = "atik_user";
 const TTL_MS = 8 * 60 * 60 * 1000; // 8 saat (varsayılan)
 
 function secret(): string {
-  return process.env.SESSION_SECRET ?? process.env.DATA_ENCRYPTION_KEY ?? "";
+  // `||`: `.env` şablonundaki boş `SESSION_SECRET=` tanımsız sayılır.
+  return process.env.SESSION_SECRET || process.env.DATA_ENCRYPTION_KEY || "";
 }
+
+/** İmza anahtarı var mı? Yoksa oturum kurulamaz (giriş 503 döner). */
+export const canSignSessions = (): boolean => secret().length > 0;
 
 function sign(payload: string): string {
   return createHmac("sha256", secret()).update(payload).digest("base64url");

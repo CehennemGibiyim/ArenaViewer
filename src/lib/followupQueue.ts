@@ -22,6 +22,9 @@ export interface FollowupTask {
   bodyRegion?: string;
   studyUid?: string;
   reportId?: number | null;
+  /** Görevin çalışmasındaki hasta numarası. Yalnız sunucudaki eşleştirme içindir, yanıta konmaz. */
+  patientId?: string;
+  createdAt?: Date | string | null;
   /** Sonuç kaydı (HBYS iadesi / sonraki tetkik) */
   outcome?: string;
   outcomeAt?: string | null;
@@ -133,38 +136,61 @@ export function followupAlert(task: FollowupTask, now = Date.now()): string | nu
   return null;
 }
 
-/**
- * HBYS/RIS iadesi eşleme: gelen sonuç kaydı hangi göreve ait?
- * Eşleşme sırası: rapor kimliği → çalışma UID'si → hasta/bölge+modalite
- * (yalnız tek aday varsa; belirsizse eşleşme YAPILMAZ).
- */
+/** HBYS/RIS'ten dönen sonuç (eşleştirme alanları). */
 export interface ReturnedResult {
   reportId?: number | null;
   studyUid?: string;
+  patientId?: string;
   modality?: string;
   bodyRegion?: string;
   text: string;
   at?: string;
 }
 
-export function matchReturnedResult(r: ReturnedResult, tasks: FollowupTask[]): { task: FollowupTask | null; reason: string } {
-  const open = tasks.filter((t) => t.status === "acik");
+export interface ResultMatch {
+  task: FollowupTask | null;
+  reason: string;
+  /** `false`: hasta doğrulanamadı; görev yalnız öneridir, kaydı hekim onaylar. */
+  certain: boolean;
+}
+
+/**
+ * HBYS/RIS iadesi eşleme: gelen sonuç hangi göreve ait?
+ *
+ * Yanlış eşleşme takibi sessizce kapatır, bu yüzden:
+ *  - hasta numarası iki tarafta da biliniyor ve farklıysa hiçbir yoldan eşleşmez;
+ *  - görevden **önceki** sonuç eşleşmez (çoğu zaman takibi öneren raporun kendisidir);
+ *  - sıra: rapor kimliği → çalışma UID'si → aynı hasta, aynı modalite ve bölge (tek aday);
+ *  - hasta doğrulanamıyorsa tek aday `certain: false` ile yalnız önerilir.
+ */
+export function matchReturnedResult(r: ReturnedResult, tasks: FollowupTask[]): ResultMatch {
+  const at = Date.parse((r.at ?? "").trim());
+  const patient = (r.patientId ?? "").trim();
+  const earlier = (t: FollowupTask) => Number.isFinite(at) && !!t.createdAt && at < new Date(t.createdAt).getTime();
+  const open = tasks.filter((t) => t.status === "acik" && !(patient && t.patientId && t.patientId !== patient));
+  const usable = open.filter((t) => !earlier(t));
   if (r.reportId != null) {
-    const hit = open.find((t) => t.reportId === r.reportId);
-    if (hit) return { task: hit, reason: "Rapor kimliği eşleşti" };
+    const hit = usable.find((t) => t.reportId === r.reportId);
+    if (hit) return { task: hit, reason: "Rapor kimliği eşleşti", certain: true };
   }
   if (r.studyUid) {
-    const hit = open.find((t) => t.studyUid && t.studyUid === r.studyUid);
-    if (hit) return { task: hit, reason: "Çalışma UID eşleşti" };
+    const hit = usable.find((t) => t.studyUid && t.studyUid === r.studyUid);
+    if (hit) return { task: hit, reason: "Çalışma UID eşleşti", certain: true };
   }
   const mod = (r.modality ?? "").toUpperCase();
   const region = (r.bodyRegion ?? "").toLocaleUpperCase("tr-TR");
-  const cands = open.filter(
-    (t) => (!mod || (t.modality ?? "").toUpperCase() === mod) && (!region || (t.bodyRegion ?? "").toLocaleUpperCase("tr-TR") === region),
-  );
-  if (cands.length === 1) return { task: cands[0], reason: "Tek aday (modalite/bölge)" };
-  if (cands.length > 1) return { task: null, reason: `${cands.length} aday var — hekim seçmelidir` };
-  return { task: null, reason: "Eşleşen açık görev yok" };
+  const regionOf = (t: FollowupTask) => (t.bodyRegion ?? "").toLocaleUpperCase("tr-TR");
+  const fits = (t: FollowupTask) => (!mod || (t.modality ?? "").toUpperCase() === mod) && (!region || regionOf(t) === region);
+  const cands = usable.filter(fits);
+  const same = cands.filter((t) => !!patient && t.patientId === patient);
+  if (same.length === 1) {
+    // Sonucun modalitesi ya da bölgesi eksikse aynı hastanın başka tetkiki olabilir.
+    const certain = !!mod && (!regionOf(same[0]) || regionOf(same[0]) === region);
+    return { task: same[0], reason: certain ? "Tek aday (aynı hasta, modalite/bölge)" : "Tek aday (aynı hasta; modalite/bölge eksik)", certain };
+  }
+  if (same.length > 1 || cands.length > 1) return { task: null, reason: `${same.length || cands.length} aday var — hekim seçmelidir`, certain: false };
+  if (cands.length === 1) return { task: cands[0], reason: "Tek aday (modalite/bölge); hasta doğrulanmadı", certain: false };
+  return { task: null, reason: open.some((t) => fits(t) && earlier(t)) ? "Sonuç, takip görevinden önceki bir tarihe ait" : "Eşleşen açık görev yok", certain: false };
 }
 
 /** Sonuç kaydıyla görevi kapatma (metin + zaman). */

@@ -4,6 +4,8 @@ import { db } from "@/db";
 import { aiModelRegistry } from "@/db/schema";
 import { audit } from "@/lib/server/audit";
 import { cronAuth } from "@/lib/server/cronAuth";
+import { withTenantScope } from "@/lib/server/tenantContext";
+import { systemTenantScope } from "@/lib/tenant";
 import { loadReportOutcomes, loadRunsForTask } from "@/lib/server/modelServingRepo";
 import { evaluateCanary, type CanaryThresholds } from "@/lib/modelRollback";
 import {
@@ -75,7 +77,7 @@ export async function POST(req: NextRequest) {
       continue;
     }
     const runs = await loadRunsForTask(task);
-    const outcomes = await loadReportOutcomes(runs.map((r) => r.studyUid));
+    const outcomes = await withTenantScope(systemTenantScope(), () => loadReportOutcomes(runs.map((r) => r.studyUid))); // platform geneli değerlendirme
     const stats = aggregateRuns(runs, (uid) => outcomes[uid]);
     const baseArm = armOf(stats, pairing.baseline);
     const canaryArm = armOf(stats, pairing.canary);

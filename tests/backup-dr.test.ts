@@ -98,8 +98,12 @@ async function main() {
       return new Response("", { status: 200 });
     }
     if (method === "GET" && new URL(u).searchParams.get("list-type")) {
-      const body = [...store.entries()].map(([k, v]) => `<Contents><Key>${k}</Key><Size>${v.length}</Size></Contents>`).join("");
-      return new Response(`<ListBucketResult>${body}</ListBucketResult>`, { status: 200 });
+      // Gerçek S3 gibi sayfalar (burada sayfa başına tek nesne); belirteç XML'de kaçışlıdır.
+      const from = Number((new URL(u).searchParams.get("continuation-token") ?? "0&").replace("&", ""));
+      const page = [...store.entries()].slice(from, from + 1);
+      const more = from + 1 < store.size;
+      const body = page.map(([k, v]) => `<Contents><Key>${k}</Key><Size>${v.length}</Size></Contents>`).join("");
+      return new Response(`<ListBucketResult><IsTruncated>${more}</IsTruncated>${more ? `<NextContinuationToken>${from + 1}&amp;</NextContinuationToken>` : ""}${body}</ListBucketResult>`, { status: 200 });
     }
     if (method === "GET") {
       const b = store.get(key);
@@ -135,7 +139,7 @@ async function main() {
   assert.deepEqual(await s3.get("dicom/7/a.bin"), Buffer.from("ABC"), "PUT edilen nesne okunur");
   assert.equal(await s3.get("dicom/7/yok.bin"), null, "olmayan nesne null");
   const list = await s3.list("dicom/");
-  assert.deepEqual(list, [{ key: "dicom/7/a.bin", size: 3 }, { key: "backups/sample.dump.avbkp", size: 6 }], "liste doğru (kilitli yedek dahil)");
+  assert.deepEqual(list, [{ key: "dicom/7/a.bin", size: 3 }, { key: "backups/sample.dump.avbkp", size: 6 }], "liste bütün sayfaları gezer (kilitli yedek dahil)");
   await s3.delete("dicom/7/a.bin");
   assert.equal(await s3.get("dicom/7/a.bin"), null, "silme sonrası yok");
   await s3.delete("dicom/7/a.bin"); // yoksa sessiz
@@ -147,6 +151,11 @@ async function main() {
   });
   await assert.rejects(() => hata.put("x", Buffer.from("1")), /S3 PUT 500/, "PUT hatası bildirilir");
   await assert.rejects(() => hata.list(), /S3 LIST 500/, "LIST hatası bildirilir");
+  const kesik = new S3Storage({
+    endpoint: "http://minio.local:9000", bucket: "k", accessKeyId: "a", secretAccessKey: "b",
+    fetchImpl: (async () => new Response("<ListBucketResult><IsTruncated>true</IsTruncated></ListBucketResult>")) as typeof fetch,
+  });
+  await assert.rejects(() => kesik.list(), /devam belirteci yok/, "eksik liste tam liste gibi dönmez");
   console.log("PASS S3 istemcisi (PUT/GET/LIST/DELETE + hata yolları)");
 
   // ── 5) Ortamdan S3 yapılandırması ──────────────────────────────────────
@@ -276,6 +285,12 @@ async function main() {
     await fsStore.delete("dicom/1/b.bin");
     assert.equal(await fsStore.get("dicom/1/b.bin"), null, "silindi");
     await fsStore.delete("dicom/1/b.bin"); // tekrar silme sessiz
+    // Var olan ama okunamayan/silinemeyen nesne "yok" sayılmaz (burada dizin).
+    await assert.rejects(() => fsStore.get("dicom/1"), /EISDIR/, "okuma hatası eksik dosya gibi görünmez");
+    await assert.rejects(() => fsStore.delete("dicom/1"), "silinemeyen nesne silinmiş gibi görünmez");
+    fs.writeFileSync(path.join(dir, "dicom", "1", "c.bin.tmp-1700000000000"), "yarım");
+    assert.deepEqual((await fsStore.list()).map((o) => o.key), ["dicom/1/a.bin"], "yarım yazım listelenmez");
+    fs.rmSync(path.join(dir, "dicom", "1", "c.bin.tmp-1700000000000"));
     await assert.rejects(() => fsStore.put("../kacis", Buffer.from("x")), /Geçersiz/, "disk adaptörü kaçışı engeller");
     assert.match(fsStore.describe(), /^fs:/, "tanım");
     // Atomik yazma: yarım dosya kalmaz
@@ -303,7 +318,8 @@ async function main() {
   assert.ok(fileRoute.includes("fileStorage().get"), "indirme adaptörden geçer");
   const serverStorage = read("src/lib/server/storage.ts");
   assert.ok(serverStorage.includes("S3Storage") && serverStorage.includes("FsStorage"), "sunucu tarafı seçim iki arka ucu da tanır");
-  assert.ok(serverStorage.includes("sealSecret"), "ayar sırrı şifrelenir");
+  // Uygulama ile zamanlanmış yedek aynı depoya bakmalı.
+  assert.ok(read("scripts/backup-run.mjs").includes("const storage = fileStorage();"), "yedek uygulamanın deposunu okur");
   console.log("PASS uç sözleşmesi (adaptör + denetim + yetki)");
 
   console.log("Tüm g-backup-dr (depolama + yedek/DR) testleri geçti.");

@@ -8,6 +8,11 @@ import { loggingInfo } from "@/lib/server/log";
 import { rateStorePlan } from "@/lib/webSecurity";
 import { describeRetention, retentionConfig } from "@/lib/auditArchivePlan";
 import { ldapConfig } from "@/lib/server/ldap";
+import { appOrigin } from "@/lib/server/requestOrigin";
+import { smtpConfigFromEnv } from "@/lib/server/smtp";
+import { GET as metricsRoute } from "@/app/api/metrics/route";
+import { GET as readyRoute } from "@/app/api/health/ready/route";
+import { GET as liveRoute } from "@/app/api/health/live/route";
 
 export const dynamic = "force-dynamic";
 
@@ -65,6 +70,7 @@ export async function GET(req: NextRequest) {
         autoProvision: !!c?.autoProvision,
       };
     })(),
+    resetMail: { smtp: !!smtpConfigFromEnv(), appUrl: !!appOrigin() },
   };
 
   // Hız sınırı deposu: çok örnekli kurulumda bellek deposu sessiz seyreltme
@@ -180,13 +186,13 @@ export async function GET(req: NextRequest) {
   const summary = summarizeChecks(checks);
 
   // Metrikler: kendi ucumuzu HTTP üzerinden çağırmak yerine aynı süreçte
-  // üretilen metni okuruz; METRICS_TOKEN yalnız dış erişimi sınırlar.
+  // üretilen metni okuruz; METRICS_TOKEN yalnız dış erişimi sınırlar. (Ağ çağrısı
+  // TLS sonlandıran vekil arkasında https'i kendi HTTP portunda arayıp düşüyordu.)
   let metrics: { ok: boolean; parsed: ReturnType<typeof parsePrometheus>; error?: string } = { ok: false, parsed: [] };
   try {
-    const origin = req.nextUrl.origin;
     const headers: Record<string, string> = {};
     if (process.env.METRICS_TOKEN) headers.authorization = `Bearer ${process.env.METRICS_TOKEN}`;
-    const r = await fetch(`${origin}/api/metrics`, { headers, cache: "no-store" });
+    const r = await metricsRoute(new NextRequest(new URL("/api/metrics", req.nextUrl), { headers }));
     if (r.ok) metrics = { ok: true, parsed: parsePrometheus(await r.text()) };
     else metrics = { ok: false, parsed: [], error: `metrik ucu HTTP ${r.status}` };
   } catch (e) {
@@ -196,11 +202,7 @@ export async function GET(req: NextRequest) {
   // Sağlık uçları: readiness DB'ye bağlı; liveness süreçte.
   const health: { ready: boolean | null; live: boolean | null; error?: string } = { ready: null, live: null };
   try {
-    const base = req.nextUrl.origin;
-    const [ready, live] = await Promise.all([
-      fetch(`${base}/api/health/ready`, { cache: "no-store" }),
-      fetch(`${base}/api/health/live`, { cache: "no-store" }),
-    ]);
+    const [ready, live] = await Promise.all([readyRoute(), liveRoute()]);
     health.ready = ready.ok;
     health.live = live.ok;
   } catch (e) {

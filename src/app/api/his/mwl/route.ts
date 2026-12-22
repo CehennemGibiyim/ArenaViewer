@@ -3,7 +3,9 @@ import { audit } from "@/lib/server/audit";
 import { authorize } from "@/lib/server/auth";
 import { fetchMwl } from "@/lib/server/pacs";
 import { loadMwlEndpoints, loadPacsConfig } from "@/lib/server/pacsConfig";
-import { upsertStudy } from "@/lib/server/studyRepo";
+import { StudyUidTakenError, upsertStudy } from "@/lib/server/studyRepo";
+import { enterTenantScope } from "@/lib/server/tenantContext";
+import { scopeForUser } from "@/lib/server/tenantRepo";
 import { filterMwl, mwlFromDicomJson, mwlSummary, mwlToOrder, sortMwl, type MwlItem } from "@/lib/mwl";
 
 export const dynamic = "force-dynamic";
@@ -63,6 +65,13 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const a = await authorize(req, ["radyolog", "yonetici", "teknisyen"]);
   if ("error" in a) return a.error;
+  // Çalışma hekimin **etkin kurumuna** açılır; kurumsuz satır izolasyon açıkken
+  // hiç kimsenin listesinde görünmezdi.
+  const scope = scopeForUser(a.user);
+  enterTenantScope(scope);
+  if (scope.mode === "yok") return NextResponse.json({ error: scope.reason }, { status: 409 });
+  const org = scope.mode === "org" ? scope.org : "";
+
   const b = (await req.json().catch(() => null)) as Partial<MwlItem> | null;
   if (!b?.patientId) return NextResponse.json({ error: "patientId gerekli" }, { status: 400 });
   const order = mwlToOrder({
@@ -85,8 +94,9 @@ export async function POST(req: NextRequest) {
   });
   if (!order) return NextResponse.json({ error: "Hasta kimliği ve istek/işlem kimliği gerekli" }, { status: 400 });
 
-  const r = await upsertStudy(
-    {
+  let r: Awaited<ReturnType<typeof upsertStudy>>;
+  try {
+    r = await upsertStudy({
       studyUid: order.studyUid,
       patientName: order.patientName,
       patientId: order.patientId,
@@ -99,9 +109,11 @@ export async function POST(req: NextRequest) {
       sliceCount: 0,
       accession: order.accessionNumber,
       indication: order.indication ?? "",
-    },
-    "his",
-  );
+    }, "his", org);
+  } catch (e) {
+    if (e instanceof StudyUidTakenError) return NextResponse.json({ error: e.message }, { status: 409 });
+    throw e;
+  }
   await audit(a.user, "his.mwl_to_study", "study", r.id, {
     accession: order.accessionNumber,
     modality: order.modality,

@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorize } from "@/lib/server/auth";
 import { audit } from "@/lib/server/audit";
-import { enqueueBatchItems, batchProgress, listBatchItems, publicBatchItems } from "@/lib/server/batchImportRepo";
+import { batchOwner, enqueueBatchItems, batchProgress, listBatchItems, publicBatchItems } from "@/lib/server/batchImportRepo";
+import { machineTenantScope } from "@/lib/server/machineScope";
+import type { UserInfo } from "@/lib/types";
 import { batchErrorReportCsv, planBatchRoundDetailed } from "@/lib/batchImport";
 
 export const dynamic = "force-dynamic";
@@ -22,7 +24,20 @@ export const dynamic = "force-dynamic";
  * Her kuyruk ögesi `status` ile `pending|processing|done|failed` durumunda;
  * worker (`scripts/batch-worker.ts`) bu durumdan ilerleme/hata raporu üretir.
  * Payload (şifreli baytlar) listelemeden hiçbir ucu döndürür — sızıntı önleme.
+ *
+ * Kuyruk, ilk ögeyi ekleyen kullanıcınındır; başkası göremez ve öge ekleyemez.
+ * Yönetici hepsini görür. Kurum izolasyonu açıkken bu yalnız kuyruğun yazdığı
+ * kurumun (`INGEST_ORG`) yöneticisi için geçerlidir. `owner` alanını yalnız yönetici belirler.
  */
+async function foreignBatch(user: UserInfo, batchId: string): Promise<boolean> {
+  const owner = await batchOwner(batchId);
+  if (owner === null || owner === user.username) return false;
+  if (user.role !== "yonetici") return true;
+  const m = machineTenantScope();
+  return !m.ok || (m.scope.mode === "org" && m.org !== (user.org ?? ""));
+}
+const notYours = () => NextResponse.json({ error: "Kuyruk bulunamadı" }, { status: 404 });
+
 export async function POST(req: NextRequest) {
   const a = await authorize(req);
   if ("error" in a) return a.error;
@@ -33,7 +48,8 @@ export async function POST(req: NextRequest) {
   if (!b?.batchId || !Array.isArray(b.items)) {
     return NextResponse.json({ error: "batchId ve items (dosya meta verileri) gerekli" }, { status: 400 });
   }
-  const owner = (b.owner ?? a.user.username).slice(0, 64);
+  if (await foreignBatch(a.user, b.batchId)) return notYours();
+  const owner = (a.user.role === "yonetici" && b.owner ? b.owner : a.user.username).slice(0, 64);
   const res = await enqueueBatchItems(b.batchId, owner, b.items);
   const prog = await batchProgress(b.batchId);
   await audit(a.user, "batch.enqueue", "batch_queue", "", {
@@ -50,6 +66,7 @@ export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
   const batchId = (sp.get("batchId") ?? "").trim();
   if (!batchId) return NextResponse.json({ error: "batchId gerekli" }, { status: 400 });
+  if (await foreignBatch(a.user, batchId)) return notYours();
 
   if (sp.get("report") === "csv") {
     const items = await listBatchItems(batchId);

@@ -74,12 +74,27 @@ export async function register() {
       else {
         const msg = `KMS anahtar sarmalama çözülemedi: ${r.error ?? "bilinmeyen hata"}`;
         if (process.env.KMS_STRICT_START === "1") throw new Error(msg);
-        log().warn("kms", msg);
+        log().error("kms", `${msg}. Şifreli kayıtlar okunamaz ve yazılamaz; 30 sn'de bir yeniden denenecek.`);
+        // KMS uygulamadan sonra açılmış olabilir: halka kurulana kadar denenir.
+        const retry = setInterval(async () => {
+          const again = await initKeyringFromKms().catch(() => null);
+          if (!again?.ok) return;
+          clearInterval(retry);
+          log().info("kms", `anahtar halkası harici KMS'ten kuruldu (${again.provider}, ${again.kids.length} anahtar)`);
+        }, 30_000);
+        retry.unref();
       }
     }
   } catch (e) {
     if (process.env.KMS_STRICT_START === "1") throw e;
     log().warn("kms", `KMS kurulumu atlandı: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
+  // w-audit: SIEM kuyruğu yönetici düğmesini beklemeden boşalır.
+  if (process.env.DATABASE_URL && (process.env.AUDIT_SIEM_URL ?? "").trim()) {
+    const { startDeliveryTimer } = await import("./lib/server/auditDeliveryRepo");
+    startDeliveryTimer();
+    log().info("audit", "SIEM teslimatı etkin: kuyruk 30 sn'de bir gönderilir");
   }
 
   // w-audit: üretimde demo modu sessiz kalmamalı. Davranış değişmez, uyarı yazılır.

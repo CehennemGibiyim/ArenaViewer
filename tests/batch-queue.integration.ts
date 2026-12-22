@@ -80,7 +80,7 @@ async function main() {
     const payloads = new Map(files.map((f) => [f.name, f.bytes]));
     const items = files.map((f) => ({ name: f.name, size: f.bytes.byteLength, sha256: "", studyUid }));
     await repo.createBatch(batchId);
-    const enq = await repo.enqueueBatchItems(batchId, "test", items, payloads);
+    const enq = await repo.enqueueBatchItems(batchId, `bq-rad-${tag}`, items, payloads);
     assert.equal(enq.accepted, 4, "4 öge kuyruğa girdi");
     assert.equal(enq.skippedOversize.length, 0, "payload sınırı aşılmadı");
 

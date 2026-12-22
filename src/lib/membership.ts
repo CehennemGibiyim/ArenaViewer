@@ -105,6 +105,20 @@ export function effectiveRole(baseRole: string | null | undefined, memberships: 
   return isRole(baseRole) ? baseRole : "arator";
 }
 
+/**
+ * Girişte kendiliğinden etkinleşecek kurum. Tek üyeliği olan kullanıcı için seçilecek
+ * başka kurum yoktur; seçim beklenirse boş liste görür ve kayıt yapamaz. Birden çok
+ * üyelikte tahmin edilmez.
+ *
+ * Etkin rol üyelikten geldiği için, taban rolü yönetici olup kurumda daha dar rolü
+ * olan hesap otomatik geçirilmez: her girişte yönetim yetkisini kaybederdi.
+ */
+export function defaultActiveOrg(baseRole: string | null | undefined, memberships: readonly Membership[]): string {
+  const only = memberships.length === 1 ? memberships[0] : undefined;
+  if (!only) return "";
+  return baseRole === "yonetici" && only.role !== "yonetici" ? "" : only.org;
+}
+
 /** Kurum değiştirme kararı: yalnız **üye olunan** kuruma geçilebilir. */
 export function canSwitch(memberships: readonly Membership[], org: string | null | undefined):
   | { ok: true; membership: Membership }
