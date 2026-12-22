@@ -5,10 +5,10 @@
  * yoktu ve geri yükleme "tek düğme" gibi görünüyordu. Oysa DR'de sıra önemli:
  * yanlış manifestle yanlış depoya yazmak sessiz veri karışması üretir.
  *
- * Sihirbaz dört adımdır ve her adım **kanıt** üretir:
- *   1. `secim`  — manifest dosyası okunur, biçim doğrulanır (bozuk/elle düzenlenmiş reddedilir)
+ * Sihirbaz dört adımda plan ve denetim gözlemleri sunar:
+ *   1. `secim`  — manifest dosyası okunur, biçim doğrulanır (köken doğrulanmaz)
  *   2. `denetim`— sunucuda `verify` çağrılır; özet/boyut uyuşmazlığı yazılır
- *   3. `plan`   — `planRestore` ile yazılacak/atlanacak/fazla dosyalar ayrılır
+ *   3. `plan`   — manifest girdileri mevcut depoyla karşılaştırılır
  *   4. `onay`   — plan onaylanır ve **DR raporu** indirilir (kim/ne zaman/hangi manifest/hangi plan)
  *
  * Dürüstlük kuralları:
@@ -19,7 +19,7 @@
  *    (manifest içerik taşımadığı için depo tarafında içerik gerekir). Bu yüzden
  *    son adım "geri yükleme tamamlandı" demez; **planı ve denetim kanıtını
  *    içeren DR raporunu** üretir. Gerçek yazma, depo erişimiyle ayrı bir iş.
- *  - **Silme yoktur**: fazla dosyalar `extra` olarak raporlanır, kaldırılmaz.
+ *  - **Silme yoktur**: bu API manifest dışı nesneleri taramaz.
  *  - Veritabanı bu sihirbazın kapsamı **dışındadır** (`pg_dump`/`pg_restore`);
  *    ekran bunu yazar, "tam geri yükleme" demez.
  *  - `shaScope: "cipher"` girdilerde bütünlük denetlenir ama **içerik**
@@ -31,7 +31,7 @@ export type RestoreStep = "secim" | "denetim" | "plan" | "onay" | "bitti";
 export const RESTORE_STEPS: { id: RestoreStep; label: string; hint: string }[] = [
   { id: "secim", label: "1 · Manifest seç", hint: "Yedek manifesti (JSON) seçilir; biçim ve sürüm doğrulanır." },
   { id: "denetim", label: "2 · Bütünlük denetimi", hint: "Sunucu depodaki dosyaları manifeste karşı doğrular." },
-  { id: "plan", label: "3 · Plan", hint: "Yazılacak, atlanacak ve fazla dosyalar ayrılır. Hiçbir şey silinmez." },
+  { id: "plan", label: "3 · Plan", hint: "Manifest girdileri mevcut depo ile karşılaştırılır; kapsam dışı nesneler taranmaz." },
   { id: "onay", label: "4 · Onay ve rapor", hint: "Plan onaylanır ve denetim kanıtıyla birlikte DR raporu indirilir." },
 ];
 
@@ -48,6 +48,8 @@ export interface RestoreResult {
   ok: boolean;
   plan: { write: string[]; skip: string[]; extra: string[] };
   missing: string[];
+  /** API manifest dışı nesneleri taramaz; `extra` tam envanter değildir. */
+  extraScope?: "not-enumerated";
 }
 
 export interface WizardState {
@@ -88,35 +90,42 @@ export function canAdvance(s: WizardState, target: RestoreStep): { ok: boolean; 
       return { ok: true, reason: "" };
     case "plan":
       if (!s.verified) return { ok: false, reason: "Plan için önce bütünlük denetimi gerekir." };
-      if (s.verified.errors.length > 0) {
-        return { ok: false, reason: `Denetimde ${s.verified.errors.length} hata var; plan üretilmedi. Önce hataları giderin.` };
+      if (!s.verified.ok || s.verified.errors.length > 0) {
+        return { ok: false, reason: `Denetim başarısız (${s.verified.errors.length} hata); plan üretilmedi. Önce sonucu inceleyin.` };
       }
       return { ok: true, reason: "" };
     case "onay":
+      if (!s.verified?.ok || s.verified.errors.length > 0) return { ok: false, reason: "Önce başarılı bütünlük denetimi gerekir." };
       if (!s.planned) return { ok: false, reason: "Onay için önce plan gerekir." };
       return { ok: true, reason: "" };
     case "bitti":
+      if (!s.verified?.ok || s.verified.errors.length > 0) return { ok: false, reason: "Önce başarılı bütünlük denetimi gerekir." };
+      if (!s.planned) return { ok: false, reason: "Önce plan gerekir." };
       if (!s.acknowledged) return { ok: false, reason: "Rapor üretmeden önce kapsam onayı (kutucuk) gerekir." };
-      if (!s.result) return { ok: false, reason: "Sonuç yok." };
+      if (!s.result?.ok || s.result.plan !== s.planned) return { ok: false, reason: "Güncel plan sonucu yok." };
       return { ok: true, reason: "" };
     default:
       return { ok: false, reason: "Bilinmeyen adım." };
   }
 }
 
+/** Yeniden denetimde önceki plan/onay/sonuç geçersizdir. */
+export function beginRestoreVerification(s: WizardState): WizardState {
+  return { ...s, step: "denetim", verified: null, planned: null, result: null, acknowledged: false, blocked: "" };
+}
+
+/** Sunucunun plan ve eksik listesini birlikte sakla; önceki onayı geçersizleştir. */
+export function acceptRestorePlan(s: WizardState, result: RestoreResult): WizardState {
+  if (!canAdvance(s, "plan").ok || !result.ok) throw new Error("Başarılı denetim ve geçerli plan gerekli.");
+  return { ...s, planned: result.plan, result, acknowledged: false, step: "plan", blocked: "" };
+}
+
 /**
- * Plan özetini insan okunur metne çevirir. Sayı **tek başına** verilmez:
- * "yazılacak / atlanacak / fazla / yazılamaz" ayrımı korunur, çünkü DR'de
- * "5 dosya yazıldı" cümlesi 3'ü zaten yerinde olsa da yanıltıcı olur.
+ * Manifest girdilerini karşılaştırmanın özetidir; geri yükleme kapasitesi
+ * veya manifest dışı nesne envanteri olduğu iddia edilmez.
  */
 export function summarizePlan(plan: { write: string[]; skip: string[]; extra: string[] }, missing: string[] = []): string {
-  const parts = [
-    `${plan.write.length} dosya yazılacak`,
-    `${plan.skip.length} dosya zaten aynı (atlanır)`,
-  ];
-  if (missing.length) parts.push(`${missing.length} dosya depoda YOK — geri yüklenemez`);
-  parts.push(plan.extra.length ? `${plan.extra.length} fazla dosya korunur (silinmez)` : "fazla dosya yok");
-  return parts.join(" · ");
+  return `${plan.write.length} manifest girdisi farklı veya eksik · ${plan.skip.length} girdi aynı · ${missing.length} girdi depoda bulunamadı · manifest dışı nesneler taranmadı; bayt yazılmaz`;
 }
 
 /**
@@ -137,27 +146,16 @@ export function restoreLimits(entries: { key: string; shaScope: "plain" | "ciphe
  * Planın **ne anlama geldiğini** abartısız söyler.
  *
  * Kritik dürüstlük noktası: bu sihirbaz bayt **yazmaz** (manifest içerik
- * taşımaz). Bu yüzden "geri yükleme tamamlandı" denmez; "şu kadar dosya
- * yazılabilir, şu kadar depoda yok" denir ve gerçek yazmanın kapsam dışı
- * olduğu açıkça yazılır.
+ * taşımaz). Farklı/eksik girdiler belirtilir ve gerçek yazmanın kapsam dışı
+ * olduğu açıkça yazılır; kurtarılabilirlik iddia edilmez.
  */
 export function verdict(plan: { write: string[]; skip: string[]; extra: string[] }, missing: string[], serverOk = true): { level: "ok" | "uyari" | "hata"; text: string } {
-  if (!serverOk) return { level: "hata", text: "Sunucu planı reddetti; rapor üretilemedi. Ayrıntı denetim kaydında." };
-  const yazilabilir = plan.write.filter((k) => !missing.includes(k));
-  const yazilamaz = plan.write.filter((k) => missing.includes(k));
+  if (!serverOk) return { level: "hata", text: "Sunucu planı reddetti; rapor üretilemedi." };
   if (plan.write.length === 0 && plan.skip.length === 0) {
-    return { level: "uyari", text: "Manifest boş: yazılacak dosya yok. Yedeğin gerçekten alındığını doğrulayın." };
+    return { level: "uyari", text: "Manifest boş: yedeğin gerçekten alındığını doğrulayın; bayt yazılmaz." };
   }
-  if (yazilamaz.length > 0) {
-    return {
-      level: "uyari",
-      text: `${yazilabilir.length} dosya yazılabilir, ${yazilamaz.length} dosya depoda olmadığı için YAZILAMAZ, ${plan.skip.length} dosya zaten aynı. Bayt yazma bu ekranın kapsamı dışındadır (manifest içerik taşımaz).`,
-    };
-  }
-  return {
-    level: "ok",
-    text: `${yazilabilir.length} dosya yazılabilir, ${plan.skip.length} dosya zaten aynı, hiçbir dosya silinmez. Plan hazır; bayt yazma bu ekranın kapsamı dışındadır (manifest içerik taşımaz).`,
-  };
+  const text = `${plan.write.length} girdi farklı veya eksik, ${plan.skip.length} girdi aynı, ${missing.length} girdi depoda bulunamadı. Manifest dışı nesneler taranmadı. Bayt yazma ve veritabanı bu ekranın kapsamı dışındadır; bu plan kurtarılabilirlik kanıtı değildir.`;
+  return { level: missing.length || plan.write.length ? "uyari" : "ok", text };
 }
 
 /** DR raporu — indirilebilir metin; kim/ne zaman/hangi manifest/hangi plan. */
@@ -173,8 +171,8 @@ export interface ReportInput {
 }
 
 /**
- * Denetim kanıtı olarak saklanabilecek düz metin rapor. Hasta verisi içermez
- * (yalnız depo anahtarları/özetler); hekim adı yerine işlemi yapan kullanıcı yazılır.
+ * Planın ve denetim gözlemlerinin raporu. Serbest metin, dosya adları ve depo
+ * anahtarları kişisel/hassas bilgi içerebilir; yetkili ortamda korunmalıdır.
  */
 export function buildRestoreReport(r: ReportInput): string {
   const v = verdict(r.plan, r.missing);
@@ -185,19 +183,20 @@ export function buildRestoreReport(r: ReportInput): string {
     `Manifest: ${r.fileName} (uygulama sürümü ${r.manifest.appVersion}, ${r.manifest.entries} girdi, ${r.manifest.totalBytes} bayt)`,
     `Manifest oluşturma: ${r.manifest.createdAt} · kaynak depo: ${r.manifest.source}`,
     "",
-    `Bütünlük denetimi: ${r.verified ? `${r.verified.checked} dosya, ${r.verified.ok ? "temiz" : `${r.verified.errors.length} hata`}` : "yapılmadı"}`,
+    `Bütünlük denetimi: ${r.verified ? `${r.verified.checked} dosya, ${r.verified.ok ? "özetler eşleşti" : `başarısız (${r.verified.errors.length} hata)`}` : "yapılmadı"}`,
     ...(r.verified?.errors.length ? r.verified.errors.map((e) => `  HATA: ${e}`) : []),
+    ...(r.verified?.warnings.length ? r.verified.warnings.map((e) => `  UYARI: ${e}`) : []),
     "",
-    `Plan: ${r.plan.write.length} yazılabilir · ${r.plan.skip.length} atlanır · ${r.plan.extra.length} fazla (silinmez)`,
-    ...(r.plan.write.length ? ["Yazılabilir dosyalar:", ...r.plan.write.slice(0, 200).map((k) => `  ${k}`)] : []),
+    `Plan: ${r.plan.write.length} farklı veya eksik · ${r.plan.skip.length} aynı · manifest dışı nesneler taranmadı`,
+    ...(r.plan.write.length ? ["Farklı veya eksik manifest girdileri:", ...r.plan.write.slice(0, 200).map((k) => `  ${k}`)] : []),
     ...(r.missing.length ? ["DEPODA OLMAYAN (bu manifestle yazılamaz):", ...r.missing.slice(0, 200).map((k) => `  ${k}`)] : []),
-    ...(r.unverified.length ? ["YALNIZ ŞİFRELİ HÂLİ DOĞRULANAN (içerik doğrulanamadı):", ...r.unverified.slice(0, 200).map((k) => `  ${k}`)] : []),
+    ...(r.unverified.length ? ["YALNIZ DEPO BAYTI ÖZETİ DENETLENEN (açık içerik doğrulanmadı):", ...r.unverified.slice(0, 200).map((k) => `  ${k}`)] : []),
     "",
     `Sonuç: ${v.text}`,
     "",
     "SINIRLAR: Bu rapor bir plan kanıtıdır; bayt yazma yapılmadı. Manifest dosya İÇERİĞİ taşımaz, bu yüzden",
     "depoda bulunmayan dosya geri yüklenemez. Veritabanı bu işin kapsamı dışındadır (pg_dump / pg_restore).",
-    "Hiçbir dosya silinmez. Rapor hasta verisi içermez; depo anahtarları ve özet sayaçları içerir.",
+    "Hiçbir dosya silinmez. Rapor kişisel veya hassas bilgi içerebilir; kurum politikasına göre koruyun.",
   ];
   return lines.join("\n") + "\n";
 }

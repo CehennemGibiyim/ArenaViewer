@@ -15,6 +15,7 @@ import {
   backupFileName,
   createManifest,
   FsStorage,
+  manifestInputFromStored,
   parseManifest,
   parseS3List,
   planRestore,
@@ -24,8 +25,11 @@ import {
   sigV4,
   stringifyManifest,
   summarizeBackup,
+  storedDigestForPlan,
   verifyManifest,
 } from "../src/lib/storageAdapter";
+
+import { decryptBuffer, encryptBuffer, installKeyring, resetKeyring } from "../src/lib/server/crypto";
 
 const sha = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
 
@@ -174,6 +178,20 @@ async function main() {
   assert.equal(m2.entries[0].shaScope, "cipher", "özet şifreli baytlardan (çözülemez dosya)");
   assert.equal(m2.entries[0].sha256, sha(encB), "şifreli içerik özetlenir");
   assert.throws(() => createManifest([{ key: "bos" }], { source: "s", appVersion: "1" }), /Dosya içeriği yok/, "içeriksiz dosya reddedilir");
+  // Gerçek şifreleme işlevleriyle yalnız sentetik dosya: geri yükleme veya kurum verisi yok.
+  installKeyring([Buffer.alloc(32, 42)]);
+  try {
+    const stored = encryptBuffer(a1);
+    const fromStore = createManifest([manifestInputFromStored("synthetic.dcm", stored, decryptBuffer)], { source: "synthetic", appVersion: "test" });
+    assert.equal(fromStore.entries[0].encrypted, true, "çözülen şifreli nesnede depo şifreleme bayrağı korunur");
+    assert.equal(fromStore.entries[0].shaScope, "plain", "özet açık içerikten hesaplanır");
+    assert.equal((await verifyManifest(fromStore, async () => stored, decryptBuffer)).ok, true, "yeni manifest gerçek şifreli sentetik nesneyi doğrular");
+    assert.equal(storedDigestForPlan(fromStore.entries[0], stored, decryptBuffer), fromStore.entries[0].sha256, "açık özetli plan çözülen baytları karşılaştırır");
+    const cipherOnly = createManifest([manifestInputFromStored("opaque.dcm", stored, () => { throw new Error("anahtar yok"); })], { source: "synthetic", appVersion: "test" });
+    assert.equal(cipherOnly.entries[0].shaScope, "cipher");
+    assert.equal((await verifyManifest(cipherOnly, async () => stored, decryptBuffer)).ok, true, "depo baytı özeti doğrulanır, açık içerik kanıtı değildir");
+    assert.equal(storedDigestForPlan(cipherOnly.entries[0], stored, decryptBuffer), cipherOnly.entries[0].sha256, "anahtar sonradan bulunsa da cipher özetli plan depodaki baytları karşılaştırır");
+  } finally { resetKeyring(); }
   console.log("PASS yedek manifesti oluşturma");
 
   // JSON tur-gidiş + bozuk yedek reddi

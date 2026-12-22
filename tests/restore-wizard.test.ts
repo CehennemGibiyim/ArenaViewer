@@ -18,7 +18,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parseManifest, stringifyManifest } from "../src/lib/backupManifest";
 import {
-  RESTORE_STEPS, buildRestoreReport, canAdvance, initialWizardState, restoreLimits, stepStates, summarizePlan, verdict,
+  RESTORE_STEPS, acceptRestorePlan, beginRestoreVerification, buildRestoreReport, canAdvance, initialWizardState, restoreLimits, stepStates, summarizePlan, verdict,
   type RestoreResult, type WizardState,
 } from "../src/lib/restoreWizard";
 
@@ -46,6 +46,7 @@ const verifiedBad: WizardState = { ...sel, step: "denetim", verified: { ok: fals
 const bad = canAdvance(verifiedBad, "plan");
 ok(!bad.ok && bad.reason.includes("hata"), `denetim hatalıysa plan üretilmez (${bad.reason})`);
 ok(canAdvance(verifiedOk, "plan").ok, "temiz denetimden sonra plan açılır");
+ok(!canAdvance({ ...verifiedOk, verified: { ok: false, checked: 0, errors: [], warnings: [] } }, "plan").ok, "ok=false olan sessiz hata planı açmaz");
 ok(!canAdvance({ ...verifiedOk, step: "plan" }, "onay").ok, "plan olmadan onaya geçilemez");
 ok(canAdvance(planned, "onay").ok, "plan varsa onay açılır");
 
@@ -55,11 +56,19 @@ const noAckR = canAdvance(noAck, "bitti");
 ok(!noAckR.ok && noAckR.reason.includes("onay"), `onay kutusu olmadan yazma yok (${noAckR.reason})`);
 ok(canAdvance({ ...planned, result: { ok: true, plan: planned.planned!, missing: [] } }, "bitti").ok, "onay + sonuç varsa sihirbaz biter");
 
-// 4) Plan özeti: tek sayı değil, ayrım korunur.
-const sum = summarizePlan({ write: ["a", "b"], skip: ["c"], extra: ["z"] }, ["b"]);
-ok(sum.includes("2 dosya yazılacak") && sum.includes("1 dosya zaten aynı") && sum.includes("1 dosya depoda YOK") && sum.includes("1 fazla dosya korunur"), `özet ayrımı korur (${sum})`);
-ok(sum.includes("silinmez"), "fazla dosyaların silinmediği yazılı");
-ok(summarizePlan({ write: [], skip: [], extra: [] }).includes("fazla dosya yok"), "fazla yoksa açıkça yazılır");
+// 4) Plan ve eksik liste birlikte saklanır; yeniden denetim ve plan onayı sıfırlar.
+const serverPlan: RestoreResult = { ok: true, plan: { write: ["a", "b"], skip: ["c"], extra: [] }, missing: ["b"], extraScope: "not-enumerated" };
+const afterPlan = acceptRestorePlan(verifiedOk, serverPlan);
+ok(afterPlan.result === serverPlan && afterPlan.result.missing[0] === "b", "plan sonucu ve eksikler birlikte korunur");
+ok(!canAdvance(afterPlan, "bitti").ok, "açık kullanıcı onayı yoksa rapor yok");
+ok(canAdvance({ ...afterPlan, acknowledged: true }, "bitti").ok, "başarılı denetim, gerçek plan sonucu ve onay rapora izin verir");
+const reset = beginRestoreVerification({ ...afterPlan, acknowledged: true });
+ok(!reset.verified && !reset.planned && !reset.result && !reset.acknowledged, "yeniden denetim eski plan ve onayı siler");
+assert.throws(() => acceptRestorePlan(initialWizardState, serverPlan), /denetim/);
+assert.throws(() => acceptRestorePlan(verifiedOk, { ...serverPlan, ok: false }), /plan/);
+const sum = summarizePlan(serverPlan.plan, serverPlan.missing);
+ok(sum.includes("2 manifest girdisi farklı veya eksik") && sum.includes("1 girdi aynı") && sum.includes("1 girdi depoda bulunamadı"), "plan kategorileri korunur");
+ok(sum.includes("manifest dışı nesneler taranmadı") && !sum.includes("yazılacak"), "tam envanter veya yazma iddiası yok");
 
 // 5) Manifest yedek değildir: eksik ve doğrulanamaz içerik ayrılır.
 const lim = restoreLimits(
@@ -75,16 +84,14 @@ assert.deepEqual(lim.unverified, ["b.dcm"]);
 ok(lim.missing.length === 1 && lim.unverified.length === 1, "eksik ve içerik-doğrulanamaz ayrı listelenir");
 ok(!lim.missing.includes("b.dcm"), "şifreli ama var olan dosya «eksik» sayılmaz");
 
-// 6) Sonuç cümlesi abartısız — sihirbaz bayt YAZMAZ, bunu her durumda söyler.
+// 6) Plan sonucu kurtarma/eksiksiz envanter anlamına gelmez.
 const fullPlan = { write: ["a", "b"], skip: ["c"], extra: [] };
 const full = verdict(fullPlan, []);
-ok(full.level === "ok", "eksiksiz plan «ok»");
-ok(full.text.includes("hiçbir dosya silinmez"), "plan silme olmadığını yazar");
-ok(full.text.includes("kapsamı dışındadır"), "bayt yazmanın kapsam dışı olduğu yazılır");
-ok(!/tamamlandı|geri yüklendi/.test(full.text), `«tamamlandı» denmez — yazma yapılmıyor (${full.text})`);
+ok(full.level === "uyari" && full.text.includes("farklı veya eksik"), "farklı girdiler için yeşil başarı yok");
+ok(full.text.includes("nesneler taranmadı") && full.text.includes("kurtarılabilirlik kanıtı değildir"), "envanter ve kurtarılabilirlik sınırı yazılır");
+ok(!/tamamlandı|geri yüklendi|yazılabilir/.test(full.text), "kurtarma veya yazılabilirlik iddiası yok");
 const pv = verdict({ write: ["a", "b"], skip: [], extra: [] }, ["b"]);
-ok(pv.level === "uyari" && pv.text.includes("YAZILAMAZ") && !pv.text.includes("tamamlandı"), `eksikte «tam» denmez (${pv.text})`);
-ok(pv.text.includes("1 dosya yazılabilir") && pv.text.includes("1 dosya depoda olmadığı için"), "yazılabilir/yazılamaz ayrı sayılır");
+ok(pv.level === "uyari" && pv.text.includes("1 girdi depoda bulunamadı"), "eksik girdi uyarısı korunur");
 ok(verdict({ write: [], skip: [], extra: [] }, []).text.includes("Manifest boş"), "boş manifest uyarı verir");
 ok(verdict(fullPlan, [], false).level === "hata", "sunucu reddi hata olarak raporlanır");
 
@@ -99,7 +106,8 @@ ok(report.includes("YEDEKTEN GERİ YÜKLEME PLAN RAPORU"), "rapor başlığı va
 ok(report.includes("dr.ayse") && report.includes("atik-yedek.json") && report.includes("2026-12-10"), "rapor kim/ne zaman/manifest taşır");
 ok(report.includes("DEPODA OLMAYAN") && report.includes("b.dcm"), "eksik dosya raporda ayrı bölümde");
 ok(report.includes("pg_dump") && report.includes("bayt yazma yapılmadı"), "rapor sınırları yazılı");
-ok(!/patientName|hasta adı:/i.test(report), "rapor hasta adı alanı taşımaz");
+ok(report.includes("kişisel veya hassas bilgi içerebilir") && !report.includes("hasta verisi içermez"), "raporun mahremiyet sınırı dürüstçe belirtilir");
+ok(report.includes("manifest dışı nesneler taranmadı") && !report.includes("Yazılabilir dosyalar"), "rapor envanter veya kurtarma iddiası içermez");
 
 // 7) Adım göstergesi: tamam/açık/kilitli.
 const st = stepStates({ ...verifiedOk, step: "plan" });

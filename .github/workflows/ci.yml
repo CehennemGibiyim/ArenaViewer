@@ -474,6 +474,9 @@ jobs:
       - name: Diz dışa aktarım kilidi bileşeni (Chromium)
         run: npx tsx tests/knee-export-browser.test.tsx
 
+      - name: Yedek plan sihirbazı (sentetik API + Chromium)
+        run: node tests/restore-wizard-browser.cjs
+
       - name: Üretim derlemesi
         run: npm run build
 
