@@ -324,7 +324,16 @@ jobs:
         env:
           KEYROT_INTEGRATION: "1"
         run: |
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS rot_db;" -c "CREATE DATABASE rot_db;"
+          node -e '
+            const { Client } = require("pg");
+            (async () => {
+              const c = new Client({ connectionString: process.env.DATABASE_URL });
+              await c.connect();
+              await c.query("DROP DATABASE IF EXISTS rot_db");
+              await c.query("CREATE DATABASE rot_db");
+              await c.end();
+            })().catch((e) => { console.error(e); process.exit(1); });
+          '
           ROT_URL="${DATABASE_URL%/*}/rot_db"
           DATABASE_URL="$ROT_URL" npx drizzle-kit push --config=drizzle.config.ts --force
           DATABASE_URL="$ROT_URL" npm run db:check
