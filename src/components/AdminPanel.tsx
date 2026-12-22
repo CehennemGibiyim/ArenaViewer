@@ -2868,11 +2868,30 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                 <button className={`${btn} border border-[var(--sl400)]/40 text-[var(--sl300)] disabled:opacity-40`} disabled={drillBusy} onClick={() => void runDrillNow(false)}>
                   Özet denetimi (provasız)
                 </button>
-                <a className={`${btn} border border-emerald-400/40 text-[var(--ac-emerald300)] hover:bg-emerald-400/10`} href={`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/admin/backup?download=1`}>⤓ Manifest indir</a>
+                <button className={`${btn} border border-emerald-400/40 text-[var(--ac-emerald300)] hover:bg-emerald-400/10`} onClick={async () => {
+                  try {
+                    const res = await fetch(`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/admin/backup?download=1`, { cache: "no-store" });
+                    if (!res.ok) {
+                      const body = await res.json().catch(() => null);
+                      flash(typeof body?.error === "string" ? body.error : "Manifest indirilemedi.");
+                      return;
+                    }
+                    const url = URL.createObjectURL(await res.blob());
+                    const link = document.createElement("a");
+                    link.href = url;
+                    link.download = "yedek-manifest.json";
+                    document.body.appendChild(link);
+                    link.click();
+                    link.remove();
+                    setTimeout(() => URL.revokeObjectURL(url), 1000);
+                  } catch {
+                    flash("Manifest indirilemedi; bağlantıyı kontrol edin.");
+                  }
+                }}>⤓ Manifest indir</button>
               </div>
             </div>
             <p className="rounded-lg border border-amber-400/30 bg-amber-400/5 p-2.5 text-[11px] leading-relaxed text-[var(--ac-amber200)]">
-              Bu denetim mevcut kayıtlı dosyaları denetler ve isteğe bağlı baytları belleğe yazıp geri okur; depoya
+              Manifest indirme kayıtlı nesne eksikse veya okunamazsa hata verir; kısmi manifest indirmez. Bu denetim mevcut kayıtlı dosyaları denetler ve isteğe bağlı baytları belleğe yazıp geri okur; depoya
               yazmaz, dosya silmez. Eksik veya boş kayıt başarılı sayılmaz. <b>Bu işlem gerçek yedek veya geri yükleme
               kanıtı değildir:</b> bağımsız yedek, veritabanı, anahtarlar ve izole ortamda geri yükleme ayrıca doğrulanmalıdır
               (docs/YEDEK_VE_DR.md).

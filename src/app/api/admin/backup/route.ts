@@ -47,17 +47,31 @@ export async function GET(req: NextRequest) {
   const store = fileStorage();
 
   const rows = await db.select({ id: storedFiles.id, name: storedFiles.name, path: storedFiles.path }).from(storedFiles);
+  if (rows.length === 0) {
+    await audit(a.user, "backup.manifest", "storage", "", { ok: false, reason: "empty_inventory", total: 0 });
+    return NextResponse.json({ error: "Kayıtlı dosya bulunamadı; boş manifest üretilmedi.", code: "BACKUP_INVENTORY_EMPTY" }, { status: 409, headers: { "Cache-Control": "no-store" } });
+  }
   const files: { key: string; plaintext?: Buffer; encryptedBytes?: Buffer; storeEncrypted?: boolean }[] = [];
   for (const r of rows) {
-    const enc = await store.get(r.path);
-    // Eksik nesneler manifest dışında kalır; bu tam envanter kanıtı değildir.
-    if (!enc) continue;
+    let enc: Buffer | null;
+    try {
+      enc = await store.get(r.path);
+    } catch {
+      // Yol veya depo hata metnini yanıta/denetime taşımayın; kısmi manifest üretmeyin.
+      await audit(a.user, "backup.manifest", "storage", "", { ok: false, reason: "read_error", checked: files.length, total: rows.length });
+      return NextResponse.json({ error: "Kayıtlı bir depo nesnesi okunamadı; manifest üretilmedi.", code: "BACKUP_STORE_READ_FAILED" }, { status: 503, headers: { "Cache-Control": "no-store" } });
+    }
+    if (enc === null) {
+      await audit(a.user, "backup.manifest", "storage", "", { ok: false, reason: "missing_object", checked: files.length, total: rows.length });
+      return NextResponse.json({ error: "Kayıtlı bir depo nesnesi bulunamadı; manifest üretilmedi.", code: "BACKUP_OBJECT_MISSING" }, { status: 409, headers: { "Cache-Control": "no-store" } });
+    }
     // Başarılı çözüm, manifestte depodaki şifreli biçimin işaretini korur.
     files.push(manifestInputFromStored(r.path, enc, decryptBuffer));
   }
 
   const manifest = createManifest(files, { source: store.describe(), appVersion: APP_VERSION });
   await audit(a.user, "backup.manifest", "storage", "", {
+    ok: true,
     files: manifest.entries.length,
     bytes: manifest.totalBytes,
     source: store.describe(),
@@ -76,7 +90,7 @@ export async function GET(req: NextRequest) {
     manifest,
     summary: summarizeBackup(manifest),
     ...(sp.get("dry") === "1" ? { dry: true } : {}),
-  });
+  }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function POST(req: NextRequest) {
