@@ -14,8 +14,10 @@ import {
   deriveLocalKek, hexEqual, HttpKmsProvider, LocalWrapProvider, packWrappedKey,
   parseWrappedKey, parseWrappedKeyring, WRAPPED_PREFIX,
 } from "../src/lib/kmsWrap";
-import { initKeyringFromKms, kmsConfig, kmsStatus, providerFromConfig, wrapNewDek } from "../src/lib/server/kmsKeyring";
-import { decryptText, encryptText, installKeyring, keyId, keySource, resetKeyring } from "../src/lib/server/crypto";
+import { canWrap, ensureKeyring, initKeyringFromKms, kmsConfig, kmsStatus, providerFromConfig, wrapNewDek, wrappedConfigFor } from "../src/lib/server/kmsKeyring";
+import {
+  decryptText, encryptText, getKeyring, installKeyring, keyId, keyringInfo, keyringProblem, keySource, KeyringUnavailableError, resetKeyring,
+} from "../src/lib/server/crypto";
 
 let pass = 0, fail = 0;
 const ok = (c: boolean, m: string) => { if (c) { pass++; console.log(`PASS ${m}`); } else { fail++; console.log(`FAIL ${m}`); } };
@@ -136,6 +138,44 @@ async function main() {
   installKeyring([randomBytes(32)], { source: "env" });
   ok(keySource() === "env", "halka değiştirilince kaynak güncellenir");
 
+  // ── 4b. Mevcut kurulumun KMS'e geçişi ──
+  const yerelAnahtar = randomBytes(32);
+  resetKeyring();
+  installKeyring([yerelAnahtar], { source: "env" });
+  const eskiKayit = encryptText("KMS öncesi hasta");
+  resetKeyring();
+  const gecis = await initKeyringFromKms({ env: { ...env, DATA_ENCRYPTION_KEY: yerelAnahtar.toString("base64") } });
+  ok(gecis.ok && gecis.kids.length === 1 && getKeyring().current === keyId(dek2), "geçişte yazan anahtar KMS'tendir");
+  ok(decryptText(eskiKayit) === "KMS öncesi hasta", "geçişten önceki kayıt okunur kalır (rotasyonla taşınabilir)");
+  ok(encryptText("yeni").startsWith(`enc:v2:${keyId(dek2)}:`), "yeni kayıt KMS anahtarıyla yazılır");
+  ok(keyringInfo().keys.find((k) => k.kid === keyId(yerelAnahtar))?.current === false, "yerel anahtar yalnız okuma içindir");
+
+  // İlk anahtar: sarmalanmış kayıt henüz yokken de sarmalanabilmeli.
+  const baglanti = { KMS_PROVIDER: "local", KMS_LOCAL_KEK: "test-kek-secret-at-least-16-chars", KMS_KEY_ID: "kek-1" };
+  ok(!canWrap({}) && !canWrap({ ...baglanti, KMS_LOCAL_KEK: "" }) && !canWrap({ ...baglanti, KMS_KEY_ID: "" }), "eksik bağlantıyla sarmalama önerilmez");
+  ok(canWrap(baglanti) && kmsStatus(baglanti).canWrap && !kmsStatus(baglanti).configured, "bağlantı tanımlıysa ilk anahtar üretilebilir");
+
+  // ── 4c. KMS yanıt vermezse yerel anahtara düşülmez ──
+  const once = { ...process.env };
+  Object.assign(process.env, { ...env, KMS_LOCAL_KEK: "baska-bir-sir-1234567890", DATA_ENCRYPTION_KEY: yerelAnahtar.toString("base64") });
+  resetKeyring();
+  ok(!(await initKeyringFromKms()).ok, "KMS çözemedi");
+  assert.throws(() => encryptText("kayıt"), KeyringUnavailableError, "halka yokken yazılmaz (yerel anahtarla da)");
+  ok(decryptText(eskiKayit) === "[çözülemedi]" && keyringProblem() !== null && keySource() === "kms", "okuma da kapalıdır, neden bildirilir");
+  await assert.rejects(() => ensureKeyring(), /KMS'ten alınamadı/, "betikler halka kurulamadan sürmez");
+  process.env.KMS_LOCAL_KEK = env.KMS_LOCAL_KEK;
+  await ensureKeyring();
+  ok(keyringProblem() === null && getKeyring().current === keyId(dek2), "KMS dönünce halka kurulur");
+
+  // Next.js açılış kancasını ve API uçlarını ayrı paketler: ikinci modül kopyası aynı halkayı görmeli.
+  const yol = require.resolve("../src/lib/server/crypto");
+  delete require.cache[yol];
+  const kopya = require("../src/lib/server/crypto") as typeof import("../src/lib/server/crypto");
+  ok(kopya.getKeyring !== getKeyring && kopya.getKeyring().current === keyId(dek2), "halka modül kopyaları arasında ortaktır");
+  for (const k of Object.keys(process.env)) if (!(k in once)) delete process.env[k];
+  Object.assign(process.env, once);
+  resetKeyring();
+
   // ── 5. Yeni DEK üret + sarmala ──
   const existing = line2;
   const gen = await wrapNewDek({ provider: local, keyId: "kek-1", existing, dek: randomBytes(32), now: "2026-12-03T09:00:00.000Z" });
@@ -143,6 +183,7 @@ async function main() {
   ok(gen.fullConfig === `${existing},${gen.packed}`, "yeni satır mevcut yapılandırmanın sonuna eklenir");
   const genParsed = parseWrappedKeyring(gen.fullConfig);
   ok(genParsed.length === 2 && genParsed[1].kid === gen.record.kid, "yeni kayıt çözülebilir halka üretir");
+  ok(wrappedConfigFor(gen.record.kid, { DATA_ENCRYPTION_KEYS_WRAPPED: gen.fullConfig }) === gen.packed, "eski anahtar çıkarılırken yalnız aktif kayıt kalır");
   ok((await local.unwrap(genParsed[1].wrapped, "kek-1")).length === 32, "yeni DEK KMS ile sarmalanmış (açık verilmez)");
   await assert.rejects(() => wrapNewDek({ provider: local, keyId: "kek-1", dek: Buffer.alloc(8) }), /32 bayt/, "kısa DEK sarmalanmaz");
 

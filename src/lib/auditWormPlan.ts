@@ -197,6 +197,11 @@ export interface WormObjectKeys {
   manifestKey: string;
 }
 
+/** Arşivin yanındaki manifestonun anahtarı (`runArchive` böyle yazar). */
+export function archiveManifestKey(archiveKey: string): string {
+  return `${archiveKey}${WORM_MANIFEST_SUFFIX}`;
+}
+
 /**
  * İçerik adresli nesne anahtarları. `cipherSha256` boş/geçersizse `null`:
  * kilitsiz bir "kimliksiz" anahtar üretmek yerine yükleme durdurulur.
@@ -205,8 +210,9 @@ export function wormObjectKeys(archiveName: string, cipherSha256: string, cfg: P
   if (!isSafeArchiveName(archiveName)) return null;
   const sha = (cipherSha256 ?? "").trim().toLowerCase();
   if (!/^[0-9a-f]{64}$/.test(sha)) return null;
-  const yyyy = String(now.getUTCFullYear());
-  const mm = String(now.getUTCMonth() + 1).padStart(2, "0");
+  // Klasör arşivin kendi tarihinden gelir. Koşu tarihi kullanılsaydı anahtar her ay
+  // değişir, aynı arşivler her ay yeniden yüklenip yeniden kilitlenirdi.
+  const [, yyyy = String(now.getUTCFullYear()), mm = String(now.getUTCMonth() + 1).padStart(2, "0")] = /(\d{4})-(0[1-9]|1[0-2])/.exec(archiveName) ?? [];
   const base = archiveName.replace(/\.enc$/, "");
   return {
     cipherKey: `${cfg.prefix}/${yyyy}/${mm}/${base}-${sha.slice(0, 12)}${WORM_ARCHIVE_SUFFIX}`,
@@ -290,7 +296,7 @@ export function planWormUpload(
       continue;
     }
     plannedArchives += 1;
-    const manifestSource = a.key.replace(/\.enc$/, WORM_MANIFEST_SUFFIX);
+    const manifestSource = archiveManifestKey(a.key);
     if (!existing.has(keys.cipherKey)) {
       uploads.push({ sourceKey: a.key, key: keys.cipherKey, kind: "cipher", mode: cfg.mode, retainUntil, retentionUntilHeader: header });
     }

@@ -56,7 +56,9 @@ export type TenantScope =
  * kapanış defteri dışa aktarımı, RLS/şema doğrulaması.
  *
  * Kural: bir HTTP isteği kapsamı **asla** buradan almaz — kullanıcı kapsamı
- * `scopeForUser()` ile oturumdan gelir. Bu ayrım `tests/tenant-scope-routes.ts`
+ * `scopeForUser()` ile oturumdan gelir. İki istisna: süreli paylaşım (`openShare`;
+ * alıcının oturumu yoktur, yetki jetondur ve tek rapor okunur) ve erişim kararından
+ * önceki kurum araması (`tenantRepo` → `lookupOrg`; yalnız kurum kodu okunur). Bu ayrım `tests/tenant-scope-routes.ts`
  * ve `tests/tenant-system-jobs.test.ts` ile korunur.
  */
 export function systemTenantScope(): TenantScope {
@@ -94,7 +96,7 @@ export function canSeeStudyOrg(scope: TenantScope, rowOrg: string | null | undef
  */
 export type OrgLookup =
   /**
-   * `orgs`: bu `study_uid` için görülen **tüm** kurumlar (en fazla 10).
+   * `orgs`: bu `study_uid`nin bulunduğu **tüm** kurumlar.
    * `(org, study_uid)` benzersiz olduğundan aynı UID birden çok kurumda
    * bulunabilir; erişim kararı "herhangi biri benim kapsamımda mı?" sorusudur.
    * `org` ilk satırın kurumudur (tek kurumlu kurulumlarda tekildir) — yalnız

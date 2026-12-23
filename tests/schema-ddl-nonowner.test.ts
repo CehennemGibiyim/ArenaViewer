@@ -92,7 +92,7 @@ async function main(): Promise<void> {
       ["ssoSchema.ensureSsoSessionColumns", async () => (await import("../src/lib/server/ssoSchema")).ensureSsoSessionColumns()],
       ["erasureSchema.ensureErasureVerifyColumns", async () => (await import("../src/lib/server/erasureSchema")).ensureErasureVerifyColumns()],
       ["emailIdentityRepo.getUserEmail (sütun hazırlığı)", async () => (await import("../src/lib/server/emailIdentityRepo")).getUserEmail(uid)],
-      ["adtRepo.legacyIds (emekli kimlik tablosu)", async () => (await import("../src/lib/server/adtRepo")).legacyIds(5)],
+      ["adtRepo.legacyIds (emekli kimlik tablosu)", async () => (await import("../src/lib/server/adtRepo")).legacyIds({ mode: "tum" }, 5)],
     ];
     for (const [name, run] of cases) {
       let err: unknown = null;

@@ -16,10 +16,10 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { createHmac } from "node:crypto";
 import {
-  planPurge, purgeConfig, planDigest, signPlan, monthOf,
-  type PurgePlan,
+  planPurge, purgeConfig, planDigest, signPlan,
+  type ArchivedMonthPart, type PurgePlan,
 } from "@/lib/auditPurgePlan";
-import { verifyArchiveDir } from "./auditArchive";
+import { verifyArchiveDir, type VerifiedArchive } from "./auditArchive";
 
 export interface PurgeReport {
   plan: PurgePlan;
@@ -63,18 +63,15 @@ async function liveCounts(months: string[]): Promise<Record<string, number | nul
   return out;
 }
 
-/** Doğrulanmış arşivleri ay bazında gruplar. */
-function archiveMonths(archives: { name: string; rows: number; signatureOk: boolean; chainOk: boolean }[]) {
-  const byMonth = new Map<string, { name: string; firstId: number | null; lastId: number | null; rows: number; verified: boolean }[]>();
+/** Arşivleri, içlerindeki **satırların** ayına göre gruplar (dosya adındaki tarih koşu günüdür). */
+function archiveMonths(archives: VerifiedArchive[]) {
+  const byMonth = new Map<string, ArchivedMonthPart[]>();
   for (const a of archives) {
-    // Ad: `audit-<ISO>-<lastId>.jsonl.enc` → zaman damgasından ay.
-    const m = /^audit-(\d{4}-\d{2}-\d{2})T/.exec(a.name);
-    if (!m) continue;
-    const month = monthOf(`${m[1]}T00:00:00.000Z`);
-    if (!month) continue;
-    const list = byMonth.get(month) ?? [];
-    list.push({ name: a.name, firstId: null, lastId: null, rows: a.rows, verified: a.signatureOk && a.chainOk });
-    byMonth.set(month, list);
+    for (const [month, rows] of Object.entries(a.months)) {
+      const list = byMonth.get(month) ?? [];
+      list.push({ name: a.name, firstId: a.firstId, lastId: a.lastId, rows, verified: a.signatureOk && a.chainOk });
+      byMonth.set(month, list);
+    }
   }
   return byMonth;
 }

@@ -4,6 +4,7 @@ import { audit } from "@/lib/server/audit";
 import { adtPlan, routeAet, parseAetRoutes } from "@/lib/hl7Adt";
 import { applyMerge, applyPatientUpdate, legacyIds } from "@/lib/server/adtRepo";
 import { parseHl7 } from "@/lib/hl7";
+import { enterMachineScope } from "@/lib/server/machineScope";
 
 export const dynamic = "force-dynamic";
 
@@ -25,11 +26,21 @@ export async function POST(req: NextRequest) {
   const exp = Buffer.from(key);
   if (given.length !== exp.length || !timingSafeEqual(given, exp)) return NextResponse.json({ error: "Yetkisiz" }, { status: 401 });
 
+  // Güncelleme/birleştirme yalnız bu anahtarın kurumunda yapılır: aynı hasta
+  // numarası başka kurumda başka bir kişiye ait olabilir.
+  const machine = enterMachineScope();
+  if (!machine.ok) return NextResponse.json({ error: machine.error }, { status: machine.status });
+
   const rawText = (await req.text().catch(() => "")).trim();
   let hl7 = rawText;
   if (rawText.startsWith("{")) {
-    const b = JSON.parse(rawText) as { hl7?: string };
-    hl7 = b.hl7 ?? "";
+    let b: { hl7?: unknown };
+    try {
+      b = JSON.parse(rawText) as { hl7?: unknown };
+    } catch {
+      return NextResponse.json({ error: "Geçersiz JSON gövdesi ({ \"hl7\": \"…\" } ya da ham HL7 metni beklenir)" }, { status: 400 });
+    }
+    hl7 = typeof b.hl7 === "string" ? b.hl7 : "";
   }
   if (!hl7) return NextResponse.json({ error: "HL7 gövdesi boş (hl7 alanı ya da ham metin beklenir)" }, { status: 400 });
 
@@ -43,10 +54,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, event: plan.event, reason: plan.reason, warnings: plan.patient?.warnings ?? [] }, { status: 422 });
   }
   if (plan.patient) {
-    const r = await applyPatientUpdate(plan.patient);
+    const r = await applyPatientUpdate(plan.patient, machine.scope);
     return NextResponse.json({ ok: true, event: plan.event, applied: r, warnings: plan.patient.warnings });
   }
-  const r = await applyMerge(plan.merge!);
+  const r = await applyMerge(plan.merge!, machine.scope);
   return NextResponse.json({ ok: true, event: plan.event, applied: r, note: plan.reason });
 }
 
@@ -56,7 +67,9 @@ export async function GET(req: NextRequest) {
   const given = Buffer.from(req.headers.get("x-api-key") ?? "");
   const authorized = !!key && given.length === Buffer.byteLength(key) && timingSafeEqual(given, Buffer.from(key));
   if (!authorized) return NextResponse.json({ error: "Yetkisiz" }, { status: 401 });
+  const machine = enterMachineScope();
+  if (!machine.ok) return NextResponse.json({ error: machine.error }, { status: machine.status });
   const routes = parseAetRoutes(process.env.PACS_AET_ROUTES);
   const sample = routeAet(req.nextUrl.searchParams.get("aet") ?? undefined, req.nextUrl.searchParams.get("modality") ?? undefined, routes);
-  return NextResponse.json({ legacyIds: await legacyIds(), aetRoutes: routes, sample, note: sample.reason });
+  return NextResponse.json({ legacyIds: await legacyIds(machine.scope), aetRoutes: routes, sample, note: sample.reason });
 }

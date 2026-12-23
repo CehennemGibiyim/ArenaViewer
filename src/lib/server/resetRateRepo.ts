@@ -5,6 +5,9 @@
  * **Sınır:** çok örnekli (yatay ölçekli) kurulumda her örnek kendi sayacını
  * tutar; kurum ters vekil/WAF hız sınırını ayrıca uygulamalıdır. Bu modül
  * kimlik/PHI saklamaz — IP yalnız 1 saat bellekte tutulur.
+ *
+ * IP bilinmiyorsa (güvenilir vekil yok) sayılmaz: ortak bir sayaç, tek kişinin on
+ * istekle herkesin sıfırlama talebini bir saat kapatmasına izin verirdi.
  */
 import { RESET_MAX_PER_HOUR_IP } from "@/lib/emailIdentity";
 
@@ -23,7 +26,8 @@ const prune = (now: number) => {
 
 /** Sayacı artırır ve son saatteki toplamı döndürür. */
 export function hitIp(ip: string, now = Date.now()): number {
-  const key = String(ip ?? "").trim() || "bilinmeyen";
+  const key = String(ip ?? "").trim();
+  if (!key) return 0;
   if (buckets.size > MAX_ENTRIES) prune(now);
   const arr = (buckets.get(key) ?? []).filter((t) => now - t < WINDOW_MS);
   arr.push(now);
@@ -33,8 +37,7 @@ export function hitIp(ip: string, now = Date.now()): number {
 
 /** Artırmadan okuma. */
 export function getRecentByIp(ip: string, now = Date.now()): number {
-  const key = String(ip ?? "").trim() || "bilinmeyen";
-  const arr = buckets.get(key) ?? [];
+  const arr = buckets.get(String(ip ?? "").trim()) ?? [];
   return arr.filter((t) => now - t < WINDOW_MS).length;
 }
 

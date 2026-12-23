@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { externalOrigin, redirectLocal } from "@/lib/server/requestOrigin";
 import { authnRequestRedirect, newSamlId, SAML_COOKIE, samlConfig, signSamlState } from "@/lib/server/saml";
 import { returnPathOr } from "@/lib/returnPath";
 
@@ -13,14 +14,9 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: NextRequest) {
   const cfg = samlConfig();
-  const origin = req.nextUrl.origin;
-  const target = new URL("/giris", origin);
-  if (!cfg) {
-    target.searchParams.set("saml_error", "yapilandirma");
-    return NextResponse.redirect(target, 303);
-  }
+  if (!cfg) return redirectLocal("/giris?saml_error=yapilandirma");
 
-  const acsUrl = cfg.acsUrl || new URL("/api/auth/saml/callback", origin).toString();
+  const acsUrl = cfg.acsUrl || `${externalOrigin(req)}/api/auth/saml/callback`;
   // Yalnız aynı kökende kalan yol: açık yönlendirme (open redirect) yok.
   // Kural tek kaynakta (`src/lib/returnPath.ts`); `/\evil` gibi kaçışlar da elenir.
   const next = returnPathOr(req.nextUrl.searchParams.get("next"));
@@ -31,10 +27,13 @@ export async function GET(req: NextRequest) {
 
   const res = NextResponse.redirect(url, 303);
   if (state) {
+    // Yanıt IdP'nin sitesinden POST ile gelir; `Lax` çerez o isteğe eklenmez.
+    // `None` yalnız `Secure` ile geçerlidir. HTTP'de öznitelik hiç yazılmaz:
+    // tarayıcı özniteliksiz çerezi kısa süre (Chrome'da 2 dk) bu POST'a ekler.
+    const https = acsUrl.startsWith("https://");
     res.cookies.set(SAML_COOKIE, state, {
       httpOnly: true,
-      sameSite: "lax", // IdP'den POST ile dönüşte çerezin gitmesi gerekir
-      secure: origin.startsWith("https://"),
+      ...(https ? { sameSite: "none" as const, secure: true } : {}),
       path: "/",
       maxAge: 10 * 60,
     });

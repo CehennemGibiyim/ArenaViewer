@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { audit } from "@/lib/server/audit";
+import { machineTenantScope } from "@/lib/server/machineScope";
 import { applyResultMatches, enqueueResults, resultProgress } from "@/lib/server/resultRepo";
 import { diagnosticReportToResult, resultFromHl7, type ResultRecordInput } from "@/lib/resultPull";
 
@@ -39,8 +40,10 @@ export async function POST(req: NextRequest) {
   if (body.apply === true) {
     const batchId = String(body.batchId ?? "");
     if (!batchId) return NextResponse.json({ error: "batchId gerekli" }, { status: 400 });
+    const m = machineTenantScope();
+    if (!m.ok) return NextResponse.json({ error: m.error }, { status: m.status });
     try {
-      const out = await applyResultMatches(batchId);
+      const out = await applyResultMatches(batchId, m.scope);
       return NextResponse.json({ ok: true, matched: out.matched, unmatched: out.unmatched, summary: out.summary });
     } catch (e) {
       return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });

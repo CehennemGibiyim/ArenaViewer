@@ -15,9 +15,9 @@
 
 const args = new Set(process.argv.slice(2));
 const direct = args.has("--direct");
-const appUrl = (process.env.APP_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
+const appUrl = (process.env.APP_URL || "http://127.0.0.1:3000").replace(/\/$/, "");
 const cronSecret = (process.env.CRON_SECRET ?? "").trim();
-const role = process.env.ESCALATION_ROLE ?? "ikinci-hekim";
+const role = process.env.ESCALATION_ROLE || "ikinci-hekim";
 const contact = process.env.ESCALATION_CONTACT ?? "";
 
 async function viaHttp() {

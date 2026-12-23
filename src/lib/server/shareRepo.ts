@@ -1,14 +1,17 @@
 import { randomBytes } from "node:crypto";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { reports, shareLinks, studies } from "@/db/schema";
 import { mapReport } from "@/lib/server/studyRepo";
-import { isUsable, ttlToExpiresAt, type ShareKind, type ShareRow, type SharedImagePayload, type SharedPayload } from "@/lib/share";
+import { isUsable, sharedKeyImages, ttlToExpiresAt, type ShareKind, type ShareRow, type SharedImagePayload, type SharedPayload } from "@/lib/share";
 import { registerFailure, remainingAttempts, shareRequiresCode, unlockBlocked } from "@/lib/shareAccess";
 import { verifyAccessCode, verifyShareAccessCookie } from "@/lib/server/shareAccess";
 import { shareImageKey, type ShareImagePackage } from "@/lib/shareImage";
 import { encryptBuffer, decryptBuffer } from "@/lib/server/crypto";
 import { fileStorage } from "@/lib/server/storage";
+import { studyOrgConditionFor } from "@/lib/server/tenantRepo";
+import { withTenantScope } from "@/lib/server/tenantContext";
+import { systemTenantScope, type TenantScope } from "@/lib/tenant";
 
 /** 192 bitlik öngörülemez token (hex). */
 export const newShareToken = () => randomBytes(24).toString("hex");
@@ -43,11 +46,22 @@ export async function createShare(input: CreateShareInput): Promise<ShareRow> {
 }
 
 /**
- * Kullanıcının (veya tüm) bağlantıları.
+ * Yöneticinin görebileceği/kapatabileceği bağlantılar: raporu etkin kurumda olanlar.
+ * Görüntü bağlantısı çalışma kimliği taşımaz; kurumu, oluşturanın üyeliğinden anlaşılır.
+ */
+function shareScopeCondition(scope: TenantScope): SQL | undefined {
+  if (scope.mode === "tum") return undefined;
+  if (scope.mode === "yok") return sql`false`;
+  return sql`(${shareLinks.reportId} in (select r.id from reports r join studies s on s.id = r.study_id where ${studyOrgConditionFor(scope, sql`s.org`)})
+    or (${shareLinks.reportId} is null and ${shareLinks.createdBy} in (select m.user_id from user_memberships m where m.org = ${scope.org})))`;
+}
+
+/**
+ * Kullanıcının kendi bağlantıları ya da (yönetici) kapsamındaki tüm bağlantılar.
  * Dönen satırlarda **erişim kodu özeti ve deneme sayaçları yoktur** (sızıntı olmasın);
  * arayüz yalnız `protected` bilgisini görür.
  */
-export async function listShares(userId: number | "all" = "all"): Promise<(ShareRow & { protected: boolean })[]> {
+export async function listShares(owner: { userId: number } | { scope: TenantScope }): Promise<(ShareRow & { protected: boolean })[]> {
   const q = db
     .select({
       id: shareLinks.id,
@@ -64,19 +78,30 @@ export async function listShares(userId: number | "all" = "all"): Promise<(Share
       accessHash: shareLinks.accessHash,
       createdAt: shareLinks.createdAt,
     })
-    .from(shareLinks)
-    .orderBy(desc(shareLinks.id));
-  const rows = userId === "all" ? await q : await q.where(eq(shareLinks.createdBy, userId));
+    .from(shareLinks);
+  const rows = await q.where("userId" in owner ? eq(shareLinks.createdBy, owner.userId) : shareScopeCondition(owner.scope)).orderBy(desc(shareLinks.id));
   return rows.map(({ accessHash, ...row }) => ({ ...row, protected: shareRequiresCode({ accessHash }) })) as unknown as (ShareRow & { protected: boolean })[];
 }
 
-/** Bağlantıyı kapatır; zaten kapalıysa son kaydı döndürür. */
-export async function revokeShare(token: string, actorId: number | null): Promise<ShareRow | null> {
+export type RevokeResult =
+  | { ok: true; row: ShareRow; alreadyClosed: boolean }
+  | { ok: false; status: 403 | 404; error: string };
+
+/**
+ * Bağlantıyı kapatır: oluşturan ya da (kapsamındaki bağlantılarda) yönetici.
+ * Yetkisi olmayana `ok: false` döner; "kapatıldı" yanıtı yalnız gerçekten kapalıysa verilir.
+ */
+export async function revokeShare(token: string, user: { id: number; role: string }, scope: TenantScope): Promise<RevokeResult> {
   const cur = (await db.select().from(shareLinks).where(eq(shareLinks.token, token)).limit(1))[0];
-  if (!cur) return null;
-  if (cur.revokedAt || (actorId !== null && cur.createdBy !== null && cur.createdBy !== actorId)) return cur as unknown as ShareRow;
+  if (!cur) return { ok: false, status: 404, error: "Bağlantı bulunamadı" };
+  if (cur.createdBy !== user.id) {
+    if (user.role !== "yonetici") return { ok: false, status: 403, error: "Bu bağlantıyı kapatma yetkiniz yok" };
+    const visible = await db.select({ id: shareLinks.id }).from(shareLinks).where(and(eq(shareLinks.id, cur.id), shareScopeCondition(scope))).limit(1);
+    if (!visible[0]) return { ok: false, status: 404, error: "Bağlantı bulunamadı" };
+  }
+  if (cur.revokedAt) return { ok: true, row: cur as unknown as ShareRow, alreadyClosed: true };
   const [row] = await db.update(shareLinks).set({ revokedAt: new Date() }).where(eq(shareLinks.token, token)).returning();
-  return row as unknown as ShareRow;
+  return { ok: true, row: row as unknown as ShareRow, alreadyClosed: false };
 }
 
 // ───────────── Alıcı doğrulaması (f-share) ─────────────
@@ -185,13 +210,14 @@ export async function openShare(token: string, now = new Date()): Promise<OpenRe
   // Geçerli erişim: sayacı artır (okuma-yazma tutarlılığı tek satırda).
   await db.update(shareLinks).set({ accessCount: link.accessCount + 1, lastAccessAt: now }).where(eq(shareLinks.token, token));
 
-  if (!link.reportId) return { ok: false, status: 410, error: "Paylaşılan rapor artık mevcut değil." };
-  const rr = (await db.select({ r: reports, s: studies }).from(reports).innerJoin(studies, eq(reports.studyId, studies.id)).where(eq(reports.id, link.reportId)).limit(1))[0];
+  const reportId = link.reportId;
+  if (!reportId) return { ok: false, status: 410, error: "Paylaşılan rapor artık mevcut değil." };
+  // Alıcının oturumu ve kurumu yoktur; yetki jetonun kendisidir ve yalnız **bu** raporu açar.
+  const rr = (await withTenantScope(systemTenantScope(), () =>
+    db.select({ r: reports, s: studies }).from(reports).innerJoin(studies, eq(reports.studyId, studies.id)).where(eq(reports.id, reportId)).limit(1)))[0];
   if (!rr) return { ok: false, status: 410, error: "Paylaşılan rapor artık mevcut değil." };
   const rep = mapReport(rr.r, rr.s);
-  // Anahtar kesit tek veri URL'i olarak saklanır (boş olabilir).
-  const ki = rep.keyImageDataUrl.trim();
-  const keyImages = /^data:image\/[a-zA-Z+.-]+;base64,[A-Za-z0-9+/=]+$/i.test(ki) ? [ki] : [];
+  const keyImages = sharedKeyImages(rep.keyImageDataUrl);
 
   return {
     ok: true,

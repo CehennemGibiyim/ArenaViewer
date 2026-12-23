@@ -15,15 +15,20 @@
 
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 
-/** Kayıt türü: hangi tablo/alan. */
-export type RotationTarget = "studies" | "reports" | "settings";
+/** Kayıt türü: hangi tablo (`settings`/`files` ayrı ele alınır). */
+export type RotationTarget =
+  | "studies" | "reports" | "settings" | "study_state" | "users" | "push_subscriptions"
+  | "dose_records" | "his_results" | "stow_queue" | "cstore_queue" | "batch_import_queue" | "files";
 
 export interface RotationRow {
   target: RotationTarget;
   id: number;
   /** Alan adı (ör. "patientName") — aynı satırda birden çok alan olabilir. */
   field: string;
-  /** Şifreli metnin kendisi ya da "" (boş alan). */
+  /**
+   * Şifreli metnin kendisi ya da "" (boş alan). Yalnız sınıflandırma yapılacaksa
+   * anahtar kimliğini taşıyan başlangıcı da yeter (`enc:v2:<kid>:`).
+   */
   value: string;
 }
 
@@ -41,11 +46,15 @@ export interface RotationPlan {
 
 /**
  * Bir kayıt kümesini rotasyon açısından sınıflandırır.
- * `decrypt` verilirse çözülemeyen kayıtlar da tespit edilir.
+ * `decrypt` verilirse çözülemeyen kayıtlar da tespit edilir; `ringKids` verilirse
+ * anahtarı halkada olmayan v2 kaydı değeri çözmeden yakalanır.
  */
 export function planRotation(
   rows: RotationRow[],
-  ctx: { currentKid: string; isEncrypted: (v: string) => boolean; keyIdOf: (v: string) => string; decrypt?: (v: string) => string },
+  ctx: {
+    currentKid: string; isEncrypted: (v: string) => boolean; keyIdOf: (v: string) => string;
+    decrypt?: (v: string) => string; ringKids?: ReadonlySet<string>;
+  },
 ): RotationPlan {
   const plan: RotationPlan = { total: rows.length, current: 0, pending: [], unreadable: [], plaintext: [] };
   for (const row of rows) {
@@ -54,8 +63,13 @@ export function planRotation(
       plan.plaintext.push(row);
       continue;
     }
-    if (ctx.keyIdOf(row.value) === ctx.currentKid) {
+    const kid = ctx.keyIdOf(row.value);
+    if (kid === ctx.currentKid) {
       plan.current++;
+      continue;
+    }
+    if (ctx.ringKids && kid !== "v1" && !ctx.ringKids.has(kid)) {
+      plan.unreadable.push({ row, reason: "anahtar bulunamadı" });
       continue;
     }
     if (ctx.decrypt) {

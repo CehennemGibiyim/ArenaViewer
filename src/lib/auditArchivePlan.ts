@@ -9,9 +9,9 @@
  *  1. **Saklama süresi ülke/mevzuata göre değişir**; bu yüzden varsayılan yoktur,
  *     `AUDIT_RETENTION_DAYS` tanımlı değilse hiçbir şey silinmez (yanlışlıkla veri
  *     kaybı, KVKK/HIPAA ihlalinden daha büyük bir hatadır).
- *  2. **Silme yerine arşivle:** pencere dışı kayıtlar şifreli arşive taşınır; canlı
- *     tablodan çıkarılır. Böylece zincir "arşiv manifestosu" üzerinden hâlâ
- *     doğrulanabilir (hash + prevHash + sıra).
+ *  2. **Silme yerine arşivle:** pencere dışı kayıtlar şifreli arşive kopyalanır.
+ *     Canlı tablodan çıkarma DBA'nın işidir (`auditPurgePlan.ts`); zincir arşivler
+ *     üzerinden de doğrulanabilir (hash + prevHash + sıra).
  *  3. **Zincir bütünlüğü bozuksa silme yapılmaz** — bozuk zincir arşive taşınıp
  *     canlı tablodan silinirse delil kaybı olur; önce `verifyChain()` yeşil olmalı.
  *  4. **Manifesto imzalıdır** (HMAC-SHA256); arşiv dosyasının kendisi AES ile
@@ -22,6 +22,8 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 export interface ArchiveRow {
   id: number;
   ts: string | Date;
+  /** Satır özetine girer; önceki sürümün arşivlerinde yoktur (o satırlarda özet yeniden üretilemez). */
+  userId?: number | null;
   username: string;
   action: string;
   entityType: string;
@@ -73,10 +75,9 @@ export interface ChainStatus { ok: boolean; brokenAtId?: number | null }
 /**
  * Taşınacakları seçer. Güvenlik kuralları:
  *  - Zincir bozuksa **hiçbir şey** taşınmaz (delil korunur).
- *  - Yalnız kesintisiz **ön ek** taşınır: canlı tabloda en eski kayıttan başlayarak
- *    bitişik pencere-dışı blok. Arada pencere içi bir kayıt varsa orada durulur;
- *    böylece canlı tabloda `prevHash` zinciri kopuk bir "ilk satır" kalmaz —
- *    `prevHash`'i arşivdeki son hash'e bağlanan bir **çapa** satırı üretilir.
+ *  - Yalnız kesintisiz **ön ek** taşınır: son arşivden sonraki ilk kayıttan
+ *    başlayarak bitişik pencere-dışı blok. Arada pencere içi bir kayıt varsa orada
+ *    durulur; böylece arşivlerin `prevHash` zinciri kopmaz.
  *  - `batch` sınırı aşılmaz.
  */
 export function selectForArchive(
@@ -126,6 +127,7 @@ export function toJsonl(rows: ArchiveRow[]): string {
       JSON.stringify({
         id: r.id,
         ts: (r.ts instanceof Date ? r.ts : new Date(r.ts)).toISOString(),
+        userId: r.userId, // verilmemişse JSON'a yazılmaz
         username: r.username,
         action: r.action,
         entityType: r.entityType,

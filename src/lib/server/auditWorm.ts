@@ -20,6 +20,7 @@ import { createHash } from "node:crypto";
 import { S3Storage, type StorageAdapter } from "@/lib/storageAdapter";
 import { retentionConfig } from "@/lib/auditArchivePlan";
 import {
+  archiveManifestKey,
   formatWormSummary,
   planWormUpload,
   wormConfig,
@@ -196,7 +197,7 @@ export async function uploadArchivesToWorm(deps: WormDeps = {}): Promise<WormRun
 
 async function readManifest(source: StorageAdapter, encKey: string): Promise<{ cipherSha256?: string } | null> {
   try {
-    const raw = await source.get(encKey.replace(/\.enc$/, ".manifest.json"));
+    const raw = await source.get(archiveManifestKey(encKey));
     if (!raw) return null;
     const parsed = JSON.parse(raw.toString("utf8")) as { manifest?: { cipherSha256?: string } };
     return parsed.manifest ?? null;

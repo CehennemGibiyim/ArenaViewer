@@ -34,12 +34,13 @@ async function visibleStudy(req: NextRequest, idRaw: string) {
   const cond = orgCond ? and(eq(studies.id, id), orgCond) : eq(studies.id, id);
   const rows = await db.select({ id: studies.id }).from(studies).where(cond).limit(1);
   if (!rows.length) return { error: NextResponse.json({ error: "Çalışma bulunamadı" }, { status: 404 }) };
-  return { a, id };
+  return { a, id, scope };
 }
 
 export async function GET(req: NextRequest, { params }: Ctx) {
   const v = await visibleStudy(req, (await params).id);
   if ("error" in v) return v.error;
+  enterTenantScope(v.scope); // yardımcının içinde bildirilen kapsam buraya dönmez
   // Sözlük yerleşik **ve** kuruma özel etiketleri taşır; katlama bununla yapılır.
   const vocabulary = await vocabularyForOrg(v.a.user.org ?? "");
   const snapshot = await readStudyLabels(v.id, vocabulary);
@@ -58,10 +59,10 @@ async function mutate(req: NextRequest, idRaw: string, action: StudyLabelAction,
   const id = Number(idRaw);
   if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: "Geçersiz çalışma" }, { status: 400 });
   const labelId = typeof bodyLabelId === "string" ? bodyLabelId : "";
+  const scope = scopeForUser(a.user);
+  enterTenantScope(scope); // sözlükten önce: RLS altında kuruma özel etiketler görünmezdi
   const vocabulary = await vocabularyForOrg(a.user.org ?? "");
   if (!isKnownLabelId(labelId, vocabulary)) return NextResponse.json({ error: "Geçersiz etiket" }, { status: 400 });
-  const scope = scopeForUser(a.user);
-  enterTenantScope(scope);
   if (scope.mode === "yok") return NextResponse.json({ error: "Çalışma bulunamadı" }, { status: 404 });
   const orgCond = studyOrgCondition(scope);
   const cond = orgCond ? and(eq(studies.id, id), orgCond) : eq(studies.id, id);

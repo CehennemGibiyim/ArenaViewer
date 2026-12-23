@@ -14,25 +14,38 @@
  */
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
-import { DATA_DIR, installKeyring, keyId } from "./crypto";
+import { installKeyring, keyId, keyringProblem, localReadKeys, kmsConfigured, WRAPPED_KEYS_FILE } from "./crypto";
 import {
   deriveLocalKek, HttpKmsProvider, LocalWrapProvider, packWrappedKey, parseWrappedKeyring,
   type WrapProvider, type WrappedKeyRecord,
 } from "@/lib/kmsWrap";
 
-/** Sarmalanmış halkanın dosya yolu (env yoksa buradan okunur). */
-export const WRAPPED_KEYS_FILE = `${DATA_DIR}/enc.keys.wrapped`;
+export { WRAPPED_KEYS_FILE };
 
-export interface KmsConfig {
+/** KMS bağlantısı (`KMS_*`); sarmalanmış kayıt olmadan da okunur. */
+export interface KmsSettings {
   provider: "http" | "local";
   endpoint: string | null;
   token: string | null;
   hmacKey: string;
   /** KMS'teki KEK kimliği (http sağlayıcı). */
   keyId: string;
+}
+
+export interface KmsConfig extends KmsSettings {
   /** Ham yapılandırma: virgülle ayrılmış sarmalanmış kayıtlar. */
   wrapped: string;
   source: "env" | "file";
+}
+
+export function kmsSettings(env: Record<string, string | undefined> = process.env): KmsSettings {
+  return {
+    provider: ((env.KMS_PROVIDER ?? "").trim() || (env.KMS_ENDPOINT ? "http" : "local")) as "http" | "local",
+    endpoint: (env.KMS_ENDPOINT ?? "").trim() || null,
+    token: (env.KMS_TOKEN ?? "").trim() || null,
+    hmacKey: (env.KMS_HMAC_KEY ?? "").trim(),
+    keyId: (env.KMS_KEY_ID ?? "").trim(),
+  };
 }
 
 /**
@@ -54,21 +67,27 @@ export function kmsConfig(env: Record<string, string | undefined> = process.env)
     }
   }
   if (!wrapped) return null;
-  const provider = ((env.KMS_PROVIDER ?? "").trim() || (env.KMS_ENDPOINT ? "http" : "local")) as "http" | "local";
-  return {
-    provider,
-    endpoint: (env.KMS_ENDPOINT ?? "").trim() || null,
-    token: (env.KMS_TOKEN ?? "").trim() || null,
-    hmacKey: (env.KMS_HMAC_KEY ?? "").trim(),
-    keyId: (env.KMS_KEY_ID ?? "").trim(),
-    wrapped,
-    source,
-  };
+  return { ...kmsSettings(env), wrapped, source };
+}
+
+/**
+ * Yeni bir veri anahtarı sarmalanabilir mi? **İlk** anahtar üretilirken henüz
+ * sarmalanmış kayıt yoktur, bu yüzden yalnız bağlantı ayarlarına bakılır.
+ */
+export function canWrap(env: Record<string, string | undefined> = process.env): boolean {
+  if (!(env.KMS_PROVIDER ?? "").trim() && !(env.KMS_ENDPOINT ?? "").trim()) return false;
+  try {
+    const s = kmsSettings(env);
+    providerFromConfig(s, env);
+    return !!s.keyId;
+  } catch {
+    return false;
+  }
 }
 
 /** Yapılandırmadan sağlayıcı üretir; eksik alanlarda açık hata. */
 export function providerFromConfig(
-  cfg: KmsConfig,
+  cfg: KmsSettings,
   env: Record<string, string | undefined> = process.env,
   fetchImpl?: typeof fetch,
 ): WrapProvider {
@@ -86,6 +105,8 @@ export function providerFromConfig(
 
 export interface KmsStatus {
   configured: boolean;
+  /** Bağlantı ayarları yeni anahtar sarmalamaya yetiyor (ilk anahtar da böyle üretilir). */
+  canWrap: boolean;
   /** Halkanın kaynağı: env dosyası mı, sunucu dosyası mı. */
   source: "env" | "file" | null;
   provider: string | null;
@@ -100,7 +121,7 @@ export interface KmsStatus {
 export function kmsStatus(env: Record<string, string | undefined> = process.env): KmsStatus {
   const cfg = kmsConfig(env);
   if (!cfg) {
-    return { configured: false, source: null, provider: null, endpointHost: null, keys: [], error: null };
+    return { configured: false, canWrap: canWrap(env), source: null, provider: null, endpointHost: null, keys: [], error: null };
   }
   let endpointHost: string | null = null;
   if (cfg.endpoint) {
@@ -115,6 +136,7 @@ export function kmsStatus(env: Record<string, string | undefined> = process.env)
   }
   return {
     configured: true,
+    canWrap: canWrap(env),
     source: cfg.source,
     provider: cfg.provider,
     endpointHost,
@@ -170,8 +192,25 @@ export async function initKeyringFromKms(opts: {
       };
     }
   }
-  const kids = installKeyring(keys, { source: "kms" });
-  return { ok: true, configured: true, provider: provider.name, kids };
+  // Yazan anahtar KMS'tendir; yerel anahtarlar yalnız eski kayıtları okumak için kalır.
+  installKeyring([...localReadKeys(env), ...keys], { source: "kms" });
+  return { ok: true, configured: true, provider: provider.name, kids: keys.map(keyId) };
+}
+
+/**
+ * Next.js dışında çalışan betikler (yedek, toplu içe aktarma, `--direct` rotasyon)
+ * için: KMS yapılandırılmışsa halkayı kurar. Kurulamazsa hata fırlatır — betik
+ * yanlış anahtarla yazmaz.
+ */
+export async function ensureKeyring(): Promise<void> {
+  if (!kmsConfigured() || keyringProblem() === null) return;
+  const r = await initKeyringFromKms();
+  if (!r.ok) throw new Error(`Şifreleme anahtarları KMS'ten alınamadı: ${r.error ?? "bilinmeyen hata"}`);
+}
+
+/** Yapılandırmanın yalnız verilen anahtarı taşıyan hâli (eski anahtarlar çıkarılırken). */
+export function wrappedConfigFor(kid: string, env: Record<string, string | undefined> = process.env): string {
+  return parseWrappedKeyring(kmsConfig(env)?.wrapped ?? "").filter((r) => r.kid === kid).map(packWrappedKey).join(",");
 }
 
 /**

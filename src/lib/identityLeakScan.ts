@@ -47,30 +47,42 @@ export interface IdentityNeedles {
 const digitsOnly = (s: string | undefined): string => String(s ?? "").replace(/\D/g, "");
 const compactAlnum = (s: string | undefined): string => foldTurkish(s).replace(/[^a-z0-9]/g, "");
 
+/** Aynı hastanın aranan en çok ad yazımı (ad soyad / soyad ad çiftleriyle iki katı). */
+export const MAX_NAME_NEEDLES = 10;
+
+/** Tarama kimliği. Aynı hasta çalışmalarda farklı yazılmış olabilir → birden çok ad. */
+export interface ScanIdentity {
+  patientName?: string | readonly string[];
+  patientId?: string;
+  accession?: string;
+}
+
 /**
  * Kimlik alanlarından arama iğneleri üretir. Çok kısa değerler (≤3 karakter)
  * yanlış pozitif üretmemek için **kullanılmaz**; iğne yoksa tarama "temiz"
  * sayılmaz, "taranamadı" denir (çağıran taraf bunu raporlar).
  */
-export function buildIdentityNeedles(input: { patientName?: string; patientId?: string; accession?: string }): IdentityNeedles {
-  const nameRaw = String(input.patientName ?? "").trim();
-  const tokens = foldTurkish(nameRaw)
-    .replace(/[^\p{L}\s.-]/gu, " ")
-    .split(/\s+/)
-    .map((t) => t.replace(/^[.-]+|[.-]+$/g, ""))
-    .filter((t) => t.length >= 3);
+export function buildIdentityNeedles(input: ScanIdentity): IdentityNeedles {
+  const names = typeof input.patientName === "string" ? [input.patientName] : input.patientName ?? [];
   const variants = new Set<string>();
-  if (tokens.length >= 2) {
-    variants.add(tokens.join(" "));
-    variants.add([...tokens].reverse().join(" "));
-  } else if (tokens.length === 1) {
-    const only = tokens[0] ?? "";
-    if (only.length >= 5) variants.add(only);
+  for (const name of names) {
+    const tokens = foldTurkish(name.trim())
+      .replace(/[^\p{L}\s.-]/gu, " ")
+      .split(/\s+/)
+      .map((t) => t.replace(/^[.-]+|[.-]+$/g, ""))
+      .filter((t) => t.length >= 3);
+    if (tokens.length >= 2) {
+      variants.add(tokens.join(" "));
+      variants.add([...tokens].reverse().join(" "));
+    } else if (tokens.length === 1) {
+      const only = tokens[0] ?? "";
+      if (only.length >= 5) variants.add(only);
+    }
   }
   const pid = digitsOnly(input.patientId);
   const acc = compactAlnum(input.accession);
   return {
-    nameVariants: [...variants].slice(0, 4),
+    nameVariants: [...variants].slice(0, MAX_NAME_NEEDLES * 2),
     patientIdDigits: pid.length >= 4 ? String(Number(pid)) : "",
     accessionCompact: acc.length >= 4 ? acc : "",
   };
@@ -281,7 +293,7 @@ function riskOf(counts: Record<LeakKind, number>, flaggedCount: number): LeakRis
  * Rapor metinlerini tarar. Girdi sınırlanır (`MAX_FLAGGED_REPORTS`); kimlik
  * iğnesi üretilemiyorsa sonuç "tarama yapılamadı" olur — "temiz" denmez.
  */
-export function scanReports(reports: readonly ReportTextInput[], identity: { patientName?: string; patientId?: string; accession?: string }): LeakScanResult {
+export function scanReports(reports: readonly ReportTextInput[], identity: ScanIdentity): LeakScanResult {
   const needles = buildIdentityNeedles(identity);
   const counts = zeroCounts();
   if (!hasAnyNeedle(needles)) {

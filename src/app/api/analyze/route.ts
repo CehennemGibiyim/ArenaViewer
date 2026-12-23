@@ -9,7 +9,7 @@ import { buildAnalysis, taskKeyFor, type AnalyzeBody } from "@/lib/analyze";
 import { resolveServing, servingAuditDetails, type ServingRecord } from "@/lib/modelServing";
 import { recordModelRun } from "@/lib/server/modelServingRepo";
 import type { ModelStage, RegistryEntry } from "@/lib/modelRegistry";
-import { canAccessStudyUid, scopeForUser } from "@/lib/server/tenantRepo";
+import { canAccessStudyUid, scopeForUser, studyUidCondition } from "@/lib/server/tenantRepo";
 import { enterTenantScope } from "@/lib/server/tenantContext";
 import { tenantDeniedMessage } from "@/lib/tenant";
 
@@ -28,12 +28,10 @@ export async function POST(req: NextRequest) {
   }
   // Kurum izolasyonu: başka kurumun çalışmasına triyaj/uyarı yazılamaz.
   // (studyUid yoksa yalnız istemci verisi analiz edilir — DB'ye dokunulmaz.)
-  if (body.studyUid) {
-    const scope = scopeForUser(user);
-    enterTenantScope(scope); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
-    if (!(await canAccessStudyUid(body.studyUid, scope))) {
-      return NextResponse.json({ error: tenantDeniedMessage(scope) }, { status: 404 });
-    }
+  const scope = scopeForUser(user);
+  enterTenantScope(scope); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
+  if (body.studyUid && !(await canAccessStudyUid(body.studyUid, scope))) {
+    return NextResponse.json({ error: tenantDeniedMessage(scope) }, { status: 404 });
   }
   const out = buildAnalysis(body);
   if (!out.ok) return NextResponse.json({ error: out.error }, { status: 400 });
@@ -92,7 +90,7 @@ export async function POST(req: NextRequest) {
   // Triyaj bilgisini çalışma listesine yansıt + kritik bildirim
   try {
     if (body.studyUid) {
-      const st = await db.select({ id: studies.id, workStatus: studies.workStatus }).from(studies).where(eq(studies.studyUid, body.studyUid)).limit(1);
+      const st = await db.select({ id: studies.id, workStatus: studies.workStatus }).from(studies).where(studyUidCondition(body.studyUid, scope)).limit(1);
       if (st[0]) {
         await db.update(studies).set({
           triageLevel: triage.level, triageScore: triage.score, aiEngine: engine,

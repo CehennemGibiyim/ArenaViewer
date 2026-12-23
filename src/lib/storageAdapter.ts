@@ -45,9 +45,9 @@ export interface StorageAdapter {
   readonly kind: "fs" | "s3";
   /** Nesne yazar (üzerine yazar); Object Lock yalnız S3 üzerinde desteklenir. */
   put(key: string, body: Buffer, options?: PutOptions): Promise<void>;
-  /** Nesneyi okur; yoksa `null`. */
+  /** Nesneyi okur; yoksa `null`. Okuma hatası (izin, G/Ç, ağ) "yok" sayılmaz, fırlatılır. */
   get(key: string): Promise<Buffer | null>;
-  /** Nesne siler; yoksa sessizce geçer. */
+  /** Nesne siler; yoksa sessizce geçer, silinemezse hata fırlatır. */
   delete(key: string): Promise<void>;
   /** Önek altındaki nesneleri listeler. */
   list(prefix?: string): Promise<StoredObject[]>;
@@ -202,9 +202,23 @@ export class S3Storage implements StorageAdapter {
   }
 
   async list(prefix = ""): Promise<StoredObject[]> {
-    const res = await this.request("GET", this.url("", { "list-type": "2", prefix, "max-keys": "1000" }));
-    if (!res.ok) throw new Error(`S3 LIST ${res.status}`);
-    return parseS3List(await res.text());
+    // S3 bir yanıtta en çok 1000 nesne verir; devam belirteci bitene kadar sürdürülür.
+    const out: StoredObject[] = [];
+    let token = "";
+    do {
+      const res = await this.request("GET", this.url("", {
+        "list-type": "2", prefix, "max-keys": "1000", ...(token ? { "continuation-token": token } : {}),
+      }));
+      if (!res.ok) throw new Error(`S3 LIST ${res.status}`);
+      const xml = await res.text();
+      out.push(...parseS3List(xml));
+      const truncated = xmlValues(xml, "IsTruncated")[0] === "true";
+      const next = truncated ? xmlUnescape(xmlValues(xml, "NextContinuationToken")[0] ?? "") : "";
+      // Eksik listeyi tam sanmaktansa dur: yedek ve arşiv denetimi bu listeye dayanır.
+      if (truncated && (!next || next === token)) throw new Error("S3 LIST: yanıt kesik ama devam belirteci yok");
+      token = next;
+    } while (token);
+    return out;
   }
 
   /**
@@ -347,7 +361,7 @@ export function s3FromEnv(env: Record<string, string | undefined> = process.env)
     bucket,
     accessKeyId,
     secretAccessKey,
-    region: (env.S3_REGION ?? "us-east-1").trim(),
+    region: (env.S3_REGION ?? "").trim() || "us-east-1",
     // MinIO varsayılan olarak yol tarzı ister; AWS/R2 için `S3_VIRTUAL_HOST=1`.
     forcePathStyle: env.S3_VIRTUAL_HOST !== "1",
   };
@@ -359,7 +373,7 @@ export function s3FromEnv(env: Record<string, string | undefined> = process.env)
 /** Depodan okunan baytlara göre manifest girdisi: çözüm başarılıysa depoda
  * şifreli olduğunu da kaydet. Çözüm başarısızlığı açık metin kanıtı değildir;
  * bu durumda yalnız depodaki baytların özeti alınır. */
-export function manifestInputFromStored(key: string, stored: Buffer, decrypt: (buf: Buffer) => Buffer): { key: string; plaintext?: Buffer; encryptedBytes?: Buffer; storeEncrypted?: boolean } {
+export function manifestInputFromStored(key: string, stored: Buffer, decrypt: (buf: Buffer) => Buffer): ManifestInput {
   try {
     return { key, plaintext: decrypt(stored), storeEncrypted: true };
   } catch {
@@ -377,25 +391,42 @@ export function storedDigestForPlan(entry: BackupEntry, stored: Buffer, decrypt:
   }
 }
 
+interface ManifestInput {
+  key: string;
+  plaintext?: Buffer;
+  encryptedBytes?: Buffer;
+  storeEncrypted?: boolean;
+}
+
+function manifestEntry(f: ManifestInput): BackupEntry {
+  const plain = f.plaintext;
+  const enc = f.encryptedBytes;
+  if (!plain && !enc) throw new Error(`Dosya içeriği yok: ${f.key}`);
+  // Özet her zaman *içerik* kimliğidir: açık içerik varsa ondan hesaplanır,
+  // böylece yedek anahtar değişse bile taşınabilir (yeniden şifrelenebilir).
+  return {
+    key: safeKey(f.key),
+    size: (plain ?? enc!).length,
+    sha256: sha256Hex(plain ?? enc!),
+    encrypted: plain ? f.storeEncrypted === true : true,
+    shaScope: plain ? "plain" : "cipher",
+  };
+}
+
+/**
+ * Depodan okunan **tek** dosyanın manifest girdisi. Baytlar hemen özetlenir ve
+ * bırakılır: bütün arşivi belleğe almak büyük kurulumda süreci düşürürdü.
+ */
+export function manifestEntryFromStored(key: string, stored: Buffer, decrypt: (buf: Buffer) => Buffer): BackupEntry {
+  return manifestEntry(manifestInputFromStored(key, stored, decrypt));
+}
+
 /** Manifest oluşturur; girdiler anahtara göre sıralıdır (tekrarlanabilir çıktı). */
 export function createManifest(
-  files: { key: string; plaintext?: Buffer; encryptedBytes?: Buffer; storeEncrypted?: boolean }[],
+  files: (ManifestInput | BackupEntry)[],
   meta: { source: string; appVersion: string; createdAt?: string },
 ): BackupManifest {
-  const entries: BackupEntry[] = files.map((f) => {
-    const plain = f.plaintext;
-    const enc = f.encryptedBytes;
-    if (!plain && !enc) throw new Error(`Dosya içeriği yok: ${f.key}`);
-    // Özet her zaman *içerik* kimliğidir: açık içerik varsa ondan hesaplanır,
-    // böylece yedek anahtar değişse bile taşınabilir (yeniden şifrelenebilir).
-    return {
-      key: safeKey(f.key),
-      size: (plain ?? enc!).length,
-      sha256: sha256Hex(plain ?? enc!),
-      encrypted: plain ? f.storeEncrypted === true : true,
-      shaScope: plain ? "plain" : "cipher",
-    };
-  });
+  const entries: BackupEntry[] = files.map((f) => ("sha256" in f ? f : manifestEntry(f)));
   entries.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   return {
     format: "atikviewer-yedek",
@@ -511,6 +542,8 @@ export function summarizeBackup(m: BackupManifest, verify?: VerifyResult): strin
  * Yerel disk adaptörü (varsayılan). Anahtarlar `DATA_DIR` altına göre çözülür;
  * `safeKey` sayesinde `../` ile dizin dışına çıkılamaz (path traversal).
  */
+const isMissing = (e: unknown) => ["ENOENT", "ENOTDIR"].includes((e as NodeJS.ErrnoException)?.code ?? "");
+
 export class FsStorage implements StorageAdapter {
   readonly kind = "fs" as const;
   constructor(private readonly root: string) {}
@@ -532,16 +565,17 @@ export class FsStorage implements StorageAdapter {
   async get(key: string): Promise<Buffer | null> {
     try {
       return fs.readFileSync(this.full(key));
-    } catch {
-      return null;
+    } catch (e) {
+      if (isMissing(e)) return null;
+      throw e;
     }
   }
 
   async delete(key: string): Promise<void> {
     try {
       fs.unlinkSync(this.full(key));
-    } catch {
-      /* yoksa sessizce geç */
+    } catch (e) {
+      if (!isMissing(e)) throw e;
     }
   }
 
@@ -555,7 +589,7 @@ export class FsStorage implements StorageAdapter {
         return;
       }
       for (const n of names) {
-        if (n.endsWith(".tmp-")) continue;
+        if (/\.tmp-\d+$/.test(n)) continue; // yarım kalmış atomik yazma
         const abs = path.join(dir, n);
         const r = rel ? `${rel}/${n}` : n;
         let st;

@@ -115,6 +115,12 @@ async function main(): Promise<void> {
       eq(r.fhirSource, "DiagnosticReport/dr-1", "fhirSource");
     }
 
+    // Kesinleşmemiş/iptal rapor alınmaz; R4'te subject.identifier tek nesnedir.
+    eq(diagnosticReportToResult({ ...dr, status: "preliminary" } as never), null, "ön rapor sonuç sayılmaz");
+    eq(diagnosticReportToResult({ ...dr, status: "entered-in-error" } as never), null, "hatalı girilmiş rapor sonuç sayılmaz");
+    eq(diagnosticReportToResult({ ...dr, subject: { identifier: { value: "PT-78" } } } as never)?.patientId, "PT-78", "Reference.identifier (tek nesne) okunur");
+    eq(diagnosticReportToResult({ ...dr, subject: { reference: "Patient/p1" } } as never)?.patientId, "", "hasta numarası yoksa uydurulmaz");
+
     // conclusion eksik → null + uyarı.
     const noConc = diagnosticReportToResult({ resourceType: "DiagnosticReport", id: "x", conclusion: "" } as never);
     eq(noConc, null, "conclusion eksik → null");
@@ -134,7 +140,8 @@ async function main(): Promise<void> {
       source: "hl7", patientId: "1", accessionNumber: "9001", modality: "MR",
       bodyPart: "BELIN", description: "", text: "Normal",
     });
-    eq(rr.reportId, 9001, "sayısal accession → reportId");
+    eq(rr.reportId, null, "HBYS erişim numarası rapor kimliği sayılmaz (sayılar bağımsız sayaçlardır)");
+    eq(rr.patientId, "1", "hasta numarası eşleştirmeye geçer");
     eq(rr.modality, "MR", "modalite geçer");
     eq(rr.bodyRegion, "BELIN", "vücut bölgesi → bodyRegion");
 
@@ -172,8 +179,8 @@ async function main(): Promise<void> {
   // ── 6. Eşleme planı — açık görevlere kapatma ───────────────────────────────
   {
     const tasks = [
-      { id: 1, status: "acik" as const, dueDate: "2026-01-10", severity: "orta", message: "MR izle", modality: "MR", bodyRegion: "BELIN", studyUid: "1.2.3", reportId: null },
-      { id: 2, status: "acik" as const, dueDate: "2026-01-10", severity: "orta", message: "CT izle", modality: "CT", bodyRegion: "GÖĞÜS", studyUid: "1.2.4", reportId: null },
+      { id: 1, status: "acik" as const, dueDate: "2026-01-10", severity: "orta", message: "MR izle", modality: "MR", bodyRegion: "BELIN", studyUid: "1.2.3", reportId: 9002, patientId: "1" },
+      { id: 2, status: "acik" as const, dueDate: "2026-01-10", severity: "orta", message: "CT izle", modality: "CT", bodyRegion: "GÖĞÜS", studyUid: "1.2.4", reportId: null, patientId: "1" },
     ];
     const items: ResultItemView[] = [
       { id: 1, batchId: "b", source: "hl7", patientId: "1", accessionNumber: "9001", modality: "MR", bodyPart: "BELIN", description: "", text: "Normal", at: "2026-01-15T11:30:00", studyUid: "", fhirSource: "", status: "pending", matchedTaskId: 0, createdAt: new Date() },
@@ -196,6 +203,14 @@ async function main(): Promise<void> {
     }
     // Eşleşme razones.
     ok(plan.matches[0].reason.includes("Tek aday"), "eşleşme razones (tek aday)");
+
+    // Başka hastanın sonucu, aynı modalite/bölgedeki **tek** açık görevi bile kapatamaz.
+    const other = planResultMatches(items.map((i) => ({ ...i, patientId: "2" })), tasks);
+    eq(other.matches.length, 0, "başka hastanın sonucu hiçbir görevi kapatmaz");
+    eq(planResultMatches(items.map((i) => ({ ...i, patientId: "" })), tasks).matches.length, 0, "hastası bilinmeyen sonuç görev kapatmaz");
+    eq(planResultMatches(items, tasks.map((t) => ({ ...t, patientId: "" }))).matches.length, 0, "görevin hastası bilinmiyorsa kapatılmaz");
+    eq(planResultMatches(items.map((i) => ({ ...i, modality: "" })), [tasks[0]]).matches.length, 0, "modalitesi olmayan sonuç (ör. laboratuvar) görev kapatmaz");
+    eq(planResultMatches([{ ...items[0], bodyPart: "" }], [tasks[0]]).matches.length, 0, "bölgesi bilinmeyen sonuç görev kapatmaz");
   }
 
   // ── 7. matchReturnedResult ile tutarlılık ──────────────────────────────────
@@ -272,7 +287,7 @@ async function main(): Promise<void> {
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       calls.push({ url, body: init?.body as string | undefined, headers: init?.headers as Record<string, string> | undefined });
-      if (url.includes("type=DiagnosticReport")) {
+      if (url.includes("/DiagnosticReport?")) {
         return new Response(JSON.stringify(bundle), { status: 200, headers: { "content-type": "application/fhir+json" } });
       }
       if (url.includes("/api/his/results")) {

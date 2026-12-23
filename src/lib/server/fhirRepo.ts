@@ -99,13 +99,16 @@ export function fhirHeaders(cfg: FhirConfig): Record<string, string> {
   return h;
 }
 
-/** `?_sort=-_lastUpdated&type=ServiceRequest` biçimde çekim sarmalayıcısı. */
+/**
+ * Kaynak araması: `[kök]/ServiceRequest?_count=200&_sort=-_lastUpdated`. Kaynak türü
+ * yolda yazılır (FHIR R4 "search-type"); kökte `?type=` bir FHIR parametresi değildir.
+ */
 export function fhirQueryUrl(baseUrl: string, type: "ServiceRequest" | "ImagingStudy" | "DiagnosticReport" | "Patient", extra: Record<string, string> = {}): string {
   const u = new URL(baseUrl);
+  u.pathname = `${u.pathname.replace(/\/+$/, "")}/${type}`;
   u.searchParams.set("_count", "200");
   u.searchParams.set("_pretty", "false");
   u.searchParams.set("_sort", "-_lastUpdated");
-  if (type !== "Patient") u.searchParams.set("type", type);
   for (const [k, v] of Object.entries(extra)) u.searchParams.set(k, v);
   return u.toString();
 }
@@ -135,8 +138,11 @@ export async function fetchFhirBundle(cfg: FhirConfig, url: string, init?: Reque
   return fhirResourcesToOrders(raw);
 }
 
-/** Sipariş/çalışma yükünü çalışma kaydına uygular; aksesuarlar döndürülür. */
-export async function applyFhirOrders(orders: FhirOrderPayload[], cfg: FhirConfig): Promise<{ created: number; updated: number; skipped: number; errors: string[] }> {
+/**
+ * Sipariş/çalışma yükünü çalışma kaydına uygular; aksesuarlar döndürülür.
+ * `org`: kaydın yazılacağı kurum (izolasyon kapalıyken boş).
+ */
+export async function applyFhirOrders(orders: FhirOrderPayload[], cfg: FhirConfig, org = ""): Promise<{ created: number; updated: number; skipped: number; errors: string[] }> {
   const { upsertStudy } = await import("@/lib/server/studyRepo");
   let created = 0;
   let updated = 0;
@@ -168,7 +174,8 @@ export async function applyFhirOrders(orders: FhirOrderPayload[], cfg: FhirConfi
           // İstem endikasyonu (d-icd): yalnız metin geldiğinde yazılır.
           ...(o.indication ? { indication: o.indication } : {}),
         },
-        "fhir"
+        "fhir",
+        org,
       );
       if (r.created) created++;
       else updated++;

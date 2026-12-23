@@ -13,15 +13,20 @@
  *  - **sürüm geçmişi** (`report_versions.snapshot`)
  *  - **ikinci okuma notu** (`peer_reviews.note`)
  *
+ * Çalışmalar `studyIdentityForErasure` ile bulunur: hasta adı ve numarası
+ * şifreli saklandığından eşleştirme çözülerek ve kurum kapsamında yapılır.
+ *
  * Tarama sınırlıdır: en çok 500 çalışma, 500 rapor ve 2000 ek satır; her metin
  * 200k karaktere kırpılır. `clinical_info` şifreli olduğu için okurken çözülür,
  * sonuç yalnız bellekte tutulur.
  */
-import { eq, inArray, or } from "drizzle-orm";
+import { inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { peerReviews, reportAddenda, reportVersions, reports, studies } from "@/db/schema";
-import { decryptText, isEncrypted } from "@/lib/server/crypto";
+import { peerReviews, reportAddenda, reportVersions, reports } from "@/db/schema";
+import { decryptText, isEncrypted, UNREADABLE_TEXT } from "@/lib/server/crypto";
 import { scanReports, type LeakScanResult, type ReportTextInput } from "@/lib/identityLeakScan";
+import type { TenantScope } from "@/lib/tenant";
+import { scanPatientStudies, type PatientStudyMatch } from "./patientLookup";
 
 export const MAX_SCAN_STUDIES = 500;
 export const MAX_SCAN_REPORTS = 500;
@@ -31,8 +36,6 @@ export interface ErasureScanOutcome {
   scan: LeakScanResult;
   studyCount: number;
   reportCount: number;
-  /** Taranan çalışma kimlikleri — onay sonrası yeniden tarama için (bellekte). */
-  studyIds: number[];
 }
 
 const safeDecrypt = (v: string): string => {
@@ -80,42 +83,50 @@ async function extraFieldsByReport(repIds: number[]): Promise<{ map: Map<number,
   return { map, rows: addenda.length + versions.length + peers.length };
 }
 
+export interface ErasureIdentity {
+  /** Başvuruyla eşleşen çalışmalar (erişim numarası verildiyse yalnız onlar). */
+  studies: PatientStudyMatch[];
+  /** Eşleşme hastanın kapsamdaki bütün çalışmalarını içeriyor mu? */
+  wholePatient: boolean;
+  /** Çalışmalarda geçen farklı ad yazımları (çözülmüş). */
+  patientNames: string[];
+  /** Hasta numarası okunamayan çalışma sayısı: "eşleşme yok" bunlar için söylenemez. */
+  unreadable: number;
+}
+
 /**
- * Hasta kimliğiyle eşleşen çalışmaların rapor metinlerini tarar (yalnız okuma).
+ * Başvurunun çalışmalarını bulur. Hasta numarası **birebir** eşleşmelidir;
+ * erişim numarası eşleşmeyi **daraltır**. Başka hastanın aynı erişim numaralı
+ * çalışması kapsama girmez: onay geri alınamaz.
+ */
+export async function studyIdentityForErasure(patientId: string, accession: string, scope: TenantScope): Promise<ErasureIdentity> {
+  const target = patientId.trim();
+  const { matches, unreadable } = await scanPatientStudies(scope, (r) => r.patientId === target);
+  const studies = accession ? matches.filter((r) => r.accession.trim() === accession) : matches;
+  return {
+    studies,
+    wholePatient: !accession || (studies.length > 0 && studies.length === matches.length),
+    patientNames: [...new Set(studies.map((r) => r.patientName.trim()))].filter((n) => n && n !== UNREADABLE_TEXT),
+    unreadable,
+  };
+}
+
+/**
+ * Verilen çalışmaların rapor metinlerinde hasta kimliğini arar (yalnız okuma).
  *
- * `studyIds` verilirse çalışma araması yapılmaz: onaydan **sonra** kimlik
- * kolonları anonimleştiği için çalışmalar ada/numaraya göre bulunamaz; çağıran
- * onay öncesi kimlikleri ve id listesini elinde tutar.
+ * Kimlik ve çalışma listesi çağırandan gelir: onaydan **sonra** kimlik kolonları
+ * anonimleştiği için çalışmalar ada/numaraya göre bulunamaz; çağıran onay öncesi
+ * kimlikleri elinde tutar.
  */
 export async function scanIdentityLeaksForErasure(input: {
   patientId: string;
   accession?: string;
-  patientName?: string;
-  studyIds?: number[];
+  patientNames: readonly string[];
+  studyIds: readonly number[];
 }): Promise<ErasureScanOutcome> {
-  const provided = Array.isArray(input.studyIds) ? input.studyIds.filter((n) => Number.isInteger(n)) : null;
-  const where = input.accession
-    ? or(eq(studies.accession, input.accession), eq(studies.patientId, input.patientId))
-    : eq(studies.patientId, input.patientId);
-  const studyRows = provided
-    ? provided.length
-      ? await db.select({ id: studies.id, patientName: studies.patientName }).from(studies).where(inArray(studies.id, provided))
-      : []
-    : await db
-        .select({ id: studies.id, patientName: studies.patientName })
-        .from(studies)
-        .where(where)
-        .limit(MAX_SCAN_STUDIES);
-  const ids = provided ?? studyRows.map((r) => r.id);
-  const patientName = (input.patientName ?? "").trim() || studyRows.find((r) => r.patientName)?.patientName || "";
-  if (!ids.length) {
-    return {
-      studyCount: 0,
-      reportCount: 0,
-      studyIds: [],
-      scan: scanReports([], { patientName, patientId: input.patientId, accession: input.accession }),
-    };
-  }
+  const ids = input.studyIds.slice(0, MAX_SCAN_STUDIES);
+  const identity = { patientName: input.patientNames, patientId: input.patientId, accession: input.accession };
+  if (!ids.length) return { studyCount: 0, reportCount: 0, scan: scanReports([], identity) };
   const repRows = await db
     .select({
       id: reports.id,
@@ -147,15 +158,14 @@ export async function scanIdentityLeaksForErasure(input: {
     },
   }));
 
-  const scan = scanReports(inputs, { patientName, patientId: input.patientId, accession: input.accession });
+  const scan = scanReports(inputs, identity);
   // Sınıra takıldıysa bunu saklamayız: "hepsi tarandı" sanılmasın.
   const capped =
-    ids.length >= MAX_SCAN_STUDIES || repRows.length >= MAX_SCAN_REPORTS || extras.rows >= MAX_SCAN_EXTRAS;
-  if (!capped) return { studyCount: ids.length, reportCount: repRows.length, studyIds: ids, scan };
+    input.studyIds.length > MAX_SCAN_STUDIES || repRows.length >= MAX_SCAN_REPORTS || extras.rows >= MAX_SCAN_EXTRAS;
+  if (!capped) return { studyCount: ids.length, reportCount: repRows.length, scan };
   return {
     studyCount: ids.length,
     reportCount: repRows.length,
-    studyIds: ids,
     scan: {
       ...scan,
       note: scan.note ?? "tarama-sinirli",
@@ -172,18 +182,4 @@ export function scanTextForAdmin(outcome: ErasureScanOutcome): string {
     `${s.totalHits} eşleşme (${s.counts.ad} ad, ${s.counts["hasta-no"]} hasta no, ${s.counts["erisim-no"]} erişim no) — risk: ${s.risk}. ` +
     "Metinler değiştirilmedi; kayıtlar maskeli listelenir."
   );
-}
-
-/** Eşleşen çalışmaların kimlik alanları (anonimleştirme öncesi tarama için). */
-export async function studyIdentityForErasure(
-  patientId: string,
-  accession = ""
-): Promise<{ patientName: string; count: number; ids: number[] }> {
-  const where = accession ? or(eq(studies.accession, accession), eq(studies.patientId, patientId)) : eq(studies.patientId, patientId);
-  const rows = await db
-    .select({ id: studies.id, patientName: studies.patientName })
-    .from(studies)
-    .where(where)
-    .limit(MAX_SCAN_STUDIES);
-  return { patientName: rows.find((r) => r.patientName)?.patientName ?? "", count: rows.length, ids: rows.map((r) => r.id) };
 }

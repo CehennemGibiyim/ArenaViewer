@@ -38,8 +38,8 @@ async function main() {
   const { EXPLICIT_VR_LE } = await import("../src/lib/dicomHeader");
 
   const tag = randomUUID().slice(0, 8);
-  const orgA = `CD-A-${tag}`;
-  const orgB = `CD-B-${tag}`;
+  const orgA = `cd-a-${tag}`; // kurum kodu uygulamada hep küçük harflidir
+  const orgB = `cd-b-${tag}`;
   const userIds: number[] = [];
   const studyIds: number[] = [];
   const storageKeys: string[] = [];

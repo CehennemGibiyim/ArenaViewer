@@ -57,7 +57,7 @@ export async function POST(req: NextRequest) {
         headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
         signal: AbortSignal.timeout(30000),
         body: JSON.stringify({
-          model: process.env.LLM_MODEL ?? "gpt-4o-mini",
+          model: process.env.LLM_MODEL || "gpt-4o-mini",
           temperature: 0.2,
           messages: [
             { role: "system", content: "Sen bir radyoloji raporlama yardımcısısın. Yalnızca verilen, hekimce doğrulanmış bulgulara dayanarak Türkçe, kısa (en fazla 90 kelime) bir 'SONUÇ/İZLENİM' taslağı yaz. Bulgularda olmayan hiçbir bilgi, tanı veya ölçü ekleme. Emin olunmayan konuda 'klinik korelasyon önerilir' de. Kullandığın her bulgu için cümle sonunda kesit numarasını '(Kesit N)' biçiminde yaz; listede olmayan kesit numarası uydurma." },

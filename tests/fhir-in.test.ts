@@ -133,7 +133,8 @@ const IMG = {
   const basic = fhirHeaders({ baseUrl: "x", token: "", username: "a", password: "b", timeoutMs: 1, defaultModality: "" });
   ok(basic.Authorization === "Basic " + Buffer.from("a:b").toString("base64"), "Basic header");
   const url = fhirQueryUrl("https://fhir.kurum/fhir/r4", "ServiceRequest");
-  ok(url.includes("type=ServiceRequest") && url.includes("_count=200"), "çekim URL parametreleri");
+  ok(url.startsWith("https://fhir.kurum/fhir/r4/ServiceRequest?") && url.includes("_count=200"), "kaynak türü yolda, parametreler sorguda");
+  ok(fhirQueryUrl("https://fhir.kurum/fhir/r4/", "Patient").startsWith("https://fhir.kurum/fhir/r4/Patient?"), "sondaki eğik çizgi yolu bozmaz");
 }
 
 // ── 7. Köprü çekimi — gerçek fetch (mock) ──
@@ -155,7 +156,7 @@ const IMG = {
       return new Response(JSON.stringify({ ok: true, accepted: sr ? 1 : 0, created: sr ? 1 : 0 }), { status: 200, headers: { "content-type": "application/json" } });
     }
     // FHIR sunucusu: ServiceRequest bundle + ImagingStudy single
-    if (url.includes("type=ServiceRequest")) {
+    if (url.includes("/ServiceRequest?")) {
       return new Response(JSON.stringify({ resourceType: "Bundle", type: "searchset", entry: [{ resource: SR }] }), { status: 200, headers: { "content-type": "application/fhir+json" } });
     }
     return new Response(JSON.stringify(IMG), { status: 200, headers: { "content-type": "application/fhir+json" } });
@@ -170,8 +171,8 @@ const IMG = {
   ok(push?.headers?.["x-api-key"] === "k", "push x-api-key ile geliyor");
   const pushed = JSON.parse(push?.body ?? "null");
   ok(pushed?.entry?.[0]?.resource?.resourceType === "ServiceRequest", "ServiceRequest bundle'ı gerçeküstü olarak iletilir");
-  ok(calls.filter((c) => c.url.includes("type=ServiceRequest")).length === 1, "ServiceRequest çekim URL'si");
-  ok(calls.filter((c) => c.url.includes("type=ImagingStudy")).length === 1, "ImagingStudy çekim URL'si");
+  ok(calls.filter((c) => c.url.includes("/ServiceRequest?")).length === 1, "ServiceRequest çekim URL'si");
+  ok(calls.filter((c) => c.url.includes("/ImagingStudy?")).length === 1, "ImagingStudy çekim URL'si");
 }
 
 // ── 8. Köprü hata yönetimi ──

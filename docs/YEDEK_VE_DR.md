@@ -179,14 +179,21 @@ Sözleşmeler:
 - **Sihirbaz bayt yazmaz.** Manifest dosya **içeriği** taşımaz; `POST /api/admin/backup`
   yalnız plan üretir. Bu yüzden son adım "geri yükleme tamamlandı" **demez**; planı
   ve sınırları raporlar. Gerçek yazma, depo erişimiyle ayrı bir iştir (madde 4).
-- Denetimde **hata varsa veya sonuç başarısızsa plan üretilmez**; tekrar denetim önceki plan/onayı geçersizleştirir. Denetim yalnız manifestteki girdileri kapsar; manifest oluşturulurken depoda bulunmayan kayıtlar atlanabildiğinden tam envanter veya yedek kurtarılabilirliği kanıtı değildir.
+- Manifest indirme sırasında kayıtlı bir nesne bulunamazsa **409**, depo okuma
+  hatası adaptörden iletilirse **503**, boş kayıt kümesinde **409** döner; kısmi
+  veya boş manifest indirilmez. Yerel dosya adaptörü okuma hatalarını da eksik
+  sayabildiği için bunlar 409 olarak görünebilir. Bu, önceki sessiz atlama
+  davranışından farklıdır; API tüketicileri hatayı ele almalıdır. Denetim yalnız
+  manifestteki girdileri kapsar; işlem DB/depo anlık görüntüsü veya bağımsız
+  yedek değildir, eşzamanlı değişiklikler ve manifest dışı nesneler doğrulanmaz.
+- Denetimde **hata varsa veya sonuç başarısızsa plan üretilmez**; tekrar denetim önceki plan/onayı geçersizleştirir.
 - Depoda içeriği olmayan dosya `yazılamaz` olarak sayılır — uydurma başarı yok.
 - `shaScope: "cipher"` girdiler için yalnız depodaki bayt özeti karşılaştırılır;
   bunun şifreli içerik olduğunu veya açık içeriğin doğrulandığını kanıtlamaz.
 - Önceki sürümlerde, başarıyla çözülen depolanmış baytlar için manifestte
   `encrypted: false` yanlış yazılmış olabilir. Bu eski manifestler değiştirilmez;
   yetkili ekip özgün anahtarlarla kaynağı incelemeli ve gerekirse yeni manifest
-  üretmelidir. Yeni manifest de bağımsız yedek veya kurtarılabilirlik kanıtı değildir.
+  üretmelidir. Tatbikatla indirilen yeni manifestler de şifreleme işaretini korur. Yeni manifest de bağımsız yedek veya kurtarılabilirlik kanıtı değildir.
 - Bu uç yalnız manifestteki anahtarları okur; manifest dışı nesneler taranmadığından `extra: []` depoda fazla nesne olmadığı anlamına gelmez (`extraScope: not-enumerated`). Hiçbir nesne silinmez.
 - **Veritabanı kapsam dışıdır** (`pg_dump`/`pg_restore`, madde 2).
 - DR plan raporu dosya adları, hata/uyarılar, depo anahtarları, sayaçlar ve işlemi yapan kullanıcıyı içerir;
@@ -324,11 +331,11 @@ AUDIT_ARCHIVE_BATCH=1000         # koşu başına en çok kayıt (üst sınır 5
   uygulama "sildim" demez. `GET /api/audit/archive/purge` (yalnız yönetici) bu işi
   **denetlenebilir bir plana** çevirir:
   - `src/lib/auditPurgePlan.ts` saf çekirdek: **aylık** karar (`silinebilir`,
-    `kismi-ay`, `kismi-arsiv`, `arsiv-yok`, `arsiv-gecersiz`, `pencere-ici`, `kapali`).
+    `kismi-ay`, `kismi-arsiv`, `arsiv-yok`, `arsiv-gecersiz`, `pencere-ici`, `ayrilmis`, `kapali`).
   - Bir ay `silinebilir` olmak için üç şart birden gerekir: ay **tamamen** politika
-    eşiğinin dışında, arşivi **doğrulanmış** (imza + zincir) ve o aydan canlı tabloda
-    **hiç satır kalmamış** (`count(*) = 0`). Eksik/fazla her durum **kilitlidir** —
-    "muhtemelen tamamdır" diye silme önerilmez.
+    eşiğinin dışında, arşivi **doğrulanmış** (imza + zincir) ve o ayın arşivleri
+    canlı tablodaki satır sayısı kadar satır içeriyor (canlıda satır kalmadıysa `ayrilmis`).
+    Eksik/fazla her durum **kilitlidir** — "muhtemelen tamamdır" diye silme önerilmez.
   - Sayım okunamazsa (`null`) ay kilitlidir; bağlantı yokken "0 satır" denmez.
   - Betik `DETACH PARTITION` + `audit_cold` şemasına taşıma üretir; **`DROP TABLE`
     üretmez** (ayrı karar) ve başlığı "Uygulama bu betiği ÇALIŞTIRMAZ" der.

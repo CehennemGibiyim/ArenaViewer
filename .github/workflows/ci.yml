@@ -45,8 +45,26 @@ jobs:
       - name: Compose loopback ağ testi (sentetik)
         run: bash scripts/ci/compose-loopback-probe.sh
 
+      # PowerShell 5.1 BOM'suz UTF-8 .ps1 dosyalarını ANSI (Windows-1252) okur.
+      - name: Windows kurulum betiği kodlama denetimi (BOM/CRLF)
+        run: |
+          python3 - <<'PY'
+          import glob, sys
+          bad = []
+          for p in sorted(glob.glob("windows/*.ps1")):
+              b = open(p, "rb").read()
+              if b[:3] != b"\xef\xbb\xbf":
+                  bad.append(f"{p}: UTF-8 BOM eksik")
+              if b"\r\n" not in b:
+                  bad.append(f"{p}: CRLF satır sonu eksik")
+          if bad:
+              print("\n".join(bad), file=sys.stderr)
+              sys.exit(1)
+          print("Windows .ps1 kodlama denetimi geçti.")
+          PY
+
       - name: Veritabanı şemasını uygula
-        run: npx drizzle-kit push --config=drizzle.config.ts --force
+        run: npx drizzle-kit push --config=drizzle.config.ts --force && npm run db:check
 
       - name: Next.js tip üretimi
         run: npx next typegen
@@ -212,6 +230,20 @@ jobs:
           CD_EXPORT_INTEGRATION: "1"
         run: npm run test:cd-export-integration
 
+      # Hasta kayıtları (6 tablo) — şifreleme/anonimleştirme entegrasyonu.
+      - name: PostgreSQL hasta kayıtları entegrasyon testi
+        run: npm run test:patient-records-integration
+
+      # Kurum sınırı uçları — gerçek rota işleyicileriyle iki kurum izolasyonu.
+      - name: PostgreSQL kurum sınırı uç entegrasyon testi
+        run: npm run test:tenant-routes-integration
+
+      # Denetim → SIEM/syslog teslimatı — gerçek PostgreSQL, HTTP ve UDP.
+      - name: PostgreSQL denetim teslimatı entegrasyon testi
+        env:
+          AUDIT_DELIVERY_INTEGRATION: "1"
+        run: npm run test:audit-delivery-integration
+
       # a-modelops: atamanın gerçek /api/analyze isteğine bağlanması (koşu izi,
       # tekilleştirme) + kanarya metrikleriyle **açık onaylı** otomatik geri alma.
       - name: PostgreSQL model hizmet + geri alma entegrasyon testi
@@ -309,7 +341,21 @@ jobs:
       - name: PostgreSQL anahtar rotasyonu entegrasyon testi
         env:
           KEYROT_INTEGRATION: "1"
-        run: npm run test:key-rotate
+        run: |
+          node -e '
+            const { Client } = require("pg");
+            (async () => {
+              const c = new Client({ connectionString: process.env.DATABASE_URL });
+              await c.connect();
+              await c.query("DROP DATABASE IF EXISTS rot_db");
+              await c.query("CREATE DATABASE rot_db");
+              await c.end();
+            })().catch((e) => { console.error(e); process.exit(1); });
+          '
+          ROT_URL="${DATABASE_URL%/*}/rot_db"
+          DATABASE_URL="$ROT_URL" npx drizzle-kit push --config=drizzle.config.ts --force
+          DATABASE_URL="$ROT_URL" npm run db:check
+          DATABASE_URL="$ROT_URL" npm run test:key-rotate
 
 
   # Gerçek Windows'ta sentetik alt süreç/pipe ve doğrudan çocuk timeout testi.
@@ -463,7 +509,7 @@ jobs:
       - run: npm ci
 
       - name: Veritabanı şemasını uygula
-        run: npx drizzle-kit push --config=drizzle.config.ts --force
+        run: npx drizzle-kit push --config=drizzle.config.ts --force && npm run db:check
 
       - name: Playwright chromium kur
         run: npx playwright install --with-deps chromium

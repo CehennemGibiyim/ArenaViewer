@@ -2,14 +2,15 @@
 # Kullanım:
 #   1) cp .env.example .env   (POSTGRES_PASSWORD, APP_DB_PASSWORD ve DATA_ENCRYPTION_KEY doldurun)
 #   2) docker compose up --build -d
-#   3) http://localhost:3000 adresini açın
+#   3) http://localhost:3000 adresini açın; ilk yönetici hesabını oluşturun
+# Docker Compose 2.24+ gerekir (isteğe bağlı `env_file`).
 #
 # ROL AYRIMI (RLS için şart): uygulama **tablo sahibi olmayan** `arena_app` roluyle
 # bağlanır; şema ve RLS politikası sahip rolle bir kez kurulur. Sıra:
 #   db-init  → arena_app rolünü kurar (NOSUPERUSER, NOBYPASSRLS)
-#   migrate  → drizzle-kit push + `db:rls` (FORCE) + RLS denetimi (arena_app ile)
+#   migrate  → drizzle-kit push + şema denetimi + `db:rls` (FORCE) + RLS denetimi
 #   app      → yalnız `npm start`, TENANT_RLS=force + RLS_STRICT_START=1
-# migrate sırasında denetim kırılırsa (rol politikayı atlıyorsa) app **başlamaz**;
+# migrate sırasında bir adım kırılırsa (şema eksik, rol politikayı atlıyor) app **başlamaz**;
 # bu bilinçli: korumasız çalışmak yerine açık hata. Ayrıntı: docs/KURUM_IZOLASYONU.md §6-7.
 #
 # Yerel derin AI (MONAI akciğer + ICH beyin modelleri) ayrı bir servistir:
@@ -50,7 +51,8 @@ services:
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:-app}
     command: ["node", "scripts/docker/init-app-role.mjs"]
 
-  # ── Bir kez: şema + RLS politikası (sahip rolle), sonra denetim ───────────
+  # ── Her açılışta: şema + bütünlük + RLS politikası (sahip rolle), sonra denetim ──
+  # `drizzle-kit push` hatada da 0 ile çıkar; `schema-check.ts` sonucu ölçer.
   migrate:
     build: .
     restart: "no"
@@ -58,13 +60,15 @@ services:
       db-init:
         condition: service_completed_successfully
     environment:
-      # DDL sahip rolle; denetim uygulama roluyle yapılır (db:rls ikisini de ölçer).
+      # DDL sahip rolle (`drizzle.config.ts` önce DATABASE_URL_OWNER'ı okur); denetim
+      # uygulama roluyle yapılır (db:rls ikisini de ölçer).
       DATABASE_URL_OWNER: postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/app_db
       DATABASE_URL: postgresql://${APP_DB_ROLE:-arena_app}:${APP_DB_PASSWORD:-app}@db:5432/app_db
       TENANT_RLS: force
       TENANT_APP_ROLE: ${APP_DB_ROLE:-arena_app}
     command: >
       sh -c "./node_modules/.bin/drizzle-kit push --config=drizzle.config.ts --force
+             && ./node_modules/.bin/tsx scripts/schema-check.ts
              && ./node_modules/.bin/tsx scripts/rls-setup.ts"
 
   app:
@@ -76,6 +80,11 @@ services:
     ports:
       # Yerel ters vekil için APP_BIND_ADDRESS=127.0.0.1: seçilebilir; varsayılan açıktır.
       - "${APP_BIND_ADDRESS:-}${APP_PORT:-3000}:3000"
+    # `.env` içindeki bütün ayarlar (SESSION_SECRET, CRON_SECRET, LDAP_*, OIDC_*, …)
+    # uygulamaya ulaşır; aşağıdaki `environment` değerleri bunların üstüne yazar.
+    env_file:
+      - path: .env
+        required: false
     environment:
       DATABASE_URL: postgresql://${APP_DB_ROLE:-arena_app}:${APP_DB_PASSWORD:-app}@db:5432/app_db
       # RLS zorunlu: politika FORCE'lı, bağlantı rolü sahip değil, atlayan yetki yok.
@@ -84,6 +93,14 @@ services:
       TENANT_FALLBACK: ${TENANT_FALLBACK:-hicbiri}
       # Açılışta rol denetimi başarısızsa süreç başlamaz (sessiz korumasızlık yok).
       RLS_STRICT_START: "1"
+      # Demo kipinde oturum, dolayısıyla kurum yoktur: RLS altında liste boş kalır ve
+      # kayıt yapılamaz. Bu yüzden varsayılan hesaplı giriştir; ilk yönetici INGEST_ORG
+      # kurumunun üyesi olur.
+      AUTH_MODE: ${AUTH_MODE:-hesap}
+      INGEST_ORG: ${INGEST_ORG:-merkez}
+      # Sahip rolün bilgisi uygulamaya verilmez; verilseydi rol ayrımı anlamsız olurdu.
+      POSTGRES_PASSWORD: ""
+      DATABASE_URL_OWNER: ""
       DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:-}
       PACS_AUTH_HEADER: ${PACS_AUTH_HEADER:-}
       HIS_API_KEY: ${HIS_API_KEY:-}

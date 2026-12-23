@@ -76,8 +76,8 @@ fi
 say ""
 say "5) Veritabanı şeması"
 if command -v psql >/dev/null 2>&1 && [ -f .env ]; then
-  if npx drizzle-kit push --config=drizzle.config.ts --force >/dev/null 2>&1; then
-    say "  [GEÇTİ] Drizzle şeması güncel"; PASS=$((PASS+1))
+  if npx drizzle-kit push --config=drizzle.config.ts --force >/dev/null 2>&1 && npm run db:check >/dev/null 2>&1; then
+    say "  [GEÇTİ] Drizzle şeması güncel ve doğrulandı"; PASS=$((PASS+1))
   else
     say "  [UYARI] şema denetimi başarısız (veritabanı kapalı olabilir)"; WARN=$((WARN+1))
   fi

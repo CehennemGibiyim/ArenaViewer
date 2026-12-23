@@ -14,9 +14,12 @@ import path from "node:path";
 import nextEnv from "@next/env";
 
 nextEnv.loadEnvConfig(process.cwd());
-const dbUrl = (process.env.DATABASE_URL ?? "").trim();
-const maxBytes = Number(process.env.BACKUP_MAX_BYTES ?? 256 * 1024 * 1024);
-if (!dbUrl) throw new Error("DATABASE_URL tanımlı değil.");
+// Döküm RLS'i atlayan ayrı bir rolle alınabilir; uygulama rolü RLS altında eksik döker.
+const dumpUrl = (process.env.BACKUP_DATABASE_URL || process.env.DATABASE_URL || "").trim();
+const maxBytes = Number(process.env.BACKUP_MAX_BYTES || 256 * 1024 * 1024);
+if (!dumpUrl) throw new Error("DATABASE_URL tanımlı değil.");
+// Dosya listesi ve denetim kaydı uygulama bağlantısını kullanır; o yoksa döküm rolü yeter.
+process.env.DATABASE_URL ||= dumpUrl;
 if (!Number.isSafeInteger(maxBytes) || maxBytes < 1024 * 1024) throw new Error("BACKUP_MAX_BYTES en az 1 MiB olmalı.");
 
 function command(file, args, env = process.env) {
@@ -36,7 +39,7 @@ function command(file, args, env = process.env) {
 
 function postgresEnv(connectionString) {
   let url;
-  try { url = new URL(connectionString); } catch { throw new Error("DATABASE_URL geçerli bir PostgreSQL URL'si olmalı."); }
+  try { url = new URL(connectionString); } catch { throw new Error("BACKUP_DATABASE_URL / DATABASE_URL geçerli bir PostgreSQL URL'si olmalı."); }
   if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") throw new Error("DATABASE_URL PostgreSQL postgresql:// biçiminde olmalı.");
   const host = url.hostname.startsWith("[") ? url.hostname.slice(1, -1) : url.hostname;
   const env = { ...process.env, PGHOST: decodeURIComponent(host), PGPORT: url.port || "5432", PGDATABASE: decodeURIComponent(url.pathname.slice(1)) };
@@ -91,7 +94,7 @@ async function assertBackupRole(connectionString) {
 }
 
 async function main() {
-  const [{ db }, { storedFiles }, { fileStorage, loadStorageFromSettings }, { decryptBuffer }, { createManifest, stringifyManifest }, { APP_VERSION }, { audit }, { backupEncryptionKey, encryptBackup }, { backupObjectLockOptions }] = await Promise.all([
+  const [{ db }, { storedFiles }, { fileStorage }, { decryptBuffer }, { createManifest, manifestEntryFromStored, stringifyManifest }, { APP_VERSION }, { audit }, { backupEncryptionKey, encryptBackup }, { backupObjectLockOptions }, { ensureKeyring }, { withTenantScope }, { systemTenantScope }] = await Promise.all([
     import("../src/db/index.ts"),
     import("../src/db/schema.ts"),
     import("../src/lib/server/storage.ts"),
@@ -101,10 +104,14 @@ async function main() {
     import("../src/lib/server/audit.ts"),
     import("../src/lib/server/backupCrypto.ts"),
     import("../src/lib/server/backupPolicy.ts"),
+    import("../src/lib/server/kmsKeyring.ts"),
+    import("../src/lib/server/tenantContext.ts"),
+    import("../src/lib/tenant.ts"),
   ]);
-  await assertBackupRole(dbUrl);
+  await assertBackupRole(dumpUrl);
   const key = backupEncryptionKey();
-  const storage = (await loadStorageFromSettings()) ?? fileStorage();
+  await ensureKeyring();
+  const storage = fileStorage();
   const objectLock = backupObjectLockOptions(storage.kind);
   const work = await mkdtemp(path.join(os.tmpdir(), "av-backup-"));
   try {
@@ -112,7 +119,7 @@ async function main() {
     const dumpPath = path.join(work, "database.dump");
     // Connection fields are passed through libpq environment variables, not argv,
     // so the database URL/password is not exposed in the process command line.
-    await command("pg_dump", ["--format=custom", "--compress=6", "--file", dumpPath], postgresEnv(dbUrl));
+    await command("pg_dump", ["--format=custom", "--compress=6", "--file", dumpPath], postgresEnv(dumpUrl));
     const toc = await command("pg_restore", ["--list", dumpPath]);
     if (!toc.toString("utf8").startsWith("; Archive created at")) throw new Error("pg_restore liste doğrulaması başarısız.");
 
@@ -133,14 +140,13 @@ async function main() {
     const dumpCipher = encryptBackup(dumpPlain, key);
     const dumpSha256 = createHash("sha256").update(dumpPlain).digest("hex");
 
-    const rows = await db.select({ path: storedFiles.path }).from(storedFiles);
+    // Sistem işi: tüm kurumların dosyaları. Kapsamsız sorgu RLS altında boş liste verirdi.
+    const rows = await withTenantScope(systemTenantScope(), () => db.select({ path: storedFiles.path }).from(storedFiles));
     const files = [];
     for (const row of rows) {
       const encrypted = await storage.get(row.path);
       if (!encrypted) throw new Error("Manifestteki kayıtlı dosyalardan biri depoda bulunamadı.");
-      let plaintext = null;
-      try { plaintext = decryptBuffer(encrypted); } catch { /* ciphertext scope is explicit */ }
-      files.push(plaintext ? { key: row.path, plaintext } : { key: row.path, encryptedBytes: encrypted });
+      files.push(manifestEntryFromStored(row.path, encrypted, decryptBuffer));
     }
     const fileManifest = createManifest(files, { source: storage.describe(), appVersion: APP_VERSION });
     const now = new Date();

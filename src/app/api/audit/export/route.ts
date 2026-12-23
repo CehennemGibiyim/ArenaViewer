@@ -42,13 +42,14 @@ export async function GET(req: NextRequest) {
 }
 
 /**
- * SIEM kuyruğunu elle boşaltır (zamanlayıcı cron'u yoksa yönetici tetikler).
+ * SIEM kuyruğunu şimdi gönderir. Kuyruk kendiliğinden de boşalır (sunucudaki
+ * zamanlayıcı); bu uç ek olarak **vazgeçilen** ve bekleme süresindeki olayları dener.
  * `AUDIT_SIEM_URL` yoksa kuyruk birikmeye devam eder; kayıt kaybolmaz.
  */
 export async function POST(req: NextRequest) {
   const a = await authorize(req, ["yonetici"]);
   if ("error" in a) return a.error;
-  const run = await deliverPending();
+  const run = await deliverPending(undefined, { all: true });
   if (run.configured) await audit(a.user, "audit.siem_flush", "audit", 0, { tried: run.tried, sent: run.sent, failed: run.failed });
   return NextResponse.json(run);
 }

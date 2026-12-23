@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { authorize } from "@/lib/server/auth";
 import { assignableRadiologists, listAssignments } from "@/lib/server/peerAssignRepo";
 import { peerAssignSummary } from "@/lib/peerAssign";
+import { enterTenantScope } from "@/lib/server/tenantContext";
+import { scopeForUser } from "@/lib/server/tenantRepo";
 
 export const dynamic = "force-dynamic";
 
@@ -22,9 +24,11 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Tüm atamaları yalnız yönetici görür" }, { status: 403 });
   }
 
-  const rows = await listAssignments(wantsAll ? {} : { assignedTo: a.user.id });
+  const scope = scopeForUser(a.user);
+  enterTenantScope(scope); // kurum kapsamı → bağlantı GUC'u (RLS)
+  const rows = await listAssignments({ scope, ...(wantsAll ? {} : { assignedTo: a.user.id }) });
   const summary = peerAssignSummary(rows);
-  const radiologists = sp.get("radiologists") === "1" ? await assignableRadiologists() : undefined;
+  const radiologists = sp.get("radiologists") === "1" ? await assignableRadiologists(scope) : undefined;
   return NextResponse.json(
     { assignments: rows, summary, ...(radiologists ? { radiologists } : {}) },
     { headers: { "cache-control": "no-store" } }

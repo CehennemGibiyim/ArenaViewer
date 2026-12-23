@@ -20,7 +20,9 @@ export const dynamic = "force-dynamic";
  *
  * Sadece yönetici çalıştırabilir (kurallı silme, hatalı silme riski yüksek).
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const a = await authorize(req, ["yonetici"]);
+  if ("error" in a) return a.error;
   const policy = retentionPolicyFromEnv();
   return NextResponse.json({
     policy: retentionPolicySummary(policy),

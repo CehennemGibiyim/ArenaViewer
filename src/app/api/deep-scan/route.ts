@@ -22,7 +22,7 @@ export const dynamic = "force-dynamic";
  *
  * Hasta verisi yalnızca bu makinedeki worker'a gider; harici/ücretli servis yoktur.
  */
-const WORKER = process.env.AI_WORKER_URL ?? "http://127.0.0.1:8787";
+const WORKER = process.env.AI_WORKER_URL || "http://127.0.0.1:8787";
 const err = (m: string, s = 400) => NextResponse.json({ error: m }, { status: s });
 
 export async function GET(req: NextRequest) {

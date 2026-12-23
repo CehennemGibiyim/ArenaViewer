@@ -48,7 +48,7 @@ export function parseSmtpConfig(env: Record<string, string | undefined>): SmtpCo
   if (!host) return { ok: false, kind: "yapilandirilmadi", missing: ["SMTP_HOST"] };
   if (!/^[A-Za-z0-9.-]+$/.test(host)) return { ok: false, kind: "gecersiz", error: `SMTP_HOST geçersiz: ${host}` };
 
-  const portRaw = (env.SMTP_PORT ?? "587").trim();
+  const portRaw = (env.SMTP_PORT ?? "").trim() || "587";
   const port = Number(portRaw);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     return { ok: false, kind: "gecersiz", error: `SMTP_PORT geçersiz: ${portRaw}` };
@@ -70,7 +70,7 @@ export function parseSmtpConfig(env: Record<string, string | undefined>): SmtpCo
   if (!from) return { ok: false, kind: "gecersiz", error: "SMTP_FROM (gönderen adres) gerekli." };
   if (!isValidEmail(from)) return { ok: false, kind: "gecersiz", error: `SMTP_FROM geçersiz e-posta: ${from}` };
 
-  const tRaw = (env.SMTP_TIMEOUT_MS ?? "15000").trim();
+  const tRaw = (env.SMTP_TIMEOUT_MS ?? "").trim() || "15000";
   const timeoutMs = Number(tRaw);
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 120_000) {
     return { ok: false, kind: "gecersiz", error: `SMTP_TIMEOUT_MS 1000–120000 olmalı: ${tRaw}` };

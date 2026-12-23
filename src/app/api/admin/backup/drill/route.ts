@@ -9,7 +9,7 @@ import { decryptBuffer } from "@/lib/server/crypto";
 import { fileStorage } from "@/lib/server/storage";
 import { getSetting, setSetting } from "@/lib/server/settings";
 import { APP_VERSION } from "@/lib/version";
-import { backupFileName, createManifest, stringifyManifest } from "@/lib/storageAdapter";
+import { backupFileName, createManifest, manifestEntryFromStored, stringifyManifest, type BackupEntry } from "@/lib/storageAdapter";
 import { drReadiness, runDrill } from "@/lib/backupDrill";
 
 export const dynamic = "force-dynamic";
@@ -72,7 +72,7 @@ export async function POST(req: NextRequest) {
   const sha256 = (buf: Buffer) => createHash("sha256").update(buf).digest("hex");
 
   const rows = await db.select({ path: storedFiles.path }).from(storedFiles);
-  const asFiles: { key: string; plaintext?: Buffer; encryptedBytes?: Buffer }[] = [];
+  const asFiles: BackupEntry[] = [];
   const unavailable: { key: string; state: "eksik" | "okunamadi" }[] = [];
   for (const r of rows) {
     let enc: Buffer | null;
@@ -81,13 +81,7 @@ export async function POST(req: NextRequest) {
       continue;
     }
     if (!enc) { unavailable.push({ key: r.path, state: "eksik" }); continue; }
-    let plain: Buffer | null = null;
-    try {
-      plain = decryptBuffer(enc);
-    } catch {
-      plain = null;
-    }
-    asFiles.push(plain ? { key: r.path, plaintext: plain } : { key: r.path, encryptedBytes: enc });
+    asFiles.push(manifestEntryFromStored(r.path, enc, decryptBuffer));
   }
   const manifest = createManifest(asFiles, { source: store.describe(), appVersion: APP_VERSION });
 
@@ -100,8 +94,7 @@ export async function POST(req: NextRequest) {
     listingFailed = true;
   }
 
-  // Geri yükleme provası: bellek içi yazıcı — gerçek depoya dokunmaz.
-  const mem = new Map<string, Buffer>();
+  // Geri yükleme provası: bellek içi yazıcı — gerçek depoya dokunmaz, dosyaları biriktirmez.
   const drill = await runDrill({
     manifest: {
       createdAt: manifest.createdAt,
@@ -116,10 +109,7 @@ export async function POST(req: NextRequest) {
     decrypt: decryptBuffer,
     sha256,
     restore: body.restoreTrial === true
-      ? async (key, bytes) => {
-          mem.set(key, bytes);
-          return mem.get(key) ?? null;
-        }
+      ? async (_key, bytes) => Buffer.from(bytes)
       : undefined,
   });
 

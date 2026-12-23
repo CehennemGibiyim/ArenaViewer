@@ -244,6 +244,8 @@ export interface EnvSnapshot {
   requireTotpRoles: string;
   /** Kurumsal dizin (LDAP/AD): tanımlı mı, TLS zorunlu mu, şablon mu arama mı. */
   ldap?: { enabled: boolean; mode: "arama" | "sablon" | "yok"; tls: boolean; autoProvision: boolean };
+  /** E-postayla parola sıfırlama: SMTP ve bağlantının yazılacağı dış adres (`APP_URL`). */
+  resetMail?: { smtp: boolean; appUrl: boolean };
 }
 
 const yes = (v: boolean) => (v ? "tanımlı" : "tanımsız");
@@ -290,11 +292,19 @@ export function evaluateEnv(env: EnvSnapshot): EnvCheck[] {
   out.push({
     id: "key-source",
     label: "Şifreleme anahtarı kaynağı",
-    level: env.keySource === "env" ? "ok" : prod ? "kritik" : "uyari",
-    value: env.keySource === "env" ? `ortam değişkeni (${env.keyCount} anahtar)` : "sunucu dosyası (.data/enc.key)",
-    hint: env.keySource === "env"
-      ? "Anahtar halkası ortamdan okunuyor; rotasyon Yönetim → Güvenlik sekmesinden yapılır."
-      : "Üretimde anahtarı KMS/gizli yönetimden DATA_ENCRYPTION_KEYS ile verin. Anahtar kaybolursa veri açılamaz.",
+    level: env.keyCount === 0 ? "kritik" : env.keySource === "env" || env.keySource === "kms" ? "ok" : prod ? "kritik" : "uyari",
+    value: env.keyCount === 0
+      ? "halka kurulamadı"
+      : env.keySource === "env"
+        ? `ortam değişkeni (${env.keyCount} anahtar)`
+        : env.keySource === "kms" ? `harici KMS (${env.keyCount} anahtar)` : "sunucu dosyası (.data/enc.key)",
+    hint: env.keyCount === 0
+      ? "Şifreli kayıtlar okunamaz ve yazılamaz. KMS_* / DATA_ENCRYPTION_KEYS değerlerini ve sunucu günlüğünü denetleyin."
+      : env.keySource === "env"
+        ? "Anahtar halkası ortamdan okunuyor; rotasyon Yönetim → Güvenlik sekmesinden yapılır."
+        : env.keySource === "kms"
+          ? "Anahtarlar KMS'te sarmalı, yalnız bellekte çözülü durur; rotasyon Yönetim → Güvenlik sekmesinden yapılır."
+          : "Üretimde anahtarı KMS/gizli yönetimden DATA_ENCRYPTION_KEYS ile verin. Anahtar kaybolursa veri açılamaz.",
     doc: "docs/YEDEK_VE_DR.md",
   });
 
@@ -337,8 +347,10 @@ export function evaluateEnv(env: EnvSnapshot): EnvCheck[] {
       env.auditSiemUrl ? "imzalı HTTP (AUDIT_SIEM_URL)" : "",
       env.auditSyslogHost ? "UDP CEF (AUDIT_SYSLOG_HOST)" : "",
     ].filter(Boolean).join(" · ") || "yapılandırılmadı",
-    hint: env.auditSiemUrl || env.auditSyslogHost
-      ? "Olaylar kuyruğa yazılır ve hedefe iletilir; kuyruk durumu Denetim sekmesinde."
+    hint: env.auditSiemUrl
+      ? "Olaylar kuyruktan 30 sn'de bir gönderilir, teslim edilemeyen silinmez; durum Denetim sekmesinde."
+      : env.auditSyslogHost
+      ? "Her olay UDP ile bir kez gönderilir; ulaştığı doğrulanmaz. Teslim kanıtı için AUDIT_SIEM_URL kullanın."
       : "Olaylar yalnız yerel zincirde. Kurumsal SIEM için AUDIT_SIEM_URL tanımlayın.",
     doc: "docs/YEDEK_VE_DR.md",
   });
@@ -401,6 +413,20 @@ export function evaluateEnv(env: EnvSnapshot): EnvCheck[] {
         ? "ldap:// şifresizdir: kullanıcı parolası ağda açık gider. Üretimde ldaps:// (636) kullanın."
         : "Giriş önce yerel hesabı dener, sonra dizini; parola yalnız dizinde doğrulanır ve saklanmaz.",
       doc: "docs/LDAP.md",
+    });
+  }
+
+  // SMTP tanımlı olduğu hâlde bağlantının adresi bilinmiyorsa sıfırlama e-postası gitmez.
+  if (env.resetMail?.smtp) {
+    const ready = env.resetMail.appUrl || !prod;
+    out.push({
+      id: "reset-mail",
+      label: "E-postayla parola sıfırlama (APP_URL)",
+      level: ready ? "ok" : "uyari",
+      value: ready ? "açık" : "kapalı: APP_URL tanımsız",
+      hint: ready
+        ? "Bağlantı APP_URL adresiyle yazılır; istek başlığındaki adrese güvenilmez."
+        : "SMTP tanımlı ama bağlantının açılacağı adres bilinmiyor. APP_URL'e uygulamanın dış adresini yazın (ör. https://pacs.hastane.local).",
     });
   }
 

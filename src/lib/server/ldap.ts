@@ -52,7 +52,7 @@ export function ldapConfig(env: NodeJS.ProcessEnv = process.env): LdapConfig | n
   // Arama için taban DN ya da doğrudan bind için şablon gerekir.
   if (!baseDn && !template) return null;
   const role = (env.LDAP_DEFAULT_ROLE ?? "radyolog").trim() as Role;
-  const timeout = Math.trunc(Number(env.LDAP_TIMEOUT_MS ?? 5000));
+  const timeout = Math.trunc(Number(env.LDAP_TIMEOUT_MS || 5000));
   return {
     url,
     baseDn,

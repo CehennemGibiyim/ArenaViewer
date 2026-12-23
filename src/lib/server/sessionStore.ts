@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { loginAttempts, userSessions, users } from "@/db/schema";
 import { describeClient, lockPolicyFromEnv, lockState, type AttemptRow } from "@/lib/sessionPolicy";
 import { dbDownRecently, markDbDown } from "./dbGuard";
+import { defaultOrgForUser } from "./membershipRepo";
 import { ensureSsoSessionColumns } from "./ssoSchema";
 
 /**
@@ -62,6 +63,10 @@ export interface CreatedSession {
   expiresAt: Date;
 }
 
+/**
+ * Oturum kaydı açar. Tek kurumlu kullanıcının etkin kurumu burada seçilir; SSO
+ * girişinde IdP grupları bu çağrıdan **önce** üyeliğe çevrilmiş olmalıdır.
+ */
 export async function createSession(input: CreateSessionInput): Promise<CreatedSession | null> {
   if (!(await sessionsSupported())) return null;
   const id = newSessionId();
@@ -69,6 +74,7 @@ export async function createSession(input: CreateSessionInput): Promise<CreatedS
   const idpSub = (input.idpSub ?? "").slice(0, 255);
   const idpSid = (input.idpSid ?? "").slice(0, 128);
   if (idpSub || idpSid) await ensureSsoSessionColumns();
+  const activeOrg = await defaultOrgForUser(input.userId);
   await db.insert(userSessions).values({
     idHash: sha256(id),
     userId: input.userId,
@@ -77,6 +83,7 @@ export async function createSession(input: CreateSessionInput): Promise<CreatedS
     userAgent: describeClient({ userAgent: input.userAgent }),
     ...(idpSub ? { idpSub } : {}),
     ...(idpSid ? { idpSid } : {}),
+    ...(activeOrg ? { activeOrg } : {}),
   });
   return { id, expiresAt };
 }

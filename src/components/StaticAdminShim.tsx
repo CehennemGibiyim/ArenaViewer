@@ -16,6 +16,7 @@
 
 import { evaluateEnv, parsePrometheus, summarizeChecks, type EnvSnapshot } from "@/lib/adminHealth";
 import { summarizeFeedback, type CleanCase, type FeedbackFinding } from "@/lib/feedbackLoop";
+import { normalizeOrg } from "@/lib/membership";
 import { CALIB_MIN_CASES, chooseThreshold, calibrationQuality, fitIsotonic, reviewDecision, type CalibCase } from "@/lib/calibration";
 
 const json = (data: unknown, status = 200) =>
@@ -27,11 +28,15 @@ const iso = (msAgo: number) => new Date(NOW - msAgo).toISOString();
 const HOUR = 3600_000, DAY = 24 * HOUR;
 
 // ── Kurgusal kullanıcılar ────────────────────────────────────────────────────
-const seedUsers = () => [
+type DemoUser = {
+  id: number; username: string; fullName: string; title: string; regNo: string; role: string; active: boolean;
+  twoFactorEnabled: boolean; lastLoginAt: string | null; memberships?: { org: string; role: string; source: string }[];
+};
+const seedUsers = (): DemoUser[] => [
   { id: 1, username: "demo", fullName: "Demo Radyolog (örnek)", title: "Uzm. Dr.", regNo: "000000", role: "yonetici", active: true, twoFactorEnabled: false, lastLoginAt: iso(2 * HOUR) },
-  { id: 2, username: "a.demir", fullName: "Ayşe Demir (örnek)", title: "Uzm. Dr.", regNo: "112233", role: "radyolog", active: true, twoFactorEnabled: true, lastLoginAt: iso(26 * HOUR) },
+  { id: 2, username: "a.demir", fullName: "Ayşe Demir (örnek)", title: "Uzm. Dr.", regNo: "112233", role: "radyolog", active: true, twoFactorEnabled: true, lastLoginAt: iso(26 * HOUR), memberships: [{ org: "ornek-merkez", role: "radyolog", source: "yerel" }] },
   { id: 3, username: "m.kaya", fullName: "Mehmet Kaya (örnek)", title: "Tekniker", regNo: "445566", role: "teknisyen", active: true, twoFactorEnabled: false, lastLoginAt: iso(7 * DAY) },
-  { id: 4, username: "eski.kullanici", fullName: "Eski Personel (örnek)", title: "Uzm. Dr.", regNo: "778899", role: "radyolog", active: false, twoFactorEnabled: false, lastLoginAt: null as string | null },
+  { id: 4, username: "eski.kullanici", fullName: "Eski Personel (örnek)", title: "Uzm. Dr.", regNo: "778899", role: "radyolog", active: false, twoFactorEnabled: false, lastLoginAt: null },
 ];
 let users = seedUsers();
 
@@ -340,16 +345,21 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
       const b = await body<{ username?: string; fullName?: string; title?: string; regNo?: string; role?: string; password?: string }>();
       const username = (b?.username ?? "").trim();
       if (!username || (b?.password ?? "").length < 12) return fail("Kullanıcı adı ve en az 12 karakter parola gerekli (örnek kural)");
-      const row = { id: users.reduce((m, x) => Math.max(m, x.id), 0) + 1, username, fullName: b?.fullName ?? username, title: b?.title ?? "", regNo: b?.regNo ?? "", role: b?.role ?? "radyolog", active: true, twoFactorEnabled: false, lastLoginAt: null as string | null };
+      const row = { id: users.reduce((m, x) => Math.max(m, x.id), 0) + 1, username, fullName: b?.fullName ?? username, title: b?.title ?? "", regNo: b?.regNo ?? "", role: b?.role ?? "radyolog", active: true, twoFactorEnabled: false, lastLoginAt: null };
       users = [...users, row];
       return json({ ok: true, id: row.id });
     }
     if (method === "PATCH") {
-      const b = await body<{ id?: number; role?: string; active?: boolean; password?: string }>();
+      const b = await body<{ id?: number; role?: string; active?: boolean; password?: string; membership?: { org?: string; role?: string }; membershipRemove?: string }>();
       const u = users.find((x) => x.id === b?.id);
       if (!u) return fail("Kullanıcı bulunamadı", 404);
       if (b?.role) u.role = b.role;
       if (b?.active !== undefined) u.active = b.active;
+      const org = normalizeOrg(b?.membership?.org ?? b?.membershipRemove);
+      if (org) {
+        const rest = (u.memberships ?? []).filter((m) => m.org !== org);
+        u.memberships = b?.membership ? [...rest, { org, role: b.membership.role ?? "radyolog", source: "yerel" }] : rest;
+      }
       // Parola değişikliği yalnız bellek içi panelde görünür; hiçbir yere yazılmaz.
       return json({ ok: true });
     }
@@ -582,7 +592,7 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
   if (p === "/api/admin/kms") {
     if (method === "GET") {
       return json({
-        configured: false, source: null, provider: null, endpointHost: null, keys: [], error: null, usingKms: false,
+        configured: false, canWrap: false, source: null, provider: null, endpointHost: null, keys: [], error: null, usingKms: false,
         ring: { current: "demo0000", source: "env", keys: [{ kid: "demo0000", since: iso(30 * DAY), current: true }] },
         at: new Date().toISOString(),
         note: "DEMO — KMS yapılandırılmadı; anahtarlar ortam değişkeninden okunur.",
@@ -804,10 +814,10 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
         const bytes = new Uint8Array(32);
         crypto.getRandomValues(bytes);
         const key = btoa(String.fromCharCode(...bytes));
-        return json({ key, kid: `k-demo-${Date.now().toString(16)}`, dataEncryptionKeys: `k2025-06:…, k2026-02:…, k-demo:… (değerler örnektir)` });
+        return json({ key, kid: `k-demo-${Date.now().toString(16)}`, dataEncryptionKeys: `k2025-06:…, k2026-02:…, k-demo:… (değerler örnektir)`, note: "DEMO — anahtar gerçek bir kaydı şifrelemez." });
       }
       if (b?.action === "rotate") return json({ written: 12, remaining: 0, percent: 100, note: "DEMO — yeniden şifrelenen kayıt sayısı kurgusaldır." });
-      if (b?.action === "drop-old") return json({ dataEncryptionKeys: "k2026-02:… (örnek değer)", note: "DEMO — eski anahtar listeden çıkarıldı (kurgusal)." });
+      if (b?.action === "drop-old") return json({ kid: "k2026-02", dataEncryptionKeys: "k2026-02:… (örnek değer)", note: "DEMO — eski anahtar listeden çıkarıldı (kurgusal)." });
       return fail("Bilinmeyen action");
     }
   }

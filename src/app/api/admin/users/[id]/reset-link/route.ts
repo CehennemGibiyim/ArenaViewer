@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { authorize } from "@/lib/server/auth";
 import { issueResetTokenForUser } from "@/lib/server/passwordResetRepo";
 import { resetLink } from "@/lib/passwordReset";
+import { externalOrigin } from "@/lib/server/requestOrigin";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +26,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     ok: true,
     username: issued.username,
     expiresAt: issued.expiresAt.toISOString(),
-    url: resetLink(req.nextUrl.origin, issued.token),
+    url: resetLink(externalOrigin(req), issued.token),
     note: "Bağlantı tek kullanımlıktır ve 30 dakika geçerlidir; güvenli kanaldan iletin.",
   });
 }

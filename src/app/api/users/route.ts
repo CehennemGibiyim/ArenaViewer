@@ -9,6 +9,7 @@ import { checkPasswordStrength, findAccountByUsername, makePasswordHash } from "
 import { getUserEmail, setUserEmail } from "@/lib/server/emailIdentityRepo";
 import { listMemberships, removeMembership, setMembership } from "@/lib/server/membershipRepo";
 import { isOrgCode, normalizeOrg } from "@/lib/membership";
+import { tenantConfig } from "@/lib/tenant";
 import { maskEmail } from "@/lib/emailIdentity";
 import type { Role } from "@/lib/types";
 
@@ -85,6 +86,10 @@ export async function POST(req: NextRequest) {
       active: true,
     })
     .returning({ id: users.id });
+  // İzolasyon açıkken üyeliksiz hesap hiçbir çalışma göremez: yeni kullanıcı,
+  // hesabı açan yöneticinin etkin kurumuna eklenir (Kurum sütunundan değiştirilir).
+  const org = tenantConfig().enabled ? normalizeOrg(a.user.org) : "";
+  const joined = isOrgCode(org) && (await setMembership(ins[0].id, org, role));
   if (typeof b?.email === "string" && b.email.trim()) {
     const setEmail = await setUserEmail(ins[0].id, b.email);
     if (!setEmail.ok) {
@@ -92,8 +97,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, id: ins[0].id, emailWarning: setEmail.error });
     }
   }
-  await audit(a.user, "user.create", "user", ins[0].id, { username, role });
-  return NextResponse.json({ ok: true, id: ins[0].id });
+  await audit(a.user, "user.create", "user", ins[0].id, { username, role, org: joined ? org : "" });
+  return NextResponse.json({ ok: true, id: ins[0].id, org: joined ? org : "" });
 }
 
 export async function PATCH(req: NextRequest) {

@@ -305,7 +305,8 @@ ok(repo.includes("MASKED"), "sorgu maskesi sabit değer kullanır");
 
 const schema = read("src/db/schema.ts");
 ok(schema.includes('pgTable(\n  "pacs_retrieval_jobs"') || schema.includes('"pacs_retrieval_jobs"'), "drizzle şemasında tablo tanımlı");
-const retrievalTable = schema.slice(schema.indexOf("pacsRetrievalJobs"), schema.indexOf("export type Study"));
+const retrievalAt = schema.indexOf("export const pacsRetrievalJobs");
+const retrievalTable = schema.slice(retrievalAt, schema.indexOf("\n);\n", retrievalAt));
 ok(retrievalTable.length > 0 && !/patient/i.test(retrievalTable), "geri çekme tablosunda hasta kimliği kolonu yok");
 
 const script = read("scripts/dimse-bridge.ts");

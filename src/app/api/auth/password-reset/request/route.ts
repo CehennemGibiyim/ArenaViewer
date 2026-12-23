@@ -1,4 +1,5 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
+import { clientIp, mailOrigin } from "@/lib/server/requestOrigin";
 import { requestPasswordReset } from "@/lib/server/resetByEmail";
 
 export const dynamic = "force-dynamic";
@@ -6,9 +7,10 @@ export const dynamic = "force-dynamic";
 /**
  * Kendi kendine parola sıfırlama talebi (w-auth) — **herkese açık** uç.
  *
- * Numaralandırma koruması: hesap yok/adres yok/pasif hesap durumlarında yanıt
- * aynıdır (200 + genel mesaj). SMTP tanımlı değilse 503 ile "yapılandırılmadı"
- * denir — "gönderildi" denmez. IP başına saatlik sınır 429 döner.
+ * Numaralandırma koruması: hesap yok/adres yok/pasif hesap/hesap sınırı dolu
+ * durumlarında yanıt aynıdır (200 + genel mesaj); e-posta yanıttan sonra gönderilir,
+ * hatası denetim kaydına düşer. SMTP ya da `APP_URL` tanımlı değilse 503 ile
+ * "yapılandırılmadı" denir. IP başına saatlik sınır (`TRUST_PROXY=1` iken) 429 döner.
  *
  * Hasta/çalışma bilgisi alınmaz; yalnız e-posta adresi işlenir ve adres
  * denetim kaydına **maskeli** yazılır.
@@ -19,9 +21,9 @@ export async function POST(req: NextRequest) {
   if (!email || email.length > 254) {
     return NextResponse.json({ message: "Geçerli bir e-posta adresi girin." }, { status: 400 });
   }
-  const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0]?.trim() || "bilinmeyen";
   try {
-    const out = await requestPasswordReset(email, req.nextUrl.origin, ip);
+    const out = await requestPasswordReset(email, mailOrigin(req), clientIp(req));
+    if (out.deliver) after(out.deliver);
     const headers: Record<string, string> = { "Cache-Control": "no-store" };
     if (out.decision.retryAfterSec) headers["Retry-After"] = String(out.decision.retryAfterSec);
     return NextResponse.json({ ok: true, message: out.decision.message }, { status: out.decision.httpStatus, headers });

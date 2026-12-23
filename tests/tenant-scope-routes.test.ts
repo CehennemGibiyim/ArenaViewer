@@ -10,9 +10,15 @@
  * `canAccessStudyId(`, `studyOrgCondition(`, `notificationScopeCondition(`
  * geçen her `route.ts`, `enterTenantScope(` veya `withTenantScope(` da içermeli.
  * İstisnalar gerekçesiyle listelenir (sessiz muafiyet yok).
+ *
+ * Bu metin kuralları sıraya bakmaz ve hiç kapsam yardımcısı kullanmayan ucu görmez;
+ * onları aşağıdaki çağrı grafiği denetimi (`tests/lib/scopeFlow.ts`) yakalar.
  */
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, relative } from "node:path";
+import { RLS_TABLES } from "../src/lib/tenantRlsSql";
+import { ScopeFlow, schemaTables } from "./lib/scopeFlow";
 
 let failed = 0;
 const ok = (cond: boolean, msg: string) => {
@@ -37,6 +43,8 @@ const SCOPE_HINTS = [
 const ALLOW: Record<string, string> = {
   "src/app/api/admin/[action]/route.ts":
     "kapsam kararı maintenanceDecision'da; DDL/sorgular adminMaintenance içinde withTenantScope ile sarılı",
+  "src/app/api/reports/peer-assignments/sweep/route.ts":
+    "zamanlayıcı tüm kurumları, kişi kendi kurumunu tarar; kapsam sweepPeerAssignments içinde withTenantScope ile kurulur",
 };
 
 function walk(dir: string, out: string[] = []): string[] {
@@ -99,6 +107,48 @@ for (const f of files) {
 ok(repoRoutes > 10, `RLS depolarını kullanan uç sayısı ${repoRoutes}`);
 ok(repoMissing.length === 0,
   `RLS depolarını kullanan her uç kapsamı bağlama bildiriyor${repoMissing.length ? ` — eksik: ${repoMissing.join(", ")}` : ""}`);
+
+// Üçüncü kural: hiçbir giriş noktası kurum tablosuna kapsam bildirmeden sorgu göndermez.
+{
+  const report = (qs: { table: string; via: string[] }[]) => qs.map((q) => `${q.table}: ${q.via.join(" → ")}`);
+  const under = (dir: string): string[] => readdirSync(dir).flatMap((n) => {
+    const p = join(dir, n);
+    return statSync(p).isDirectory() ? under(p) : [p];
+  });
+  const flow = new ScopeFlow(root, new Map([...schemaTables(root)].filter(([, t]) => RLS_TABLES.includes(t))));
+  const found: string[] = [];
+  let entries = 0;
+  for (const f of under(join(root, "src/app"))) {
+    const names = /\/route\.ts$/.test(f) ? ["GET", "POST", "PUT", "PATCH", "DELETE"] : /\/(page|layout)\.tsx$/.test(f) ? ["default"] : [];
+    for (const name of names) if (flow.module(f)?.fns.has(name)) { entries++; found.push(...report(flow.from(f, name))); }
+  }
+  for (const f of under(join(root, "scripts")).filter((p) => p.endsWith(".ts"))) { entries++; found.push(...report(flow.fromTopLevel(f))); }
+  found.push(...report(flow.from(join(root, "src/instrumentation.ts"), "register")));
+  ok(entries > 200, `giriş noktası sayısı ${entries}`);
+  ok(found.length === 0, `kapsam bildirilmeden kurum tablosuna giden sorgu yok${found.length ? `:\n  ${found.join("\n  ")}` : ""}`);
+
+  // Denetleyicinin kendisi: bilinen kalıpları yakalar, doğru yazılmışı işaretlemez.
+  const tmp = mkdtempSync(join(tmpdir(), "scope-flow-"));
+  try {
+    const put = (rel: string, src: string) => { mkdirSync(dirname(join(tmp, rel)), { recursive: true }); writeFileSync(join(tmp, rel), src); };
+    put("src/db/schema.ts", `export const studies = pgTable("studies", {}); export const users = pgTable("users", {});`);
+    put("src/lib/repo.ts", `export async function read() { return db.select().from(studies); }
+      export async function safe(scope) { return withTenantScope(scope, () => read()); }`);
+    put("src/app/r.ts", `import { read, safe } from "@/lib/repo";
+      async function helper() { enterTenantScope(s); return 1; }
+      export async function late() { await db.select().from(studies); enterTenantScope(s); }
+      export async function viaHelper() { await helper(); await read(); }
+      export async function viaImport() { const { read: r } = await import("@/lib/repo"); await r(); }
+      export async function branch() { if (x) { enterTenantScope(s); } await read(); }
+      export async function subquery() { return sql\`exists (select 1 from studies s)\`; }
+      export async function good() { if (!x) return 0; enterTenantScope(s); await read(); await safe(s); }
+      export async function other() { await db.select().from(users); await safe(s); }`);
+    const t = new ScopeFlow(tmp, new Map([["studies", "studies"]]));
+    const count = (name: string) => t.from(join(tmp, "src/app/r.ts"), name).length;
+    for (const name of ["late", "viaHelper", "viaImport", "branch", "subquery"]) ok(count(name) === 1, `denetleyici yakalar: ${name}`);
+    for (const name of ["good", "other"]) ok(count(name) === 0, `denetleyici işaretlemez: ${name}`);
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
+}
 
 // İstisna listesi gerçekten muaf mı (dosya silinmişse bayat giriş kalmasın)?
 for (const rel of Object.keys(ALLOW)) {

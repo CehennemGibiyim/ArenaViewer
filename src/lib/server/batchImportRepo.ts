@@ -147,6 +147,17 @@ export async function listBatchItems(batchId: string): Promise<BatchItemView[]> 
   return rows.map(toView);
 }
 
+/** Kuyruğun sahibi (ilk ögeyi ekleyen); kuyruk yoksa `null`. */
+export async function batchOwner(batchId: string): Promise<string | null> {
+  await ensureBatchQueueTable();
+  const { asc, eq } = await import("drizzle-orm");
+  const t = await schema();
+  const d = await db();
+  const row = (await d.select({ owner: t.batchImportQueue.owner }).from(t.batchImportQueue)
+    .where(eq(t.batchImportQueue.batchId, batchId)).orderBy(asc(t.batchImportQueue.id)).limit(1))[0];
+  return row ? row.owner : null;
+}
+
 /** Bir ögenin baytlarını (şifreli kayıt) çözer; payload eksikse hata fırlatır. */
 export function readBatchPayload(cipher: string): Uint8Array {
   if (!cipher) throw new Error("kuyruk ögesinde payload yok");

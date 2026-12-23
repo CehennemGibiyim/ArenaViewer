@@ -8,7 +8,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  ANON_AGE, ANON_NAME, ANON_PATIENT_ID, ERASURE_STATUSES, anonymizedStudyFields, canDecideErasure,
+  ANON_AGE, ANON_NAME, ANON_PATIENT_ID, ERASURE_STATUSES, anonymizedRecordId, anonymizedStudyFields, canDecideErasure,
   canTransition, erasureStatusLabel, erasureSummary, validateErasureRequest,
 } from "../src/lib/erasurePolicy";
 import {
@@ -36,6 +36,9 @@ const v = validateErasureRequest({ patientId: "  TR-000123  ", accession: " ACC-
 eq(v, { ok: true, value: { patientId: "TR-000123", accession: "ACC-9", reason: "Veri sahibinin 12.05.2026 tarihli başvurusu." } }, "geçerli başvuru kırpılır");
 const vNoAcc = validateErasureRequest({ patientId: "TR-2", reason: "Yeterli uzunlukta gerekçe." });
 ok(vNoAcc.ok && vNoAcc.value.accession === "", "erişim numarası isteğe bağlı (boş)");
+for (const yok of ["-", "ANONIM", "TR-000000"]) {
+  ok(!validateErasureRequest({ patientId: yok, reason: "Yeterli uzunlukta gerekçe." }).ok, `tek bir hastayı göstermeyen numara reddedilir (${yok})`);
+}
 
 // ── Yetki ve durum geçişleri ───────────────────────────────────────────────
 ok(canDecideErasure("yonetici"), "yönetici karar verebilir");
@@ -75,10 +78,9 @@ ok(!/erasure_requests[\s\S]{0,400}patient_name/.test(schema), "başvuru tablosu 
 
 const repo = read("src/lib/server/erasureRepo.ts");
 ok(repo.includes("anonymizedStudyFields()"), "onayda sabit anonim değerler kullanılır");
-ok(repo.includes("db.update(studies)") && repo.includes("db.update(measurementHistory)"), "çalışma ve ölçüm kimlikleri temizlenir");
-ok(!/eq\(measurementHistory\.patientName, req\.patientId\)/.test(repo), "ölçüm eşleşmesi ada değil hasta numarasına dayanır");
-ok(repo.includes("measurement_history_uq") || repo.includes("çakışma"), "tekil dizin çakışması ele alınır");
-ok(repo.includes("anonMh(") && repo.includes("patientId}-${id}"), "çakışmada başvuruya özgü hasta no kullanılır");
+// Hangi satırların değiştiği gerçek veritabanında sınanır: tests/patient-records.integration.ts
+ok(repo.includes("db.transaction(") && repo.includes("anonymizePatientRecords(tx"), "karar ile anonimleştirme tek işlemdir");
+eq(anonymizedRecordId(7), "TR-000000-7", "diğer kayıtlara başvuruya özgü numara yazılır (iki anonim hasta birleşmez)");
 ok(!repo.includes("db.delete(studies)"), "onayda çalışma satırı SİLİNMEZ (anonimleştirilir)");
 ok(!repo.includes("db.delete(erasureRequests)"), "başvuru kaydı silinmez (denetim izi)");
 ok(repo.includes("privacy.erasure_request") && repo.includes("privacy.erasure_approved") && repo.includes("privacy.erasure_rejected"), "üç aşama da denetime yazılır");
@@ -96,9 +98,9 @@ ok(patchRoute.includes("manualReviewRequired"), "karar yanıtı elle inceleme s�
 ok(patchRoute.includes("decideErasure"), "karar DB katmanına devredilir");
 
 // Onay/red ayrımı: red kararı hiçbir veriyi değiştirmemeli.
-const approveBlock = repo.slice(repo.indexOf('if (to === "onaylandi")'), repo.indexOf("await db.update(erasureRequests)"));
-ok(approveBlock.includes("db.update(studies)"), "anonimleştirme yalnız onay dalında");
-ok(!/db\s*\.\s*(update|delete)\(studies\)[^\n]*\n[\s\S]{0,200}reddedildi/.test(repo), "red dalında çalışma güncellenmez");
+const rejectBlock = repo.slice(repo.indexOf('if (to === "reddedildi")'), repo.indexOf("Onaydan ÖNCE kimlik taraması"));
+ok(rejectBlock.includes('return { ok: true, affected: 0, status: "reddedildi" }'), "red dalı onay dalından önce döner");
+ok(!/\(studies\)|anonymize/.test(rejectBlock), "red dalında çalışma güncellenmez");
 
 // ── Onay sonrası kalan kimlik doğrulaması ──────────────────────────────────
 const scanOf = (over: Partial<LeakScanResult>): LeakScanResult => ({
@@ -164,7 +166,7 @@ const verifyCols = read("src/lib/server/erasureSchema.ts");
 ok(verifyCols.includes("ADD COLUMN IF NOT EXISTS") && verifyCols.includes("residual_hits"), "doğrulama sütunları çalışma anında eklenir");
 ok(schema.includes('residualHits: integer("residual_hits")') && schema.includes('residualRisk: text("residual_risk")') && schema.includes('verifiedAt: timestamp("verified_at")'),
   "şemada doğrulama sütunları tanımlı");
-ok(repo.includes("verifyResidual") && repo.includes("studyIds: ident.ids"), "onay sonrası doğrulama orijinal kimliklerle koşar");
+ok(repo.includes("verifyResidual") && repo.includes("patientNames: ident.patientNames, studyIds,"), "onay sonrası doğrulama onaydan önce okunan kimliklerle koşar");
 ok(repo.includes("privacy.erasure_verify"), "doğrulama ayrı denetim olayı olarak yazılır");
 ok(repo.includes("residualAudit(residual)"), "denetime yalnız sayı/risk yazılır");
 ok(repo.includes("residualHits: residual.hits"), "kalan eşleşme sayısı başvuru kaydına işlenir");

@@ -3,9 +3,10 @@
  *
  * Neden outbox: SIEM/toplayıcı çöktüğünde veya ağ kesildiğinde denetim
  * kayıtları KAYBOLMAMALI. Her CEF satırı önce `audit_delivery` tablosuna
- * yazılır (durum: bekliyor), teslimat başarısızsa `deneme` artar ve satır
- * kuyrukta kalır; başarılıysa `gonderildi` işaretlenir. Böylece ateşle-unut
- * UDP'nin "sessiz kayıp" davranışı telafi edilir.
+ * yazılır (durum: bekliyor); başarılıysa `gonderildi` işaretlenir. Hedef olayı
+ * reddederse deneme sayısı artar, sınırda `vazgecildi` olur. Hedefe hiç
+ * ulaşılamıyorsa sayılmaz: uzun bir kesinti olayları vazgeçilmiş yapmamalı.
+ * Kuyruğu sunucudaki zamanlayıcı boşaltır; yönetici düğmesi vazgeçilenleri de gönderir.
  *
  * Saf yardımcılar burada (DB'siz) tutulur; DB okuma/yazma sunucu tarafında.
  */
@@ -40,8 +41,18 @@ export function dueForDelivery(row: Pick<DeliveryRow, "status" | "attempts">, la
   return now - new Date(lastAttemptAt).getTime() >= retryDelayMs(row.attempts);
 }
 
+/**
+ * Hata bu olaya mı, hedefin kendisine mi ait? 400/413/422 olayın reddidir. Bağlantı
+ * hatası, yetki (401/403), yanlış adres (404), 429 ve 5xx her olayda aynı sonucu
+ * verir: tur durur, deneme sayılmaz. `status` yanıt yoksa 0'dır.
+ */
+export function targetUnavailable(status: number): boolean {
+  return ![400, 413, 422].includes(status);
+}
+
 /** Teslimat sonucu satıra nasıl yansır. */
-export function afterAttempt(row: Pick<DeliveryRow, "attempts">, ok: boolean, err = ""): { status: DeliveryStatus; attempts: number; lastError: string } {
+export function afterAttempt(row: Pick<DeliveryRow, "attempts">, ok: boolean, err = "", targetDown = false): { status: DeliveryStatus; attempts: number; lastError: string } {
+  if (!ok && targetDown) return { status: "denendi", attempts: row.attempts, lastError: err.slice(0, 500) };
   const attempts = row.attempts + 1;
   if (ok) return { status: "gonderildi", attempts, lastError: "" };
   return { status: attempts >= MAX_DELIVERY_ATTEMPTS ? "vazgecildi" : "denendi", attempts, lastError: err.slice(0, 500) };

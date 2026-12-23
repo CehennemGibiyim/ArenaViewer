@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { auditLogs, reportAddenda, reports, studies } from "@/db/schema";
+import { auditLogs, reportAddenda } from "@/db/schema";
 import { sha256 } from "@/lib/server/auth";
 import { reportAccessFor } from "@/lib/server/privacyRepo";
 import { audit } from "@/lib/server/audit";
@@ -23,10 +23,6 @@ import {
 export const dynamic = "force-dynamic";
 
 const ACTION = "report.esignature";
-
-async function loadReport(id: number) {
-  return (await db.select({ r: reports, s: studies }).from(reports).innerJoin(studies, eq(reports.studyId, studies.id)).where(eq(reports.id, id)).limit(1))[0] ?? null;
-}
 
 /**
  * İmza kayıtlarını listeler. Kayıt, denetim zincirinde `report.esignature`
@@ -112,8 +108,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const a = await authorize(req, ["radyolog", "yonetici"]);
   if ("error" in a) return a.error;
   const id = Number((await params).id);
-  const rr = await loadReport(id);
-  if (!rr) return NextResponse.json({ error: "Rapor bulunamadı" }, { status: 404 });
+  // Raporu göremeyen (başka kurum, yetkisiz satır) imza kaydı da açamaz.
+  enterTenantScope(scopeForUser(a.user)); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
+  const acc = await reportAccessFor(a.user, id);
+  if (!acc.ok) return NextResponse.json({ error: "Rapor bulunamadı" }, { status: 404 });
+  const rr = acc.row;
 
   const body = (await req.json().catch(() => null)) as { method?: unknown; addendumId?: unknown } | null;
   const method = SIGNATURE_METHODS.some((m) => m.id === body?.method) ? (body!.method as SignatureMethod) : "hesap-parola-mfa";

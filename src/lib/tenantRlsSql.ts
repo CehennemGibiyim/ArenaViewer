@@ -93,12 +93,17 @@ export const RLS_EXCLUSIONS: Readonly<Record<string, string>> = {
   audit_delivery: "denetim teslimatı sistem geneli zamanlayıcıyla çalışır",
   audit_logs: "denetim defteri sistem geneli (yönetici tümünü görür, kurum filtresi uygulamada)",
   users: "kimlik doğrulama kapsamdan önce çalışır; kullanıcı birden çok kuruma üye olabilir",
+  push_subscriptions:
+    "cihaz aboneliği kullanıcıya bağlıdır (`user_id`); gönderim sistem geneli uyarı işidir ve kapsam bildirmez",
   user_preferences: "kullanıcı düzeyi (kurum değil); kişisel tercih satırları kullanıcıya bağlıdır",
   user_sessions: "oturum çözümü kapsamdan önce çalışır",
   login_attempts: "kimlik doğrulama sayacı kapsamsız çalışır",
   password_reset_tokens: "kimlik doğrulama akışı kapsamsız çalışır",
   saml_replay: "SAML tek kullanım defteri kapsamdan önce çalışır",
-  erasure_requests: "KVKK başvuru defteri sistem geneli (yönetici kararı)",
+  erasure_requests:
+    "kurum sütunu sonradan eklendi; eski başvuruda boştur ve gizlenmemelidir (yasal süre) → kapsamı `erasureRepo` uygular",
+  legacy_patient_ids:
+    "kurum sütunu sonradan eklendi; HL7 birleştirme defteri, okuma/yazma kapsamını `adtRepo` ve `erasureRepo` uygular",
   report_templates: "kurum öncesi paylaşılan şablon kataloğu (kurum alanı yok)",
   ai_model_registry: "model kayıt defteri sistem geneli (kurum kapsamı ayrı iş)",
   app_settings: "uygulama ayarları sistem geneli",

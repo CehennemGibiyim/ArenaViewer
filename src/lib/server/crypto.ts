@@ -15,17 +15,14 @@ export const ENC_PREFIX = "enc:v1:";
  * sırasında veri kaybı olmaz.
  */
 export const ENC_PREFIX_V2 = "enc:v2:";
+/** Çözülemeyen (anahtarı halkada olmayan ya da bozuk) değerin yerine dönen metin. */
+export const UNREADABLE_TEXT = "[çözülemedi]";
 const KID_RE = /^[0-9a-f]{8}$/;
 export const DATA_DIR = path.join(/* turbopackIgnore: true */ process.cwd(), ".data");
 
-let cached: Buffer | null = null;
-let source: "env" | "file" = "file";
-/**
- * Halkanın nereden geldiği: ortam değişkeni, sunucu dosyası ya da **harici
- * KMS** (sarmalanmış anahtarlar çözülerek kuruldu). Panel ve sağlık denetimi
- * bunu gösterir; "kms" iken ana anahtar uygulamada değildir.
- */
-let ringSource: "env" | "file" | "kms" | null = null;
+/** Sarmalanmış (KMS) halkanın dosya yolu; `DATA_ENCRYPTION_KEYS_WRAPPED` yoksa okunur. */
+export const WRAPPED_KEYS_FILE = path.join(DATA_DIR, "enc.keys.wrapped");
+
 /**
  * Anahtar halkası (keyring): kimlik → anahtar. `currentKeyId` yazma için
  * kullanılan anahtardır; eski kimlikler yalnız okuma (çözme) içindir.
@@ -38,7 +35,53 @@ export interface KeyringEntry {
   since: string;
   current: boolean;
 }
-let keyring: { current: string; keys: Map<string, KeyringEntry> } | null = null;
+export interface Keyring {
+  current: string;
+  keys: Map<string, KeyringEntry>;
+}
+
+/**
+ * Halka durumu süreç genelinde tektir. Next.js açılış kancasını, API uçlarını ve
+ * sayfaları ayrı paketler; modül değişkeni olsaydı KMS'ten kurulan halka öbür
+ * paketlerde görünmez, onlar yerel anahtara düşerdi.
+ */
+interface KeyState {
+  base: Buffer | null;
+  baseSource: "env" | "file";
+  ring: Keyring | null;
+  /** `installKeyring` ile kurulan halkanın kaynağı ("kms" iken ana anahtar uygulamada değildir). */
+  ringSource: "env" | "file" | "kms" | null;
+}
+const g = globalThis as unknown as { __avKeyState?: KeyState };
+const state: KeyState = (g.__avKeyState ??= { base: null, baseSource: "file", ring: null, ringSource: null });
+
+/** Harici KMS yapılandırılmış mı? (sarmalanmış kayıt ortamda ya da dosyada) */
+export function kmsConfigured(): boolean {
+  return !!(process.env.DATA_ENCRYPTION_KEYS_WRAPPED ?? "").trim() || !!fs.statSync(WRAPPED_KEYS_FILE, { throwIfNoEntry: false })?.size;
+}
+
+/** KMS bekleniyor ama halka kurulamadı: şifreli kayıt okunamaz ve yazılamaz. */
+export class KeyringUnavailableError extends Error {
+  constructor() {
+    super("Şifreleme anahtarları harici KMS'ten alınamadı; kayıt okunamaz ve yazılamaz. Yönetim → Güvenlik → «Halkayı KMS üzerinden kur» ile yeniden deneyin.");
+    this.name = "KeyringUnavailableError";
+  }
+}
+
+/** Okunamayan alanın yer tutucusu geri kaydedilmek istendi; asıl şifreli değer korunur. */
+export class UnreadableFieldError extends Error {
+  constructor() {
+    super("Çözülemeyen bir alan yeniden kaydedilemez; asıl kayıt korunuyor. Şifreleme anahtarı için yöneticinize başvurun.");
+    this.name = "UnreadableFieldError";
+  }
+}
+
+/** Şifreleme reddinin HTTP karşılığı; başka bir hataysa `null` (çağıran yeniden fırlatır). */
+export function encryptionRefusal(e: unknown): { error: string; status: 409 | 503 } | null {
+  if (e instanceof KeyringUnavailableError) return { error: e.message, status: 503 };
+  if (e instanceof UnreadableFieldError) return { error: e.message, status: 409 };
+  return null;
+}
 
 /** Anahtar kimliği: anahtarın kendisinden türetilir (sır sızdırmaz, 8 hex). */
 export function keyId(key: Buffer): string {
@@ -46,27 +89,48 @@ export function keyId(key: Buffer): string {
 }
 
 function baseKey(): Buffer {
-  if (cached) return cached;
+  if (state.base) return state.base;
   const env = process.env.DATA_ENCRYPTION_KEY;
   if (env) {
     const b = Buffer.from(env, "base64");
     if (b.length !== 32) throw new Error("DATA_ENCRYPTION_KEY base64 olarak 32 bayt olmalıdır");
-    source = "env";
-    cached = b;
+    state.baseSource = "env";
+    state.base = b;
     return b;
   }
   const file = path.join(DATA_DIR, "enc.key");
   fs.mkdirSync(DATA_DIR, { recursive: true });
-  if (fs.existsSync(file)) {
-    cached = Buffer.from(fs.readFileSync(file, "utf8").trim(), "base64");
-  } else {
-    cached = randomBytes(32);
-    fs.writeFileSync(file, cached.toString("base64"), { mode: 0o600 });
+  try {
+    state.base = Buffer.from(fs.readFileSync(file, "utf8").trim(), "base64");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+    const created = randomBytes(32);
+    try {
+      fs.writeFileSync(file, created.toString("base64"), { mode: 0o600, flag: "wx" });
+      state.base = created;
+    } catch (w) {
+      if ((w as NodeJS.ErrnoException).code !== "EEXIST") throw w;
+      state.base = Buffer.from(fs.readFileSync(file, "utf8").trim(), "base64");
+    }
   }
-  source = "file";
-  return cached;
+  state.baseSource = "file";
+  return state.base;
 }
-const getKey = baseKey;
+
+/**
+ * Ortamda ya da sunucu dosyasında duran anahtarlar (yeni anahtar üretmez). KMS'e
+ * geçişte halkaya **yalnız okumak için** eklenir: eski kayıtlar rotasyonla KMS
+ * anahtarına taşınana kadar açılabilir kalır.
+ */
+export function localReadKeys(env: Record<string, string | undefined> = process.env): Buffer[] {
+  const raw = [...(env.DATA_ENCRYPTION_KEYS ?? "").split(","), env.DATA_ENCRYPTION_KEY ?? ""];
+  try {
+    raw.push(fs.readFileSync(path.join(DATA_DIR, "enc.key"), "utf8"));
+  } catch {
+    /* dosya yok */
+  }
+  return raw.map((x) => Buffer.from(x.trim(), "base64")).filter((b) => b.length === 32);
+}
 
 /**
  * Anahtar halkasını kurar.
@@ -74,9 +138,13 @@ const getKey = baseKey;
  *  - `DATA_ENCRYPTION_KEY` (tek anahtar, geriye dönük uyumlu),
  *  - `.data/enc.key` (otomatik üretilen).
  * Eski anahtarlar yalnız çözme için tutulur; rotasyon tamamlanınca kaldırılır.
+ *
+ * KMS yapılandırılmışsa bu yedeklere **düşülmez** (`KeyringUnavailableError`):
+ * eski kayıtlar açılmaz, yeni kayıtlar da KMS'in bilmediği anahtarla yazılırdı.
  */
-export function getKeyring(): { current: string; keys: Map<string, KeyringEntry> } {
-  if (keyring) return keyring;
+export function getKeyring(): Keyring {
+  if (state.ring) return state.ring;
+  if (kmsConfigured()) throw new KeyringUnavailableError();
   const keys = new Map<string, KeyringEntry>();
   const multi = (process.env.DATA_ENCRYPTION_KEYS ?? "")
     .split(",")
@@ -94,15 +162,26 @@ export function getKeyring(): { current: string; keys: Map<string, KeyringEntry>
     const kid = keyId(key);
     keys.set(kid, { kid, key, since: now, current: i === list.length - 1 });
   });
-  keyring = { current: keyId(list[list.length - 1]), keys };
-  return keyring;
+  if (multi.length) state.baseSource = "env";
+  state.ring = { current: keyId(list[list.length - 1]), keys };
+  return state.ring;
 }
 
-/** Rotasyon için anahtar halkasını yeniden okur (test/ayar değişikliği). */
+/** Halka kullanılamıyorsa nedeni (KMS yanıt vermedi, ortam anahtarı bozuk); hazırsa `null`. */
+export function keyringProblem(): string | null {
+  try {
+    getKeyring();
+    return null;
+  } catch (e) {
+    return e instanceof Error ? e.message : String(e);
+  }
+}
+
+/** Halkayı unutur; sonraki kullanımda ortam/dosya yeniden okunur (testler). */
 export function resetKeyring(): void {
-  keyring = null;
-  cached = null;
-  ringSource = null;
+  state.ring = null;
+  state.base = null;
+  state.ringSource = null;
 }
 
 /**
@@ -118,8 +197,8 @@ export function installKeyring(keys: Buffer[], opts: { source?: "env" | "file" |
     const kid = keyId(key);
     map.set(kid, { kid, key, since: now, current: i === keys.length - 1 });
   });
-  keyring = { current: keyId(keys[keys.length - 1]), keys: map };
-  ringSource = opts.source ?? "env";
+  state.ring = { current: keyId(keys[keys.length - 1]), keys: map };
+  state.ringSource = opts.source ?? "env";
   return [...map.keys()];
 }
 
@@ -134,13 +213,10 @@ export function keyringInfo(): { current: string; keys: { kid: string; since: st
 }
 
 export function keySource(): "env" | "file" | "kms" {
-  if (ringSource) return ringSource;
-  if (process.env.DATA_ENCRYPTION_KEYS || process.env.DATA_ENCRYPTION_KEY) {
-    getKeyring();
-    return source;
-  }
-  getKey();
-  return source;
+  if (state.ringSource) return state.ringSource;
+  if (kmsConfigured()) return "kms";
+  getKeyring();
+  return state.baseSource;
 }
 
 /** Şifreli metin mi? (v1: tek anahtar, v2: anahtar kimlikli) */
@@ -157,6 +233,7 @@ export function isEncrypted(s: string): boolean {
  */
 export function encryptText(plain: string): string {
   if (!plain || isEncrypted(plain)) return plain;
+  if (plain === UNREADABLE_TEXT) throw new UnreadableFieldError();
   const ring = getKeyring();
   const key = ring.keys.get(ring.current)!.key;
   const iv = randomBytes(12);
@@ -180,7 +257,7 @@ function decryptV1(tag: string, body: string): string {
       /* sıradaki anahtar */
     }
   }
-  return "[çözülemedi]";
+  return UNREADABLE_TEXT;
 }
 
 export function decryptText(s: string): string {
@@ -190,9 +267,9 @@ export function decryptText(s: string): string {
       const rest = s.slice(ENC_PREFIX_V2.length);
       const sep = rest.indexOf(":");
       const kid = rest.slice(0, sep);
-      if (sep < 0 || !KID_RE.test(kid)) return "[çözülemedi]";
+      if (sep < 0 || !KID_RE.test(kid)) return UNREADABLE_TEXT;
       const key = getKeyring().keys.get(kid)?.key;
-      if (!key) return "[çözülemedi]"; // anahtar artık halkada yok
+      if (!key) return UNREADABLE_TEXT; // anahtar artık halkada yok
       const b = Buffer.from(rest.slice(sep + 1), "base64");
       const d = createDecipheriv("aes-256-gcm", key, b.subarray(0, 12));
       d.setAuthTag(b.subarray(12, 28));
@@ -200,7 +277,7 @@ export function decryptText(s: string): string {
     }
     return decryptV1(ENC_PREFIX, s.slice(ENC_PREFIX.length));
   } catch {
-    return "[çözülemedi]";
+    return UNREADABLE_TEXT;
   }
 }
 
@@ -229,28 +306,33 @@ export function encryptBuffer(buf: Buffer): Buffer {
   return Buffer.concat([iv, c.getAuthTag(), ct]);
 }
 
+/** İkili veriyi tek bir anahtarla açar; anahtar uymuyorsa `null`. */
+function openBuffer(buf: Buffer, key: Buffer): Buffer | null {
+  try {
+    const d = createDecipheriv("aes-256-gcm", key, buf.subarray(0, 12));
+    d.setAuthTag(buf.subarray(12, 28));
+    return Buffer.concat([d.update(buf.subarray(28)), d.final()]);
+  } catch {
+    return null;
+  }
+}
+
+/** İkili veri aktif anahtarla mı şifreli? (dosya biçimi anahtar kimliği taşımaz → denenir) */
+export function isBufferOnCurrentKey(buf: Buffer): boolean {
+  const ring = getKeyring();
+  return openBuffer(buf, ring.keys.get(ring.current)!.key) !== null;
+}
+
 /**
  * İkili veri çözümü. Anahtar kimliği olmadan (v1 biçim) halkadaki tüm
  * anahtarlar denenir — rotasyon sırasında eski dosyalar okunabilir kalır.
  */
 export function decryptBuffer(buf: Buffer): Buffer {
   const ring = getKeyring();
-  const current = ring.keys.get(ring.current)!.key;
-  try {
-    const d = createDecipheriv("aes-256-gcm", current, buf.subarray(0, 12));
-    d.setAuthTag(buf.subarray(12, 28));
-    return Buffer.concat([d.update(buf.subarray(28)), d.final()]);
-  } catch {
-    for (const { key } of ring.keys.values()) {
-      if (key === current) continue;
-      try {
-        const d = createDecipheriv("aes-256-gcm", key, buf.subarray(0, 12));
-        d.setAuthTag(buf.subarray(12, 28));
-        return Buffer.concat([d.update(buf.subarray(28)), d.final()]);
-      } catch {
-        /* sıradaki */
-      }
-    }
-    throw new Error("Şifre çözülemedi (anahtar halkada yok)");
+  const keys = [...ring.keys.values()].sort((a, b) => Number(b.current) - Number(a.current));
+  for (const { key } of keys) {
+    const plain = openBuffer(buf, key);
+    if (plain) return plain;
   }
+  throw new Error("Şifre çözülemedi (anahtar halkada yok)");
 }

@@ -30,7 +30,8 @@ const ok = (cond: boolean, msg: string) => {
 };
 
 const DDL = /CREATE\s+(TABLE|INDEX|OR REPLACE FUNCTION|TRIGGER)|ALTER\s+TABLE\s+\S+\s+(ADD COLUMN|ENABLE|FORCE|NO FORCE|DISABLE)/i;
-const GUARD = /canRunDdl\(|to_regclass|information_schema|pg_constraint|pg_trigger/;
+// `ensureTable` önce tabloyu arar, DDL iznini kendisi ölçer (schemaDdl.ts).
+const GUARD = /canRunDdl\(|ensureTable\(|to_regclass|information_schema|pg_constraint|pg_trigger/;
 
 /**
  * Henüz guard'lanmamış modüller. **Bugün boş**: istek yolunda DDL çalıştıran

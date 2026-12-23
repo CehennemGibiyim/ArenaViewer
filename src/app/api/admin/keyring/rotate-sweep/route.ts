@@ -3,6 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import { authRequired, authorize } from "@/lib/server/auth";
 import { audit } from "@/lib/server/audit";
 import { runKeyRotation, currentKid, rotationScope } from "@/lib/server/keyRotationRun";
+import { keyringProblem } from "@/lib/server/crypto";
 
 export const dynamic = "force-dynamic";
 
@@ -47,6 +48,8 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  const problem = keyringProblem();
+  if (problem) return NextResponse.json({ ok: false, error: problem }, { status: 503 });
   const body = (await req.json().catch(() => ({}))) as { limit?: number };
   const actor = { id: 0, username: "cron", fullName: "Zamanlanmış rotasyon" };
   const run = await runKeyRotation({ limit: body.limit });
@@ -74,14 +77,13 @@ export async function POST(req: NextRequest) {
   });
 }
 
-/** Durum: cron/sağlık izleme için (yalnız sayaçlar; sır yok). */
-export async function GET(req: NextRequest) {
+/** Durum: cron/sağlık izleme için (oturumsuz; anahtar kimliği de verilmez). */
+export async function GET() {
   const secret = (process.env.CRON_SECRET ?? "").trim();
   return NextResponse.json({
     ok: true,
     cronConfigured: !!secret,
     hint: "POST /api/admin/keyring/rotate-sweep çağırın (Bearer CRON_SECRET).",
     scope: rotationScope(),
-    currentKid: req.headers.get("authorization") ? undefined : currentKid(),
   });
 }

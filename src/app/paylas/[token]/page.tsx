@@ -45,6 +45,7 @@ export default async function PaylasPage({ params }: { params: Promise<{ token: 
   }
   const r = await openShare(token);
   if (!r.ok) notFound();
+  await audit(null, "share.access", "share", token.slice(0, 8), { kind: "report" });
   return (
     <>
       <div data-help-id="paylas" className="absolute right-4 top-4 z-10 flex items-center gap-2"><HelpDock /></div>

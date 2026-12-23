@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, desc, eq, type SQL } from "drizzle-orm";
+import { and, desc, eq, isNull, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { notifications } from "@/db/schema";
 import { audit } from "@/lib/server/audit";
@@ -8,6 +8,7 @@ import { canAccessStudyUid, notificationScopeCondition, scopeForUser } from "@/l
 import { enterTenantScope } from "@/lib/server/tenantContext";
 import { tenantDeniedMessage } from "@/lib/tenant";
 import { closeLoopUpdate, setFollowupStatus } from "@/lib/server/closeLoop";
+import { openFollowupTasks } from "@/lib/server/resultRepo";
 import { closureLedger, confirmFollowupOutcome, parseEscalationTarget, runCloseLoopSweep } from "@/lib/server/closeLoopSweep";
 import { ESCALATION_ROLES, loopStatus } from "@/lib/closeLoopRules";
 import { followupCsv, matchReturnedResult, summarizeFollowups, type FollowupTask } from "@/lib/followupQueue";
@@ -123,6 +124,7 @@ export async function GET(req: NextRequest) {
  *  - `action=relay`   → iletildi kanıtı (relayedTo/relayedAt)
  *  - `action=escalate`→ eskalasyon kaydı
  *  - `action=status`  → takip görevi durumu
+ *  - `action=outcome` → sonuç kaydı ve kapanış; `auto: true` yalnız uyan görevi **önerir**
  *  - belirtmezse      → “alındı” (ack)
  */
 export async function PATCH(req: NextRequest) {
@@ -134,18 +136,10 @@ export async function PATCH(req: NextRequest) {
     relayedTo?: string;
     escalate?: boolean;
     status?: string;
+    auto?: boolean;
   };
-  if (!b.id) return NextResponse.json({ error: "id gerekli" }, { status: 400 });
-  const cur = (await db.select().from(notifications).where(eq(notifications.id, b.id)).limit(1))[0];
-  if (!cur) return NextResponse.json({ error: "Bulunamadı" }, { status: 404 });
-  // Kurum izolasyonu: başka kurumun bildirimi üzerinde işlem yapılamaz.
-  if (cur.studyUid) {
-    const scope = scopeForUser(a.user);
-    enterTenantScope(scope); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
-    if (!(await canAccessStudyUid(cur.studyUid, scope))) {
-      return NextResponse.json({ error: tenantDeniedMessage(scope) }, { status: 404 });
-    }
-  }
+  const scope = scopeForUser(a.user);
+  enterTenantScope(scope); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
 
   // Toplu tarama: süresi dolan bildirimleri eskale et (id gerekmez).
   if (b.action === "sweep") {
@@ -157,49 +151,63 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json(res);
   }
 
-  // HBYS/RIS iadesi: sonucu açık göreve bağla ve kapat (eşleşme otomatik ya da elle).
+  // Otomatik eşleşen sonuçta görev henüz bilinmez; diğer işlemler tek bildirime yapılır.
+  const auto = b.action === "outcome" && b.auto === true;
+  const id = Number(b.id);
+  if (!auto) {
+    if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: "id gerekli" }, { status: 400 });
+    const row = (await db.select({ studyUid: notifications.studyUid }).from(notifications).where(eq(notifications.id, id)).limit(1))[0];
+    if (!row) return NextResponse.json({ error: "Bulunamadı" }, { status: 404 });
+    // Kurum izolasyonu: başka kurumun bildirimi üzerinde işlem yapılamaz.
+    if (row.studyUid && !(await canAccessStudyUid(row.studyUid, scope))) {
+      return NextResponse.json({ error: tenantDeniedMessage(scope) }, { status: 404 });
+    }
+  }
+
+  // HBYS/RIS iadesi: sonucu takip görevine yazar ve görevi kapatır.
   if (b.action === "outcome") {
-    const ob = b as { id?: number; outcome?: string; reportId?: number; studyUid?: string; modality?: string; bodyRegion?: string; auto?: boolean };
-    const rowsO = await db.select().from(notifications).where(eq(notifications.kind, "followup")).orderBy(desc(notifications.id)).limit(500);
-    const tasks: FollowupTask[] = rowsO.map((r) => ({
-      id: r.id, status: (r.status ?? "acik") as FollowupTask["status"], dueDate: r.dueDate ?? "", severity: r.severity,
-      message: r.message, modality: r.modality, bodyRegion: r.bodyRegion, studyUid: r.studyUid, reportId: r.reportId,
-    }));
-    const match = ob.auto
-      ? matchReturnedResult({ reportId: ob.reportId ?? null, studyUid: ob.studyUid, modality: ob.modality, bodyRegion: ob.bodyRegion, text: ob.outcome ?? "" }, tasks)
-      : { task: tasks.find((t) => t.id === ob.id) ?? null, reason: "Elle seçildi" };
-    if (!match.task) return NextResponse.json({ error: match.reason }, { status: 409 });
+    const ob = b as { outcome?: string; reportId?: number; studyUid?: string; modality?: string; bodyRegion?: string };
     const text = (ob.outcome ?? "").trim();
     if (text.length < 1) return NextResponse.json({ error: "Sonuç metni gerekli" }, { status: 400 });
+    if (auto) {
+      // Yalnız öneri: metin hasta taşımaz, doğru görevi hekim onaylar ve kayıt `id` ile yapılır.
+      const match = matchReturnedResult({ reportId: ob.reportId ?? null, studyUid: ob.studyUid, modality: ob.modality, bodyRegion: ob.bodyRegion, text }, await openFollowupTasks(scope));
+      if (!match.task) return NextResponse.json({ error: match.reason }, { status: 409 });
+      const { id: candidate, message, dueDate, studyUid } = match.task;
+      return NextResponse.json({ ok: true, match: match.reason, confirm: { id: candidate, message, dueDate, studyUid } });
+    }
+    const task = (await db.select({ message: notifications.message, status: notifications.status }).from(notifications).where(and(eq(notifications.id, id), eq(notifications.kind, "followup"))).limit(1))[0];
+    if (!task) return NextResponse.json({ error: "Takip görevi bulunamadı" }, { status: 404 });
+    if (task.status !== "acik") return NextResponse.json({ error: "Kapalı takip görevinin sonucu değiştirilemez" }, { status: 409 });
     // Kapanış kanıtı: sonuç metni ayrı alanda saklanır (mesaj geçmişi bozulmaz)
     // ve "kim doğruladı" bilgisi ile birlikte denetim izine yazılır.
     const stamp = new Date();
-    await confirmFollowupOutcome({ id: match.task.id, outcomeText: text, actor: a.user });
+    await confirmFollowupOutcome({ id, outcomeText: text, actor: a.user });
     await db.update(notifications).set({
-      message: `${match.task.message}\n---\nSonuç (${stamp.toISOString().slice(0, 16).replace("T", " ")}): ${text}`.slice(0, 8000),
-    }).where(eq(notifications.id, match.task.id));
-    await audit(a.user, "notify.followup_outcome", "notification", match.task.id, { match: match.reason, chars: text.length });
-    return NextResponse.json({ ok: true, id: match.task.id, match: match.reason });
+      message: `${task.message}\n---\nSonuç (${stamp.toISOString().slice(0, 16).replace("T", " ")}): ${text}`.slice(0, 8000),
+    }).where(eq(notifications.id, id));
+    await audit(a.user, "notify.followup_outcome", "notification", id, { match: "Elle seçildi", chars: text.length });
+    return NextResponse.json({ ok: true, id, match: "Elle seçildi" });
   }
 
   if (b.action === "relay" || b.action === "escalate") {
-    await closeLoopUpdate(b.id, { relayedTo: b.relayedTo, escalate: b.action === "escalate" });
-    await audit(a.user, "notify.relay", "notification", b.id, { action: b.action, relayedTo: b.relayedTo ?? "" });
+    await closeLoopUpdate(id, { relayedTo: b.relayedTo, escalate: b.action === "escalate" });
+    await audit(a.user, "notify.relay", "notification", id, { action: b.action, relayedTo: b.relayedTo ?? "" });
     return NextResponse.json({ ok: true });
   }
 
   if (b.action === "status") {
     const st = b.status ?? "";
     if (!["acik", "tamamlandi", "iptal"].includes(st)) return NextResponse.json({ error: "Geçersiz durum" }, { status: 400 });
-    await setFollowupStatus(b.id, st as "acik" | "tamamlandi" | "iptal");
-    await audit(a.user, "notify.followup", "notification", b.id, { status: st });
+    await setFollowupStatus(id, st as "acik" | "tamamlandi" | "iptal");
+    await audit(a.user, "notify.followup", "notification", id, { status: st });
     return NextResponse.json({ ok: true });
   }
 
-  if (!cur.ackAt) {
-    await db.update(notifications).set({ ackBy: a.user.id, ackByName: a.user.fullName, ackAt: new Date() }).where(eq(notifications.id, b.id));
-    await audit(a.user, "notify.ack", "notification", b.id, { severity: cur.severity });
-  }
+  // İlk alan yazılır: eşzamanlı iki "alındı"dan ikincisi birincinin adını ezmez.
+  const acked = await db.update(notifications).set({ ackBy: a.user.id, ackByName: a.user.fullName, ackAt: new Date() })
+    .where(and(eq(notifications.id, id), isNull(notifications.ackAt))).returning({ severity: notifications.severity });
+  if (acked[0]) await audit(a.user, "notify.ack", "notification", id, { severity: acked[0].severity });
   return NextResponse.json({ ok: true });
 }
 

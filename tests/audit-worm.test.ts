@@ -113,7 +113,7 @@ const fullEnv = (over: Record<string, string> = {}): Record<string, string> => (
   const keys = wormObjectKeys("arsiv-2026-03.enc", digest, cfg, now)!;
   assert.equal(keys.cipherKey, `audit-worm/2026/03/arsiv-2026-03-${digest.slice(0, 12)}.enc`);
   assert.equal(keys.manifestKey, `audit-worm/2026/03/arsiv-2026-03-${digest.slice(0, 12)}.manifest.json`);
-  assert.deepEqual(wormObjectKeys("arsiv-2026-03.enc", digest, cfg, now), keys, "anahtar deterministik");
+  assert.deepEqual(wormObjectKeys("arsiv-2026-03.enc", digest, cfg, new Date("2026-09-01T00:00:00Z")), keys, "anahtar koşu ayına bağlı değil (arşiv her ay yeniden yüklenmez)");
   assert.equal(wormObjectKeys("arsiv.enc", "kisa", cfg, now), null, "sha yoksa anahtar üretilmez");
   assert.equal(wormObjectKeys("../arsiv.enc", digest, cfg, now), null, "güvensiz ad anahtar üretmez");
   pass("içerik adresli anahtar + saklama süresi sınırları");
@@ -139,7 +139,7 @@ const fullEnv = (over: Record<string, string> = {}): Record<string, string> => (
   assert.ok(plan.skips.some((s) => s.reason === "sha-yok" && s.sourceKey.endsWith("bozuk.enc")));
   assert.ok(plan.skips.some((s) => s.reason === "arsiv-degil"));
 
-  const manifestUpload = plan.uploads.find((u) => u.sourceKey === b.replace(".enc", ".manifest.json"))!;
+  const manifestUpload = plan.uploads.find((u) => u.sourceKey === `${b}.manifest.json`)!;
   assert.ok(manifestUpload && manifestUpload.kind === "manifest", "manifesto kaynağı doğru eşlenir");
 
   const existing = new Set(plan.uploads.map((u) => u.key));
@@ -194,9 +194,9 @@ async function main() {
   const orphan = Buffer.from("CIPHER-C"); // manifestosu yok → sha yok → yüklenmez
   const source = new MemStore("fs");
   source.objects.set("audit-archive/a.enc", cipherA);
-  source.objects.set("audit-archive/a.manifest.json", Buffer.from(manifestA));
+  source.objects.set("audit-archive/a.enc.manifest.json", Buffer.from(manifestA));
   source.objects.set("audit-archive/b.enc", cipherB);
-  source.objects.set("audit-archive/b.manifest.json", Buffer.from(JSON.stringify({ manifest: { name: "b.enc", cipherSha256: sha("CIPHER-B") } })));
+  source.objects.set("audit-archive/b.enc.manifest.json", Buffer.from(JSON.stringify({ manifest: { name: "b.enc", cipherSha256: sha("CIPHER-B") } })));
   source.objects.set("audit-archive/orphan.enc", orphan);
 
   const worm = new MemStore("s3");

@@ -273,6 +273,9 @@ async function main(): Promise<number> {
     return 2;
   }
   try {
+    // Kuyruk yükü ve dosyalar şifreli yazılır; halka KMS'teyse önce kurulur.
+    const { ensureKeyring } = await import("../src/lib/server/kmsKeyring");
+    await ensureKeyring();
     const r = await runManifestOnce(manifestPath, {
       once,
       workerId: defaultWorkerId(),

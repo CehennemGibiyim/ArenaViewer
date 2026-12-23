@@ -105,7 +105,8 @@ export default function NotificationsBell() {
   const rozet = unacked + openAdt + drlMine;
 
   const patch = async (id: number, body: Record<string, unknown>) => {
-    await apiFetch("/api/notifications", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, ...body }) });
+    const r = await apiFetch("/api/notifications", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, ...body }) }).catch(() => null);
+    if (!r?.ok) setSweepMsg(((await r?.json().catch(() => null)) as { error?: string } | null)?.error ?? "İşlem kaydedilemedi.");
     void load();
   };
   const ack = (id: number) => patch(id, {});
@@ -131,8 +132,16 @@ export default function NotificationsBell() {
     const body = id
       ? { action: "outcome", id, outcome: text.trim() }
       : { action: "outcome", auto: true, outcome: text.trim(), modality: modality.trim() || undefined };
-    const r = await apiFetch("/api/notifications", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    const d = (await r.json().catch(() => ({}))) as { error?: string; match?: string };
+    const send = (payload: Record<string, unknown>) => apiFetch("/api/notifications", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    let r = await send(body);
+    let d = (await r.json().catch(() => ({}))) as { error?: string; match?: string; confirm?: { id: number; message: string; dueDate: string; studyUid: string } };
+    if (r.ok && d.confirm) {
+      // Sonuç metni hangi hastaya ait olduğunu söylemez; bulunan görevi hekim onaylar.
+      const c = d.confirm;
+      if (!window.confirm(`Bu sonuç aşağıdaki takip görevine yazılıp görev kapatılsın mı?\n\n#${c.id} · ${c.message.slice(0, 300)}\nSon tarih: ${c.dueDate || "—"}\nÇalışma: ${c.studyUid || "—"}`)) return;
+      r = await send({ action: "outcome", id: c.id, outcome: text.trim() });
+      d = (await r.json().catch(() => ({}))) as typeof d;
+    }
     setSweepMsg(r.ok ? `Sonuç kaydedildi (${d.match ?? "eşleşti"}).` : (d.error ?? "Sonuç bağlanamadı"));
     void load();
   };

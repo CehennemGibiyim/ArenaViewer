@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { audit } from "@/lib/server/audit";
 import { cronAuth } from "@/lib/server/cronAuth";
 import { sweepPeerAssignments } from "@/lib/server/peerAssignRepo";
+import { scopeForUser } from "@/lib/server/tenantRepo";
+import { systemTenantScope } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +23,8 @@ export async function POST(req: NextRequest) {
   if (!gate.ok) return NextResponse.json({ error: gate.error }, { status: gate.status });
 
   const dryRun = req.nextUrl.searchParams.get("dryRun") === "1";
-  const result = await sweepPeerAssignments({ actor: gate.actor, dispatch: !dryRun });
+  // Zamanlayıcı bütün kurumları tarar; elle çalıştıran kişi yalnız kendi kurumunu.
+  const result = await sweepPeerAssignments({ actor: gate.actor, dispatch: !dryRun, scope: gate.actor ? scopeForUser(gate.actor) : systemTenantScope() });
   await audit(gate.actor ?? { id: null, username: "cron" }, "peer.assign_sweep", "peer_assignment", 0, {
     scanned: result.scanned,
     reminded: result.reminded,

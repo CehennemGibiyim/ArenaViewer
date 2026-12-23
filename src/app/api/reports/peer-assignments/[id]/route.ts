@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorize } from "@/lib/server/auth";
 import { closeAssignment, safeAudit } from "@/lib/server/peerAssignRepo";
+import { enterTenantScope } from "@/lib/server/tenantContext";
+import { scopeForUser } from "@/lib/server/tenantRepo";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +27,9 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   }
 
   const isAdmin = a.user.role === "yonetici";
-  const updated = await closeAssignment(id, status, isAdmin ? {} : { assignedTo: a.user.id });
+  const scope = scopeForUser(a.user);
+  enterTenantScope(scope); // kurum kapsamı → bağlantı GUC'u (RLS)
+  const updated = await closeAssignment(id, status, { scope, ...(isAdmin ? {} : { assignedTo: a.user.id }) });
   if (!updated) {
     return NextResponse.json(
       { error: isAdmin ? "Atama bulunamadı ya da zaten kapanmış" : "Bu atama size ait değil ya da zaten kapanmış" },

@@ -164,7 +164,7 @@ ok(route.includes("hiçbir") && route.includes("değiştirilmedi"), "yanıt metn
 
 const erasure = read("src/lib/server/erasureRepo.ts");
 const scanAt = erasure.indexOf("scanIdentityLeaksForErasure");
-const anonAt = erasure.indexOf("db.update(studies).set(anon)");
+const anonAt = erasure.indexOf("tx.update(studies).set(anon)");
 ok(scanAt > 0 && anonAt > scanAt, "tarama anonimleştirmeden ÖNCE çalışır");
 ok(erasure.includes("leakAuditSummary"), "karar denetimine tarama sayıları eklenir");
 ok(erasure.includes("leakText"), "karar yanıtı maskeli tarama metnini taşır");

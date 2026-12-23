@@ -43,3 +43,30 @@ export async function canRunDdl(): Promise<boolean> {
   }
   return cached;
 }
+
+/**
+ * Tablo kurulu mu — **önce ölçer**, yoksa ve yetki varsa kurar.
+ *
+ * Neden `canRunDdl()` tek başına yetmez: uygulama rolü DDL yapamasa da tablo
+ * `drizzle-kit push` ile kurulmuş olabilir. Yalnız yetkiye bakan modül, var olan
+ * tabloyu "yok" sayıp özelliği kapatıyordu (web bildirimi ve emekli hasta
+ * kimlikleri önerilen kurulumda hiç çalışmıyordu).
+ *
+ * `column` verilirse sonradan eklenen sütun da aranır; `create` onu ekleyen
+ * `ADD COLUMN IF NOT EXISTS` ifadesini de içermelidir.
+ */
+export async function ensureTable(name: string, create: string[], column = ""): Promise<boolean> {
+  try {
+    const res = await db.execute(sql`
+      select to_regclass(${`public.${name}`}) is not null
+        and (${column} = '' or exists (select 1 from information_schema.columns
+               where table_schema = 'public' and table_name = ${name} and column_name = ${column})) as ok`);
+    const row = ((res as unknown as { rows?: { ok?: boolean }[] }).rows ?? [])[0];
+    if (row?.ok === true) return true;
+  } catch {
+    return false; // ölçemiyorsak DDL denemeyiz
+  }
+  if (!(await canRunDdl())) return false;
+  for (const stmt of create) await db.execute(sql.raw(stmt));
+  return true;
+}

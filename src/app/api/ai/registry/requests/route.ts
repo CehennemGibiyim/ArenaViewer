@@ -4,6 +4,8 @@ import { db } from "@/db";
 import { aiModelRegistry } from "@/db/schema";
 import { authorize } from "@/lib/server/auth";
 import { audit } from "@/lib/server/audit";
+import { enterTenantScope } from "@/lib/server/tenantContext";
+import { scopeForUser } from "@/lib/server/tenantRepo";
 import {
   approvalPolicy, approvalTtlHours, describeChange, effectiveStatus, findDuplicate,
   validateRequest, type ChangeDiff,
@@ -32,6 +34,7 @@ const noStore = { "Cache-Control": "no-store" } as const;
 export async function GET(req: NextRequest) {
   const a = await authorize(req, ["yonetici"]);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // onay talepleri kurum satırıdır (RLS)
   const org = a.user.org ?? "";
   const rows = await listChangeRequests(org, Number(req.nextUrl.searchParams.get("limit")) || 50);
   const now = new Date();
@@ -65,6 +68,7 @@ const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" &
 export async function POST(req: NextRequest) {
   const a = await authorize(req, ["yonetici"]);
   if ("error" in a) return a.error;
+  enterTenantScope(scopeForUser(a.user)); // onay talepleri kurum satırıdır (RLS)
   const org = a.user.org ?? "";
   const b = (await req.json().catch(() => null)) as Body | null;
   if (!b) return NextResponse.json({ error: "Eksik veri" }, { status: 400 });

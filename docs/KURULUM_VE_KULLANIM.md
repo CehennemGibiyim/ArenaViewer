@@ -160,8 +160,8 @@ Ardından `http://localhost:3000`; durum: `http://localhost:3000/api/health`.
 | Servis | Ne yapar | Bağlantı |
 |---|---|---|
 | `db-init` | `arena_app` rolünü kurar/tazeler (NOSUPERUSER, NOBYPASSRLS) + DML/sequence hakları | sahip (`postgres`) |
-| `migrate` | `drizzle-kit push` + `db:rls` (FORCE politikası) + **denetim** (politika gerçekten uygulanıyor mu) | DDL sahip, denetim `arena_app` |
-| `app` | yalnız `npm start`; `TENANT_RLS=force`, `TENANT_ISOLATION=org`, `TENANT_FALLBACK=hicbiri`, `RLS_STRICT_START=1` | `arena_app` |
+| `migrate` | `drizzle-kit push` + **`npm run db:check`** + `db:rls` (FORCE politikası) + **denetim** (politika gerçekten uygulanıyor mu) | DDL sahip, denetim `arena_app` |
+| `app` | yalnız `npm start`; `AUTH_MODE=hesap`, `INGEST_ORG=merkez`, `TENANT_RLS=force`, `TENANT_ISOLATION=org`, `TENANT_FALLBACK=hicbiri`, `RLS_STRICT_START=1` | `arena_app` |
 
 `migrate` denetimde kırılırsa (rol politikayı atlıyorsa, politika eksikse) **app hiç başlamaz** —
 korumasız çalışmak yerine açık hata. İlk açılıştan sonra kontrol:

@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { peerReviews, reports } from "@/db/schema";
 import { authorize } from "@/lib/server/auth";
 import { enterTenantScope } from "@/lib/server/tenantContext";
 import { scopeForUser } from "@/lib/server/tenantRepo";
+import { reportsScopeCondition } from "@/lib/server/adminMaintenance";
 import { getSetting } from "@/lib/server/settings";
 import { peerStats, samplingTarget, shouldSampleReport, type PeerReviewRow } from "@/lib/peerReview";
 
@@ -22,7 +23,9 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const a = await authorize(req, ["radyolog", "yonetici"]);
   if ("error" in a) return a.error;
-  enterTenantScope(scopeForUser(a.user)); // kurum kapsamı → bağlantı GUC'u (RLS)
+  const scope = scopeForUser(a.user);
+  enterTenantScope(scope); // kurum kapsamı → bağlantı GUC'u (RLS)
+  const inScope = reportsScopeCondition(scope);
 
   const rows = await db
     .select({
@@ -37,6 +40,8 @@ export async function GET(req: NextRequest) {
       createdAt: peerReviews.createdAt,
     })
     .from(peerReviews)
+    .innerJoin(reports, eq(reports.id, peerReviews.reportId))
+    .where(inScope)
     .orderBy(desc(peerReviews.createdAt))
     .limit(5000);
 
@@ -47,7 +52,7 @@ export async function GET(req: NextRequest) {
   const approved = await db
     .select({ id: reports.id })
     .from(reports)
-    .where(eq(reports.status, "onaylandi"))
+    .where(and(eq(reports.status, "onaylandi"), inScope))
     .limit(5000);
   const ratePct = Number(await getSetting("peerReviewSamplePct", "5")) || 0;
   const reviewedIds = new Set(list.map((r) => r.reportId));

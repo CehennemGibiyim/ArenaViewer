@@ -8,12 +8,15 @@
  * Dürüst sınır: buradaki yardımcılar çağrıldıkça koruma sağlar; bir uç bunları
  * kullanmıyorsa izolasyon o uçta **yoktur**. Kapsanan uçlar README'de listeli.
  */
-import { eq, sql, type SQL } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { notifications, studies } from "@/db/schema";
+import { notifications, reports, studies } from "@/db/schema";
 import type { UserInfo } from "@/lib/types";
-import { canAccessStudyLookup, canSeeStudyOrg, tenantConfig, tenantScope, type OrgLookup, type TenantScope } from "@/lib/tenant";
+import { canAccessStudyLookup, canSeeStudyOrg, systemTenantScope, tenantConfig, tenantScope, type OrgLookup, type TenantScope } from "@/lib/tenant";
 import { dbDownRecently, markDbDown } from "./dbGuard";
+import { log } from "./log";
+import { canRunDdl } from "./schemaDdl";
+import { withTenantScope } from "./tenantContext";
 import { ensureReportsTenantIntegrity } from "./tenantIntegrity";
 
 let schemaReady = false;
@@ -28,8 +31,17 @@ export async function ensureTenantSchema(): Promise<boolean> {
     // `42501` veriyor; bu da `ensureTenantSchema`yı "şema yok" saydırıp
     // `canAccessStudyUid`ı fail-closed 409'a, ardından gelen istekleri 401'e
     // düşürüyordu (markDbDown). Zaten kurulu şemada DDL hiç denenmemeli.
-    if (await tenantSchemaPresent()) {
+    const present = await tenantSchemaPresent();
+    if (present === "tam") {
       schemaReady = true;
+      return true;
+    }
+    if (!(await canRunDdl())) {
+      // Bu rol şema kuramaz. Sorgular için sütunlar yeterlidir; eksik kalan
+      // tetikleyici/anahtar yüzünden bütün çalışmaları "başka kurumda" saymayız.
+      if (present === "yok") return false;
+      schemaReady = true;
+      log().warn("tenant", "kurum bütünlüğü eksik (reports.org tetikleyicisi/anahtarı); sahip rolle `npm run db:rls` çalıştırın");
       return true;
     }
     await db.execute(sql.raw(`ALTER TABLE studies ADD COLUMN IF NOT EXISTS org text NOT NULL DEFAULT ''`));
@@ -50,8 +62,10 @@ export async function ensureTenantSchema(): Promise<boolean> {
  * Uygulama rolü tablo sahibi olmadığında DDL `42501` verir; bu yüzden önce
  * "zaten var mı" sorusu yanıtlanır. Eksikse DDL sahibi rolle (açılış/migration)
  * yapılmalıdır; uygulama rolü şema kurmaz.
+ *
+ * `sutunlar`: sorguların gerektirdiği sütunlar var, bütünlük nesneleri eksik.
  */
-async function tenantSchemaPresent(): Promise<boolean> {
+async function tenantSchemaPresent(): Promise<"tam" | "sutunlar" | "yok"> {
   const res = await db.execute(sql`
     select
       exists (select 1 from information_schema.columns
@@ -63,8 +77,10 @@ async function tenantSchemaPresent(): Promise<boolean> {
       exists (select 1 from pg_trigger where tgname = 'reports_org_sync_trg' and not tgisinternal) as reports_trg,
       exists (select 1 from pg_indexes where indexname = 'studies_org_id_uq') as studies_uq`);
   const row = ((res as unknown as { rows?: Record<string, boolean>[] }).rows ?? [])[0] ?? {};
-  return row.studies_org === true && row.studies_org_idx === true && row.reports_org === true
-    && row.reports_fk === true && row.reports_trg === true && row.studies_uq === true;
+  if (row.studies_org !== true || row.reports_org !== true) return "yok";
+  return row.studies_org_idx === true && row.reports_fk === true && row.reports_trg === true && row.studies_uq === true
+    ? "tam"
+    : "sutunlar";
 }
 
 /** Kullanıcının görünürlük kapsamı (oturumdaki etkin kurum + ortam yapılandırması). */
@@ -86,6 +102,14 @@ export function studyOrgCondition(scope: TenantScope): SQL | undefined {
     : eq(studies.org, scope.org);
 }
 
+/**
+ * UID ile çalışma seçme koşulu. Aynı `study_uid` birden çok kurumda bulunabilir;
+ * yalnız UID ile seçilen satır başka kurumunki olabilir.
+ */
+export function studyUidCondition(studyUid: string, scope: TenantScope): SQL {
+  return and(eq(studies.studyUid, studyUid), studyOrgCondition(scope))!;
+}
+
 /** Rapor listeleri gibi JOIN'li sorgular için aynı koşulun `studies` takma adıyla hâli. */
 export function studyOrgConditionFor(scope: TenantScope, orgColumn: SQL | typeof studies.org): SQL | undefined {
   if (scope.mode === "tum") return undefined;
@@ -96,6 +120,14 @@ export function studyOrgConditionFor(scope: TenantScope, orgColumn: SQL | typeof
 }
 
 /**
+ * Kurum araması **sistem kapsamında** koşar. RLS altında isteğin kapsamıyla aransaydı
+ * başka kurumun çalışması hiç görünmez, "satır yok" sayılır ve `canAccessStudyLookup`
+ * izin verirdi; `notifications` gibi politikasız tablolar böyle açık kalıyordu. Sonuç
+ * yalnız erişim kararı içindir, yanıta konmaz.
+ */
+const lookupOrg = <T,>(query: () => Promise<T>): Promise<T> => withTenantScope(systemTenantScope(), query);
+
+/**
  * Çalışmanın kurumu — **durum ayrımlı**: `yok` (satır yok) ile `hata` (şema
  * açılamadı / sorgu düştü) karıştırılmaz. Erişim kararı `hata` durumunda
  * **fail-closed** (bkz. `canAccessStudyLookup`).
@@ -103,7 +135,7 @@ export function studyOrgConditionFor(scope: TenantScope, orgColumn: SQL | typeof
 export async function studyOrgLookupById(studyId: number): Promise<OrgLookup> {
   if (!(await ensureTenantSchema())) return { status: "hata" };
   try {
-    const rows = await db.select({ org: studies.org }).from(studies).where(eq(studies.id, studyId)).limit(1);
+    const rows = await lookupOrg(() => db.select({ org: studies.org }).from(studies).where(eq(studies.id, studyId)).limit(1));
     return rows[0] ? { status: "ok", org: rows[0].org, orgs: [rows[0].org] } : { status: "yok" };
   } catch (e) {
     markDbDown(e);
@@ -116,11 +148,8 @@ export async function studyOrgLookupByUid(studyUid: string): Promise<OrgLookup> 
   try {
     // `(org, study_uid)` benzersiz: aynı UID birden çok kurumda bulunabilir.
     // Erişim kararı "herhangi biri kapsamımda mı?" olmalı → tüm kurumlar döner.
-    const rows = await db
-      .selectDistinct({ org: studies.org })
-      .from(studies)
-      .where(eq(studies.studyUid, studyUid))
-      .limit(10);
+    // Sınır konmaz: onuncudan sonraki kurumun kullanıcısı kendi çalışmasını açamazdı.
+    const rows = await lookupOrg(() => db.selectDistinct({ org: studies.org }).from(studies).where(eq(studies.studyUid, studyUid)));
     if (rows.length === 0) return { status: "yok" };
     const orgs = rows.map((r) => r.org);
     return { status: "ok", org: orgs[0]!, orgs };
@@ -169,6 +198,19 @@ export async function canAccessStudyId(studyId: number, scope: TenantScope): Pro
 export async function canAccessStudyUid(studyUid: string, scope: TenantScope): Promise<boolean> {
   if (scope.mode === "tum") return true;
   return canAccessStudyLookup(scope, await studyOrgLookupByUid(studyUid));
+}
+
+/** Rapora erişim: raporun çalışması kapsamda mı? Rapor yoksa ya da okunamazsa `false`. */
+export async function canAccessReportId(reportId: number, scope: TenantScope): Promise<boolean> {
+  if (scope.mode === "tum") return true;
+  if (scope.mode === "yok") return false;
+  try {
+    const rows = await db.select({ org: studies.org }).from(reports).innerJoin(studies, eq(reports.studyId, studies.id)).where(eq(reports.id, reportId)).limit(1);
+    return rows.length > 0 && canSeeStudyOrg(scope, rows[0].org);
+  } catch (e) {
+    markDbDown(e);
+    return false;
+  }
 }
 
 /**

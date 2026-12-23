@@ -514,12 +514,12 @@ işlemlerine kapalıdır; partisyon `DROP` ise geri alınamaz. Bu yüzden Yönet
 «🧾 Silme planı (DBA betiği)» (`GET /api/audit/archive/purge`, yalnız yönetici) yalnız **karar ve
 betik** üretir:
 
-1. **Ay bazlı karar:** her ay `silinebilir`, `kismi-ay`, `kismi-arsiv`, `arsiv-yok`, `arsiv-gecersiz`
-   ya da `pencere-ici` olur. Panel her kilit için **nedeni** yazar.
+1. **Ay bazlı karar:** her ay `silinebilir`, `kismi-ay`, `kismi-arsiv`, `arsiv-yok`, `arsiv-gecersiz`,
+   `ayrilmis` ya da `pencere-ici` olur. Panel her kilit için **nedeni** yazar.
 2. **Üç şart birden:** bir ay silinebilir olmak için politika eşiğinin **tamamen** dışında olmalı,
-   arşivi **doğrulanmış** (imza + hash zinciri) olmalı ve o aydan canlı tabloda **hiç satır
-   kalmamış** olmalı. Canlıda 1 satır bile kaldıysa ay kilitlidir — "muhtemelen tamamdır" diye
-   silme önerilmez.
+   arşivi **doğrulanmış** (imza + hash zinciri) olmalı ve arşivler canlı tablodaki kadar satır
+   içermeli (canlıda satır yoksa `ayrilmis`). Eksik/fazla her durum kilitlidir — "muhtemelen
+   tamamdır" diye silme önerilmez.
 3. **Okuma hatası sıfır sayılmaz:** sayım alınamazsa (yetki/bağlantı) değer `null` olur ve ay
    kilitlenir; boş sonuç ile okunamayan sonuç karıştırılmaz.
 4. **Betik ne yapar:** yalnız `ALTER TABLE ... DETACH PARTITION` + partisyonu `audit_cold`

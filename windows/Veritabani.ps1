@@ -140,9 +140,9 @@ Write-Step "5/5 .env yapılandırması"
 $EnvFile = Join-Path $Root '.env'
 if (-not (Test-Path $EnvFile)) {
     # .env.example içindeki anahtar=değer ve yorum satırları alınır ([TEMPLATE] gibi satırlar atılır)
-    Get-Content (Join-Path $Root '.env.example') -Encoding UTF8 |
-        Where-Object { $_ -match '^\s*#' -or $_ -match '^[A-Za-z0-9_]+=' } |
-        Set-Content $EnvFile -Encoding UTF8
+    $envLines = [System.IO.File]::ReadAllLines((Join-Path $Root '.env.example'), (New-Object System.Text.UTF8Encoding($false))) |
+        Where-Object { $_ -match '^\s*#' -or $_ -match '^[A-Za-z0-9_]+=' }
+    [System.IO.File]::WriteAllText($EnvFile, ($envLines -join "`r`n") + "`r`n", (New-Object System.Text.UTF8Encoding($false)))
     Write-Ok ".env oluşturuldu"
 }
 $url = "postgresql://postgres:$Password@127.0.0.1:$Port/$Database"
@@ -152,11 +152,11 @@ if ($content -match '(?m)^DATABASE_URL=') {
 } else {
     $content = "DATABASE_URL=$url`r`n$content"
 }
-Set-Content -Path $EnvFile -Value $content -Encoding UTF8 -NoNewline
+[System.IO.File]::WriteAllText($EnvFile, $content, (New-Object System.Text.UTF8Encoding($false)))
 Write-Ok "DATABASE_URL=$url"
 
 Write-Host ""
 Write-Host "Veritabanı hazır. Şimdi şemayı uygulayın:" -ForegroundColor Green
-Write-Host "    npx drizzle-kit push --config=drizzle.config.ts"
+Write-Host "    npx drizzle-kit push --config=drizzle.config.ts && npm run db:check"
 Write-Host ""
 Write-Host "Durdurmak için: powershell -ExecutionPolicy Bypass -File windows\Veritabani.ps1 -Stop" -ForegroundColor DarkGray

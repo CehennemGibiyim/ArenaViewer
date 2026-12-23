@@ -68,8 +68,9 @@ const allText = files.map((f) => readFileSync(f, "utf8")).join("\n");
 //  - NEXT_PUBLIC_E2E_FIXTURES: yalnız CI ui-tests derlemesinde tanımlanır.
 //  - KEY_ROTATE_SCHEDULE: kullanıcının zamanlayıcısına (systemd/k8s CronJob)
 //    yapıştırdığı cron ifadesi; kod okumaz, örnektir.
-//  - APP_BIND_ADDRESS: Compose interpolasyonu, uygulama kaynak kodunda okunmaz.
-const allowDocumentedOnly = new Set(["NEXT_PUBLIC_E2E_FIXTURES", "KEY_ROTATE_SCHEDULE", "APP_BIND_ADDRESS"]);
+//  - APP_BIND_ADDRESS, POSTGRES_PASSWORD: Compose interpolasyonu, uygulama kaynak
+//    kodunda okunmaz.
+const allowDocumentedOnly = new Set(["NEXT_PUBLIC_E2E_FIXTURES", "KEY_ROTATE_SCHEDULE", "APP_BIND_ADDRESS", "POSTGRES_PASSWORD"]);
 const stale = [...documented].filter((v) => !allText.includes(v) && !allowDocumentedOnly.has(v)).sort();
 ok(stale.length === 0, `belgede bayat (kodda hiç anılmayan) değişken yok${stale.length ? `: ${stale.join(", ")}` : ""}`);
 

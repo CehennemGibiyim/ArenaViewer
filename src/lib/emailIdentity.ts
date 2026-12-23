@@ -7,8 +7,9 @@
  * DB erişimi `server/emailIdentityRepo.ts` + `server/resetByEmail.ts`'te.
  *
  * Dürüstlük kuralları:
- *  - Kullanıcının var olup olmadığı **sızdırılmaz**: var/yok/aktif değil
- *    durumlarında aynı kullanıcı mesajı döner; ayrım yalnız denetim kaydında.
+ *  - Kullanıcının var olup olmadığı **sızdırılmaz**: var/yok/aktif değil, hesap
+ *    başına sınır dolu ya da ileti gönderilemedi — hepsinde aynı kullanıcı mesajı
+ *    döner; ayrım yalnız denetim kaydında.
  *  - SMTP yapılandırılmadıysa "gönderildi" denmez: talep reddedilir ve yönetici
  *    bağlantısı önerilir (fail-closed).
  *  - Adres hash'i **pepper** ile üretilir; pepper yoksa çalışır ama zayıf olduğu
@@ -120,8 +121,8 @@ export interface ResetRequestDecision {
 }
 
 export const GENERIC_RESET_MESSAGE =
-  "Bu e-posta sistemde kayıtlıysa parola sıfırlama bağlantısı gönderildi. Gelen kutunuzu ve spam klasörünü kontrol edin. " +
-  "Bağlantı 30 dakika geçerlidir ve yalnız bir kez kullanılabilir.";
+  "Bu e-posta sistemde kayıtlıysa parola sıfırlama bağlantısı gönderilir. Gelen kutunuzu ve spam klasörünü kontrol edin. " +
+  "Bağlantı 30 dakika geçerlidir ve yalnız bir kez kullanılabilir. Birkaç dakika içinde gelmezse yöneticinizden tek kullanımlık bağlantı isteyin.";
 
 /**
  * Talep kararı. `smtpReady=false` → gönderim yok (fail-closed). Kullanıcı
@@ -129,6 +130,8 @@ export const GENERIC_RESET_MESSAGE =
  */
 export function decideResetRequest(input: {
   smtpReady: boolean;
+  /** Bağlantıya yazılacak dış adres biliniyor mu (`APP_URL`)? Verilmezse biliniyor sayılır. */
+  linkReady?: boolean;
   userFound: boolean;
   emailOnFile: boolean;
   recentUserRequests: number;
@@ -145,6 +148,16 @@ export function decideResetRequest(input: {
       reason: "smtp-yok",
     };
   }
+  if (input.linkReady === false) {
+    return {
+      action: "unavailable",
+      httpStatus: 503,
+      message:
+        "Kendi kendine parola sıfırlama bu kurulumda kapalı: uygulamanın dış adresi (APP_URL) tanımlanmadı. " +
+        "Yöneticinizden tek kullanımlık sıfırlama bağlantısı isteyin.",
+      reason: "app-url-yok",
+    };
+  }
   if (input.recentIpRequests >= RESET_MAX_PER_HOUR_IP) {
     return {
       action: "rate-limited",
@@ -155,13 +168,8 @@ export function decideResetRequest(input: {
     };
   }
   if (input.userFound && input.recentUserRequests >= RESET_MAX_PER_HOUR_USER) {
-    return {
-      action: "rate-limited",
-      httpStatus: 429,
-      message: "Çok sık istek gönderildi. Lütfen bir süre sonra tekrar deneyin.",
-      reason: "kullanici-siniri",
-      retryAfterSec: 900,
-    };
+    // 429 yalnız var olan hesapta dönerdi; adresin kayıtlı olduğunu söylemiş olurduk.
+    return { action: "silent", httpStatus: 200, message: GENERIC_RESET_MESSAGE, reason: "kullanici-siniri" };
   }
   if (!input.userFound) {
     return { action: "silent", httpStatus: 200, message: GENERIC_RESET_MESSAGE, reason: "kullanici-yok" };
