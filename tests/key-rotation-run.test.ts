@@ -127,7 +127,7 @@ async function entegrasyon() {
     ids.study = await ilk(db.insert(t.studies).values({ studyUid: uid, modality: "CT", bodyPart: "HEAD", seriesDescription: "BT", patientName: enc("ad"), patientId: enc("no") }).returning({ id: t.studies.id }));
     ids.report = await ilk(db.insert(t.reports).values({ studyId: ids.study, clinicalInfo: enc("klinik"), keyImageDataUrl: enc("kesit") }).returning({ id: t.reports.id }));
     ids.state = await ilk(db.insert(t.studyState).values({ studyUid: uid, seriesKey: "s", keyImages: enc("anahtar görüntü") }).returning({ id: t.studyState.id }));
-    ids.user = await ilk(db.insert(t.users).values({ username: `rot-${tag}`, passwordHash: "x", fullName: "Rotasyon", role: "radyolog", emailCipher: enc("eposta") }).returning({ id: t.users.id }));
+    ids.user = await ilk(db.insert(t.users).values({ username: `rot-${tag}`, passwordHash: "x", fullName: "Rotasyon", role: "yonetici", emailCipher: enc("eposta") }).returning({ id: t.users.id }));
     ids.dose = await ilk(db.insert(t.doseRecords).values({ studyUid: uid, patientId: enc("doz no") }).returning({ id: t.doseRecords.id }));
     ids.result = await ilk(db.insert(t.hisResults).values({ batchId: tag, accessionNumber: tag, textCipher: enc("sonuç") }).returning({ id: t.hisResults.id }));
     ids.push = await ilk(db.insert(t.pushSubscriptions).values({ userId: ids.user, tag, endpointEnc: enc("uç"), p256dhEnc: enc("p256"), authEnc: enc("auth") }).returning({ id: t.pushSubscriptions.id }));
@@ -250,6 +250,7 @@ async function entegrasyon() {
     halka(k1);
     process.env.DATA_ENCRYPTION_KEYS = ""; // halka kurulu, ortamda anahtar yok (dosyadan okunmuş gibi)
     const oneri = await cagir({ action: "generate" });
+    assert.equal(oneri.status, 200, `generate failed: ${JSON.stringify(oneri.body)}`);
     assert.equal(oneri.body.dataEncryptionKeys, `${b64(k1)},${oneri.body.key}`, "mevcut anahtar listede kalır, yeni en sağda");
     await db.update(t.studies).set({ patientId: crypto.encryptText("x") }).where(eq(t.studies.id, ids.study));
     await depo.delete("audit-archive/audit-x-1.jsonl.enc");
