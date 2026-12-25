@@ -421,6 +421,27 @@ jobs:
           DATABASE_URL="$ROT_URL" npm run db:check
           DATABASE_URL="$ROT_URL" npm run test:key-rotate
 
+      - name: PostgreSQL yedek ve geri yükleme (pg_dump / pg_restore) DR tatbikatı
+        run: |
+          if ! command -v pg_dump >/dev/null 2>&1 || ! command -v pg_restore >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client >/dev/null
+          fi
+          pg_dump -Fc "$DATABASE_URL" -f /tmp/dr_backup.dump
+          node -e '
+            const { Client } = require("pg");
+            (async () => {
+              const c = new Client({ connectionString: process.env.DATABASE_URL });
+              await c.connect();
+              await c.query("DROP DATABASE IF EXISTS dr_restore_db");
+              await c.query("CREATE DATABASE dr_restore_db");
+              await c.end();
+            })().catch((e) => { console.error(e); process.exit(1); });
+          '
+          DR_URL="${DATABASE_URL%/*}/dr_restore_db"
+          pg_restore --no-owner --no-privileges -d "$DR_URL" /tmp/dr_backup.dump
+          DATABASE_URL="$DR_URL" npm run db:check
+          rm -f /tmp/dr_backup.dump
+
 
   # Gerçek Windows'ta sentetik alt süreç/pipe ve doğrudan çocuk timeout testi.
   # POSIX süreç grubu testleri Windows'ta atlanır; torun temizliği iddia edilmez.
