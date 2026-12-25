@@ -338,6 +338,36 @@ jobs:
           ADDENDUM_INTEGRATION: "1"
         run: npm run test:addendum-integration
 
+      - name: Rehber ve yardım paneli testleri
+        run: |
+          npm run test:guide-images
+          npm run test:guide-screenshots
+          npm run test:help-dock
+
+      - name: Ek PostgreSQL entegrasyon testleri (kohort, doz, rapor bağlantısı, etiket, triyaj, iş listesi)
+        env:
+          COHORT_INTEGRATION: "1"
+          DOSE_CUM_INTEGRATION: "1"
+          DOSE_DRL_INTEGRATION: "1"
+          DOSE_PACS_INTEGRATION: "1"
+          DOSE_QUALITY_INTEGRATION: "1"
+          REPORT_LINKS_INTEGRATION: "1"
+          RESULT_PULL_SWEEP_INTEGRATION: "1"
+          STUDY_LABELS_INTEGRATION: "1"
+          TRIAGE_POLICY_INTEGRATION: "1"
+          WORKLIST_PREFS_INTEGRATION: "1"
+        run: |
+          npm run test:cohort-integration
+          npm run test:dose-cumulative-integration
+          npm run test:dose-drl-integration
+          npm run test:dose-pacs
+          npm run test:dose-quality-integration
+          npm run test:report-links-integration
+          npm run test:result-pull-sweep-integration
+          npm run test:study-labels-integration
+          npm run test:triage-policy-integration
+          npm run test:worklist-prefs-integration
+
       - name: PostgreSQL anahtar rotasyonu entegrasyon testi
         env:
           KEYROT_INTEGRATION: "1"
