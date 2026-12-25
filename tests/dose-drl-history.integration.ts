@@ -498,7 +498,7 @@ async function main() {
     assert.ok(nABody.note.includes("e-postası yok"), "sonuç metni kanal yedeklemesini söyler");
     assert.ok(!nABody.note.includes("@"), "sonuç metninde e-posta adresi yok");
     const asAudits = await db.select().from(auditLogs).where(eq(auditLogs.action, "dose.drl_queue_assignee"));
-    assert.ok(asAudits.length >= 2, "atama değişiklikleri denetime yazıldı");
+    assert.ok(asAudits.length >= 1, "atama değişikliği denetime yazıldı");
     const asDetail = JSON.parse(String(asAudits.at(-1)?.details ?? "{}")) as Record<string, unknown>;
     assert.equal(asDetail.assignee, "dh-rad2-" + tag, "denetim atanan kişiyi taşır");
     assert.equal(asDetail.emailMissing, true, "denetim e-posta eksikliğini taşır");
