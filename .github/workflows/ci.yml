@@ -368,6 +368,25 @@ jobs:
           npm run test:triage-policy-integration
           npm run test:worklist-prefs-integration
 
+      - name: PostgreSQL DRL geçmişi entegrasyon testi
+        env:
+          DOSE_DRL_HISTORY_INTEGRATION: "1"
+        run: |
+          node -e '
+            const { Client } = require("pg");
+            (async () => {
+              const c = new Client({ connectionString: process.env.DATABASE_URL });
+              await c.connect();
+              await c.query("DROP DATABASE IF EXISTS drl_db");
+              await c.query("CREATE DATABASE drl_db");
+              await c.end();
+            })().catch((e) => { console.error(e); process.exit(1); });
+          '
+          DRL_URL="${DATABASE_URL%/*}/drl_db"
+          DATABASE_URL="$DRL_URL" npx drizzle-kit push --config=drizzle.config.ts --force
+          DATABASE_URL="$DRL_URL" npm run db:check
+          DATABASE_URL="$DRL_URL" npm run test:dose-drl-history-integration
+
       - name: PostgreSQL anahtar rotasyonu entegrasyon testi
         env:
           KEYROT_INTEGRATION: "1"
