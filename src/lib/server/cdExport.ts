@@ -24,8 +24,9 @@ import { fileStorage } from "@/lib/server/storage";
 import { studyUidCondition } from "@/lib/server/tenantRepo";
 import type { TenantScope } from "@/lib/tenant";
 import { readDicomKeys } from "@/lib/dicomHeader";
+import { createHash } from "node:crypto";
 import {
-  buildCdIndexHtml, buildCdReadme, buildCdReportText, buildDicomDir, cdExportProblems, CD_FILES, groupCdTree,
+  buildCdIndexHtml, buildCdReadme, buildCdReportText, buildCdSha256Manifest, buildDicomDir, cdExportProblems, CD_FILES, groupCdTree,
   safeCdEntryName,
   type CdExcludedFile, type CdPatient, type CdSourceFile,
 } from "@/lib/dicomCd";
@@ -194,6 +195,13 @@ export async function buildCdExport(studyUid: string, opts: { includeReport?: bo
       }
     }
   }
+
+  // CD içerik bütünlüğü için SHA256SUMS.TXT manifesti (tüm girişler, kendisi hariç).
+  const manifestRows = Object.entries(entries).map(([filePath, bytes]) => ({
+    path: filePath,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+  }));
+  entries[CD_FILES.sha256] = enc.encode(buildCdSha256Manifest(manifestRows));
 
   // DICOM baytları sıkıştırılmaz (level 0); metin dosyaları da aynı ayarla
   // saklanır — böylece CD içeriği görüntüleyici için bayt-bayt aynıdır.

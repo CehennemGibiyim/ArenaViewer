@@ -128,6 +128,22 @@ void (async () => {
     pass("kare uç noktası çalışıyorsa doğrudan yol");
   }
 
+  {
+    const seenAccepts: (string | undefined)[] = [];
+    const { d, calls } = deps({
+      wadoFrames: (async (_c: unknown, _r: unknown, _f: unknown, a?: string) => {
+        seenAccepts.push(a);
+        if (a) throw new PacsHttpError("Not Acceptable", 406);
+        return [new Uint8Array([7])];
+      }) as unknown as NonNullable<Deps>["wadoFrames"],
+    });
+    const res = await retrieveFramesWithFallback(cfg(), ref, [1], "multipart/related; transfer-syntax=1.2.840.10008.1.2.4.91", d);
+    assert.equal(res.via, "frames");
+    assert.equal(calls.instance, 0, "406 kabul müzakeresi instance geri dönüşüne düşmemeli");
+    assert.deepEqual(seenAccepts, ["multipart/related; transfer-syntax=1.2.840.10008.1.2.4.91", undefined]);
+    pass("406 özel Accept sonrası varsayılan Accept ile yeniden denenir");
+  }
+
   for (const status of [404, 405, 406, 501]) {
     const { d, calls } = deps({
       wadoFrames: (async () => { throw new PacsHttpError(`HTTP ${status}`, status); }) as unknown as NonNullable<Deps>["wadoFrames"],
