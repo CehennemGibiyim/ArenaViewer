@@ -140,9 +140,7 @@ export default function RightPanel(p: Props) {
   const pairKeyOf = (pair: MammoPair) => `${pair.view}|${pair.tomosynthesis ? "dbt" : "2d"}|${pair.right.id}|${pair.left.id}`;
   const activeMammoPair = series ? mammoPairs.find((pair) => pair.right.id === series.id || pair.left.id === series.id) ?? null : null;
   const selectedMammoPair = (mammoPairKey ? mammoPairs.find((pair) => pairKeyOf(pair) === mammoPairKey) : null) ?? activeMammoPair ?? mammoPairs[0] ?? null;
-  useEffect(() => {
-    if (tab === "mammo" && !isMammo) setTab("ai");
-  }, [tab, isMammo]);
+  const activeTab: PanelTab = tab === "mammo" && !isMammo ? "ai" : tab;
 
   return (
     <div className="flex h-full w-full flex-col border-l border-[var(--t25)] bg-[var(--t05)]">
@@ -152,8 +150,8 @@ export default function RightPanel(p: Props) {
             key={id}
             onClick={() => { setTab(id); p.onTabChange?.(id); }}
             data-help-id={`panel-${id}`}
-            aria-current={tab === id ? "true" : undefined}
-            className={`flex-1 cursor-pointer px-1 py-2.5 text-[11px] font-semibold tracking-wide ${tab === id ? "border-b-2 border-cyan-400 text-[var(--ac-cyan300)]" : "text-[var(--sl400)] hover:text-[var(--sl200)]"}`}>{label}</button>
+            aria-current={activeTab === id ? "true" : undefined}
+            className={`flex-1 cursor-pointer px-1 py-2.5 text-[11px] font-semibold tracking-wide ${activeTab === id ? "border-b-2 border-cyan-400 text-[var(--ac-cyan300)]" : "text-[var(--sl400)] hover:text-[var(--sl200)]"}`}>{label}</button>
         ))}
         {isMammo && (
           <button
@@ -165,7 +163,7 @@ export default function RightPanel(p: Props) {
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
-        {tab === "ai" && (
+        {activeTab === "ai" && (
           <div className="flex flex-col gap-3">
             <div className="grid grid-cols-2 gap-2">
               {MODES.map((m) => (
@@ -371,7 +369,7 @@ export default function RightPanel(p: Props) {
           </div>
         )}
 
-        {tab === "rapor" && (
+        {activeTab === "rapor" && (
           <div className="flex flex-col gap-2.5">
             <div className={`flex items-center justify-between rounded-lg border p-2.5 ${p.currentReportStatus === "onaylandi" ? "border-emerald-500/40 bg-emerald-500/10 text-[var(--ac-emerald300)]" : "border-rose-500/40 bg-rose-500/10 text-[var(--ac-rose300)]"}`}>
               <div className="text-xs font-bold">{p.currentReportStatus === "onaylandi" ? "✓ ONAYLI · KİLİTLİ" : "⚠ ONAYLANMAMIŞ TASLAK"}</div>
@@ -384,7 +382,7 @@ export default function RightPanel(p: Props) {
           </div>
         )}
 
-        {tab === "olcum" && (
+        {activeTab === "olcum" && (
           <div className="flex flex-col gap-3">
             {/* MSK ölçüm yardımcısı: adlandırılmış anatomik noktalar + aralık yorumu. Tanısal model değildir. */}
             <div className="rounded-lg border border-violet-400/30 bg-violet-400/5 p-2.5">
@@ -505,7 +503,7 @@ export default function RightPanel(p: Props) {
           </div>
         )}
 
-        {tab === "mammo" && series && (
+        {activeTab === "mammo" && series && (
           <div className="flex flex-col gap-3">
             {mammoPairs.length > 0 && selectedMammoPair ? (
               <>
@@ -540,7 +538,7 @@ export default function RightPanel(p: Props) {
           </div>
         )}
 
-        {tab === "dicom" && (
+        {activeTab === "dicom" && (
           !series ? <p className="mt-6 text-center text-xs text-[var(--sl500)]">Önce bir görüntü açın.</p> : (
             <>
               <ColorMapPanel series={series} />
@@ -556,7 +554,7 @@ export default function RightPanel(p: Props) {
           )
         )}
 
-        {tab === "gecmis" && (
+        {activeTab === "gecmis" && (
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between"><span className="text-[10px] font-bold uppercase tracking-widest text-[var(--sl400)]">Bu hastanın çalışmaları ({p.priorStudies.length})</span><button onClick={p.onRefreshReports} className="cursor-pointer text-[10px] text-[var(--ac-cyan400)]">⟳ yenile</button></div>
             {p.priorStudies.length === 0 && <p className="text-[11px] text-[var(--sl500)]">Sunucuya kayıtlı başka çalışma yok. (Çalışma Listesi → ☁ Sunucuya kaydet ile geçmiş oluşur.)</p>}
