@@ -159,7 +159,18 @@ export async function retrieveFramesWithFallback(
   opts: { maxInstanceBytes?: number } = {},
 ): Promise<FrameRetrieveResult> {
   try {
-    const parts = await deps.wadoFrames(cfg, ref, frames, accept);
+    let parts: Uint8Array[];
+    try {
+      parts = await deps.wadoFrames(cfg, ref, frames, accept);
+    } catch (e) {
+      // İstenen sıkıştırılmış/özel transfer-syntax PACS tarafından desteklenmiyorsa (406),
+      // instance geri dönüşüne düşmeden önce varsayılan (sunucu seçimi) Accept ile bir kez dene.
+      if (accept && describeStatus(e) === 406) {
+        parts = await deps.wadoFrames(cfg, ref, frames, undefined);
+      } else {
+        throw e;
+      }
+    }
     // Kare uç noktası çalışıyorsa sayı mutlaka tutmalı.
     const requested = [...new Set(frames.filter((f) => Number.isInteger(f) && f > 0))].length;
     assertFramePartCount(Math.max(1, requested), parts);
