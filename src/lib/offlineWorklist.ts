@@ -56,8 +56,10 @@ interface StorageLike {
   readonly length: number;
 }
 
-export const offlineWorklistKey = (userId: number | string): string => `${OFFLINE_WORKLIST_KEY_PREFIX}${userId}`;
-export const offlineOptInKey = (userId: number | string): string => `av_offline_worklist_on:${userId}`;
+export const offlineWorklistKey = (userId: number | string, org?: string | null): string =>
+  org ? `${OFFLINE_WORKLIST_KEY_PREFIX}${org}:${userId}` : `${OFFLINE_WORKLIST_KEY_PREFIX}${userId}`;
+export const offlineOptInKey = (userId: number | string, org?: string | null): string =>
+  org ? `av_offline_worklist_on:${org}:${userId}` : `av_offline_worklist_on:${userId}`;
 
 /** İsim: en çok sekiz sözcüğün ilk harfi; bu anonimleştirme değildir. */
 export function maskPatientName(name: string): string {
