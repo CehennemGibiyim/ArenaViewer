@@ -27,3 +27,6 @@ if (( codes[0] != 0 || codes[1] != 0 )); then
   if (( codes[0] != 0 )); then exit "${codes[0]}"; fi
   exit "${codes[1]}"
 fi
+
+# Mamografi sağ-sol karşılaştırma çekirdeği (ayna/blink/fark) testi.
+npx tsx tests/mammo-compare.test.ts
