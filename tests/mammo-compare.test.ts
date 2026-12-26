@@ -89,7 +89,8 @@ function main() {
   const byView = new Map(pairs.map((p) => [`${p.view}-${p.tomosynthesis}`, p]));
   assert(byView.has("CC-false"), "2D CC çifti yok");
   assert(byView.has("MLO-true"), "DBT MLO çifti yok");
-  assert.equal(unpaired.length, 0, `eşleşmeyen seri kalmamalı: ${unpaired.map((s) => s.id).join(",")}`);
+  assert.equal(unpaired.length, 1, `tek taraflı 2D MLO eşleşmeyenlerde kalmalı: ${unpaired.map((s) => s.id).join(",")}`);
+  assert.equal(unpaired[0].id, "R-MLO", "2D MLO, DBT MLO ile eşleşmemeli");
   assert.equal(byView.get("CC-false")!.right.mammo?.laterality, "R");
   assert.equal(byView.get("CC-false")!.left.mammo?.laterality, "L");
   console.log(`PASS Çift eşleştirme: ${pairs.map(pairLabel).join(" | ")}`);
