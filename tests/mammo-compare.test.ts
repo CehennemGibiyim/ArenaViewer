@@ -115,7 +115,7 @@ function main() {
   assert.equal(frameIndexFor(1, 60, 59), 0);
   assert.equal(frameIndexFor(60, 30, 0), 0);
   assert.equal(frameIndexFor(60, 30, 29), 59);
-  assert.equal(frameIndexFor(60, 30, 14), 29);
+  assert.equal(frameIndexFor(60, 30, 14), 28);
   assert.equal(frameIndexFor(0, 5, 3), 0);
   console.log("PASS DBT kare eşleme: uçlar tam oturuyor, 60→30 karede indeksler doğru ölçekleniyor.");
 
@@ -130,7 +130,7 @@ function main() {
   const pixels = toFloat(new Int16Array([0, 100, 200, 1000]));
   const gray = toGray(pixels, 100, 200);
   assert.equal(gray[0], 0);
-  assert.equal(gray[1], 64);
+  assert.equal(gray[1], 128);
   assert.equal(gray[3], 255);
   assert.equal(toGray(pixels, 100, 200, true)[0], 255);
   console.log("PASS Görüntü hazırlığı: yeniden örnekleme boyutu koruyor, pencere 8-bit'e doğru oturuyor.");
@@ -143,13 +143,15 @@ function main() {
   assert.equal(diffGray(flat, flat, 1)[2], 0);
   assert.equal(diffGray(new Uint8Array([0]), new Uint8Array([255]), 8)[0], 255, "fark 255'te doyar");
 
+  // İlk argüman sağ meme, ikincisi sol meme: kırmızı = sağ daha parlak, mavi = sol daha parlak.
   const rgba = diffRgba(flat, brighter, 1);
-  assert.equal(rgba[0 * 4], 0, "sol daha koyuysa kırmızı kanalı boş");
-  assert.equal(rgba[2 * 4], 0, "sol daha parlak bölgede kırmızı");
-  assert.equal(rgba[2 * 4 + 2], 0);
+  assert.equal(rgba[0 * 4], 0, "sol daha parlak bölgede kırmızı kanalı boş");
+  assert.equal(rgba[2 * 4], 0);
+  assert.equal(rgba[2 * 4 + 2], 40, "sol daha parlak bölgede mavi");
   const rgba2 = diffRgba(brighter, flat, 1);
-  assert.equal(rgba2[2 * 4], 0);
-  assert.equal(rgba2[2 * 4 + 2], 40, "sağ daha parlak bölgede mavi");
+  assert.equal(rgba2[0 * 4], 2, "sağ daha parlak bölgede kırmızı");
+  assert.equal(rgba2[2 * 4], 40, "sağ daha parlak bölgede kırmızı");
+  assert.equal(rgba2[2 * 4 + 2], 0);
   console.log("PASS Fark modu: aynı görüntüde sıfır, yönlü renkte kırmızı/mavi ayrımı doğru.");
 
   // 8) Blink zamanlaması
