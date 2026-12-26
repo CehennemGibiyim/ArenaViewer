@@ -452,7 +452,7 @@ jobs:
       - name: PostgreSQL yedek ve geri yükleme (pg_dump / pg_restore) DR tatbikatı
         run: |
           npx drizzle-kit push --config=drizzle.config.ts --force
-          docker run --rm --network host -v /tmp:/tmp postgres:16-alpine \
+          docker run --rm --network host --user "$(id -u):$(id -g)" -v /tmp:/tmp postgres:16-alpine \
             pg_dump -Fc "$DATABASE_URL" -f /tmp/dr_backup.dump
           node -e '
             const { Client } = require("pg");
