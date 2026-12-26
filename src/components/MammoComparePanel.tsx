@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { SeriesData } from "@/lib/types";
 import {
   BLINK_DEFAULT_HZ,
   BLINK_MAX_HZ,
@@ -30,7 +29,6 @@ interface Props {
   onModeChange?: (mode: CompareMode) => void;
   onStatus?: (message: string) => void;
 }
-
 /** Bellek için karşılaştırma görüntüsü bu kenara kadar küçültülür (mm/cm ölçümü yapılmaz). */
 const MAX_DIM = 1200;
 
@@ -58,7 +56,8 @@ function drawRgba(canvas: HTMLCanvasElement | null, data: Uint8ClampedArray, w: 
   if (!ctx) return;
   canvas.width = w;
   canvas.height = h;
-  ctx.putImageData(new ImageData(data, w, h), 0, 0);
+  const copy = new Uint8ClampedArray(data);
+  ctx.putImageData(new ImageData(copy, w, h), 0, 0);
 }
 
 /**
