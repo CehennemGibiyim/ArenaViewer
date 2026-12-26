@@ -1,0 +1,30 @@
+name: Mamografi Arayüz Testi
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mammo-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Playwright chromium kur
+        run: npx playwright install --with-deps chromium
+
+      - name: Mamografi sekmesi ve Ayna/Blink/Fark (Chromium)
+        run: node tests/mammo-panel-browser.cjs
