@@ -79,7 +79,7 @@ const equalFrames = (a: ArrayLike<number>, b: ArrayLike<number>) =>
 
 async function main() {
   // ── 1) runCodecJob ≡ decodeEncapsulatedFrames (fixture'lar) ──
-  for (const name of ["MR_small_RLE.dcm", "SC_rgb_rle.dcm", "JPEG2000.dcm", "JPEG-lossy.dcm"]) {
+  for (const name of ["MR_small_RLE.dcm", "SC_rgb_rle.dcm", "JPEG2000.dcm", "693_J2KI.dcm", "JPEG-lossy.dcm"]) {
     const { ds, el, ts, info } = loadDcm(name);
     const expected = await decodeEncapsulatedFrames(ds, el, ts, info);
     const result = await runCodecJob({
