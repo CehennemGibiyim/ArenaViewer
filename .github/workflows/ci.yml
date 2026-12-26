@@ -383,6 +383,34 @@ jobs:
           npm run test:triage-policy-integration
           npm run test:worklist-prefs-integration
 
+  # İzole veritabanı gerektiren entegrasyon testleri (drl_db, rot_db) ve DR
+  # tatbikatı `build` ile paralel koşar.
+  pg-isolated:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: app_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d app_db"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/app_db
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
       - name: PostgreSQL DRL geçmişi entegrasyon testi
         env:
           DOSE_DRL_HISTORY_INTEGRATION: "1"
@@ -423,6 +451,7 @@ jobs:
 
       - name: PostgreSQL yedek ve geri yükleme (pg_dump / pg_restore) DR tatbikatı
         run: |
+          npx drizzle-kit push --config=drizzle.config.ts --force
           docker run --rm --network host -v /tmp:/tmp postgres:16-alpine \
             pg_dump -Fc "$DATABASE_URL" -f /tmp/dr_backup.dump
           node -e '
