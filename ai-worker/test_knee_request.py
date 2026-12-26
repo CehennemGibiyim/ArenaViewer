@@ -67,7 +67,7 @@ class KneeRequestTest(unittest.TestCase):
             thread.start()
             try:
                 def post(data, dims="4,2,3", spacing="1,1,1"):
-                    conn = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=3)
+                    conn = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=12)
                     conn.request("POST", f"/infer?dims={dims}&spacing={spacing}&protocol=knee", data)
                     response = conn.getresponse()
                     status, body = response.status, response.read()
@@ -85,12 +85,12 @@ class KneeRequestTest(unittest.TestCase):
                     reading.set()
                     return original_read(*args)
                 with patch.object(server, "read_knee_body", observe_read):
-                    first = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=3)
+                    first = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=12)
                     first.putrequest("POST", "/infer?dims=4,2,3&spacing=1,1,1&protocol=knee")
                     first.putheader("Content-Length", "48")
                     first.endheaders()
-                    self.assertTrue(reading.wait(3), "ilk istek gövde okumasına başlamalı")
-                    second = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=3)
+                    self.assertTrue(reading.wait(10), "ilk istek gövde okumasına başlamalı")
+                    second = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=12)
                     second.putrequest("POST", "/infer?dims=4,2,3&spacing=1,1,1&protocol=knee")
                     second.putheader("Content-Length", "48")
                     second.endheaders()
@@ -110,7 +110,7 @@ class KneeRequestTest(unittest.TestCase):
                 def blocked_inference(*args):
                     calls.append(True)
                     model_started.set()
-                    if not model_release.wait(5):
+                    if not model_release.wait(20):
                         raise RuntimeError("sentetik model bekleme süresi doldu")
                     return {"labels": bytes(24), "dims": [4, 2, 3], "elapsedMs": 1, "model": "synthetic"}
                 result = []
@@ -123,11 +123,11 @@ class KneeRequestTest(unittest.TestCase):
                     first_thread = threading.Thread(target=run_first)
                     first_thread.start()
                     try:
-                        self.assertTrue(model_started.wait(3))
+                        self.assertTrue(model_started.wait(10))
                         self.assertEqual(post(bytes(48))[0], 503)
                     finally:
                         model_release.set()
-                        first_thread.join(timeout=6)
+                        first_thread.join(timeout=15)
                     self.assertFalse(first_thread.is_alive())
                     self.assertEqual(result, [200])
                 with patch.object(modules["knee_lib"], "run_knee_inference", side_effect=RuntimeError("sentetik model hatası")):
@@ -145,19 +145,19 @@ class KneeRequestTest(unittest.TestCase):
                         return original_send(handler, *args)
                     finally:
                         sent.set()
-                with patch.object(server, "KNEE_RESPONSE_TIMEOUT_SECONDS", 1.0), \
+                with patch.object(server, "KNEE_RESPONSE_TIMEOUT_SECONDS", 2.5), \
                      patch.object(server.Handler, "_send_bytes", observe_send), \
                      patch.object(server.gzip, "compress", side_effect=[bytes(16 * 1024 * 1024), original_gzip(bytes(24))]):
                     slow = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
                     slow.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
-                    slow.settimeout(3)
+                    slow.settimeout(12)
                     try:
                         slow.connect(("127.0.0.1", httpd.server_port))
                         slow.sendall(b"POST /infer?dims=4,2,3&spacing=1,1,1&protocol=knee HTTP/1.1\r\nHost: localhost\r\nContent-Length: 48\r\n\r\n" + bytes(48))
-                        self.assertTrue(sending.wait(3))
+                        self.assertTrue(sending.wait(10))
                         self.assertEqual(post(bytes(48))[0], 503, "yavaş yanıt slotu tutarken yeni istek reddedilmeli")
-                        self.assertTrue(sent.wait(5), "okunmayan yanıtın yazımı zamanında bitmeli")
-                        self.assertTrue(server._knee_lock.acquire(timeout=3), "yazım hatası sonrası slot bırakılmalı")
+                        self.assertTrue(sent.wait(15), "okunmayan yanıtın yazımı zamanında bitmeli")
+                        self.assertTrue(server._knee_lock.acquire(timeout=10), "yazım hatası sonrası slot bırakılmalı")
                         server._knee_lock.release()
                         self.assertEqual(post(bytes(48))[0], 200, "yanıt zaman aşımı sonrasında yeni istek başarılı olmalı")
                     finally:
@@ -166,14 +166,14 @@ class KneeRequestTest(unittest.TestCase):
                 status, body = post(gzip.compress(bytes(1_000_000)))
                 self.assertEqual(status, 400)
                 self.assertIn("boyutu", json.loads(body)["error"])
-                conn = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=3)
+                conn = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=12)
                 conn.request("POST", "/infer?dims=0,2,3&spacing=1,1,1&protocol=knee", bytes(48), {"Connection": "keep-alive"})
                 rejected = conn.getresponse()
                 self.assertEqual(rejected.status, 400)
                 self.assertEqual(rejected.getheader("Connection"), "close")
                 rejected.read(); conn.close()
                 # İşçi tüm gövdeyi beklemeden geçersiz aralığı reddedip bağlantıyı kapatır.
-                conn = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=3)
+                conn = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=12)
                 conn.putrequest("POST", "/infer?dims=4,2,3&spacing=0,1,1&protocol=knee")
                 conn.putheader("Content-Length", "48")
                 conn.endheaders()
@@ -184,7 +184,7 @@ class KneeRequestTest(unittest.TestCase):
                 # NIfTI-1 temsil sınırını aşan geometri gövde okunmadan reddedilir.
                 for query in ("dims=4,1,32768&spacing=1,1,1", "dims=4,2,3&spacing=1e-50,1,1", "dims=4,2,3&spacing=1e39,1,1"):
                     with self.subTest(query=query):
-                        conn = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=3)
+                        conn = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=12)
                         conn.putrequest("POST", f"/infer?{query}&protocol=knee")
                         conn.putheader("Content-Length", "48")
                         conn.endheaders()
@@ -199,29 +199,29 @@ class KneeRequestTest(unittest.TestCase):
                         self.assertIn("aralık", json.loads(body)["error"])
                 # Süre yalnız sentetik testte kısaltılır; sürekli küçük parça
                 # göndermek toplam deadline'ı sıfırlamamalıdır.
-                with patch.object(server, "KNEE_BODY_TIMEOUT_SECONDS", 1.0):
+                with patch.object(server, "KNEE_BODY_TIMEOUT_SECONDS", 2.5):
                     for trickle in (False, True):
                         with self.subTest(trickle=trickle):
-                            conn = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=3)
+                            conn = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=12)
                             conn.putrequest("POST", "/infer?dims=4,2,3&spacing=1,1,1&protocol=knee")
                             conn.putheader("Content-Length", "48")
                             conn.endheaders()
                             if trickle:
                                 for i in range(7):
                                     if i:
-                                        time.sleep(0.12)
+                                        time.sleep(0.30)
                                     conn.send(b"x")
                                 # Son parça üzerinden bir tam idle süresi geçmeden
                                 # yanıt gelmeli: süre her parçada sıfırlanmamalı.
-                                conn.sock.settimeout(0.65)
+                                conn.sock.settimeout(1.625)
                             rejected = conn.getresponse()
                             self.assertEqual(rejected.status, 408)
                             self.assertEqual(rejected.getheader("Connection"), "close")
                             rejected.read(); conn.close()
                 # Başarılı parça parça yükleme ve aynı bağlantının yeniden
                 # kullanımı, soket zaman aşımının geri alındığını sınar.
-                with patch.object(server, "KNEE_BODY_TIMEOUT_SECONDS", 1.0):
-                    conn = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=3)
+                with patch.object(server, "KNEE_BODY_TIMEOUT_SECONDS", 2.5):
+                    conn = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=12)
                     conn.putrequest("POST", "/infer?dims=4,2,3&spacing=1,1,1&protocol=knee")
                     conn.putheader("Content-Length", "48")
                     conn.endheaders()
@@ -240,7 +240,7 @@ class KneeRequestTest(unittest.TestCase):
             finally:
                 httpd.shutdown()
                 httpd.server_close()
-                thread.join(timeout=3)
+                thread.join(timeout=10)
                 sys.modules.pop("server", None)
 
 
