@@ -2345,7 +2345,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
         {showRightPanel && <aside aria-label="İnceleme paneli" className="w-[300px] shrink-0 xl:w-[340px] 2xl:w-[380px] print:hidden">
           <ViewerErrorBoundary resetKey={series?.id ?? "empty"} label="İnceleme paneli">
           <RightPanel
-            user={user} series={series} currentSlice={slice} status={status} scan={scan} mode={mode} setMode={setMode}
+            user={user} allSeries={all} series={series} currentSlice={slice} status={status} scan={scan} mode={mode} setMode={setMode}
             clinicalNote={clinicalNote} setClinicalNote={setClinicalNote} protocol={protocol} setProtocol={setProtocol} resolved={resolved}
             analysis={analysis} revealedIds={revealed} feed={feed} engineNotes={engineNotes}
             onStart={() => void startAnalysis()} onGotoFinding={gotoFinding} activeFindingId={activeFinding}

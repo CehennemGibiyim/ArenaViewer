@@ -5,6 +5,8 @@ import { fmtConf } from "@/lib/format";
 import { KIND_LABEL, annotationSummary } from "@/lib/geometry";
 import ReviewMetrics from "./ReviewMetrics";
 import ColorMapPanel from "./ColorMapPanel";
+import MammoComparePanel from "./MammoComparePanel";
+import { frameIndexFor, isMammoSeries, pairLabel, pairMammoSeries, type MammoPair } from "@/lib/mammoCompare";
 import MeasureHistoryPanel from "./MeasureHistoryPanel";
 import MeasurementHistoryWriter from "./MeasurementHistoryWriter";
 import { historyCandidates } from "@/lib/measurementHistoryBridge";
@@ -38,10 +40,13 @@ export interface FeedItem {
   kind: "info" | "finding" | "done" | "warn";
 }
 type Status = "idle" | "infer" | "scanning" | "done";
+type PanelTab = "ai" | "rapor" | "olcum" | "dicom" | "gecmis" | "mammo";
 
 interface Props {
   user: UserInfo;
   series: SeriesData | null;
+  /** Çalışma alanındaki tüm seriler (mamografi sağ-sol eşleştirmesi için). */
+  allSeries?: SeriesData[];
   currentSlice: number;
   status: Status;
   scan: ScanState | null;
@@ -109,7 +114,8 @@ const PROTO_LABEL = {
 
 export default function RightPanel(p: Props) {
   const { series, status, scan, analysis, revealedIds, feed } = p;
-  const [tab, setTab] = useState<"ai" | "rapor" | "olcum" | "dicom" | "gecmis">("ai");
+  const [tab, setTab] = useState<PanelTab>("ai");
+  const [mammoPairKey, setMammoPairKey] = useState<string | null>(null);
   // c-measure-history: ekran ölçümlerini sunucu geçmişine yazma / geçmişi görme
   const [measureHistoryOpen, setMeasureHistoryOpen] = useState(false);
   const [measureWriterOpen, setMeasureWriterOpen] = useState(false);
@@ -129,6 +135,14 @@ export default function RightPanel(p: Props) {
   const unit = series?.unit ?? "SI";
   const measurable = useMemo(() => historyCandidates(p.annotations, p.pxMm).candidates.length, [p.annotations, p.pxMm]);
   const priors = p.patientReports.filter((r) => !series || r.studyUid !== series.studyUid).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const isMammo = Boolean(series && isMammoSeries(series));
+  const mammoPairs = useMemo(() => pairMammoSeries(p.allSeries ?? (series ? [series] : [])).pairs, [p.allSeries, series]);
+  const pairKeyOf = (pair: MammoPair) => `${pair.view}|${pair.tomosynthesis ? "dbt" : "2d"}|${pair.right.id}|${pair.left.id}`;
+  const activeMammoPair = series ? mammoPairs.find((pair) => pair.right.id === series.id || pair.left.id === series.id) ?? null : null;
+  const selectedMammoPair = (mammoPairKey ? mammoPairs.find((pair) => pairKeyOf(pair) === mammoPairKey) : null) ?? activeMammoPair ?? mammoPairs[0] ?? null;
+  useEffect(() => {
+    if (tab === "mammo" && !isMammo) setTab("ai");
+  }, [tab, isMammo]);
 
   return (
     <div className="flex h-full w-full flex-col border-l border-[var(--t25)] bg-[var(--t05)]">
@@ -141,6 +155,13 @@ export default function RightPanel(p: Props) {
             aria-current={tab === id ? "true" : undefined}
             className={`flex-1 cursor-pointer px-1 py-2.5 text-[11px] font-semibold tracking-wide ${tab === id ? "border-b-2 border-cyan-400 text-[var(--ac-cyan300)]" : "text-[var(--sl400)] hover:text-[var(--sl200)]"}`}>{label}</button>
         ))}
+        {isMammo && (
+          <button
+            type="button"
+            onClick={() => setTab("mammo")}
+            aria-current={tab === "mammo" ? "true" : undefined}
+            className={`flex-1 cursor-pointer px-1 py-2.5 text-[11px] font-semibold tracking-wide ${tab === "mammo" ? "border-b-2 border-cyan-400 text-[var(--ac-cyan300)]" : "text-[var(--sl400)] hover:text-[var(--sl200)]"}`}>Mamografi</button>
+        )}
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
@@ -480,6 +501,41 @@ export default function RightPanel(p: Props) {
                 onClose={() => setMeasureWriterOpen(false)}
                 onSaved={(n) => { setMeasureHistoryKey((k) => k + 1); setMeasureMsg(`${n} ölçüm sunucuya yazıldı.`); }}
               />
+            )}
+          </div>
+        )}
+
+        {tab === "mammo" && series && (
+          <div className="flex flex-col gap-3">
+            {mammoPairs.length > 0 && selectedMammoPair ? (
+              <>
+                {mammoPairs.length > 1 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {mammoPairs.map((pair) => {
+                      const key = pairKeyOf(pair);
+                      const active = key === pairKeyOf(selectedMammoPair);
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => setMammoPairKey(key)}
+                          className={`cursor-pointer rounded border px-2 py-1 text-[10.5px] font-bold ${active ? "border-cyan-400/60 bg-cyan-400/10 text-[var(--ac-cyan300)]" : "border-[var(--t30)] bg-[var(--t10)] text-[var(--sl300)] hover:border-[var(--t38)]"}`}
+                        >{pairLabel(pair)}</button>
+                      );
+                    })}
+                  </div>
+                )}
+                <MammoComparePanel
+                  pair={selectedMammoPair}
+                  slice={series.id === selectedMammoPair.right.id ? frameIndexFor(selectedMammoPair.right.slices.length, selectedMammoPair.left.slices.length, p.currentSlice) : p.currentSlice}
+                  wl={series.defaultWL}
+                  ww={series.defaultWW}
+                />
+              </>
+            ) : (
+              <div className="rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-[11.5px] leading-relaxed text-[var(--ac-amber200)]">
+                Bu mamografi serisi için aynı pozdaki karşı taraf (R/L) bulunamadı. Ayna, Blink ve Fark karşılaştırması için sağ ve sol meme serilerini birlikte yükleyin.
+              </div>
             )}
           </div>
         )}
