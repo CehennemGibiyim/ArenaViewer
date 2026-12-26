@@ -63,6 +63,21 @@ jobs:
           print("Windows .ps1 kodlama denetimi geçti.")
           PY
 
+      - name: test:* kapsama denetimi (npm test + ci.yml)
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, sys
+          pkg = json.loads(pathlib.Path("package.json").read_text())
+          ci = pathlib.Path(".github/workflows/ci.yml").read_text()
+          npm_test = pkg["scripts"].get("test", "")
+          missing = [n for n in sorted(pkg["scripts"]) if n.startswith("test:") and n not in npm_test and n not in ci]
+          if missing:
+              print("Ne npm test ne de ci.yml içinde olan test:* betikleri:", file=sys.stderr)
+              print("\n".join(f" - {m}" for m in missing), file=sys.stderr)
+              sys.exit(1)
+          print("Tüm test:* betikleri kapsama altında.")
+          PY
+
       - name: Veritabanı şemasını uygula
         run: npx drizzle-kit push --config=drizzle.config.ts --force && npm run db:check
 
@@ -405,6 +420,26 @@ jobs:
           DATABASE_URL="$ROT_URL" npx drizzle-kit push --config=drizzle.config.ts --force
           DATABASE_URL="$ROT_URL" npm run db:check
           DATABASE_URL="$ROT_URL" npm run test:key-rotate
+
+      - name: PostgreSQL yedek ve geri yükleme (pg_dump / pg_restore) DR tatbikatı
+        run: |
+          docker run --rm --network host -v /tmp:/tmp postgres:16-alpine \
+            pg_dump -Fc "$DATABASE_URL" -f /tmp/dr_backup.dump
+          node -e '
+            const { Client } = require("pg");
+            (async () => {
+              const c = new Client({ connectionString: process.env.DATABASE_URL });
+              await c.connect();
+              await c.query("DROP DATABASE IF EXISTS dr_restore_db");
+              await c.query("CREATE DATABASE dr_restore_db");
+              await c.end();
+            })().catch((e) => { console.error(e); process.exit(1); });
+          '
+          DR_URL="${DATABASE_URL%/*}/dr_restore_db"
+          docker run --rm --network host -v /tmp:/tmp postgres:16-alpine \
+            pg_restore --no-owner --no-privileges -d "$DR_URL" /tmp/dr_backup.dump
+          DATABASE_URL="$DR_URL" npm run db:check
+          rm -f /tmp/dr_backup.dump
 
 
   # Gerçek Windows'ta sentetik alt süreç/pipe ve doğrudan çocuk timeout testi.
