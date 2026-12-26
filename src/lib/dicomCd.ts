@@ -659,7 +659,19 @@ export const CD_FILES = {
   index: "INDEX.HTML",
   readme: "README.TXT",
   report: "RAPOR.TXT",
+  sha256: "SHA256SUMS.TXT",
 } as const;
+
+/**
+ * Standart `sha256sum` biçiminde CD içerik özeti manifesti üretir.
+ * Yollar sıralanır ve CRLF ile ayrılır (Windows ve Unix araçlarıyla uyumlu).
+ */
+export function buildCdSha256Manifest(rows: readonly { path: string; sha256: string }[]): string {
+  const lines = [...rows]
+    .sort((a, b) => a.path.localeCompare(b.path, "en"))
+    .map((r) => `${r.sha256.toLowerCase()}  ${r.path}`);
+  return lines.length > 0 ? `${lines.join("\r\n")}\r\n` : "";
+}
 
 /** ZIP içi yol → güvenli ad (path traversal ve Türkçe karakter sorunu yok). */
 export function safeCdEntryName(name: string): string {
