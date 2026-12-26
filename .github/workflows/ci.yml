@@ -423,10 +423,8 @@ jobs:
 
       - name: PostgreSQL yedek ve geri yükleme (pg_dump / pg_restore) DR tatbikatı
         run: |
-          if ! command -v pg_dump >/dev/null 2>&1 || ! command -v pg_restore >/dev/null 2>&1; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client >/dev/null
-          fi
-          pg_dump -Fc "$DATABASE_URL" -f /tmp/dr_backup.dump
+          docker run --rm --network host -v /tmp:/tmp postgres:16-alpine \
+            pg_dump -Fc "$DATABASE_URL" -f /tmp/dr_backup.dump
           node -e '
             const { Client } = require("pg");
             (async () => {
@@ -438,7 +436,8 @@ jobs:
             })().catch((e) => { console.error(e); process.exit(1); });
           '
           DR_URL="${DATABASE_URL%/*}/dr_restore_db"
-          pg_restore --no-owner --no-privileges -d "$DR_URL" /tmp/dr_backup.dump
+          docker run --rm --network host -v /tmp:/tmp postgres:16-alpine \
+            pg_restore --no-owner --no-privileges -d "$DR_URL" /tmp/dr_backup.dump
           DATABASE_URL="$DR_URL" npm run db:check
           rm -f /tmp/dr_backup.dump
 
