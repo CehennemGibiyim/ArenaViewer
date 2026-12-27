@@ -206,6 +206,15 @@ try {
     $reqTime.Stop()
     Write-Ok "Python paketleri kuruldu ($([int]$reqTime.Elapsed.TotalSeconds) sn)"
 
+    # Güvence: requirements.txt eski pin taşıyorsa bile kurulum kendi torch üst sınırını garanti eder.
+    # monai 1.6.2 import anında 'torch.jit.interface' kullanır; torch 2.16 bunu kaldırdı (PyTorch #203621).
+    # -CpuTorch'ta zaten yukarıda CPU indeksiyle <2.16 kuruldu, burada CUDAlı paket gelmesin diye atlanır.
+    if (-not $CpuTorch) {
+        Write-Host "    torch üst sınırı garantileniyor (torch<2.16, monai uyumu)..."
+        & $VenvPy -m pip install "torch>=2.3,<2.16" torchvision --disable-pip-version-check -q
+        if ($LASTEXITCODE -ne 0) { throw "torch garantili kurulum başarısız (kod $LASTEXITCODE)" }
+    }
+
     # Paketler gerçekten import edilebiliyor mu? (skp git'ten geldiği için kritik)
     # NOT: kod `python -c` ile VERİLMEZ — PowerShell 5.1 gömülü çift tırnakları
     # native argümana geçirirken yutuyor ("torch" → torch). Geçici dosyaya yazılır.
