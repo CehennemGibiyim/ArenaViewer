@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq, or } from "drizzle-orm";
+import { and, asc, eq, or } from "drizzle-orm";
 import { db } from "@/db";
-import { reports, studies, studyState } from "@/db/schema";
+import { reports, reportAddenda, studies, studyState } from "@/db/schema";
 import { audit } from "@/lib/server/audit";
 import { scopeForUser, studyOrgLookupById, studyOrgLookupByUid, studyUidCondition } from "@/lib/server/tenantRepo";
 import { canAccessStudyLookup, tenantDeniedMessage } from "@/lib/tenant";
@@ -14,7 +14,8 @@ import { classifyStowError, type StowRetryReason } from "@/lib/stowRetry";
 import { mapReport } from "@/lib/server/studyRepo";
 import { validateMeasurementSrBytes } from "@/lib/measureSr";
 import { validateDerivedDicomBytes, type DerivedKind } from "@/lib/derivedStow";
-import { buildKeyObjectSelection, buildPresentationState, buildReportSr } from "@/lib/dicomSr";
+import { buildAddendumSr, buildKeyObjectSelection, buildPresentationState, buildReportSr } from "@/lib/dicomSr";
+import { newUid } from "@/lib/dicomWrite";
 import { parseAnonSelection, selectionInstanceCountError, summarizeAnonResult, validateAnonStowBody } from "@/lib/stowPayload";
 import { decryptText } from "@/lib/server/crypto";
 import { enterTenantScope } from "@/lib/server/tenantContext";
@@ -114,18 +115,54 @@ export async function POST(req: NextRequest) {
   const cfg = await loadPacsConfig();
   if (!cfg) return NextResponse.json({ error: "PACS yapılandırılmamış (Yönetim → Entegrasyon → PACS)" }, { status: 503 });
 
+  // r-version: rapor SR'si sabit SOP UID ile üretilir; ekler (addendum) bu
+  // UID'ye "Has Addendum To" ilişkisiyle işaretlenmiş **ayrı SR nesneleri**
+  // olarak PACS'e gönderilir (rapor SR'ye gömülükler için buildReportSr
+  // addenda parametresi de tutar — PACS'te ek ayrı nesne olarak görünür).
+  const reportSopUid = newUid();
   const sr = buildReportSr({
     patientName: rep.patientName, patientId: rep.patientId, patientSex: rep.patientSex, patientAge: rep.patientAge,
     studyUid: rep.studyUid, studyDate: rep.studyDate, institution: rep.institution, studyModality: rep.modality,
     clinicalInfo: rep.clinicalInfo, technique: rep.technique, findings: rep.findingsText, impression: rep.impression,
     recommendation: rep.recommendation, measurements: "", approvedBy: rep.approvedBy, doctorTitle: rep.doctorTitle,
-    approvedAt: rep.approvedAt,
+    approvedAt: rep.approvedAt, sopUid: reportSopUid,
   });
+
+  const addenda = await db
+    .select({ id: reportAddenda.id, text: reportAddenda.text, createdByName: reportAddenda.createdByName, createdAt: reportAddenda.createdAt })
+    .from(reportAddenda)
+    .where(eq(reportAddenda.reportId, id))
+    .orderBy(asc(reportAddenda.id));
+  const addendumSrs = addenda.map((ek) => buildAddendumSr({
+    patientName: rep.patientName, patientId: rep.patientId, patientSex: rep.patientSex, patientAge: rep.patientAge,
+    studyUid: rep.studyUid, studyDate: rep.studyDate, institution: rep.institution, studyModality: rep.modality,
+    reportSrUid: reportSopUid, text: ek.text,
+    createdAt: ek.createdAt.toISOString(), createdByName: ek.createdByName,
+  }));
 
   try {
     const out = await stowInstance(cfg, sr);
-    await audit(a.user, "pacs.send_sr", "report", String(id), { pacs: cfg.name || cfg.kind, stored: out.stored, failed: out.failed.length });
-    return NextResponse.json({ ...out, pacs: cfg.name || cfg.kind });
+    // Ek SR'lar: her biri ayrı SR nesnesi olarak gönderilir; başarısız olan
+    // ek rapor SR'si kuyruğa alınır (ana SR'ın kendisi değil — ek kaybı
+    // raporun kaybı değildir, ancak denetimde görünür kalır).
+    let addStored = 0;
+    let addFailed = 0;
+    const addErrors: string[] = [];
+    for (let i = 0; i < addendumSrs.length; i++) {
+      try {
+        const aOut = await stowInstance(cfg, addendumSrs[i]!);
+        addStored += aOut.stored;
+        addFailed += aOut.failed.length;
+      } catch (ae) {
+        const amsg = ae instanceof Error ? ae.message : String(ae);
+        addFailed++;
+        addErrors.push(amsg);
+        const queue = await maybeQueue("sr", rep.studyUid, `SR-ek-${i + 1}-${id}.dcm`, addendumSrs[i]!, a.user, amsg);
+        await audit(a.user, "pacs.send_addendum_failed", "report", String(id), { pacs: cfg.name || cfg.kind, retryReason: queue.reason, queued: queue.queued, addendumIndex: i + 1 });
+      }
+    }
+    await audit(a.user, "pacs.send_sr", "report", String(id), { pacs: cfg.name || cfg.kind, stored: out.stored, failed: out.failed.length, addenda: addendumSrs.length, addendumStored: addStored, addendumFailed: addFailed });
+    return NextResponse.json({ ...out, pacs: cfg.name || cfg.kind, addenda: { total: addendumSrs.length, stored: addStored, failed: addFailed } });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     // e-stow: geçici PACS hatasında rapor SR'ı KAYBOLMAZ — kuyruğa alınır.

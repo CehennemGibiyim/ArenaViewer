@@ -11,7 +11,7 @@ import {
   evaluateAddendum, normalizeForCompare, hasMeaningfulContent, currentTextKeys,
   summarizeAddendumSignatures, ADDENDUM_MAX_CHARS,
 } from "../src/lib/reportAddendum";
-import { buildReportSr } from "../src/lib/dicomSr";
+import { buildAddendumSr, buildReportSr } from "../src/lib/dicomSr";
 import { buildFhirReport } from "../src/lib/fhir";
 import type { SavedReport } from "../src/lib/types";
 
@@ -118,4 +118,26 @@ const fhirRoute = readFileSync("src/app/api/reports/[id]/fhir/route.ts", "utf8")
 assert.match(fhirRoute, /buildFhirReport\(r, /);
 assert.match(fhirRoute, /addenda: addenda\.length/);
 
-console.log("PASS ek rapor politikası: anlamsız/yinelenen ek reddi, imza eşleşmesi, SR ve FHIR dışa aktarımı");
+// 9) Ek rapor ayrı SR nesnesi: "Has Addendum To" referansı + ADDENDUM durumu.
+const srBase9 = {
+  patientName: "Test^Hasta", patientId: "PID-1", patientSex: "F", studyUid: "1.2.3.4.5", studyDate: "20260110",
+  institution: "TEST", clinicalInfo: "Baş ağrısı", technique: "Non-kontrast BT", findings: "Bulgu yok.",
+  impression: "Normal.", recommendation: "—", approvedBy: "Dr Test", doctorTitle: "Uz.", approvedAt: "2026-01-10T12:00:00Z",
+};
+const addSr = buildAddendumSr({
+  patientName: "Test^Hasta", patientId: "PID-1", patientSex: "F", studyUid: "1.2.3.4.5", studyDate: "20260110",
+  institution: "TEST", reportSrUid: "2.25.report-sr-uid", text: "Sonradan eklendi: sol frontal 4 mm odak.",
+  createdAt: "2026-02-01T09:00:00Z", createdByName: "Uz. Dr. Ek",
+});
+const addSrText = new TextDecoder("latin1").decode(addSr);
+assert.match(addSrText, /Ek rapor/);
+assert.match(addSrText, /Sonradan eklendi: sol frontal 4 mm odak\./);
+assert.match(addSrText, /2\.25\.report-sr-uid/, "ek SR'da ekli rapor SR'ye Has Addendum To referansı");
+assert.match(addSrText, /ADDENDUM/);
+assert.match(addSrText, /Has Addendum To|109089/);
+// SOP sınıfı Basic Text SR, ana rapor SR ile aynı sınıf.
+assert.match(addSrText, /1\.2\.840\.10008\.5\.1\.4\.1\.1\.88\.11/);
+// Ek SR'da hasta kimliği de taşınır (PACS'te çalışmaya bağlanabilsin).
+assert.match(addSrText, /Test\^Hasta/);
+
+console.log("PASS ek rapor politikası: anlamsız/yinelenen ek reddi, imza eşleşmesi, SR ve FHIR dışa aktarımı, ayrı SR nesnesi");
