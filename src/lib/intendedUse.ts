@@ -6,8 +6,10 @@
  * söylemek: bu bir tıbbi cihaz değildir, klinik karar için kullanılamaz.
  *
  * Dürüstlük notları:
- *  - Sürüm numarası derleme anında gömülür (`NEXT_PUBLIC_APP_VERSION`); yoksa
- *    "0.1.0-demo" görünür — uydurma bir sürüm numarası yazılmaz.
+ *  - Sürüm numarası derleme anında gömülür (`NEXT_PUBLIC_APP_VERSION`):
+ *    `next.config.ts` package.json sürümünü ve git/GITHUB_SHA kimliğini
+ *    uyarlar. Bu env set edilmeyince "0.1.0-demo"/"dev" güvenlik fallback'i
+ *    görünür — uydurma bir sürüm numarası yazılmaz.
  *  - CE/FDA/IVDR beyanı **yoktur**; metin bunu açıkça söyler.
  */
 
