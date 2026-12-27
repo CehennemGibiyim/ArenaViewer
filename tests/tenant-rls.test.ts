@@ -54,9 +54,9 @@ async function pureSection(): Promise<void> {
   ok(ddl.some((s) => s.includes("ENABLE ROW LEVEL SECURITY")), "DDL: RLS etkinleştirilir");
   ok(ddl.some((s) => s.includes("FORCE ROW LEVEL SECURITY")), "DDL: zorla modunda FORCE");
   ok(ddl.some((s) => s.includes("WITH CHECK")), "DDL: yazma da denetlenir");
-  eq(RLS_ORG_TABLES.length, 12, "org sütunlu 12 tablo kapsanır");
+  eq(RLS_ORG_TABLES.length, 13, "org sütunlu 13 tablo kapsanır");
   eq(RLS_CHILD_TABLES.length, 6, "ebeveyn kimliğiyle bağlı 6 tablo kapsanır");
-  eq(RLS_TABLES.length, 18, `toplam 18 tablo kapsanır (${RLS_TABLES.join(", ")})`);
+  eq(RLS_TABLES.length, 19, `toplam 19 tablo kapsanır (${RLS_TABLES.join(", ")})`);
   ok(RLS_TABLES.includes("study_state"), "study_state politikası da kurulur (ek açıklama/anahtar kesit)");
   ok(RLS_TABLES.includes("cohorts") && RLS_TABLES.includes("dose_records"), "kohort ve doz tabloları kapsamda");
   ok(RLS_TABLES.includes("model_change_requests"), "model onay talepleri kapsamda (a-modelops)");
@@ -90,7 +90,7 @@ async function pureSection(): Promise<void> {
   // `measurement_history` de org sütunu taşır (t-privacy) ama RLS yerine
   // **uygulama katmanında** kapsanır (gerekçe `RLS_EXCLUSIONS`ta): satır sahibi
   // hasta numarasıyla belirsizdi, politika iki kurumun aynı hastasını ayıramaz.
-  eq(orgTables.length, 17, `şemada 17 org sütunlu tablo var (${orgTables.join(", ")})`);
+  eq(orgTables.length, 18, `şemada 18 org sütunlu tablo var (${orgTables.join(", ")})`);
   ok(orgTables.includes("measurement_history"), "ölçüm geçmişi org sütunu taşır (t-privacy)");
   const uncovered = orgTables.filter((t) => !RLS_TABLES.includes(t) && !(t in RLS_EXCLUSIONS));
   eq(uncovered, [], "org sütunlu her tablo kapsamda ya da gerekçeli muafiyette");

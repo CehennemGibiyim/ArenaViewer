@@ -35,6 +35,7 @@ export const RLS_ORG_TABLES = [
   "studies",
   "study_label_vocabulary",
   "study_state",
+  "triage_decisions",
 ] as const;
 
 export interface RlsChildTable {
