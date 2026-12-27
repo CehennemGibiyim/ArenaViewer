@@ -93,36 +93,6 @@ try {
     # gibi hatalarla durur. Önce PATH'i tazeleyip tekrar dene.
     Update-SessionPath
 
-    # ── Kendi kendine güncelleme ────────────────────────────────────────
-    # Yerel kopya eski olsa bile, kurulum başlangıçta GitHub branch'ten güncel
-    # Kurulum.ps1 + requirements.txt'i karşılar ve üzerine yazar; böylece
-    # push edilen düzeltmeler kurulum.bat ile her seferinde otomatik geçerli olur.
-    # Kurulum.ps1 çalışıyorken kendi üzerine yazmak güvenli: PowerShell dosyayı
-    # çalıştırmaya başlarken tamamen okumuş olur, değişim bir sonraki çalışmada eklenir.
-    # Ağ erişimi yoksa mevcut dosyalarla uyumlu şekilde devam edilir.
-    try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch { }
-    $syncBranch = 'arena/90202710-arenaviewer'
-    $syncBase = "https://raw.githubusercontent.com/CehennemGibiyim/ArenaViewer/$syncBranch"
-    foreach ($f in @('windows\Kurulum.ps1', 'ai-worker\requirements.txt')) {
-        $dst = Join-Path $Root $f
-        $tmp = Join-Path $env:TEMP ("atikviewer-sync-" + [Guid]::NewGuid().ToString('N'))
-        try {
-            Invoke-WebRequest -Uri "$syncBase/$f" -OutFile $tmp -UseBasicParsing -TimeoutSec 30
-            $dstHash = if (Test-Path $dst) { (Get-FileHash $dst -Algorithm SHA256).Hash } else { $null }
-            $tmpHash = (Get-FileHash $tmp -Algorithm SHA256).Hash
-            if ($dstHash -ne $tmpHash) {
-                Copy-Item $tmp $dst -Force
-                Write-Host "    Güncel dosya alındı: $f" -ForegroundColor DarkGray
-            } else {
-                Write-Host "    $f güncel, atlandı" -ForegroundColor DarkGray
-            }
-        } catch {
-            Write-Host "    Kendi güncelleme atlandı ($f): $($_.Exception.Message)" -ForegroundColor DarkGray
-        } finally {
-            if (Test-Path $tmp) { Remove-Item $tmp -Force -ErrorAction SilentlyContinue }
-        }
-    }
-
     # ── 1) Önkoşullar ────────────────────────────────────────────────────
     if (-not $SkipPrereqs) {
         Write-Step "1/6 Önkoşullar (Git, Node.js, Python)"
@@ -192,7 +162,7 @@ try {
         Write-Step "1/6 Önkoşullar atlandı (-SkipPrereqs)"
         $script:PythonExe = $null
         foreach ($c in @(
-            @{ Cmd = 'py'; Args = @('-3.13') }, @{ Cmd = 'py'; Args = @('-3.12') },
+            @{ Cmd = 'py'; Args = @('-3.14') }, @{ Cmd = 'py'; Args = @('-3.13') }, @{ Cmd = 'py'; Args = @('-3.12') },
             @{ Cmd = 'py'; Args = @('-3.11') }, @{ Cmd = 'python'; Args = @() })) {
             if (Get-Command $c.Cmd -ErrorAction SilentlyContinue) {
                 $ver = (& $c.Cmd @($c.Args) --version 2>&1) -join ' '
