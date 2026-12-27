@@ -306,6 +306,12 @@ print("imports-ok")
         Write-Ok ".env mevcut, atlandı"
     }
 
+    # PostgreSQL gereksinimi: .env'de DATABASE_URL zaten hazır (varsayılan yerel kurulum
+    # adresi). Betik PostgreSQL'i kurmaz; kurulum sonrası docs/WINDOWS_KURULUM.md'deki
+    # "Veritabanı" adımıyla kurun veya .env'deki DATABASE_URL'yi kendi ayarlarınıza göre düzenleyin.
+    Write-Host "    Not: PostgreSQL zorunlu (iş listesi/rapor/denetim); kurulum betiği onu kurmaz —" -ForegroundColor DarkGray
+    Write-Host "          docs/WINDOWS_KURULUM.md'deki veritabanı adımını izleyin veya .env'deki DATABASE_URL'yi düzenleyin." -ForegroundColor DarkGray
+
     # ── 5) İsteğe bağlı derleme ──────────────────────────────────────────
     if ($Build) {
         Write-Step "5/6 Üretim derlemesi (npm run build)"
@@ -332,6 +338,7 @@ print("imports-ok")
     Write-Host "    - Yeniden kurulum güvenlidir (idempotent); eksik parçalar tamamlanır." -ForegroundColor DarkGray
     Write-Host "    - GPU için torch CUDA'lı kurulur; yalnız CPU isterseniz -CpuTorch ekleyin." -ForegroundColor DarkGray
     Write-Host "    - Diz MR segmentasyonu için -Knee ekleyin (nnU-Net, MIT, ≈1,6 GB, araştırma amaçlı)." -ForegroundColor DarkGray
+    Write-Host "    - PostgreSQL zorunlu; .env'deki DATABASE_URL'yi kendi veritabanınıza göre düzenleyin (bkz. docs/WINDOWS_KURULUM.md)." -ForegroundColor DarkGray
     Write-Host "    - Sorun olursa kayıt dosyasına bakın: $LogPath" -ForegroundColor DarkGray
     Write-Host ""
 }
