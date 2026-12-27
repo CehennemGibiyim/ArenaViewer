@@ -5,12 +5,14 @@ import { apiFetch } from "@/lib/csrfClient";
 import {
   COHORT_MODALITIES, EMPTY_COHORT, cohortSummary, type CohortDefinition, type CohortManifestRow, type CohortModality,
 } from "@/lib/cohort";
+import { cohortStatsSummary, type CohortStats } from "@/lib/cohortStats";
 
 interface Saved {
   id: number; name: string; definition: CohortDefinition; createdByName: string; createdAt: string;
 }
 interface Preview {
   count: number; truncated: boolean; rows: CohortManifestRow[]; summary: string;
+  stats: CohortStats;
 }
 
 const STATUS_LABEL: Record<string, string> = { "": "Tüm durumlar", bekliyor: "Bekliyor", okunuyor: "Okunuyor", taslak: "Taslak", onayli: "Onaylı" };
@@ -33,7 +35,8 @@ export default function CohortPanel({ canEdit }: { canEdit: boolean }) {
   const [name, setName] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [saved, setSaved] = useState<Saved[]>([]);
-  const [busy, setBusy] = useState<"" | "preview" | "save" | "list" | "delete">("");
+  const [savedStats, setSavedStats] = useState<{ id: number; name: string; stats: CohortStats } | null>(null);
+  const [busy, setBusy] = useState<"" | "preview" | "save" | "list" | "delete" | "stats">("");
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
 
@@ -106,6 +109,18 @@ export default function CohortPanel({ canEdit }: { canEdit: boolean }) {
     } finally { setBusy(""); }
   };
 
+  const loadStats = async (c: Saved) => {
+    setBusy("stats"); setErr("");
+    try {
+      const r = await apiFetch(`/api/cohorts/${c.id}/stats`);
+      const d = (await r.json().catch(() => ({}))) as { stats?: CohortStats; error?: string };
+      if (!r.ok) throw new Error(d.error ?? `HTTP ${r.status}`);
+      if (d.stats) setSavedStats({ id: c.id, name: c.name, stats: d.stats });
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "İstatistik yüklenemedi");
+    } finally { setBusy(""); }
+  };
+
   const field = "min-h-9 rounded border border-[var(--t30)] bg-[var(--t10)] px-2 py-1.5 text-[var(--sl200)]";
   return (
     <div className="min-h-0 flex-1 overflow-auto px-4 py-3 text-xs">
@@ -173,6 +188,24 @@ export default function CohortPanel({ canEdit }: { canEdit: boolean }) {
 
       {preview && (
         <div className="mb-4">
+          <h3 className="mb-1 text-[11px] font-bold uppercase tracking-wide text-[var(--sl500)]">Önizleme istatistikleri</h3>
+          <div className="mb-2 rounded border border-cyan-400/30 bg-cyan-500/[0.06] px-3 py-2 text-[11px] text-[var(--sl300)]">
+            {cohortStatsSummary(preview.stats)}
+            {preview.stats.byModality && Object.keys(preview.stats.byModality).length > 0 && (
+              <div className="mt-1 flex flex-wrap gap-1">
+                {Object.entries(preview.stats.byModality).sort((a, b) => b[1] - a[1]).map(([m, n]) => (
+                  <span key={m} className="rounded bg-[var(--t20)] px-1.5 py-0.5 font-mono text-[10px]">{m}: {n}</span>
+                ))}
+              </div>
+            )}
+            {preview.stats.byBodyPart.length > 0 && (
+              <div className="mt-1 flex flex-wrap gap-1">
+                {preview.stats.byBodyPart.map((b) => (
+                  <span key={b.label} className="rounded bg-[var(--t20)] px-1.5 py-0.5 text-[10px]">{b.label}: {b.count}</span>
+                ))}
+              </div>
+            )}
+          </div>
           <h3 className="mb-1 text-[11px] font-bold uppercase tracking-wide text-[var(--sl500)]">Önizleme (ilk {preview.rows.length} satır — manifest alanları)</h3>
           <div className="overflow-auto rounded border border-[var(--t18)]">
             <table className="w-full border-collapse text-[11px]">
@@ -210,12 +243,58 @@ export default function CohortPanel({ canEdit }: { canEdit: boolean }) {
                   className="min-h-8 cursor-pointer rounded border border-[var(--t30)] px-2 text-[11px] text-[var(--sl300)] hover:text-white">Yükle</button>
                 <a href={`/api/cohorts/${c.id}/export?format=csv`} className="min-h-8 rounded border border-[var(--t30)] px-2 py-1 text-[11px] text-[var(--ac-cyan300)]" title="De-identified CSV manifest">CSV</a>
                 <a href={`/api/cohorts/${c.id}/export?format=json`} className="min-h-8 rounded border border-[var(--t30)] px-2 py-1 text-[11px] text-[var(--ac-cyan300)]" title="De-identified JSON manifest">JSON</a>
+                <button type="button" onClick={() => void loadStats(c)} disabled={busy !== ""} title="Kohort istatistiklerini gör"
+                  className="min-h-8 cursor-pointer rounded border border-[var(--t30)] px-2 text-[11px] text-[var(--sl300)] hover:text-white disabled:opacity-40">İstatistik</button>
                 <button type="button" onClick={() => void remove(c)} disabled={!canEdit || busy !== ""} title={canEdit ? "Kohortu sil" : "Silme yetkiniz yok"}
                   className="min-h-8 cursor-pointer rounded border border-rose-400/40 px-2 text-[11px] text-[var(--ac-rose300)] disabled:opacity-40">Sil</button>
               </span>
             </li>
           ))}
         </ul>
+      )}
+
+      {savedStats && (
+        <div className="mt-3 rounded border border-cyan-400/30 bg-cyan-500/[0.06] p-3 text-[11px] text-[var(--sl300)]">
+          <div className="mb-1 flex items-center gap-2">
+            <h3 className="font-bold uppercase tracking-wide text-[var(--ac-cyan200)]">Kohort istatistikleri — {savedStats.name}</h3>
+            <button type="button" onClick={() => setSavedStats(null)} className="ml-auto text-[10px] text-[var(--sl500)] hover:text-white">✕ kapat</button>
+          </div>
+          <p className="mb-2">{cohortStatsSummary(savedStats.stats)}</p>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div>
+              <div className="mb-0.5 text-[10px] font-bold uppercase text-[var(--sl500)]">Modalite</div>
+              <div className="flex flex-wrap gap-1">
+                {Object.entries(savedStats.stats.byModality).sort((a, b) => b[1] - a[1]).map(([m, n]) => (
+                  <span key={m} className="rounded bg-[var(--t20)] px-1.5 py-0.5 font-mono text-[10px]">{m}: {n}</span>
+                ))}
+              </div>
+            </div>
+            <div>
+              <div className="mb-0.5 text-[10px] font-bold uppercase text-[var(--sl500)]">Durum</div>
+              <div className="flex flex-wrap gap-1">
+                {Object.entries(savedStats.stats.byWorkStatus).map(([s, n]) => (
+                  <span key={s} className="rounded bg-[var(--t20)] px-1.5 py-0.5 text-[10px]">{s || "—"}: {n}</span>
+                ))}
+              </div>
+            </div>
+            <div>
+              <div className="mb-0.5 text-[10px] font-bold uppercase text-[var(--sl500)]">Bölge (en çok {savedStats.stats.byBodyPart.length})</div>
+              <div className="flex flex-wrap gap-1">
+                {savedStats.stats.byBodyPart.map((b) => (
+                  <span key={b.label} className="rounded bg-[var(--t20)] px-1.5 py-0.5 text-[10px]">{b.label}: {b.count}</span>
+                ))}
+              </div>
+            </div>
+            <div>
+              <div className="mb-0.5 text-[10px] font-bold uppercase text-[var(--sl500)]">Kesit / triyaj</div>
+              <div className="font-mono text-[10px]">
+                kesit: {savedStats.stats.slices.total} toplam · {savedStats.stats.slices.min}–{savedStats.stats.slices.max} (ort {savedStats.stats.slices.median})
+                <br />
+                triyaj: {savedStats.stats.triage.min.toFixed(2)}–{savedStats.stats.triage.max.toFixed(2)} (ort {savedStats.stats.triage.mean.toFixed(2)}, yüksek {savedStats.stats.triage.high})
+              </div>
+            </div>
+          </div>
+        </div>
       )}
       <p className="mt-3 text-[10px] text-[var(--sl600)]">
         Sınır: en çok 5000 çalışma (üst sınır aşılırsa dışa aktarımda <code>x-cohort-truncated</code> başlığı yazılır), bölge araması
