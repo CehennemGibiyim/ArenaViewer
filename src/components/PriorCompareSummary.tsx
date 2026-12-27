@@ -72,12 +72,18 @@ export default function PriorCompareSummary({ currentSeries, priorSeries, onClos
   }, [samePatient, currentSeries.patientId, currentSeries.studyDate, priorSeries.studyDate]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 print:hidden" onClick={onClose}>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 print:hidden"
+      role="presentation"
+      onClick={onClose}
+    >
       <div
         className="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-xl border border-[var(--t30)] bg-[var(--t08)] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
+        aria-modal="true"
         aria-label="Önceki tetkikle interval değişim özeti"
+        tabIndex={-1}
       >
         <div className="flex items-center justify-between border-b border-[var(--t30)] px-4 py-2">
           <h2 className="text-sm font-black uppercase tracking-wide text-[var(--sl100)]">
