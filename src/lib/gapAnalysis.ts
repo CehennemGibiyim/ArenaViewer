@@ -287,10 +287,10 @@ export const BASE_ITEMS: GapItem[] = [
   },
   {
     id: "a-prior", category: "ai", title: "Önceki tetkikle karşılaştırma / interval değişim",
-    status: "kismi", priority: "P1", effort: "L",
+    status: "var", priority: "P1", effort: "L",
     market: ["Aidoc", "Rad AI"],
-    ours: "**Kısmen:** Aynı hastanın önceki tetkikleri ve raporları listelenir (`patientReports`, `priorStudies`) ve `openPrior` ile karşılaştırmalı açılır; eksik: otomatik interval-değişim özeti/ödeme grafiği (lesionTracking testi var ama UI bağlantısı sınırlı).",
-    action: "Hasta bazlı çalışma geçmişi, kayıt ve değişim özeti.",
+    ours: "**Var:** Aynı hastanın önceki tetkikleri ve raporları listelenir (`patientReports`, `priorStudies`); `openPrior` ile karşılaştırmalı açılır, bulgu kartında önceki nicel ölçümle çap/hacim farkı gösterilir (`src/lib/priorCompare.ts` — bulgu-seviyesi API testli). **Interval değişim özeti:** Workstation araç çubuğundan **Interval özeti** butonu ile bazal → izlem aralığı özetlenir (`PriorCompareSummary.tsx`): eşleşen lezyon çift Δ mm/Δ %, yeni/kaybolan sinyali, lenf nodu tablosu (en güncel ölçüm, ≤10, kategorizasyon), aralık gün sayısı; hasta uyumsuzluğu ve tracking kaydı yok üzere uyarılı. `summarizePriorCompare` (pure, testli) `lesionTracking` eşleşmesini kullanır; hekim doğrulaması gerekir — klinik karar aracı değildir.",
+    action: "İsteğe bağlı: döndürme/elastik kayıt, otomatik (düğmesiz) ön hizalama; değişim grafiği ( zaman çizelgesi).",
   },
   {
     id: "a-track", category: "ai", title: "Nodül/lezyon takibi (Lung-RADS, RECIST, boyut değişimi)",
