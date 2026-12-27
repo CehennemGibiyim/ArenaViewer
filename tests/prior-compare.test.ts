@@ -3,7 +3,7 @@
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { PRIOR_COMPARE_NOTE, priorDelta, priorFinding, summarizePriorCompare, pairDeltaText } from "../src/lib/priorCompare";
+import { PRIOR_COMPARE_NOTE, priorDelta, priorFinding, summarizePriorCompare, pairDeltaText, normalizeStudyDate } from "../src/lib/priorCompare";
 import type { NoduleLike } from "../src/lib/lesionTracking";
 import type { Finding, SavedReport } from "../src/lib/types";
 
@@ -131,6 +131,17 @@ ok(s4.note.includes("aynı"), "aynı tarih notu yazılır");
 // Geçersiz tarih.
 const s5 = summarizePriorCompare({ priorDate: "2026-13-01", currentDate: "2026-03-15", tracks: tracks1 });
 ok(s5.baselineDate === null, "geçersiz tarih null döndürür");
+
+// DICOM YYYYMMDD format normalizasyonu.
+const s5b = summarizePriorCompare({ priorDate: "20260110", currentDate: "20260315", tracks: tracks1 });
+ok(s5b.baselineDate === "2026-01-10", "DICOM YYYYMMDD → YYYY-MM-DD normalizasyonu (bazal)");
+ok(s5b.intervalDays === 64, "DICOM formatlı tarihlerle aralık doğru");
+ok(s5b.counts.matched === 2, "DICOM formatlı tarihlerle eşleşme hesaplandı");
+
+// normalizeStudyDate yardımcısı.
+ok(normalizeStudyDate("20260110") === "2026-01-10", "normalizeStudyDate YYYYMMDD dönüştürür");
+ok(normalizeStudyDate("2026-01-10") === "2026-01-10", "normalizeStudyDate zaten doğru formatta dokunmaz");
+ok(normalizeStudyDate("") === "", "normalizeStudyDate boş string dokunmaz");
 
 // Lenf nodu tablosu.
 const tracks4: NoduleLike[] = [
