@@ -3,6 +3,7 @@ import { authorize } from "@/lib/server/auth";
 import { enterTenantScope } from "@/lib/server/tenantContext";
 import { scopeForUser } from "@/lib/server/tenantRepo";
 import { cohortSummary, normalizeCohortDefinition } from "@/lib/cohort";
+import { computeCohortStats } from "@/lib/cohortStats";
 import { queryCohort } from "@/lib/server/cohortRepo";
 
 export const dynamic = "force-dynamic";
@@ -22,9 +23,11 @@ export async function POST(req: NextRequest) {
   enterTenantScope(scope);
   if (scope.mode === "yok") return NextResponse.json({ ok: true, count: 0, truncated: false, rows: [], summary: cohortSummary(def.definition) }, { headers: noStore });
   const r = await queryCohort(def.definition, scope);
+  // İstatistikler tam koleksiyonda (kırpma öncesi) hesaplanır; satır örneği yalnız ilk 50.
+  const stats = computeCohortStats(r.rows, r.truncated);
   // Önizleme yükü sınırlıdır: sayaç tam, satır örneği ilk 50. Dışa aktarım ayrı uçtan akışlıdır.
   return NextResponse.json(
-    { ok: true, ...r, rows: r.rows.slice(0, 50), summary: cohortSummary(def.definition) },
+    { ok: true, ...r, rows: r.rows.slice(0, 50), summary: cohortSummary(def.definition), stats },
     { headers: noStore },
   );
 }
