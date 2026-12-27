@@ -107,6 +107,8 @@ export interface ReportSrInput extends PatientStudy {
   clinicalInfo: string; technique: string; findings: string; impression: string; recommendation: string; measurements?: string;
   approvedBy?: string; doctorTitle?: string; approvedAt?: string | null; contentHash?: string;
   evidence?: EvidenceRef | null;
+  /** SopUid: dışarıdan verildiğinde bu UID kullanılır (ek SR'lar ana SR'ya işaret etmek için). */
+  sopUid?: string;
   /**
    * Rapor eklentileri (addendum). Onaylı rapor değiştirilmez; düzeltme ek olarak
    * yazıldığı için dışa aktarılan SR'da da görünmelidir — aksi hâlde SR, raporda
@@ -117,7 +119,7 @@ export interface ReportSrInput extends PatientStudy {
 
 /** Radyoloji raporu → DICOM Basic Text SR. Onaylı rapor VERIFIED işaretlenir (imza değildir). */
 export function buildReportSr(r: ReportSrInput): Uint8Array {
-  const sop = newUid();
+  const sop = r.sopUid ?? newUid();
   const verified = !!r.approvedAt && !!r.approvedBy;
   const sections: Uint8Array[][] = [];
   const add = (c: Uint8Array[], text: string) => { if (text && text.trim()) sections.push(textItem(c, text.trim())); };
@@ -160,6 +162,63 @@ export interface KeyObjectInput extends PatientStudy {
   title?: string;
   seriesUid: string; sopClassUid: string;
   items: { sopUid: string; note?: string }[];
+}
+
+export interface AddendumSrInput extends PatientStudy {
+  /** Ekli rapor SR'nin SOP Instance UID'si (Addendum To referansı). */
+  reportSrUid: string;
+  text: string;
+  createdAt?: string;
+  createdByName?: string;
+  doctorTitle?: string;
+}
+
+/**
+ * Ek rapor → DICOM Basic Text SR (ADDENDUM).
+ *
+ * Rapor SR'si PACS'e bir nesne olarak gider; ekler ise **ayrı SR nesneleri**
+ * olarak gönderilir ve Content Sequence içinde "Has Addendum To" (109089)
+ * ilişkisiyle ekli rapor SR'ye işaret eder. Bu sayede PACS'te ek, rapordan
+ * ayrı bir nesne olarak görünür ve orijinal rapor değiştirilmiş gibi
+ * görülmez (onayının kilitlenmesi korunur).
+ */
+export function buildAddendumSr(r: AddendumSrInput): Uint8Array {
+  const sop = newUid();
+  const sections: Uint8Array[][] = [];
+  // 1) Ana rapor SR referansı: "Has Addendum To" ilişkisiyle.
+  sections.push(item(
+    S(0x0040, 0xa010, "CS", "CONTAINS"),
+    S(0x0040, 0xa040, "CS", "109089"), // Has Addendum To
+    SQ(0x0040, 0xa043, [code("11528-7", "DCM", "Radiology Report")]),
+    SQ(0x0008, 0x1115, [item(
+      S(0x0008, 0x1150, "UI", SOP_BASIC_TEXT_SR),
+      S(0x0008, 0x1155, "UI", r.reportSrUid),
+    )]),
+  ));
+  // 2) Ek metni (tarih/yazar bilgisi başta).
+  const meta = [r.createdAt ? `(${r.createdAt}${r.createdByName ? `, ${r.createdByName}` : ""})` : r.createdByName ? `(${r.createdByName})` : ""].filter(Boolean).join(" ");
+  sections.push(textItem(code("ATIK-EK", "99ATIKVIEWER", "Ek rapor"), [meta, r.text].filter(Boolean).join(" ")));
+  const verified = !!r.createdAt && !!r.createdByName;
+  const els: E[] = [
+    ...common(r, SOP_BASIC_TEXT_SR, sop, "SR", "Ek Rapor", 901, 1),
+    S(0x0040, 0xa040, "CS", "CONTAINER"),
+    codeSeq(0x0040, 0xa043, "11528-7", "LN", "Radiology Report"),
+    S(0x0040, 0xa050, "CS", "SEPARATE"),
+    SQ(0x0040, 0xa372, []),
+    S(0x0040, 0xa491, "CS", "ADDENDUM"),
+    S(0x0040, 0xa493, "CS", verified ? "COMPLETE" : "IN PROCESS"),
+    SQ(0x0040, 0xa730, sections),
+  ];
+  if (verified) {
+    const dt = digits(r.createdAt!.replace(/\.\d+/, "")).slice(0, 14).padEnd(14, "0");
+    els.push(SQ(0x0040, 0xa073, [item(
+      S(0x0040, 0xa027, "LO", (r.institution || "AtikViewer").slice(0, 60)),
+      S(0x0040, 0xa030, "DT", dt),
+      S(0x0040, 0xa075, "PN", pnDoctor(r.doctorTitle ?? "", r.createdByName ?? "")),
+      SQ(0x0040, 0xa088, []),
+    )]));
+  }
+  return wrap(SOP_BASIC_TEXT_SR, sop, build(els));
 }
 
 export const SOP_PRESENTATION_STATE = "1.2.840.10008.5.1.4.1.1.11.1";
