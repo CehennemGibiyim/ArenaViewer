@@ -105,6 +105,18 @@ export interface PriorCompareSummary {
 
 const DAY = 86400000;
 
+/**
+ * Tarih string'ini normalizasyonu: DICOM/PACS'ten `YYYYMMDD` formatında
+ * gelen çalışma tarihlerini `YYYY-MM-DD`'ye çevirir; zaten doğru format
+ * olduğunda olduğu gibi döner. Boş/geçersizse boş döner.
+ */
+export function normalizeStudyDate(s: string): string {
+  if (!s) return "";
+  const compact = s.replace(/-/g, "").replace(/\D/g, "");
+  if (compact.length >= 8) return `${compact.slice(0, 4)}-${compact.slice(4, 6)}-${compact.slice(6, 8)}`;
+  return s;
+}
+
 function daysBetween(a: string, b: string): number | null {
   const d1 = new Date(`${a}T00:00:00Z`).getTime();
   const d2 = new Date(`${b}T00:00:00Z`).getTime();
@@ -121,7 +133,9 @@ function daysBetween(a: string, b: string): number | null {
  * - Eşleştirme `matchLesions` kuralı ile yapılır; anatomi + konum metni esastır.
  */
 export function summarizePriorCompare(input: PriorCompareInput): PriorCompareSummary {
-  const { priorDate, currentDate, tracks } = input;
+  const priorDate = normalizeStudyDate(input.priorDate);
+  const currentDate = normalizeStudyDate(input.currentDate);
+  const tracks = input.tracks;
   const empty: TrackingResult = { matched: [], newOnes: [], disappeared: [], note: "Karşılaştırılacak ölçüm kayıtları yok." };
 
   const isValidDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(new Date(`${s}T00:00:00Z`).getTime());
