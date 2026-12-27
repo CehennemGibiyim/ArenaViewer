@@ -9,8 +9,12 @@
 # Windows'ta tek komutla:  powershell -ExecutionPolicy Bypass -File windows\Kurulum.ps1
 
 # ── Çekirdek çıkarım ──────────────────────────────────────────────────────
-torch>=2.3                 # tensör çıkarımı (model_lib, ich_inference)
-torchvision>=0.18          # skp model mimarisi torchvision.models.video kullanır
+# NOT: torch üst sınırı <2.16 sabittir — torch 2.16 'torch.jit.interface' nesnesini
+# kaldırdı (PyTorch #203621), monai 1.6.2 'nin dints modülü import anında bunu kullanıyor;
+# 2.16 ile monai import edilemez (AttributeError: module 'torch.jit' has no attribute 'interface').
+# Python 3.14 için ≥2.9 gerekir (3.14 wheel'leri 2.9'dan başlar); 2.15.x en son uyumlu sürüm.
+torch>=2.3,<2.16           # tensör çıkarımı (model_lib, ich_inference)
+torchvision>=0.18          # skp model mimarisi torchvision.models.video kullanır; torch'a bağlı otomatik çözümlenen sürüm
 monai>=1.4                 # akciğer nodül bundle çıkarımı (MONAI lung_nodule_ct_detection)
 numpy>=1.26,<3             # tüm modüller
 onnxruntime>=1.17          # CXR sınıflandırma + ısı haritası (ai-worker/cxr_lib.py)

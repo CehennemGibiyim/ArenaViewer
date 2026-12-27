@@ -187,7 +187,10 @@ try {
 
     if ($CpuTorch) {
         Write-Host "    PyTorch CPU sürümü kuruluyor (≈250 MB)..."
-        & $VenvPy -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu --disable-pip-version-check -q
+        # torch 2.16 'torch.jit.interface' yi kaldırdığı için monai 1.6.2 ile uyumsuz;
+        # requirements.txt'teki üst sınırla aynı kısıtlama CPU indeksindeki kurulumga da uygulanır
+        # (yasalanmazsa pip ilerledeki 2.16 CPU'yu kurup sonra CUDAlı 2.15 ile değiştirebilir).
+        & $VenvPy -m pip install "torch>=2.3,<2.16" torchvision --index-url https://download.pytorch.org/whl/cpu --disable-pip-version-check -q
         if ($LASTEXITCODE -ne 0) { throw "torch (CPU) kurulamadı" }
     }
 
