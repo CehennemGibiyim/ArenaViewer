@@ -16,7 +16,7 @@
 import { and, eq, exists, inArray, not, or, sql, type SQL } from "drizzle-orm";
 import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { db } from "@/db";
-import { doseRecords, hisResults, legacyPatientIds, lesionRegistry, measurementHistory, patientAliases } from "@/db/schema";
+import { doseRecords, hisResults, legacyPatientIds, lesionRegistry, measurementHistory, patientAliases, triageDecisions } from "@/db/schema";
 import { isPlaceholderPatientId } from "@/lib/patientIdentity";
 import type { TenantScope } from "@/lib/tenant";
 import { encryptText } from "./crypto";
@@ -26,7 +26,7 @@ import { studyOrgConditionFor } from "./tenantRepo";
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** Hasta numarası taşıyan tablolar; eski kurulumda bazıları henüz açılmamış olabilir. */
-const RECORD_TABLES = ["measurement_history", "lesion_registry", "dose_records", "patient_aliases", "his_results", "legacy_patient_ids"] as const;
+const RECORD_TABLES = ["measurement_history", "lesion_registry", "dose_records", "patient_aliases", "his_results", "legacy_patient_ids", "triage_decisions"] as const;
 type RecordTable = (typeof RECORD_TABLES)[number];
 
 async function presentTables(): Promise<Set<RecordTable>> {
@@ -45,9 +45,10 @@ export interface PatientRecordCounts {
   aliases: number;
   hisResults: number;
   retiredIds: number;
+  triageDecisions: number;
 }
 
-const zero = (): PatientRecordCounts => ({ measurements: 0, lesions: 0, doses: 0, aliases: 0, hisResults: 0, retiredIds: 0 });
+const zero = (): PatientRecordCounts => ({ measurements: 0, lesions: 0, doses: 0, aliases: 0, hisResults: 0, retiredIds: 0, triageDecisions: 0 });
 
 /** Değişecek satırlar yazımdan **önce** bulunur (doz numarası şifrelidir, SQL'de aranamaz). */
 export interface PatientRecordPlan {
@@ -127,6 +128,17 @@ export async function anonymizePatientRecords(tx: Tx, plan: PatientRecordPlan, p
         .returning({ id: hisResults.id })).length;
     }
   }
+  if (plan.present.has("triage_decisions")) {
+    // Triyaj karar kayıtları çalışmaya bağlı: tüm hasta için tüm kararlar,
+    // çalışmaya daraltılmış başvuruda ise yalnız bu çalışmaların kararları.
+    const tied = uids.length ? inArray(triageDecisions.studyUid, uids) : undefined;
+    const all = scope.mode === "tum" && p.wholePatient;
+    if (all || tied) {
+      n.triageDecisions = (await tx.update(triageDecisions).set({ patientId: p.anonId })
+        .where(and(eq(triageDecisions.patientId, p.patientId), all ? undefined : tied))
+        .returning({ id: triageDecisions.id })).length;
+    }
+  }
   return n;
 }
 
@@ -173,6 +185,19 @@ export async function movePatientRecords(from: string, to: string, scope: Tenant
         .where(scoped(and(eq(patientAliases.alias, to), eq(patientAliases.canonical, from)), scope, patientAliases.org));
       n.aliases = (await tx.update(patientAliases).set({ canonical: to })
         .where(scoped(eq(patientAliases.canonical, from), scope, patientAliases.org)).returning({ id: patientAliases.id })).length;
+    }
+    if (plan.present.has("triage_decisions")) {
+      // Triyaj karar satırı (org, study_id) üzerinde tektir: hedef numarada
+      // aynı çalışmaya ait karar varsa birleşme çakışması — satır ezilmez,
+      // eski numarada kalır ve conflicts ile bildirilir.
+      const other = alias(triageDecisions, "diger");
+      const taken = tx.select({ x: sql`1` }).from(other).where(and(
+        eq(other.org, triageDecisions.org), eq(other.studyId, triageDecisions.studyId),
+      ));
+      const mine = scoped(eq(triageDecisions.patientId, from), scope, triageDecisions.org);
+      n.triageDecisions = (await tx.update(triageDecisions).set({ patientId: to })
+        .where(and(mine, not(exists(taken)))).returning({ id: triageDecisions.id })).length;
+      n.conflicts += (await tx.select({ id: triageDecisions.id }).from(triageDecisions).where(mine)).length;
     }
   });
   return n;
