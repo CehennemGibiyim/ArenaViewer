@@ -483,6 +483,28 @@ jobs:
       - name: Diz alt süreç çıktısı ve timeout (sentetik)
         run: python ai-worker/test_knee_process.py
 
+  # Windows + Python 3.14: temiz venv ile requirements.txt kurulumu ve
+  # torch/monai/cv2/nibabel/skp import denetimi (Kurulum.ps1'deki import
+  # denetiminin aynısı; torch 2.16 + monai uyumsuzluğunu yakalar).
+  windows-py314-imports:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Temiz sanal ortam ve requirements.txt kurulumu
+        shell: bash
+        run: |
+          python -m venv .venv
+          .venv/Scripts/python -m pip install --upgrade pip --disable-pip-version-check
+          .venv/Scripts/python -m pip install -r ai-worker/requirements.txt --disable-pip-version-check
+      - name: Import denetimi (torch, monai, cv2, nibabel, skp)
+        shell: bash
+        run: |
+          .venv/Scripts/python -c "import importlib; [importlib.import_module(m) for m in ('torch','monai','cv2','nibabel','skp')]; print('imports-ok')"
+
   # Pages yalnız main'e dağıtılır; PR'da aynı statik derleme dağıtımsız sınanır.
   pages-build:
     if: github.event_name == 'pull_request'
