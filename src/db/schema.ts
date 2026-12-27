@@ -380,6 +380,29 @@ export const reportAddenda = pgTable("report_addenda", {
 });
 
 /**
+ * Yapılandırılmış skorlama kayıt öğeleri (r-structured-score kademesi).
+ * Her skor satırının rapora eklenmesi burada saklanır: sistem, kategori,
+ * metin, ekleyen, zaman ve raporun o anki durumu (taslak/onaylı). Rapor
+ * onaylıysa satır ek olarak eklenir (eklendi-ek); taslaksa doğrudan metin
+ * içeriğine eklenir (taslak).
+ */
+export const scoreEntries = pgTable("score_entries", {
+  id: serial("id").primaryKey(),
+  reportId: integer("report_id")
+    .notNull()
+    .references(() => reports.id, { onDelete: "cascade" }),
+  system: text("system").notNull(),
+  category: text("category").notNull(),
+  text: text("text").notNull(),
+  createdBy: integer("created_by"),
+  createdByName: text("created_by_name").notNull().default(""),
+  reportStatus: text("report_status").notNull().default(""),
+  status: text("status").notNull().default("taslak"),
+  revisionNote: text("revision_note"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+/**
  * Süreli paylaşım bağlantısı (F5): rapor/çalışma özetinin dışa açık, süreli,
  * kapatılabilir ve erişimleri denetlenen şekilde paylaşılması.
  */

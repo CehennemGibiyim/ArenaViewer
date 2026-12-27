@@ -361,8 +361,8 @@ export const BASE_ITEMS: GapItem[] = [
     id: "r-structured-score", category: "report", title: "Yapılandırılmış skorlama (Lung-RADS, TI-RADS, BI-RADS, PI-RADS)",
     status: "kismi", priority: "P1", effort: "M",
     market: ["RadPal", "PowerScribe", "Aidoc"],
-    ours: "Skor panelinde BI-RADS, PI-RADS ve yoğunluk hesapları bulunur. Lung-RADS ve TI-RADS hesaplamaları güvenlik incelemesi nedeniyle kapalıdır; diğer hesaplar klinik validasyon anlamına gelmez.",
-    action: "Skor ve takip önerilerini kaynak/klinik bağlam açısından bağımsız incele; Lung-RADS ancak kapsamlı doğrulama ve yetkili kararla değerlendirilebilir. Hekim onaylı revizyon geçmişi yok.",
+    ours: "Skor panelinde BI-RADS, PI-RADS, ASPECTS, Agatston, ACR yoğunluk, CXR kalite ve CTP hesapları bulunur; her ekleme bir **skor kayıt öğesi** olarak saklanır (sistem, kategori, metin, ekleyen, zaman, rapor durumu — `score_entries` tablosu, `POST/GET /api/reports/[id]/score-entries`) ve rapor kağıdı içine «Yapılandırılmış skor kayıtları» bölümünde gösterilir. Lung-RADS ve TI-RADS hesaplamaları güvenlik incelemesi nedeniyle kapalıdır; diğer hesaplar klinik validasyon anlamına gelmez.",
+    action: "Skor ve takip önerilerini kaynak/klinik bağlam açısından bağımsız incele; Lung-RADS ancak kapsamlı doğrulama ve yetkili kararla değerlendirilebilir. Kalan: Lung-RADS/TI-RADS hesaplama güvenlik incelemesi (kapsamlı klinik doğrulama gerektirir, otomatik yeniden etkinleştirilmez).",
   },
   {
     id: "r-dose", category: "report", title: "Radyasyon dozu kaydı (RDSR): CTDIvol / DLP, etkin doz ve DRL karşılaştırması",

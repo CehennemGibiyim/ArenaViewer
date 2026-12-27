@@ -6,6 +6,8 @@
  *
  * Panel yalnızca hekimin seçtiği özelliklerden skoru hesaplar; sonucu rapora
  * “öneri” satırı olarak ekler ve isteğe bağlı olarak takip görevi oluşturur.
+ * Her ekleme aynı zamanda bir **skor kayıt öğesi** olarak da kaydedilir
+ * (sistem, kategori, metin, zaman) — r-structured-score denetim geçmişi.
  * Klinik karar aracı değildir; her satır “hekim onayına tabidir” notu taşır.
  */
 import { useMemo, useState } from "react";
@@ -34,6 +36,8 @@ interface Props {
   bodyPart: string;
   /** Skor satırını rapora ekler (izlenim/öneri alanı). */
   onApply: (text: string) => void;
+  /** Skor ekleme sırasında (sistem, kategori, metin) ile kayıt öğesi bildirimi. */
+  onScoreEntry?: (e: { system: string; category: string; text: string }) => void;
   /** Takip görevi oluşturur; mesaj ve süre hazır gelir. */
   onCreateTask?: (t: { message: string; intervalDays: number | null; severity: string }) => Promise<void> | void;
 }
@@ -42,7 +46,7 @@ const lbl = "block text-[10px] font-bold uppercase tracking-wide text-[var(--sl4
 const sel = "mt-0.5 w-full rounded border border-[var(--t34)] bg-[var(--t17)] px-2 py-1 text-xs text-[var(--sl200)]";
 const num = "mt-0.5 w-full rounded border border-[var(--t34)] bg-[var(--t17)] px-2 py-1 text-xs text-[var(--sl200)]";
 
-export default function StructuredScorePanel({ modality, bodyPart, onApply, onCreateTask }: Props) {
+export default function StructuredScorePanel({ modality, bodyPart, onApply, onScoreEntry, onCreateTask }: Props) {
   const candidates = useMemo(() => {
     const m = (modality ?? "").toUpperCase();
     const b = (bodyPart ?? "").toLocaleUpperCase("tr-TR");
@@ -148,6 +152,16 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
   const meta = scoreSystem(system);
   const canTask = result !== null && (result.followUpDays !== null || result.tissueSampling);
 
+  /**
+   * Skor satırını rapora ekler ve aynı anda bir skor kayıt öğesi bildirir.
+   * `category` skor kategorisidir (örn. "BI-RADS 3", "ASPECTS 7");
+   * `system` önceden seçilmiş skor sistemidir.
+   */
+  const applyScore = (text: string, category: string) => {
+    onApply(text);
+    onScoreEntry?.({ system, category, text });
+  };
+
   return (
     <div className="rounded-lg border border-[var(--t34)] bg-[var(--t05)] p-3 text-xs text-[var(--sl300)]">
       <div className="flex flex-wrap items-center gap-2">
@@ -248,7 +262,7 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
                     )}
                     <button
                       type="button"
-                      onClick={() => onApply(biradsReportLine(input))}
+                      onClick={() => applyScore(biradsReportLine(input), `BI-RADS ${biCat}`)}
                       className="cursor-pointer rounded border border-cyan-400/40 bg-cyan-400/10 px-2 py-1 text-[11px] font-bold text-[var(--ac-cyan200)] hover:bg-cyan-400/20"
                     >BI-RADS sözlük satırını rapora ekle</button>
                     <div className="text-[10px] text-[var(--sl500)]">Sözlük özetidir; mamografi + US + klinik birleşimi ve hekim doğrulaması gerekir. Kategori bu panelde atanmaz.</div>
@@ -310,7 +324,7 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
                   if (!aspectsComplete) return;
                   const a = aspectsAssessment(aspectsSet, ASPECTS_REGIONS);
                   setAspectsMsg(a.text);
-                  onApply(a.text);
+                  applyScore(a.text, `ASPECTS ${a.score}`);
                 }}
               >🧠 ASPECTS metnini ekle</button>
               <button
@@ -366,7 +380,7 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
                   if (!s) { setCtpMsg("Geçerli AIF ve pozitif doku referansı olan en az iki eğri gerekir (ad | zaman | değer)."); return; }
                   const text = ctpSvdText(s);
                   setCtpMsg(text);
-                  onApply(text);
+                  applyScore(text, "CTP");
                   if ((s.coreIndices.length > 0 || s.penumbraIndices.length > 0) && onCreateTask) {
                     void onCreateTask({ message: `CTP: core-penumbra adayı — ${text.slice(0, 160)}`, intervalDays: 2, severity: s.coreIndices.length > 0 ? "kritik" : "yuksek" });
                   }
@@ -394,7 +408,7 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
                     if (!r.ok || !d.ok || !d.text) { setCtpMsg(d.error ?? `Sunucu hatası (${r.status})`); return; }
                     const text = `${d.text}\nAIF: ${d.aif?.label ?? "-"} · sunucu hesabı, denetim zincirine yazıldı (stroke.perfusion).`;
                     setCtpMsg(text);
-                    onApply(text);
+                    applyScore(text, "CTP");
                   } catch { setCtpMsg("Ağ hatası — sunucu hesabı yapılamadı."); }
                 }}
               >🗂 Sunucuda hesapla + denetime yaz</button>
@@ -463,7 +477,7 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
             </label>
             <div className="col-span-2 flex flex-wrap items-center gap-2 sm:col-span-3 md:col-span-4">
               <span className="text-[10px] text-[var(--sl500)]">{qc.note.slice(0, 150)}{qc.note.length > 150 ? "…" : ""}</span>
-              <button onClick={() => onApply(cxrQualityLine(qc))} className="cursor-pointer rounded border border-cyan-400/40 bg-cyan-400/10 px-2 py-1 text-[11px] font-bold text-[var(--ac-cyan200)] hover:bg-cyan-400/20">Teknik kalite satırını rapora ekle</button>
+              <button onClick={() => applyScore(cxrQualityLine(qc), `Teknik kalite ${qc.level}`)} className="cursor-pointer rounded border border-cyan-400/40 bg-cyan-400/10 px-2 py-1 text-[11px] font-bold text-[var(--ac-cyan200)] hover:bg-cyan-400/20">Teknik kalite satırını rapora ekle</button>
             </div>
             <span className="col-span-2 text-[10px] text-[var(--sl500)] sm:col-span-3 md:col-span-4">CTR ölçümleri için: en geniş kardiyal çap ve ria kostal ark çapı girin.</span>
           </>
@@ -485,7 +499,7 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onCr
       </div>}
 
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        {result && system !== "lungRads" && system !== "tiRads" && <button type="button" onClick={() => onApply(scoreToText(result))} className="cursor-pointer rounded border border-cyan-400/40 px-2 py-1 font-bold text-[var(--ac-cyan200)] hover:bg-cyan-400/10">
+        {result && system !== "lungRads" && system !== "tiRads" && <button type="button" onClick={() => applyScore(scoreToText(result), result.category)} className="cursor-pointer rounded border border-cyan-400/40 px-2 py-1 font-bold text-[var(--ac-cyan200)] hover:bg-cyan-400/10">
           Rapor metnine ekle
         </button>}
         {result && canTask && onCreateTask && (

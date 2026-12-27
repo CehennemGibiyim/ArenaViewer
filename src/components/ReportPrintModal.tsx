@@ -39,6 +39,12 @@ import { MACRO_GROUPS, macroById, macrosByGroup, type MacroGroup } from "@/lib/m
 import type {
   Finding, FindingApprovalStatus, KeyImage, ModelCard, ReportAddendum, ReportVersion, SavedReport, TemplateRow, UserInfo,
 } from "@/lib/types";
+import type { ScoreEntry } from "@/lib/scoreHistory";
+
+/** API'den dönen skor kayıt öğesi görünümü. */
+type ScoreEntryView = Pick<
+  ScoreEntry, "id" | "system" | "category" | "text" | "createdByName" | "reportStatus" | "status" | "createdAt"
+>;
 import { apiFetch } from "@/lib/csrfClient";
 import { doseNoteLine, hasDoseNote, mergeDoseNote } from "@/lib/doseReportNote";
 import { CUM_LEVEL_LABEL, type CumLevel, type CumThresholds } from "@/lib/doseCumulative";
@@ -387,6 +393,8 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
   const [tplQuery, setTplQuery] = useState("");
   const [versions, setVersions] = useState<ReportVersion[]>([]);
   const [addenda, setAddenda] = useState<ReportAddendum[]>([]);
+  // Yapılandırılmış skorlama kayıt öğeleri (r-structured-score geçmişi).
+  const [scoreEntries, setScoreEntries] = useState<ScoreEntryView[]>([]);
   const [addText, setAddText] = useState("");
   const [showVersions, setShowVersions] = useState(false);
   const [diffPair, setDiffPair] = useState<number | null>(null);
@@ -532,6 +540,10 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
     setVersions(d.versions);
     setAddenda(d.addenda);
     void loadSignatures(id);
+    // Skor kayıt öğelerini yükle (r-structured-score geçmişi).
+    apiFetch(`/api/reports/${id}/score-entries`).then((sr) => (sr.ok ? sr.json() : null)).then((sd: { entries?: ScoreEntryView[] } | null) => {
+      if (sd?.entries) setScoreEntries(sd.entries);
+    }).catch(() => {});
     apiFetch("/api/shares").then((sr) => (sr.ok ? sr.json() : null)).then((sd: { shares?: typeof shares } | null) => {
       if (sd?.shares) setShares(sd.shares.filter((x) => x.reportId === id));
     }).catch(() => {});
@@ -1215,6 +1227,20 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
               modality={report.modality}
               bodyPart={report.bodyPart}
               onApply={(t) => setReport((r) => ({ ...r, impression: `${r.impression}${r.impression && !r.impression.endsWith("\n") ? "\n" : ""}${t}` }))}
+              onScoreEntry={(e) => {
+                if (!report.id) return;
+                void apiFetch(`/api/reports/${report.id}/score-entries`, {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ system: e.system, category: e.category, text: e.text }),
+                }).then((r) => {
+                  if (r.ok) {
+                    apiFetch(`/api/reports/${report.id}/score-entries`).then((sr) => (sr.ok ? sr.json() : null)).then((sd: { entries?: ScoreEntryView[] } | null) => {
+                      if (sd?.entries) setScoreEntries(sd.entries);
+                    });
+                  }
+                }).catch(() => {});
+              }}
               onCreateTask={createScoreTask}
             />
           </div>
@@ -1454,6 +1480,22 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                         </div>
                       );
                     })}
+                  </div>
+                )}
+
+                {scoreEntries.length > 0 && (
+                  <div className="mt-4">
+                    <h2 className="text-sm font-black uppercase tracking-wide text-[#0e7490]"> Yapılandırılmış skor kayıtları</h2>
+                    <div className="mt-1 h-0.5 w-full bg-[var(--sl200)]" />
+                    {scoreEntries.map((e) => (
+                      <div key={e.id} className="mt-2 text-[11px] text-[var(--sl800)]">
+                        <div className="font-mono text-[9.5px] text-[var(--sl500)]">
+                          {new Date(e.createdAt).toLocaleString("tr-TR")} · {e.createdByName} · {e.system} ({e.category})
+                          {e.status === "eklendi-ek" ? " · ek olarak eklendi" : e.status === "eklendi" ? " · rapora eklendi" : " · taslak"}
+                        </div>
+                        <p className="whitespace-pre-wrap">{e.text}</p>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
