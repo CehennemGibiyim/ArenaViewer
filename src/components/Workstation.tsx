@@ -17,6 +17,7 @@ import { planLazySkeletons, skeletonToSeriesData, type LazyPacsInstance } from "
 import { fillSkeletonFrames } from "@/lib/lazyFill";
 import ExportMenu from "./ExportMenu";
 import NoduleTracker from "./NoduleTracker";
+import PriorCompareSummary from "./PriorCompareSummary";
 import DosePanel from "./DosePanel";
 import FusionControl, { type FusionConfig } from "./FusionControl";
 import { setRefLines } from "@/lib/panelRegistry";
@@ -267,6 +268,9 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
   const [syncPanels, setSyncPanels] = useState(true);
   // Görünüm kilidi (v-compare): kesit senkronuna ek olarak zoom/kaydırma da paylaşılır.
   const [viewSync, setViewSync] = useState(false);
+  // Önceki tetkikle interval değişim özeti (a-prior): karşılaştırma modunda
+  // açılan önceki serinin banner özeti.
+  const [priorSummary, setPriorSummary] = useState<{ priorSeries: { patientId: string; studyDate: string } } | null>(null);
   const [autoLayout, setAutoLayout] = useState(true);
   /** Kayıtlı pencere ön ayarı (F3) — protokol belirtmezse uygulanır. */
   const [defaultWindow, setDefaultWindow] = useState<string>("");
@@ -2136,6 +2140,17 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
         <Btn on={viewSync} tone="violet" data-help-id="gorunum-kilit" onClick={() => { setViewSync((v) => !v); toast(viewSync ? "Görünüm kilidi kapatıldı: her panel kendi zoom/kaydırmasını kullanır." : "Görünüm kilidi açıldı: ana panel ve önceki tetkik paneli zoom/kaydırmayı paylaşır."); }} title="Görünüm kilidi (zoom + kaydır): ana panel ve önceki tetkik paneli aynı görünümü paylaşır; iki tarafta da değiştirilebilir">
           Görünüm
         </Btn>
+        {cells > 1 && refIds.some((id) => id) && series && (
+          <Btn onClick={() => {
+            const refId = refIds.find((x) => x);
+            if (!refId) return;
+            const prior = loaded.find((s) => s.id === refId);
+            if (!prior) return;
+            setPriorSummary({ priorSeries: { patientId: prior.patientId, studyDate: prior.studyDate } });
+          }} tone="violet" title="Önceki tetkik ile interval değişim özeti (tracking kayıtları üzerinden)" data-help-id="interval-ozeti">
+            Interval özeti
+          </Btn>
+        )}
         <Btn onClick={() => requestMpr("not")} title="Çok düzlemli yeniden kesit: aksiyel, koronal, sagittal ve MIP" data-help-id="mpr">
           MPR
         </Btn>
@@ -2391,6 +2406,13 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
       <WorklistModal open={worklistOpen} onClose={() => setWorklistOpen(false)} user={user} onOpenStudy={(s) => void openStored(s)} onOpenPacs={(s) => void openPacs(s)} />
       {mpr && series && <div className="fixed inset-0 z-50 bg-[var(--t02)]"><ViewerErrorBoundary resetKey={series.id} label="MPR" onClose={() => setMpr(false)}><VolumeView series={series} wl={wl} ww={ww} invert={invert} initialTab={mprInitialTab} onClose={() => setMpr(false)} /></ViewerErrorBoundary></div>}
       {noduleOpen && series && <NoduleTracker patientId={series.patientId} patientName={series.patientName} studyDate={series.studyDate} measurements={noduleMeasurements} onClose={() => setNoduleOpen(false)} />}
+      {priorSummary && series && (
+        <PriorCompareSummary
+          currentSeries={{ patientId: series.patientId, patientName: series.patientName, studyDate: series.studyDate }}
+          priorSeries={priorSummary.priorSeries}
+          onClose={() => setPriorSummary(null)}
+        />
+      )}
       {series && ticOpen && (
         <TicPanel
           series={series}
