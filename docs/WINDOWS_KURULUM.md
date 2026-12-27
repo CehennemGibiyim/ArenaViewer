@@ -179,7 +179,9 @@ python -m venv .venv
 pip install -r ai-worker\requirements.txt
 
 # — VEYA — NVIDIA GPU varsa CUDA sürümü (önerilen, ~10× hızlı) önce kurulur:
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+# NOT: torch 2.16 'torch.jit.interface' yi kaldırdığı için monai 1.6.2 ile uyumsuz;
+# <2.16 üst sınırı şarttır (Kurulum.ps1 ve requirements.txt'teki kısıtlama ile aynı).
+pip install "torch>=2.3,<2.16" torchvision --index-url https://download.pytorch.org/whl/cu130
 pip install -r ai-worker\requirements.txt
 ```
 
