@@ -493,7 +493,7 @@ export const BASE_ITEMS: GapItem[] = [
     status: "var", priority: "P0", effort: "S",
     market: ["Aidoc", "Viz.ai", "Lunit"],
     ours: "Üst çubukta, durum çubuğunda ve AI sonuç panelinde uyarı; rapor çıktısında da var. **Amaçlanan kullanım + sürüm:** tek kaynak `src/lib/intendedUse.ts` — amaçlanan kullanım cümlesi, kullanıcı kitlesi, amaçlanmayan kullanımlar, bilinen sınırlar ve düzenleyici durum (CE/FDA/IVDR **yoktur**) metni; «ℹ️ Hakkında» paneli bunu gösterir, panoya kopyalar, durum çubuğunda `v<sürüm> (derleme <kimlik>)` yazar ve yazdırma raporunun altbilgisine sürüm + düzenleyici durum basılır (`tests/intended-use.test.ts`, 27 assert; abartılı CE/FDA iddiası testte yasak).",
-    action: "Kalan: sürüm bilgisinin derleme hattından otomatik gömülmesi (`NEXT_PUBLIC_APP_VERSION`/`NEXT_PUBLIC_BUILD_ID` şu an boşsa \"0.1.0-demo\"/\"dev\" görünür) ve amaçlanan kullanım metninin çok dilli (EN) sürümü.",
+    action: "**Kapatıldı:** sürüm bilgisi artık derleme anında otomatik gömülür — `next.config.ts` `package.json` sürümünü `NEXT_PUBLIC_APP_VERSION`'e, `git rev-parse`/`GITHUB_SHA` kısa kimliğini `NEXT_PUBLIC_BUILD_ID`'ye uyarlar; env tanımlıysa galip gelir. Yine kalan: amaçlanan kullanım metninin çok dilli (EN) sürümü.",
   },
   {
     id: "t-mdr", category: "trust", title: "Tıbbi cihaz yazılımı uyumu (CE-MDR/TİTCK, FDA 510(k), ISO 13485, IEC 62304)",

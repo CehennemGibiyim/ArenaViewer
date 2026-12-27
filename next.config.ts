@@ -1,8 +1,31 @@
 import type { NextConfig } from "next";
+import { execSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 // GitHub Pages (statik demo) derlemesi: GITHUB_PAGES=true ile açılır. Ayrıntı: scripts/prepare-pages.sh
 const pages = process.env.GITHUB_PAGES === "true";
 const basePath = pages ? (process.env.NEXT_PUBLIC_BASE_PATH ?? "") : "";
+
+// Sürüm bilgisini derleme anında göm: intendedUse.ts'teki "0.1.0-demo"/"dev"
+// varsayılanları yerine gerçek sürüm (package.json) ve derive kimliği kullanılsın.
+// NEXT_PUBLIC_* client'a inline edilir; açıkça verilen env galip gelir.
+const pkg = JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf8")) as { version?: string };
+function resolveBuildId(): string {
+  if (process.env.NEXT_PUBLIC_BUILD_ID) return process.env.NEXT_PUBLIC_BUILD_ID;
+  if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA.slice(0, 7);
+  try {
+    return execSync("git rev-parse --short HEAD", { stdio: ["ignore", "pipe", "ignore"] })
+      .toString().trim();
+  } catch {
+    return "local";
+  }
+}
+
+const buildEnv: { NEXT_PUBLIC_APP_VERSION?: string; NEXT_PUBLIC_BUILD_ID: string } = {
+  ...(pkg.version ? { NEXT_PUBLIC_APP_VERSION: pkg.version } : {}),
+  NEXT_PUBLIC_BUILD_ID: resolveBuildId(),
+};
 
 const nextConfig: NextConfig = {
   // Geliştirme önizlemesi (Arena sandbox / uzak tüneller): Next.js 16 sunucu
@@ -21,6 +44,10 @@ const nextConfig: NextConfig = {
   // Derin AI uç noktası büyük HU hacimleri (gzip int16) alır; Next.js'in varsayılan
   // 10 MiB gövde sınırı veriyi sessizce keser → 700 MB'a çıkarılır.
   ...(pages ? {} : { experimental: { proxyClientMaxBodySize: 700 * 1024 * 1024 } }),
+  // Sürüm damgası: client bundle'da "0.1.0-demo (derleme dev)" yerine gerçek
+  // sürüm + build kimliği görünsün. Varsayımsal değildir — package.json sürümünü
+  // ve git/GITHUB_SHA kimliğini derleme anında çözer.
+  env: buildEnv,
   // statik dışa aktarımda başlıklar desteklenmez
   ...(pages ? {} : { async headers() {
     // Kurumsal web hardening (G1): tüm yanıtlara temel güvenlik başlıkları.
