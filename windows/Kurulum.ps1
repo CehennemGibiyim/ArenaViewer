@@ -62,11 +62,11 @@ try {
 
 Start-Transcript -Path $LogPath -Append | Out-Null
 try {
-    Write-Host "==============================================================" -ForegroundColor DarkCyan
+    Write-Host "===============================================================" -ForegroundColor DarkCyan
     Write-Host " ATIKVIEWER Windows kurulumu" -ForegroundColor Cyan
     Write-Host " Depo: $Root"
     Write-Host " Kayıt: $LogPath"
-    Write-Host "==============================================================" -ForegroundColor DarkCyan
+    Write-Host "===============================================================" -ForegroundColor DarkCyan
 
     # ── Ortam tazeleri (winget yeni PATH yazar) ──────────────────────────
     function Update-SessionPath {
@@ -87,6 +87,11 @@ try {
         }
         Update-SessionPath
     }
+
+    # Yeni oturumda Machine/User PATH bir arada yazılmaz; kurulmuş tool'lar
+    # (git/python) bu session'da görünmezse beklenmeyen "winget bulunamadı"
+    # gibi hatalarla durur. Önce PATH'i tazeleyip tekrar dene.
+    Update-SessionPath
 
     # ── 1) Önkoşullar ────────────────────────────────────────────────────
     if (-not $SkipPrereqs) {
