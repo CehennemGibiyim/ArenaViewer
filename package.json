@@ -22,6 +22,7 @@
     "test:dose-drl-queue": "tsx tests/dose-drl-queue.test.ts",
     "test:dose-drl-queue-notify": "tsx tests/dose-drl-queue-notify.test.ts",
     "test:triage-policy": "tsx tests/triage-policy.test.ts",
+    "test:triage-decision": "tsx tests/triage-decision.test.ts",
     "test:triage-policy-integration": "TRIAGE_POLICY_INTEGRATION=1 tsx tests/triage-policy.integration.ts",
     "test:dose-drl-history": "tsx tests/dose-drl-history.test.ts",
     "test:dose-export": "tsx tests/dose-export.test.ts",

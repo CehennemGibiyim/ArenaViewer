@@ -273,10 +273,10 @@ export const BASE_ITEMS: GapItem[] = [
   },
   {
     id: "a-triage", category: "ai", title: "Triyaj skoru + çalışma listesinin yeniden önceliklendirilmesi",
-    status: "kismi", priority: "P1", effort: "M",
+    status: "var", priority: "P1", effort: "M",
     market: ["Aidoc", "Viz.ai", "Annalise"],
-    ours: "Triyaj seviyesi/skoru hesaplanıyor; AI Triaj sekmesi çalışmaları skora göre sıralar. Eşikler kurum politikasından gelir; ayrıntı yama kaydındadır.",
-    action: "Kalan: bağımsız bulgu kararının ve nedenlerinin saklanması; eşik değişikliğinin geçmişe dönük etkisinin raporlanması (bugünkü eşik geçmiş oranları yeniden etiketlemez). Triyaj hâlâ araştırma/demodur: klinik önceliklendirme değildir.",
+    ours: "**Var:** Triyaj seviyesi/skoru hesaplanır; AI Triaj sekmesi çalışmaları skora göre sıralar. Eşikler kurum politikasından gelir (`triagePolicy.ts`, `triagePolicyRepo.ts`); ayrıntı yama kaydındadır. **Bağımsız triyaj karar kayıtları (`triageDecision.ts`, `triage_decisions` tablosu, `/api/ai/triage-decisions` GET/POST):** bir çalışmanın triyaj grubuna varıldığında o anki eşikler, skor, grup ve neden metni birlikte kayıt edilir; eşikler değişse bile geçmiş kayıtlar korunur (geri dönük etki raporu dışında yeniden etiketlenmez). **Eşik değişikliği geri dönük etki (`computeThresholdImpact`, `/api/ai/triage-impact`):** bugünkü eşikler değişse, mevcut kuyruktaki çalışmaların ne kadarının grup değiştireceğini önceden rapor eder — kayıt güncellemedi, geçmiş oranlara dokunmaz. `TriageImpactPanel` WorklistModal «AI Triaj» sekmesinde eşik kombinasyonu giren önizleme + karar kayıtları listesini gösterir. Triyaj hâlâ araştırma/demodur: klinik önceliklendirme değildir.",
+    action: "Kalan: bağımsız doğrulama ve eşiklerin klinik süreçle değerlendirilmesi (validasyon/shadow mode). Triyaj klinik önceliklendirme değildir.",
   },
   {
     id: "a-notify", category: "ai", title: "Kritik bulgu bildirimi (mobil push, e-posta, SMS, çağrı)",

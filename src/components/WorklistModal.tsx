@@ -7,6 +7,7 @@ import { apiFetch } from "@/lib/csrfClient";
 import { appropriatenessFor } from "@/lib/icd10";
 import { rulesForScoring, type InstitutionAppropriatenessRule } from "@/lib/icdCatalog";
 import TriageQueue from "./TriageQueue";
+import TriageImpactPanel from "./TriageImpactPanel";
 import StudyLabelsDialog from "./StudyLabelsDialog";
 import CohortPanel from "./CohortPanel";
 import { parsePreviewMeta, decodeFrameToRgba } from "@/lib/pacsPreview";
@@ -615,7 +616,14 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
           </>
         )}
 
-        {tab === "triaj" && <TriageQueue onOpenStudy={(s) => { onOpenStudy(s); onClose(); }} />}
+        {tab === "triaj" && (
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <TriageQueue onOpenStudy={(s) => { onOpenStudy(s); onClose(); }} />
+            <div className="border-t border-[var(--t25)] px-4 py-3">
+              <TriageImpactPanel />
+            </div>
+          </div>
+        )}
 
         {tab === "kohort" && <CohortPanel canEdit={user.role === "radyolog" || user.role === "yonetici"} />}
 

@@ -687,6 +687,40 @@ export const lesionRegistry = pgTable(
   ],
 );
 
+/**
+ * Bağımsız triyaj karar kayıtları (a-triage).
+ *
+ * Bir çalışmanın triyaj grubuna varıldığında o anki eşikler, skor, grup
+ * ve neden metni birlikte beklenir. Eşikler değişse bile geçmiş kayıt
+ * değişmez — geçmiş oranlar yeniden etiketlenmez. `(org, study_id)`
+ * tektir; aynı çalışma için yeniden kayıt eklenmez (yenisi eklenir,
+ * eskisine dokunulmaz).
+ */
+export const triageDecisions = pgTable(
+  "triage_decisions",
+  {
+    id: serial("id").primaryKey(),
+    studyId: integer("study_id").notNull(),
+    studyUid: text("study_uid").notNull().default(""),
+    patientId: text("patient_id").notNull().default(""),
+    score: real("score").notNull().default(0),
+    engine: text("engine").notNull().default(""),
+    thresholdsKritik: real("thresholds_kritik").notNull().default(0),
+    thresholdsYuksek: real("thresholds_yuksek").notNull().default(0),
+    group: text("group").notNull().default(""),
+    reason: text("reason").notNull().default(""),
+    modelVersion: text("model_version").notNull().default(""),
+    org: text("org").notNull().default(""),
+    createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdByName: text("created_by_name").notNull().default(""),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("triage_decisions_org_study_uq").on(t.org, t.studyId),
+    index("triage_decisions_org_idx").on(t.org),
+  ],
+);
+
 export const aiModelRegistry = pgTable(
   "ai_model_registry",
   {
