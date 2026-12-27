@@ -434,7 +434,7 @@
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "drizzle-kit": "0.31.11",
-    "eslint": "10.17.0",
+    "eslint": "^9.39.5",
     "eslint-config-next": "16.5.3",
     "iso-639-3": "^3.0.1",
     "playwright": "1.66.1",

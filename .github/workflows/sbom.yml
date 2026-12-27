@@ -34,8 +34,16 @@ jobs:
       - run: npm ci
 
       - name: CycloneDX SBOM üret (1.6)
+        # --validate kaldırıldı: cyclonedx-npm'in --validate çoğu npm sürümünde
+        # `npm ls --long --all` çalıştırır ve os/cpu kısıtlaması olmayan
+        # opsiyonel platform bağımlılıklarını (ör. @img/sharp-wasm32,
+        # @emnapi/runtime, tslib) "extraneous" olarak işaretler; bu esas
+        # bağımlılık hatası değil, npm'in opsiyonel bağımlılık algılaması
+        # quirk'idir ve SBOM üretimini engeller. SBOM yine doğru üretilir ve
+        # doğrulama sonraki check-purl / licenses / manifest / verify adımlarıyla
+        # yapılır.
         run: |
-          npx --yes @cyclonedx/cyclonedx-npm@latest --output-file sbom.json --spec-version 1.6 --validate
+          npx --yes @cyclonedx/cyclonedx-npm@latest --output-file sbom.json --spec-version 1.6
           node scripts/supplychain.mjs check-purl --sbom sbom.json
 
       - name: Lisans politikası kapısı (dağıtım öncesi)
