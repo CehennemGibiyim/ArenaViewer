@@ -62,11 +62,11 @@ try {
 
 Start-Transcript -Path $LogPath -Append | Out-Null
 try {
-    Write-Host "==============================================================" -ForegroundColor DarkCyan
+    Write-Host "===============================================================" -ForegroundColor DarkCyan
     Write-Host " ATIKVIEWER Windows kurulumu" -ForegroundColor Cyan
     Write-Host " Depo: $Root"
     Write-Host " Kayıt: $LogPath"
-    Write-Host "==============================================================" -ForegroundColor DarkCyan
+    Write-Host "===============================================================" -ForegroundColor DarkCyan
 
     # ── Ortam tazeleri (winget yeni PATH yazar) ──────────────────────────
     function Update-SessionPath {
@@ -87,6 +87,11 @@ try {
         }
         Update-SessionPath
     }
+
+    # Yeni oturumda Machine/User PATH bir arada yazılmaz; kurulmuş tool'lar
+    # (git/python) bu session'da görünmezse beklenmeyen "winget bulunamadı"
+    # gibi hatalarla durur. Önce PATH'i tazeleyip tekrar dene.
+    Update-SessionPath
 
     # ── 1) Önkoşullar ────────────────────────────────────────────────────
     if (-not $SkipPrereqs) {
@@ -157,7 +162,7 @@ try {
         Write-Step "1/6 Önkoşullar atlandı (-SkipPrereqs)"
         $script:PythonExe = $null
         foreach ($c in @(
-            @{ Cmd = 'py'; Args = @('-3.13') }, @{ Cmd = 'py'; Args = @('-3.12') },
+            @{ Cmd = 'py'; Args = @('-3.14') }, @{ Cmd = 'py'; Args = @('-3.13') }, @{ Cmd = 'py'; Args = @('-3.12') },
             @{ Cmd = 'py'; Args = @('-3.11') }, @{ Cmd = 'python'; Args = @() })) {
             if (Get-Command $c.Cmd -ErrorAction SilentlyContinue) {
                 $ver = (& $c.Cmd @($c.Args) --version 2>&1) -join ' '
@@ -187,7 +192,10 @@ try {
 
     if ($CpuTorch) {
         Write-Host "    PyTorch CPU sürümü kuruluyor (≈250 MB)..."
-        & $VenvPy -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu --disable-pip-version-check -q
+        # torch 2.16 'torch.jit.interface' yi kaldırdığı için monai 1.6.2 ile uyumsuz;
+        # requirements.txt'teki üst sınırla aynı kısıtlama CPU indeksindeki kurulumga da uygulanır
+        # (yasalanmazsa pip ilerledeki 2.16 CPU'yu kurup sonra CUDAlı 2.15 ile değiştirebilir).
+        & $VenvPy -m pip install "torch>=2.3,<2.16" torchvision --index-url https://download.pytorch.org/whl/cpu --disable-pip-version-check -q
         if ($LASTEXITCODE -ne 0) { throw "torch (CPU) kurulamadı" }
     }
 
@@ -197,6 +205,15 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Python paketleri kurulamadı (kod $LASTEXITCODE)" }
     $reqTime.Stop()
     Write-Ok "Python paketleri kuruldu ($([int]$reqTime.Elapsed.TotalSeconds) sn)"
+
+    # Güvence: requirements.txt eski pin taşıyorsa bile kurulum kendi torch üst sınırını garanti eder.
+    # monai 1.6.2 import anında 'torch.jit.interface' kullanır; torch 2.16 bunu kaldırdı (PyTorch #203621).
+    # -CpuTorch'ta zaten yukarıda CPU indeksiyle <2.16 kuruldu, burada CUDAlı paket gelmesin diye atlanır.
+    if (-not $CpuTorch) {
+        Write-Host "    torch üst sınırı garantileniyor (torch<2.16, monai uyumu)..."
+        & $VenvPy -m pip install "torch>=2.3,<2.16" torchvision --disable-pip-version-check -q
+        if ($LASTEXITCODE -ne 0) { throw "torch garantili kurulum başarısız (kod $LASTEXITCODE)" }
+    }
 
     # Paketler gerçekten import edilebiliyor mu? (skp git'ten geldiği için kritik)
     # NOT: kod `python -c` ile VERİLMEZ — PowerShell 5.1 gömülü çift tırnakları
@@ -289,6 +306,12 @@ print("imports-ok")
         Write-Ok ".env mevcut, atlandı"
     }
 
+    # PostgreSQL gereksinimi: .env'de DATABASE_URL zaten hazır (varsayılan yerel kurulum
+    # adresi). Betik PostgreSQL'i kurmaz; kurulum sonrası docs/WINDOWS_KURULUM.md'deki
+    # "Veritabanı" adımıyla kurun veya .env'deki DATABASE_URL'yi kendi ayarlarınıza göre düzenleyin.
+    Write-Host "    Not: PostgreSQL zorunlu (iş listesi/rapor/denetim); kurulum betiği onu kurmaz —" -ForegroundColor DarkGray
+    Write-Host "          docs/WINDOWS_KURULUM.md'deki veritabanı adımını izleyin veya .env'deki DATABASE_URL'yi düzenleyin." -ForegroundColor DarkGray
+
     # ── 5) İsteğe bağlı derleme ──────────────────────────────────────────
     if ($Build) {
         Write-Step "5/6 Üretim derlemesi (npm run build)"
@@ -315,6 +338,7 @@ print("imports-ok")
     Write-Host "    - Yeniden kurulum güvenlidir (idempotent); eksik parçalar tamamlanır." -ForegroundColor DarkGray
     Write-Host "    - GPU için torch CUDA'lı kurulur; yalnız CPU isterseniz -CpuTorch ekleyin." -ForegroundColor DarkGray
     Write-Host "    - Diz MR segmentasyonu için -Knee ekleyin (nnU-Net, MIT, ≈1,6 GB, araştırma amaçlı)." -ForegroundColor DarkGray
+    Write-Host "    - PostgreSQL zorunlu; .env'deki DATABASE_URL'yi kendi veritabanınıza göre düzenleyin (bkz. docs/WINDOWS_KURULUM.md)." -ForegroundColor DarkGray
     Write-Host "    - Sorun olursa kayıt dosyasına bakın: $LogPath" -ForegroundColor DarkGray
     Write-Host ""
 }

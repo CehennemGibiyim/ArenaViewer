@@ -17,7 +17,9 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY requirements.txt ./
-RUN pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision \
+# torch 2.16 'torch.jit.interface' yi kaldırdığı için monai 1.6.2 ile uyumsuz;
+# requirements.txt'teki üst sınırla aynı kısıtlama CPU indeksindeki kurulumga da uygulanır.
+RUN pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.3,<2.16" torchvision \
   && pip install -r requirements.txt
 
 COPY . .
