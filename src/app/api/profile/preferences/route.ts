@@ -13,8 +13,9 @@ import {
   type ShortcutMap,
 } from "@/lib/prefsShortcuts";
 import {
-  DEFAULT_WORKLIST_PREFS, mergeWorklistPrefs, sanitizeWorklistPrefs, worklistPrefsFromStored,
-  type WorklistPrefs,
+  DEFAULT_WORKLIST_PREFS, WORKLIST_COLUMNS, WORKLIST_MODALITIES, WORKLIST_STATUSES, WORKLIST_TABS,
+  hiddenWorklistColumns, mergeWorklistPrefs, sanitizeWorklistPrefs, worklistPrefsFromStored,
+  type WorklistPrefs, type WorklistPrefsPatch,
 } from "@/lib/worklistPrefs";
 import {
   effectiveShortcuts, ORG_SHORTCUT_POLICY_KEY, planShortcutWrite, policyFromRow,
@@ -118,12 +119,12 @@ export async function PATCH(req: NextRequest) {
     }
   }
 
-  let worklistPatch: Partial<WorklistPrefs> | null = null;
+  let worklistPatch: WorklistPrefsPatch | null = null;
   if ("worklist" in body) {
     worklistPatch = sanitizeWorklistPrefs(body.worklist);
     if (!worklistPatch) {
       return NextResponse.json(
-        { error: "Geçerli çalışma listesi tercihi yok", allowed: { tabs: ["liste", "triaj", "mwl", "pacs"], statuses: ["", "bekliyor", "okunuyor", "taslak", "onayli"] } },
+        { error: "Geçerli çalışma listesi tercihi yok", allowed: { tabs: WORKLIST_TABS, statuses: WORKLIST_STATUSES, modalities: WORKLIST_MODALITIES, columns: WORKLIST_COLUMNS } },
         { status: 400 },
       );
     }
@@ -207,6 +208,7 @@ export async function PATCH(req: NextRequest) {
       searchChars: nextWorklist.q.length,
       mwlModality: nextWorklist.mwlModality,
       mwlOpen: nextWorklist.mwlOpen,
+      hiddenColumns: hiddenWorklistColumns(nextWorklist),
     });
   }
   const shortcutsSource = resolvedShortcuts.source;
