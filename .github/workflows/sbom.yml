@@ -53,10 +53,15 @@ jobs:
         run: node scripts/supplychain.mjs licenses --sbom sbom.json
 
       - name: Kaynak arşivi + sağlama toplamları
+        # Branch ismi (ör. arena/90202710-arenaviewer) "/" içerir; git archive
+        # --prefix bir yol kalıpı olduğu için '/' prefix'te geçersizdir —
+        # isimden '/' karakterleri çikarılarak tek parça hale getirilir.
+        env:
+          REF_SAFE: ${{ github.ref_name.replace('/', '-') }}
         run: |
           mkdir -p dist
-          git archive --format=tar.gz --prefix="ATIKVIEWER-${GITHUB_REF_NAME}/" -o "dist/ATIKVIEWER-${GITHUB_REF_NAME}-kaynak.tar.gz" HEAD
-          cp sbom.json "dist/ATIKVIEWER-${GITHUB_REF_NAME}-sbom.json"
+          git archive --format=tar.gz --prefix="ATIKVIEWER-${REF_SAFE}/" -o "dist/ATIKVIEWER-${REF_SAFE}-kaynak.tar.gz" HEAD
+          cp sbom.json "dist/ATIKVIEWER-${REF_SAFE}-sbom.json"
           node scripts/supplychain.mjs manifest --dir dist
           cat dist/SHA256SUMS
 
