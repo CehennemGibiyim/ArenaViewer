@@ -5,10 +5,10 @@
  *   WORKLIST_PREFS_INTEGRATION=1 npm run test:worklist-prefs-integration
  *
  * Kanıtlanan: oturumsuz 401; kayıt yokken varsayılan + `worklistSource:"varsayilan"`;
- * geçerli yama 200 ve **başka istekte** okunur; kısmi yama diğer alanları
- * korur; yalnız geçersiz alan 400 (sekme/durum/boolean); uzun arama metni
- * kırpılır; kısayol yaması görünümü, görünüm yaması kısayolları **silmez**;
- * kullanıcılar birbirini görmez; DELETE ikisini birlikte sıfırlar.
+ * geçerli yama 200 ve **başka istekte** okunur; kısmi yama diğer alanları ve sütun
+ * görünürlüklerini korur; yalnız geçersiz alan 400 (sekme/durum/boolean/sütun);
+ * uzun arama metni kırpılır; kısayol yaması görünümü, görünüm yaması kısayolları
+ * **silmez**; kullanıcılar birbirini görmez; DELETE ikisini birlikte sıfırlar.
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -60,7 +60,7 @@ async function main() {
   const del = (h: Record<string, string>) => route.DELETE(new NextRequest(url, { method: "DELETE", headers: h }));
 
   type Body = {
-    worklist?: { tab: string; status: string; q: string; mwlModality: string; mwlOpen: boolean };
+    worklist?: { tab: string; status: string; q: string; mwlModality: string; mwlOpen: boolean; columns: Record<string, boolean> };
     worklistSource?: string;
     shortcuts?: Record<string, string[]>;
     error?: string;
@@ -87,6 +87,8 @@ async function main() {
     assert.equal((await patch({ worklist: { tab: "uydurma" } }, h1)).status, 400, "geçersiz sekme 400");
     assert.equal((await patch({ worklist: { status: "yok" } }, h1)).status, 400, "geçersiz durum 400");
     assert.equal((await patch({ worklist: { mwlOpen: "evet" } }, h1)).status, 400, "boolean olmayan mwlOpen 400");
+    assert.equal((await patch({ worklist: { columns: { uydurma: true } } }, h1)).status, 400, "bilinmeyen sütun 400");
+    assert.equal((await patch({ worklist: { columns: { tarih: "false" } } }, h1)).status, 400, "boolean olmayan sütun 400");
 
     // 4) Kaydet + oku
     const s1 = await patch({ worklist: { tab: "pacs", status: "onayli", q: "kemik", mwlModality: "ct", mwlOpen: false } }, h1);
@@ -107,6 +109,18 @@ async function main() {
     assert.equal(r2.worklist.tab, "pacs", "kısmi yama sekmeyi korur");
     assert.equal(r2.worklist.status, "onayli", "kısmi yama durumu korur");
 
+    // 5b) Sütun görünürlüğü: kısmi yama + başka istekte okuma, bilinmeyen atlanır
+    const colSave = await patch({ worklist: { columns: { tarih: false, rapor: false, uydurma: true } } }, h1);
+    assert.equal(colSave.status, 200, "sütun yaması 200");
+    const colBody = (await colSave.json()) as Body & { worklist: NonNullable<Body["worklist"]> };
+    assert.equal(colBody.worklist.columns.tarih, false, "gizli sütun kaydedildi");
+    assert.equal(colBody.worklist.columns.rapor, false, "ikinci gizli sütun kaydedildi");
+    assert.equal(colBody.worklist.columns.hasta, true, "dokunulmayan sütun görünür kalır");
+    assert.ok(!("uydurma" in colBody.worklist.columns), "bilinmeyen sütun yazılmaz");
+    assert.equal(colBody.worklist.tab, "pacs", "sütun yaması diğer alanları korur");
+    const r2b = (await (await get(h1)).json()) as Body & { worklist: NonNullable<Body["worklist"]> };
+    assert.equal(r2b.worklist.columns.tarih, false, "sütun tercihi başka istekte okunur");
+
     // 6) Uzun arama metni kırpılır (hata değil)
     const long = await patch({ worklist: { q: "b".repeat(WORKLIST_SEARCH_MAX + 25) } }, h1);
     assert.equal(long.status, 200, "uzun arama 200");
@@ -117,10 +131,12 @@ async function main() {
     assert.equal((await patch({ shortcuts: { rotate: ["t"] } }, h1)).status, 200, "kısayol yaması 200");
     const afterSc = (await (await get(h1)).json()) as Body & { worklist: NonNullable<Body["worklist"]> };
     assert.equal(afterSc.worklist.tab, "pacs", "kısayol yaması görünümü silmez");
+    assert.equal(afterSc.worklist.columns.tarih, false, "kısayol yaması sütun tercihini silmez");
     assert.deepEqual(afterSc.shortcuts?.rotate, ["t"]);
     assert.equal((await patch({ worklist: { status: "taslak" } }, h1)).status, 200, "görünüm yaması 200");
     const afterWl = (await (await get(h1)).json()) as Body & { shortcuts?: Record<string, string[]> };
     assert.deepEqual(afterWl.shortcuts?.rotate, ["t"], "görünüm yaması kısayolları silmez");
+    assert.equal(afterWl.worklist?.columns.tarih, false, "filtre yaması sütun tercihini silmez");
 
     // 8) Kullanıcı ayrımı
     const b2 = (await (await get(h2)).json()) as Body;
@@ -134,7 +150,7 @@ async function main() {
     const afterDel = (await (await get(h1)).json()) as Body;
     assert.equal(afterDel.worklistSource, "varsayilan", "silme sonrası kaynak varsayılan");
 
-    console.log("PASS Çalışma listesi tercihleri: 401 → varsayılan → 400×4 → kaydet/oku → kısmi koruma → kırpma → özellikler birbirini silmez → kullanıcı ayrımı → DELETE.");
+    console.log("PASS Çalışma listesi tercihleri: 401 → varsayılan → 400×6 → kaydet/oku → kısmi koruma → sütun görünürlüğü → kırpma → özellikler birbirini silmez → kullanıcı ayrımı → DELETE.");
   } finally {
     if (created.length) {
       await db.delete(userPreferences).where(inArray(userPreferences.userId, created)).catch(() => {});
