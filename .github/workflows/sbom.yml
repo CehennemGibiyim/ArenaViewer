@@ -85,23 +85,24 @@ jobs:
         uses: sigstore/cosign-installer@v4.1.4
 
       - name: SBOM ve kaynak arşivini keyless imzala (sigstore/Fulcio — OIDC)
-        # Keyless imza: anahtar yönetmeliği gerektirmez. GitHub Actions OIDC
-        # kimlik token'ı ile Fulcio'dan kısa ömürlü sertifika alınır, her varlık
+        # Keyless imza: anahtar yönetmeliği gerektirmez. `id-token: write`
+        # permission'ı ile GitHub Actions OIDC ambient sağlayıcısı
+        # (ACTIONS_ID_TOKEN_REQUEST_URL / ACTIONS_ID_TOKEN_REQUEST_TOKEN)
+        # sağlar; cosign Fulcio'dan kısa ömürlü sertifika alır, her varlık
         # `.sigstore.json` bundle'ıyla imzalanır (imza + sertifika + Rekor
         # transparan avrepasi). Bu, Ed25519 anahtar yoluna ek bir katman;
         # anahtar yoksa bile keyless imza üretilir (kurumsal güven kökü OIDC
-        # kimliğidir).
+        # kimliğidir). --identity-token'a github.token GEÇİLMEMEZ: bu bir
+        # GitHub App installation token'ıdır, OIDC token değildir ve Fulcio
+        # bunu reddeder.
         run: |
           REF_SAFE="${GITHUB_REF_NAME//\//-}"
-          echo "::notice::cosign sürümü: $(cosign version 2>&1 || echo 'cosign bulunamadı')"
-          ls -la dist/
+          echo "::notice::OIDC ambient sağlayıcı: ${ACTIONS_ID_TOKEN_REQUEST_URL:+aktiful} ${ACTIONS_ID_TOKEN_REQUEST_TOKEN:+aktiful}"
           for f in "dist/ATIKVIEWER-${REF_SAFE}-sbom.json" "dist/ATIKVIEWER-${REF_SAFE}-kaynak.tar.gz"; do
             if ! cosign sign-blob "$f" \
               --yes \
-              --identity-token "${{ github.token }}" \
               --bundle "${f}.sigstore.json" > /tmp/keyless.log 2>&1; then
               echo "::error::Keyless imzalama başarısız: $f"
-              echo "::error::cosign log boyutu: $(wc -c < /tmp/keyless.log)"
               echo "::error::cosign çıktısı: [$(head -c 2000 /tmp/keyless.log | tr '\n' '|')]"
               exit 1
             fi
