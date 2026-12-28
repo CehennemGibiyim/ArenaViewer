@@ -78,9 +78,7 @@ jobs:
           fi
 
       - name: Cosign kur (sigstore)
-        uses: sigstore/cosign-installer@v4
-        with:
-          cosign-version: v2.4.1
+        uses: sigstore/cosign-installer@v4.1.4
 
       - name: SBOM ve kaynak arşivini keyless imzala (sigstore/Fulcio — OIDC)
         # Keyless imza: anahtar yönetmeliği gerektirmez. GitHub Actions OIDC
