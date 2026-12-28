@@ -28,8 +28,8 @@ import {
   type ReviewDecision,
 } from "@/lib/feedbackLoop";
 import {
-  CALIB_MIN_CASES, chooseThreshold, calibrationQuality, fitIsotonic,
-  reviewDecision, type CalibCase,
+  CALIB_MIN_CASES, calibrationBreakdown, chooseThreshold, calibrationQuality, fitIsotonic,
+  normalizeCalibGroup, reviewDecision, type GroupedCalibCase,
 } from "@/lib/calibration";
 import { calibrationBins, expectedCalibrationError } from "@/lib/modelOps";
 import type { Finding, FindingApprovalStatus } from "@/lib/types";
@@ -49,18 +49,21 @@ export function rowsToFeedback(rows: {
   approval: unknown;
   reasons: unknown;
   engine: string | null;
+  /** Raporun beyan ettiği model metni (örn. `ad@sürüm`); ayrı sürüm alanı yoktur. */
+  aiModel?: string | null;
   studyId: number;
   approvedAt: Date | string | null;
-}[]): { findings: FeedbackFinding[]; clean: CleanCase[]; calib: CalibCase[] } {
+}[]): { findings: FeedbackFinding[]; clean: CleanCase[]; calib: GroupedCalibCase[] } {
   const findings: FeedbackFinding[] = [];
   const clean: CleanCase[] = [];
-  /** Kalibrasyon için skor + hekim etiketi (düzenlenen/bekleyen dışarıda). */
-  const calib: CalibCase[] = [];
+  /** Kalibrasyon için skor + hekim etiketi + kırılım anahtarı (düzenlenen/bekleyen dışarıda). */
+  const calib: GroupedCalibCase[] = [];
   for (const r of rows) {
     const list = (Array.isArray(r.findings) ? r.findings : []) as Finding[];
     const ap = (r.approval as Record<string, FindingApprovalStatus> | null) ?? {};
     const rs = (r.reasons as Record<string, string> | null) ?? {};
     const engine = (r.engine || "?").trim() || "?";
+    const model = (typeof r.aiModel === "string" && r.aiModel.trim()) ? r.aiModel.trim() : engine;
     const studyRef = `#${r.id}`;
     const at = r.approvedAt ? new Date(r.approvedAt).toISOString() : undefined;
 
@@ -97,6 +100,8 @@ export function rowsToFeedback(rows: {
         calib.push({
           score: f.confidence,
           label: decision === "onaylandi" ? 1 : decision === "reddedildi" ? 0 : null,
+          engine, model,
+          category: (f.category || "?").trim() || "?",
         });
       }
       findings.push({
@@ -138,6 +143,7 @@ export async function GET(req: NextRequest) {
       approval: reports.findingsApproval,
       reasons: reports.findingsReason,
       engine: reports.engine,
+      aiModel: reports.aiModel,
       studyId: reports.studyId,
       approvedAt: reports.approvedAt,
       status: reports.status,
@@ -155,6 +161,7 @@ export async function GET(req: NextRequest) {
       approval: r.approval,
       reasons: r.reasons,
       engine: r.engine,
+      aiModel: r.aiModel,
       studyId: r.studyId,
       approvedAt: r.approvedAt,
     })),
@@ -174,6 +181,27 @@ export async function GET(req: NextRequest) {
   const quality = calibrationQuality(ece);
   // Eşleme yoksa ham skordan üretilen eşik kalibre skor eşiği gibi sunulmaz.
   const thresholdChoice = calibration.ok ? chooseThreshold(calibLabeled, calibration) : null;
+  // Kırılım (a-uncert): aynı etiketler motor/beyan edilen model + kategori bazında
+  // gruplanır. Göster/incele/gizle kararı havuz eşlemeyi kullanmaya devam eder;
+  // kırılım yalnız raporlamadır, yeni eşik üretmez. Yetersiz grupta ECE de yok.
+  const calibrationGroups = calibrationBreakdown(calibLabeled).map((g) => {
+    const groupCases = calibLabeled.filter((c) => {
+      const k = normalizeCalibGroup(c);
+      return k.engine === g.engine && k.model === g.model && k.category === g.category;
+    });
+    const groupEce = g.cases >= CALIB_MIN_CASES
+      ? expectedCalibrationError(calibrationBins(
+        groupCases.map((c) => ({ score: c.score, approved: c.label === 1 })), 10))
+      : null;
+    const groupQuality = calibrationQuality(groupEce);
+    return {
+      engine: g.engine, model: g.model, category: g.category, cases: g.cases,
+      calibration: {
+        ...g.calibration, ece: groupEce, quality: groupQuality.level,
+        qualityNote: groupQuality.note, cases: g.cases, minCases: CALIB_MIN_CASES,
+      },
+    };
+  });
   // Düşük güven kuyruğu: skoru olan AI adaylarından "hekim incelesin" kararına
   // düşenler. Karar verilmiş adaylar da listelenir: kalibrasyon sonrası geriye
   // dönük inceleme listesi (yanlış pozitif avı) olarak işe yarar.
@@ -193,6 +221,8 @@ export async function GET(req: NextRequest) {
     findings: findings.length,
     cleanStudies: clean.length,
     calibrationOk: calibration.ok,
+    calibrationGroups: calibrationGroups.length,
+    calibrationGroupsOk: calibrationGroups.filter((g) => g.calibration.ok).length,
   });
 
   return NextResponse.json({
@@ -216,6 +246,7 @@ export async function GET(req: NextRequest) {
           : "Bu örneklemde hedef kesinliği sağlayan eşik bulunamadı.",
     },
     lowConfidence,
+    calibrationGroups,
     generatedAt: new Date().toISOString(),
     sample: {
       reportsScanned: rs.length,

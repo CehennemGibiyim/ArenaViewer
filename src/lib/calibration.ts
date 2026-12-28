@@ -269,3 +269,78 @@ export function isMonotonic(cal: Calibration): boolean {
   }
   return true;
 }
+
+/**
+ * Kırılım anahtarı (a-uncert): motor + **beyan edilen model** + bulgu kategorisi.
+ *
+ * Dürüst sınır: geri bildirim satırlarında ayrı bir model sürümü alanı yoktur.
+ * `model` raporun beyan ettiği metindir; örn. `ad@sürüm` biçimindeyse sürüm
+ * ayrımı o metinden gelir, değilse uydurma sürüm üretilmez ve grup motor adına
+ * düşer. Kırılım yalnız raporlamadır; göster/incele/gizle kararı havuz eşlemeyi
+ * kullanmaya devam eder.
+ */
+export interface CalibGroupKey {
+  engine: string;
+  model: string;
+  category: string;
+}
+
+export interface GroupedCalibCase extends CalibCase {
+  engine: string;
+  /** Beyan edilen model metni (boşsa grup motor adına düşer). */
+  model: string;
+  category: string;
+}
+
+export interface CalibrationGroup extends CalibGroupKey {
+  /** Etiketli vaka sayısı (bu grubun `calibration.n` değeriyle aynı). */
+  cases: number;
+  calibration: Calibration;
+}
+
+const cleanGroupPart = (v: unknown, fallback: string): string => {
+  const s = typeof v === "string" ? v.trim().replace(/\s+/g, " ") : "";
+  return s || fallback;
+};
+
+/** Ham grup alanlarını kırılım anahtarına çevirir (boşluklar normalize edilir). */
+export function normalizeCalibGroup(input: {
+  engine?: unknown;
+  model?: unknown;
+  category?: unknown;
+}): CalibGroupKey {
+  const engine = cleanGroupPart(input.engine, "?");
+  return {
+    engine,
+    model: cleanGroupPart(input.model, engine),
+    category: cleanGroupPart(input.category, "?"),
+  };
+}
+
+/**
+ * Etiketli vakaları motor/model + kategori bazında gruplar ve her gruba ayrı
+ * ısotonik eşleme kurar. Etiketsiz (null) vakalar dışarıda kalır. Yetersiz
+ * grupta eşleme üretilmez; `fitIsotonic` nedeni aynen taşınır.
+ * Sıralama: vaka sayısı azalan, sonra motor/model/kategori (sabit sıra).
+ */
+export function calibrationBreakdown(cases: readonly GroupedCalibCase[]): CalibrationGroup[] {
+  const groups = new Map<string, { key: CalibGroupKey; cases: CalibCase[] }>();
+  for (const c of cases) {
+    if (c.label !== 0 && c.label !== 1) continue;
+    const key = normalizeCalibGroup(c);
+    const id = JSON.stringify([key.engine, key.model, key.category]);
+    const g = groups.get(id) ?? { key, cases: [] };
+    g.cases.push({ score: c.score, label: c.label });
+    groups.set(id, g);
+  }
+  return [...groups.values()]
+    .map((g) => {
+      const calibration = fitIsotonic(g.cases);
+      return { ...g.key, cases: calibration.n, calibration };
+    })
+    .sort((a, b) =>
+      b.cases - a.cases
+      || a.engine.localeCompare(b.engine, "tr")
+      || a.model.localeCompare(b.model, "tr")
+      || a.category.localeCompare(b.category, "tr"));
+}

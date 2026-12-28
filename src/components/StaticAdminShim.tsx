@@ -17,7 +17,8 @@
 import { evaluateEnv, parsePrometheus, summarizeChecks, type EnvSnapshot } from "@/lib/adminHealth";
 import { summarizeFeedback, type CleanCase, type FeedbackFinding } from "@/lib/feedbackLoop";
 import { normalizeOrg } from "@/lib/membership";
-import { CALIB_MIN_CASES, chooseThreshold, calibrationQuality, fitIsotonic, reviewDecision, type CalibCase } from "@/lib/calibration";
+import { CALIB_MIN_CASES, calibrationBreakdown, chooseThreshold, calibrationQuality, fitIsotonic, normalizeCalibGroup, reviewDecision, type GroupedCalibCase } from "@/lib/calibration";
+import { calibrationBins, expectedCalibrationError } from "@/lib/modelOps";
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
@@ -121,9 +122,13 @@ const demoFeedback = (() => {
   ];
   const r = summarizeFeedback(demoFeedbackInput, clean);
   // Kalibrasyon demo: üretimle AYNI hesap (ısotonik + ECE + eşik önerisi).
-  const calibCases: CalibCase[] = demoFeedbackInput
+  const calibCases: GroupedCalibCase[] = demoFeedbackInput
     .filter((f) => !f.manual && f.score !== null)
-    .map((f) => ({ score: f.score as number, label: f.decision === "onaylandi" ? 1 : f.decision === "reddedildi" ? 0 : null }));
+    .map((f) => ({
+      score: f.score as number,
+      label: f.decision === "onaylandi" ? 1 : f.decision === "reddedildi" ? 0 : null,
+      engine: f.engine, model: f.engine, category: f.category,
+    }));
   const calibration = fitIsotonic(calibCases);
   const quality = calibrationQuality(calibration.ok ? 0.061 : null);
   const chosen = calibration.ok ? chooseThreshold(calibCases, calibration) : null;
@@ -137,6 +142,25 @@ const demoFeedback = (() => {
       raw: d.raw, calibrated: d.calibrated, why: d.why,
       slice: f.slice ?? null, studyRef: f.studyRef ?? null,
     }));
+  const calibLabeled = calibCases.filter((c) => c.label !== null);
+  const calibrationGroups = calibrationBreakdown(calibLabeled).map((g) => {
+    const groupCases = calibLabeled.filter((c) => {
+      const k = normalizeCalibGroup(c);
+      return k.engine === g.engine && k.model === g.model && k.category === g.category;
+    });
+    const groupEce = g.cases >= CALIB_MIN_CASES
+      ? expectedCalibrationError(calibrationBins(
+        groupCases.map((c) => ({ score: c.score, approved: c.label === 1 })), 10))
+      : null;
+    const groupQuality = calibrationQuality(groupEce);
+    return {
+      engine: g.engine, model: g.model, category: g.category, cases: g.cases,
+      calibration: {
+        ...g.calibration, ece: groupEce, quality: groupQuality.level,
+        qualityNote: groupQuality.note, cases: g.cases, minCases: CALIB_MIN_CASES,
+      },
+    };
+  });
   return {
     ...r,
     calibration: {
@@ -158,6 +182,7 @@ const demoFeedback = (() => {
           : "Bu örneklemde hedef kesinliği sağlayan eşik bulunamadı.",
     },
     lowConfidence,
+    calibrationGroups,
     generatedAt: new Date(NOW).toISOString(),
     sample: { reportsScanned: 260, reportsApproved: 214, findings: demoFeedbackInput.length, cleanStudies: clean.filter((c) => c.clean).length, limit: 5000 },
     specificitySource: "onaylı-raporda-bulgu-yok (demo)",
