@@ -93,12 +93,15 @@ jobs:
         # kimliğidir).
         run: |
           REF_SAFE="${GITHUB_REF_NAME//\//-}"
+          echo "::notice::cosign sürümü: $(cosign version 2>&1 || echo 'cosign bulunamadı')"
+          ls -la dist/
           for f in "dist/ATIKVIEWER-${REF_SAFE}-sbom.json" "dist/ATIKVIEWER-${REF_SAFE}-kaynak.tar.gz"; do
             if ! cosign sign-blob "$f" \
               --identity-token "${{ github.token }}" \
               --bundle "${f}.sigstore.json" > /tmp/keyless.log 2>&1; then
               echo "::error::Keyless imzalama başarısız: $f"
-              echo "::error::$REF_SAFE cosign çıktısı: $(cat /tmp/keyless.log)"
+              echo "::error::cosign log boyutu: $(wc -c < /tmp/keyless.log)"
+              echo "::error::cosign çıktısı: [$(head -c 2000 /tmp/keyless.log | tr '\n' '|')]"
               exit 1
             fi
             echo "KEYLESS_SIG=$(basename "${f}.sigstore.json")" >> "$GITHUB_ENV"
