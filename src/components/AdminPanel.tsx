@@ -99,6 +99,7 @@ interface FeedbackReport {
   thresholdCurve: { threshold: number; recall: number | null; precision: number | null; kept: number; dropped: number }[];
   suggestedThreshold: number | null; suggestedThresholdWhy: string;
   calibration?: CalibrationView;
+  calibrationGroups?: CalibrationGroupView[];
   thresholds?: ThresholdView;
   lowConfidence?: LowConfRow[];
   warnings: string[]; note: string; generatedAt?: string;
@@ -121,6 +122,11 @@ interface ThresholdView {
 interface LowConfRow {
   engine: string; category: string; label: string; raw: number; calibrated: number;
   why: string; slice: number | null; studyRef: string | null;
+}
+/** Motor/beyan edilen model + kategori kırılımı (a-uncert): `calibrationGroups`. */
+interface CalibrationGroupView {
+  engine: string; model: string; category: string; cases: number;
+  calibration: CalibrationView;
 }
 
 interface DisagreementStats {
@@ -1739,7 +1745,9 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
               {fb?.calibration && (
                 <>
                   <p className="text-[10.5px] leading-snug text-[var(--ac-amber300)]">
-                    Bu analiz farklı AI kaynaklarının kararlarını havuzlar; modele veya bulguya özgü kalibrasyon değildir.
+                    Üstteki eşleme farklı AI kaynaklarının kararlarını havuzlar; aşağıdaki kırılım motor/beyan edilen model
+                    ve bulgu kategorisine göre aynı örneklemde hesaplanır. Sürüm ancak beyan edilen model metninde
+                    (örn. ad@sürüm) yer alırsa ayrılır; ayrı sürüm alanı yoksa sürüm kırılımı uydurulmaz.
                     Sonuçlar aynı örneklemdeki hekim onayıyla ilgilidir, klinik doğruluk veya dış doğrulama değildir.
                     Bu değerlere göre klinik karar vermeyin.
                   </p>
@@ -1790,6 +1798,44 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                       </p>
                     </>
                   )}
+                  <div>
+                    <div className="mb-1 text-[10.5px] font-semibold text-[var(--sl300)]">
+                      Model / bulgu kırılımı ({fb.calibrationGroups?.length ?? 0}) — yalnız raporlama; eşik/karar havuz eşlemeyi kullanır
+                    </div>
+                    {(fb.calibrationGroups ?? []).length === 0 ? (
+                      <p className="text-[10px] leading-snug text-[var(--sl500)]">Kırılım için etiketli bulgu yok.</p>
+                    ) : (
+                      <div className="max-h-56 overflow-auto rounded border border-[var(--t25)]">
+                        <table className="w-full text-[10.5px]">
+                          <thead className="text-left text-[var(--sl500)]">
+                            <tr>{["Motor / model", "Kategori", "Etiketli n", "ECE", "Kalite", "Eşleme"].map((h) => <th key={h} className="border-b border-[var(--t25)] px-2 py-1 font-semibold">{h}</th>)}</tr>
+                          </thead>
+                          <tbody>
+                            {fb.calibrationGroups!.map((g, i) => (
+                              <tr key={i} className="hover:bg-[var(--t14)]">
+                                <td className="border-b border-[var(--t18)] px-2 py-1">
+                                  <div className="font-semibold text-[var(--sl200)]">{g.model}</div>
+                                  <div className="text-[9.5px] text-[var(--sl500)]">{g.engine}</div>
+                                </td>
+                                <td className="border-b border-[var(--t18)] px-2 py-1 text-[var(--sl300)]">{g.category}</td>
+                                <td className="border-b border-[var(--t18)] px-2 py-1 font-mono text-[var(--sl300)]">{g.cases}</td>
+                                <td className="border-b border-[var(--t18)] px-2 py-1 font-mono text-[var(--sl300)]">{g.calibration.ece === null ? "—" : g.calibration.ece.toFixed(3)}</td>
+                                <td className="border-b border-[var(--t18)] px-2 py-1 text-[var(--sl300)]">{g.calibration.quality}</td>
+                                <td className="border-b border-[var(--t18)] px-2 py-1 text-[var(--sl300)]">
+                                  {g.calibration.ok
+                                    ? `${g.calibration.blocks.length} blok`
+                                    : <span title={g.calibration.reason}>eşleme yok</span>}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                    <p className="mt-1 text-[9.5px] leading-snug text-[var(--sl500)]">
+                      30 etiketten az grupta eşleme ve ECE gösterilmez; gerekçe «Eşleme» hücresine işaretlenince görünür. Kırılım örneklem-içidir.
+                    </p>
+                  </div>
                   <div>
                     <div className="mb-1 text-[10.5px] font-semibold text-[var(--ac-amber300)]">
                       Hekim incelesin — geçmiş adaylar ({fb.lowConfidence?.length ?? 0}); bekleyen iş kuyruğu değildir
