@@ -124,6 +124,7 @@ ok(liveText("w-help-live").includes("helpCenter") && liveText("w-help-live").inc
 ok(liveText("f-series").includes("sliceGaps"), "f-series satırı kesit aralığı denetimini (sliceGaps.ts) anıyor");
 ok(liveText("v-geo").includes("shortcuts"), "v-geo satırı özelleştirilebilir kısayolları (shortcuts.ts) anıyor");
 ok(liveText("m-calib").includes("suvVariants"), "m-calib satırı SUVlbm/SUVbsa varyantlarını (suvVariants.ts) anıyor");
+ok(liveText("w-worklist").includes("Sütunlar") && liveText("w-worklist").includes("43 doğrulama"), "w-worklist satırı sütun görünürlüğü tercihini anıyor");
 ok(!liveText("r-review").includes("panosunda (a-feedback) kategori bazlı gösterilmesi"), "r-review aksiyonu tamamlanan pano işini yeniden istemiyor");
 ok(!liveText("m-persist").includes("Ölçümleri veritabanına kaydet"), "m-persist satırı \"ölçümleri veritabanına kaydet\" (zaten yapılan) işini aksiyon olarak önermiyor");
 
@@ -140,6 +141,7 @@ const recycledActions: [string, string][] = [
   ["a-card", "Her rapora model sürümü"],
   ["r-version", "Değiştirilemez sürüm tablosu, addendum akışı"],
   ["w-worklist", "Tetkik tablosu: durum (bekliyor/okunuyor/taslak/onaylı)"],
+  ["w-worklist", "sütun görünürlüğü seçimi"],
   ["w-deid", "araştırma/paylaşım için anonim dışa aktarma"],
   ["r-struct", "Ölçüm tablosunu rapora ekleme"],
   ["r-patient", "Okuma düzeyi ayarı ve çok dilli çıktı"],

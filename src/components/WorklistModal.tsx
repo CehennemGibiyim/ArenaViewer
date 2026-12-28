@@ -11,7 +11,7 @@ import TriageImpactPanel from "./TriageImpactPanel";
 import StudyLabelsDialog from "./StudyLabelsDialog";
 import CohortPanel from "./CohortPanel";
 import { parsePreviewMeta, decodeFrameToRgba } from "@/lib/pacsPreview";
-import { DEFAULT_WORKLIST_PREFS, mergeWorklistPrefs, worklistPrefsFromStored, type WorklistPrefs } from "@/lib/worklistPrefs";
+import { DEFAULT_WORKLIST_PREFS, WORKLIST_COLUMNS, mergeWorklistPrefs, worklistPrefsFromStored, type WorklistColumn, type WorklistPrefs } from "@/lib/worklistPrefs";
 import {
   clearOfflineCache, formatRemaining, offlineCopyStatus, offlineOptInKey, peekOfflineCache,
   readOfflineCache, writeOfflineCache,
@@ -113,6 +113,18 @@ interface Props {
 
 const STATUS_LABEL: Record<string, string> = { bekliyor: "Bekliyor", okunuyor: "Okunuyor", taslak: "Taslak", onayli: "Onaylı" };
 
+/** "liste" tablosunun kullanıcıya açık sütunları (w-worklist): kimlikler sunucuda saklanan tercihten gelir. */
+const LISTE_COLUMN_LABELS: Record<WorklistColumn, string> = {
+  triaj: "Triyaj ▼", hasta: "Hasta", id: "ID", modalite: "Modalite", aciklama: "Açıklama",
+  tarih: "Tarih", durum: "Durum", atanan: "Atanan", rapor: "Rapor",
+};
+const LISTE_COLUMNS = WORKLIST_COLUMNS.map((id) => ({ id, label: LISTE_COLUMN_LABELS[id] }));
+
+/** Dar ekranda gizlenen sütunlar tercihen görünür olsa bile mevcut davranış korunur. */
+function responsiveColumnClass(id: WorklistColumn): string {
+  return id === "tarih" ? "hidden sm:table-cell" : id === "atanan" || id === "rapor" ? "hidden md:table-cell" : "";
+}
+
 function triageChip(level: string, score: number) {
   if (!level) return <span className="text-[var(--sl600)]">—</span>;
   const c = score > 0.8 ? "border-rose-500/50 bg-rose-500/20 text-[var(--ac-rose200)]" : score > 0.6 ? "border-orange-500/50 bg-orange-500/15 text-[var(--ac-orange200)]" : score > 0.4 ? "border-yellow-500/50 bg-yellow-500/15 text-[var(--ac-yellow200)]" : "border-emerald-500/40 bg-emerald-500/10 text-[var(--ac-emerald200)]";
@@ -140,6 +152,8 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
   const [mwlDate, setMwlDate] = useState("");
   const [mwlModality, setMwlModality] = useState("");
   const [mwlOpen, setMwlOpen] = useState(true);
+  const [worklistColumns, setWorklistColumns] = useState<Record<WorklistColumn, boolean>>({ ...DEFAULT_WORKLIST_PREFS.columns });
+  const [columnsOpen, setColumnsOpen] = useState(false);
   const [mwlErr, setMwlErr] = useState("");
   const [mwlBusy, setMwlBusy] = useState(false);
   const [mwlNote, setMwlNote] = useState("");
@@ -252,6 +266,7 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
         if (d.worklist && d.worklistSource === "hesap") {
           const p: WorklistPrefs = worklistPrefsFromStored(d.worklist);
           setTab(p.tab); setQ(p.q); setStatus(p.status); setMwlModality(p.mwlModality); setMwlOpen(p.mwlOpen);
+          setWorklistColumns({ ...p.columns });
           setWorklistMsg("Görünüm hesabınızdan yüklendi (cihazlar arası).");
         }
       } catch { /* çevrimdışı: varsayılan görünüm */ }
@@ -336,10 +351,25 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
     setOfflineErr("");
   };
 
+  const toggleListeColumn = (column: WorklistColumn, visible: boolean) => {
+    const next = { ...worklistColumns, [column]: visible };
+    if (!visible && WORKLIST_COLUMNS.every((c) => !next[c])) {
+      setWorklistMsg("En az bir sütun görünür kalmalı; son sütun gizlenemez.");
+      return;
+    }
+    setWorklistColumns(next);
+    setWorklistMsg("Sütun görünürlüğü hesaba kaydedilecek.");
+  };
+
+  const resetListeColumns = () => {
+    setWorklistColumns({ ...DEFAULT_WORKLIST_PREFS.columns });
+    setWorklistMsg("Sütun görünürlüğü varsayılanlara döndürülecek.");
+  };
+
   // Değişiklikleri hesaba yaz (debounce). Oturum yoksa sessizce yalnız bu oturum.
   useEffect(() => {
     if (!open || !wlHydrated.current) return;
-    const snapshot: WorklistPrefs = mergeWorklistPrefs(DEFAULT_WORKLIST_PREFS, { tab, status, q, mwlModality, mwlOpen });
+    const snapshot: WorklistPrefs = mergeWorklistPrefs(DEFAULT_WORKLIST_PREFS, { tab, status, q, mwlModality, mwlOpen, columns: worklistColumns });
     const timer = setTimeout(() => {
       void (async () => {
         try {
@@ -355,7 +385,7 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
       })();
     }, 700);
     return () => clearTimeout(timer);
-  }, [open, tab, status, q, mwlModality, mwlOpen]);
+  }, [open, tab, status, q, mwlModality, mwlOpen, worklistColumns]);
 
   const patch = async (id: number, body: Record<string, unknown>) => {
     await apiFetch(`/api/studies/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -467,6 +497,8 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
   const offlineAge = offlineCache ? new Date(offlineCache.savedAt).toLocaleString("tr-TR") : "";
   // Kalan süre: cihaz saatiyle hesaplanır (dürüst sınır: sunucu saati doğrulanmaz).
   const offlineKalan = offlineCopyStatus(offlineMeta?.savedAt ?? null, nowTick);
+  const visibleListeColumns = LISTE_COLUMNS.filter((c) => worklistColumns[c.id]);
+  const listeColSpan = visibleListeColumns.length + 1; // + işlem (aç/etiket) sütunu
 
   if (!open) return null;
   return (
@@ -490,6 +522,7 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
                 <option value="">Tüm durumlar</option>
                 {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
+              <button type="button" onClick={() => setColumnsOpen((v) => !v)} aria-expanded={columnsOpen} aria-controls="worklist-columns-panel" className="min-h-9 cursor-pointer rounded border border-[var(--t30)] bg-[var(--t10)] px-2 text-[var(--sl300)] hover:text-[var(--sl100)]" title="Liste sütunlarının görünürlüğünü seç (hesabınızda saklanır)">Sütunlar</button>
               <span className="hidden text-[var(--sl500)] sm:inline">Triyaj önceliğine göre sıralıdır (en acil üstte).</span>
               <label className="flex min-h-9 cursor-pointer items-center gap-1.5 rounded border border-[var(--t30)] bg-[var(--t10)] px-2 text-[var(--sl300)]" title="Yalnız bu cihazda, maskeli ve 24 saat geçerli salt-okunur kopya. Sunucuya/PACS'a yazılmaz; çıkışta silinir.">
                 <input type="checkbox" checked={offlineOn} onChange={toggleOffline} className="h-4 w-4" />
@@ -511,6 +544,19 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
               {worklistMsg && <span className="text-[10px] text-[var(--sl400)]">{worklistMsg}</span>}
               <button onClick={() => void load()} className="ml-auto min-h-9 cursor-pointer px-1 text-[var(--ac-cyan400)]">⟳ yenile</button>
             </div>
+            {columnsOpen && (
+              <div id="worklist-columns-panel" className="flex flex-wrap items-center gap-2 border-b border-[var(--t22)] px-4 py-2 text-[11px]" role="group" aria-label="Liste sütun görünürlüğü">
+                <span className="text-[var(--sl500)]">Gösterilecek sütunlar:</span>
+                {LISTE_COLUMNS.map((col) => (
+                  <label key={col.id} className="flex min-h-7 cursor-pointer items-center gap-1.5 rounded border border-[var(--t30)] bg-[var(--t10)] px-2 text-[var(--sl300)]">
+                    <input type="checkbox" checked={worklistColumns[col.id]} onChange={(e) => toggleListeColumn(col.id, e.target.checked)} aria-label={`${col.label} sütununu göster`} className="h-4 w-4" />
+                    {col.label}
+                  </label>
+                ))}
+                <button type="button" onClick={resetListeColumns} className="min-h-7 cursor-pointer rounded border border-[var(--t30)] px-2 text-[var(--sl400)] hover:text-[var(--ac-cyan300)]">tümünü göster</button>
+                <span className="text-[var(--sl600)]">tercih hesabınızda saklanır; hasta bilgisi yazılmaz</span>
+              </div>
+            )}
             {labelBadges.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--t22)] px-4 py-1.5 text-[10.5px]" role="group" aria-label="Etikete göre süz">
                 <span className="text-[var(--sl500)]">Etiket:</span>
@@ -547,28 +593,34 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
             <div className="min-h-0 flex-1 overflow-auto">
               <table className="w-full border-collapse text-[11px]">
                 <thead className="sticky top-0 bg-[var(--t05)] text-left text-[var(--sl500)]">
-                  <tr>{["Triyaj ▼", "Hasta", "ID", "Modalite", "Açıklama", "Tarih", "Durum", "Atanan", "Rapor", ""].map((h) => <th key={h} className={`border-b border-[var(--t25)] px-3 py-2 font-semibold ${h === "Atanan" || h === "Rapor" ? "hidden md:table-cell" : h === "Tarih" ? "hidden sm:table-cell" : ""}`}>{h}</th>)}</tr>
+                  <tr>
+                    {visibleListeColumns.map((col) => (
+                      <th key={col.id} className={`border-b border-[var(--t25)] px-3 py-2 font-semibold ${responsiveColumnClass(col.id)}`}>{col.label}</th>
+                    ))}
+                    <th className="border-b border-[var(--t25)] px-3 py-2 font-semibold" />
+                  </tr>
                 </thead>
                 <tbody>
-                  {offlineCache && offlineRows.length === 0 && <tr><td colSpan={10} className="px-3 py-8 text-center text-[var(--sl500)]">Çevrimdışı kopyada eşleşen kayıt yok.</td></tr>}
-                  {!offlineCache && rows.length === 0 && <tr><td colSpan={10} className="px-3 py-8 text-center text-[var(--sl500)]">{loading ? "Yükleniyor…" : "Kayıt yok. Görüntü açıp ☁ ile sunucuya kaydedin veya HBYS/PACS'tan getirin."}</td></tr>}
+                  {offlineCache && offlineRows.length === 0 && <tr><td colSpan={listeColSpan} className="px-3 py-8 text-center text-[var(--sl500)]">Çevrimdışı kopyada eşleşen kayıt yok.</td></tr>}
+                  {!offlineCache && rows.length === 0 && <tr><td colSpan={listeColSpan} className="px-3 py-8 text-center text-[var(--sl500)]">{loading ? "Yükleniyor…" : "Kayıt yok. Görüntü açıp ☁ ile sunucuya kaydedin veya HBYS/PACS'tan getirin."}</td></tr>}
                   {offlineCache && offlineRows.map((it) => (
                     <tr key={`off-${it.id}`} className="hover:bg-[var(--t14)]">
-                      <td className="border-b border-[var(--t18)] px-3 py-2 text-[var(--sl600)]">—</td>
-                      <td className="border-b border-[var(--t18)] px-3 py-2 font-semibold text-[var(--sl100)]">{it.patientLabel}</td>
-                      <td className="border-b border-[var(--t18)] px-3 py-2 font-mono text-[var(--sl400)]">{it.patientRef}</td>
-                      <td className="border-b border-[var(--t18)] px-3 py-2 font-bold text-[var(--ac-cyan300)]">{it.modality || "—"}</td>
-                      <td className="max-w-[220px] truncate border-b border-[var(--t18)] px-3 py-2 text-[var(--sl300)]">— <span className="text-[var(--sl600)]">({it.sliceCount})</span></td>
-                      <td className="hidden border-b border-[var(--t18)] px-3 py-2 text-[var(--sl400)] sm:table-cell">{it.studyDate}</td>
-                      <td className="border-b border-[var(--t18)] px-3 py-2 text-[var(--sl300)]">{STATUS_LABEL[it.workStatus] ?? it.workStatus ?? "—"}</td>
-                      <td className="hidden border-b border-[var(--t18)] px-3 py-2 text-[var(--sl600)] md:table-cell">—</td>
-                      <td className="hidden border-b border-[var(--t18)] px-3 py-2 md:table-cell">{it.reportStatus ? <span className={it.reportStatus === "onaylandi" ? "text-[var(--ac-emerald300)]" : "text-[var(--ac-rose300)]"}>{it.reportStatus === "onaylandi" ? "onaylı" : "taslak"}</span> : <span className="text-[var(--sl600)]">—</span>}</td>
+                      {worklistColumns.triaj && <td className="border-b border-[var(--t18)] px-3 py-2 text-[var(--sl600)]">—</td>}
+                      {worklistColumns.hasta && <td className="border-b border-[var(--t18)] px-3 py-2 font-semibold text-[var(--sl100)]">{it.patientLabel}</td>}
+                      {worklistColumns.id && <td className="border-b border-[var(--t18)] px-3 py-2 font-mono text-[var(--sl400)]">{it.patientRef}</td>}
+                      {worklistColumns.modalite && <td className="border-b border-[var(--t18)] px-3 py-2 font-bold text-[var(--ac-cyan300)]">{it.modality || "—"}</td>}
+                      {worklistColumns.aciklama && <td className="max-w-[220px] truncate border-b border-[var(--t18)] px-3 py-2 text-[var(--sl300)]">— <span className="text-[var(--sl600)]">({it.sliceCount})</span></td>}
+                      {worklistColumns.tarih && <td className="hidden border-b border-[var(--t18)] px-3 py-2 text-[var(--sl400)] sm:table-cell">{it.studyDate}</td>}
+                      {worklistColumns.durum && <td className="border-b border-[var(--t18)] px-3 py-2 text-[var(--sl300)]">{STATUS_LABEL[it.workStatus] ?? it.workStatus ?? "—"}</td>}
+                      {worklistColumns.atanan && <td className="hidden border-b border-[var(--t18)] px-3 py-2 text-[var(--sl600)] md:table-cell">—</td>}
+                      {worklistColumns.rapor && <td className="hidden border-b border-[var(--t18)] px-3 py-2 md:table-cell">{it.reportStatus ? <span className={it.reportStatus === "onaylandi" ? "text-[var(--ac-emerald300)]" : "text-[var(--ac-rose300)]"}>{it.reportStatus === "onaylandi" ? "onaylı" : "taslak"}</span> : <span className="text-[var(--sl600)]">—</span>}</td>}
                       <td className="border-b border-[var(--t18)] px-3 py-2 text-right text-[10px] text-[var(--sl600)]">çevrimdışı</td>
                     </tr>
                   ))}
                   {!offlineCache && rows.map((s) => (
                     <tr key={s.id} className="hover:bg-[var(--t14)]">
-                      <td className="border-b border-[var(--t18)] px-3 py-2">{triageChip(s.triageLevel, s.triageScore)}{criticalBadge(s.triageScore)}</td>
+                      {worklistColumns.triaj && <td className="border-b border-[var(--t18)] px-3 py-2">{triageChip(s.triageLevel, s.triageScore)}{criticalBadge(s.triageScore)}</td>}
+                      {worklistColumns.hasta && (
                       <td className="border-b border-[var(--t18)] px-3 py-2 font-semibold text-[var(--sl100)]">
                         {s.patientName}
                         {!!s.labels?.length && (
@@ -585,17 +637,20 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
                           </span>
                         )}
                       </td>
-                      <td className="border-b border-[var(--t18)] px-3 py-2 font-mono text-[var(--sl400)]">{s.patientId}</td>
-                      <td className="border-b border-[var(--t18)] px-3 py-2 font-bold text-[var(--ac-cyan300)]">{s.modality}</td>
-                      <td className="border-b border-[var(--t18)] px-3 py-2 text-[var(--sl300)]">{s.seriesDescription}<span className="ml-1 text-[var(--sl600)]">({s.sliceCount})</span></td>
-                      <td className="hidden border-b border-[var(--t18)] px-3 py-2 text-[var(--sl400)] sm:table-cell">{s.studyDate}</td>
+                      )}
+                      {worklistColumns.id && <td className="border-b border-[var(--t18)] px-3 py-2 font-mono text-[var(--sl400)]">{s.patientId}</td>}
+                      {worklistColumns.modalite && <td className="border-b border-[var(--t18)] px-3 py-2 font-bold text-[var(--ac-cyan300)]">{s.modality}</td>}
+                      {worklistColumns.aciklama && <td className="border-b border-[var(--t18)] px-3 py-2 text-[var(--sl300)]">{s.seriesDescription}<span className="ml-1 text-[var(--sl600)]">({s.sliceCount})</span></td>}
+                      {worklistColumns.tarih && <td className="hidden border-b border-[var(--t18)] px-3 py-2 text-[var(--sl400)] sm:table-cell">{s.studyDate}</td>}
+                      {worklistColumns.durum && (
                       <td className="border-b border-[var(--t18)] px-3 py-2">
                         <select aria-label={`${s.patientId} çalışma durumu`} value={s.workStatus} disabled={!canAssign && s.workStatus === "onayli"} onChange={(e) => void patch(s.id, { workStatus: e.target.value })} className="rounded border border-[var(--t30)] bg-[var(--t10)] px-1 py-0.5 text-[var(--sl200)]">
                           {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k} disabled={k === "onayli" && !canAssign}>{v}</option>)}
                         </select>
                       </td>
-                      <td className="hidden border-b border-[var(--t18)] px-3 py-2 text-[var(--sl300)] md:table-cell">{s.assignedToName || (canAssign ? <button onClick={() => void patch(s.id, { assignTo: "me" })} className="cursor-pointer text-[var(--ac-cyan400)] hover:underline">bana ata</button> : "—")}</td>
-                      <td className="hidden border-b border-[var(--t18)] px-3 py-2 md:table-cell">{s.reportStatus ? <span className={s.reportStatus === "onaylandi" ? "text-[var(--ac-emerald300)]" : "text-[var(--ac-rose300)]"}>{s.reportStatus === "onaylandi" ? "onaylı" : "taslak"}</span> : <span className="text-[var(--sl600)]">—</span>}</td>
+                      )}
+                      {worklistColumns.atanan && <td className="hidden border-b border-[var(--t18)] px-3 py-2 text-[var(--sl300)] md:table-cell">{s.assignedToName || (canAssign ? <button onClick={() => void patch(s.id, { assignTo: "me" })} className="cursor-pointer text-[var(--ac-cyan400)] hover:underline">bana ata</button> : "—")}</td>}
+                      {worklistColumns.rapor && <td className="hidden border-b border-[var(--t18)] px-3 py-2 md:table-cell">{s.reportStatus ? <span className={s.reportStatus === "onaylandi" ? "text-[var(--ac-emerald300)]" : "text-[var(--ac-rose300)]"}>{s.reportStatus === "onaylandi" ? "onaylı" : "taslak"}</span> : <span className="text-[var(--sl600)]">—</span>}</td>}
                       <td className="border-b border-[var(--t18)] px-3 py-2 text-right">
                         <span className="inline-flex items-center gap-1">
                           <button
