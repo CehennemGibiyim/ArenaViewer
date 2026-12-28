@@ -92,7 +92,8 @@ jobs:
         # anahtar yoksa bile keyless imza üretilir (kurumsal güven kökü OIDC
         # kimliğidir).
         run: |
-          for f in "dist/ATIKVIEWER-${GITHUB_REF_NAME}-sbom.json" "dist/ATIKVIEWER-${GITHUB_REF_NAME}-kaynak.tar.gz"; do
+          REF_SAFE="${GITHUB_REF_NAME//\//-}"
+          for f in "dist/ATIKVIEWER-${REF_SAFE}-sbom.json" "dist/ATIKVIEWER-${REF_SAFE}-kaynak.tar.gz"; do
             cosign sign-blob "$f" \
               --identity-token "${{ github.token }}" \
               --bundle "${f}.sigstore.json"
@@ -120,7 +121,8 @@ jobs:
         # kiểm edilir. Görev (g-supplychain) açısından bu, anahtarsız güven
         # kökü doğrulamasının kanıtı.
         run: |
-          for f in "dist/ATIKVIEWER-${GITHUB_REF_NAME}-sbom.json" "dist/ATIKVIEWER-${GITHUB_REF_NAME}-kaynak.tar.gz"; do
+          REF_SAFE="${GITHUB_REF_NAME//\//-}"
+          for f in "dist/ATIKVIEWER-${REF_SAFE}-sbom.json" "dist/ATIKVIEWER-${REF_SAFE}-kaynak.tar.gz"; do
             cosign verify-blob "$f" \
               --bundle "${f}.sigstore.json" \
               --certificate-identity-regexp 'https://github.com/CehennemGibiyim/ArenaViewer.*' \
@@ -128,19 +130,20 @@ jobs:
           done
 
       - name: Doğrulama betiğini sına (pozitif + negatif)
-        run: node scripts/supplychain.mjs verify --dir dist --sbom dist/ATIKVIEWER-${GITHUB_REF_NAME}-sbom.json
+        run: node scripts/supplychain.mjs verify --dir dist --sbom "dist/ATIKVIEWER-$(echo "${GITHUB_REF_NAME}" | tr '/' '-')-sbom.json"
 
       - name: Release'e ekle (etiketli sürümde)
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          REF_SAFE="${GITHUB_REF_NAME//\//-}"
           gh release upload "${GITHUB_REF_NAME}" \
-            dist/ATIKVIEWER-${GITHUB_REF_NAME}-kaynak.tar.gz \
-            dist/ATIKVIEWER-${GITHUB_REF_NAME}-sbom.json \
+            "dist/ATIKVIEWER-${REF_SAFE}-kaynak.tar.gz" \
+            "dist/ATIKVIEWER-${REF_SAFE}-sbom.json" \
             dist/SHA256SUMS \
-            dist/ATIKVIEWER-${GITHUB_REF_NAME}-kaynak.tar.gz.sigstore.json \
-            dist/ATIKVIEWER-${GITHUB_REF_NAME}-sbom.json.sigstore.json --clobber
+            "dist/ATIKVIEWER-${REF_SAFE}-kaynak.tar.gz.sigstore.json" \
+            "dist/ATIKVIEWER-${REF_SAFE}-sbom.json.sigstore.json" --clobber
           # Ed25519 imza yalnız kalıcı anahtarla atıldıysa yayına eklenir (geçici
           # anahtar imzası güven kökü değildir; sürüme eklenmez). Keyless
           # (sigstore/OIDC) bundle'ları ise her zaman üretildiği için yukarıda
