@@ -275,6 +275,7 @@ amaçlıdır, piksel verisini değiştirmez. Palet serisini denemek için: Çal�
 ### Geçmiş sekmesi
 
 - `Bu hastanın çalışmaları` listesi + **⟳ yenile**; karta **Karşılaştırma panelinde aç** (önceki tetkik, senkron referans).
+- **Önceki tetkik ile interval değişim özeti (tracking kayıtları üzerinden)**: karşılaştırma panelinde önceki seri seçildiğinde tracking kayıtları üzerine inşa edilen bazal → izlem aralık değişimi özeti açılır; eşleşen lezyon çiftlerinin Δ mm/Δ %, yeni/kaybolan sinyaller ve lenf nodu tablosu gösterilir. Eşleştirme anatomi + konum metnine dayalı kuralıdır; hekim doğrulaması gerekir, klinik karar aracı değildir.
 - Karşılaştırma panelinde önceki seri seçilince **oto hizalama** bir kez çalışır (NCC; öteleme + ölçek +
   küçük döndürme). `🎯 Hizala` yeniden hesaplar, `Oto` otomatik hizalamayı kapatır/açar, `↺` hizalamayı
   kaldırır. Hizalama görsel referanstır; kesit senkronunu veya ölçümleri kendiliğinden değiştirmez.

@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/csrfClient";
+import { useFocusTrap } from "@/lib/useFocusTrap";
 import {
   summarizePriorCompare,
   pairDeltaText,
@@ -33,6 +34,12 @@ export default function PriorCompareSummary({ currentSeries, priorSeries, onClos
   const [summary, setSummary] = useState<Summary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  // Modal dialog — odak tuzağı + arka plan etkisizleştirme (erişilebilirlik).
+  // Bileşen yalnız gösterildiğinde mount edilir (priorSummary && series),
+  // bu yüzden tuzak mount süresince aktiftir.
+  useFocusTrap(dialogRef);
 
   const samePatient = currentSeries.patientId === priorSeries.patientId;
 
@@ -78,6 +85,7 @@ export default function PriorCompareSummary({ currentSeries, priorSeries, onClos
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
         className="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-xl border border-[var(--t30)] bg-[var(--t08)] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
