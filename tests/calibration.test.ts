@@ -9,13 +9,14 @@
  *  5) eşik önerisi: kesinlik hedefi, yetersiz veri
  *  6) `reviewDecision`: göster / incele / gizle + kalibrasyonsuz yolun muhafazakârlığı
  *  7) uç entegrasyonu: kalibrasyon, eşikler, düşük güven kuyruğu (statik + davranış)
+ *  8) model/bulgu kırılımı: gruplama, yetersiz grup, panel/demo sözleşmesi
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
-  CALIB_MIN_CASES, applyCalibration, calibrationQuality, chooseThreshold, fitIsotonic,
-  isMonotonic, reviewDecision, type CalibCase,
+  CALIB_MIN_CASES, applyCalibration, calibrationBreakdown, calibrationQuality, chooseThreshold,
+  fitIsotonic, isMonotonic, normalizeCalibGroup, reviewDecision, type CalibCase, type GroupedCalibCase,
 } from "../src/lib/calibration";
 
 let pass = 0, fail = 0;
@@ -154,6 +155,28 @@ async function main() {
   ok(/düzeltilmeden/.test(panel), "kalibrasyon yokken 'skorlar düzeltilmedi' açıkça yazılır");
   const shim = read("src/components/StaticAdminShim.tsx");
   ok(/fitIsotonic\(/.test(shim) && /chooseThreshold\(/.test(shim), "statik demo aynı kalibrasyon hesabını kullanır");
+
+  // ── 11. Model/bulgu kırılımı ──
+  const nk = normalizeCalibGroup({ engine: " cxr ", model: "", category: " " });
+  ok(nk.engine === "cxr" && nk.model === "cxr" && nk.category === "?", "boş model motor adına, boş kategori '?'ye düşer (uydurma sürüm yok)");
+  const gc = (engine: string, model: string, category: string, score: number, label: 0 | 1 | null, n = 1): GroupedCalibCase[] =>
+    Array.from({ length: n }, () => ({ score, label, engine, model, category }));
+  const groups = calibrationBreakdown([
+    ...gc("cxr", "cxr@1", "Akciger", 0.1, 1, 1), ...gc("cxr", "cxr@1", "Akciger", 0.1, 0, 19),
+    ...gc("cxr", "cxr@1", "Akciger", 0.9, 1, 19), ...gc("cxr", "cxr@1", "Akciger", 0.9, 0, 1),
+    ...gc(" cxr ", " cxr@1 ", " Akciger ", 0.5, 1, 1),
+    ...gc("ct", "ct@2", "Nodul", 0.8, 1, 10), ...gc("ct", "ct@2", "Nodul", 0.8, 0, 2),
+    ...gc("cxr", "cxr@1", "Akciger", 0.9, null, 5),
+  ]);
+  ok(groups.length === 2, "kırılım motor/model + kategoriye göre iki grup üretir");
+  ok(groups[0].engine === "cxr" && groups[0].model === "cxr@1" && groups[0].category === "Akciger" && groups[0].cases === 41, "boşluklu aynı grup tek sayılır, etiketsizler dışarıda, en büyük grup başta");
+  ok(groups[0].calibration.n === 41 && groups[0].calibration.ok, "yeterli grupta ayrı eşleme kurulur");
+  ok(groups[1].cases === 12 && !groups[1].calibration.ok && /en az 30/.test(groups[1].calibration.reason), "yetersiz grupta eşleme üretilmez, nedeni taşınır");
+  ok(/calibrationBreakdown/.test(route) && /calibrationGroups/.test(route), "uç kırılımı hesaplar ve yanıta yazar");
+  ok(/reports\.aiModel/.test(route), "kırılım raporun beyan ettiği modeli kullanır (ayrı sürüm alanı uydurulmaz)");
+  ok(/calibrationGroupsOk/.test(route), "denetim kırılım sayısını da yazar");
+  ok(/Model \/ bulgu kırılımı/.test(panel) && /calibrationGroups/.test(panel), "panoda model/bulgu kırılımı bölümü var");
+  ok(/calibrationBreakdown/.test(shim), "statik demo aynı kırılım hesabını kullanır");
 
   console.log(`\ncalibration: ${fail === 0 ? "PASS" : "FAIL"} (${pass} geçti, ${fail} kaldı)`);
   process.exit(fail === 0 ? 0 : 1);
