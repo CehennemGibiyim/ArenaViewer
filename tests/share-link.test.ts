@@ -12,6 +12,8 @@ ok(absoluteShareUrl("https://g.example", "/paylas/abc") === "https://g.example/p
 ok(absoluteShareUrl("https://g.example/", "paylas/abc") === "https://g.example/paylas/abc", "sondaki/baştaki eğik çizgi çiftlenmez");
 ok(absoluteShareUrl("https://g.example", "/paylas/abc", "/radyoloji/") === "https://g.example/radyoloji/paylas/abc", "basePath eklenir");
 ok(absoluteShareUrl("https://g.example", "/paylas/abc", "/") === "https://g.example/paylas/abc", "kök basePath yok sayılır");
+ok(absoluteShareUrl("https://g.example", "/", "/radyoloji/") === "https://g.example/radyoloji/", "kök yol basePath sonunda eğik çizgiyi korur");
+ok(absoluteShareUrl("https://g.example/", "/paylas/abc?dil=tr#paylas", "/radyoloji/") === "https://g.example/radyoloji/paylas/abc?dil=tr#paylas", "basePath eklenirken sorgu ve parça korunur");
 
 const url = absoluteShareUrl("https://g.example", "/paylas/abc");
 ok(shareQrPayload({ url }) === url, "QR yükü URL'nin kendisi");
