@@ -77,6 +77,26 @@ jobs:
             echo "SIGNED=0" >> "$GITHUB_ENV"
           fi
 
+      - name: Cosign kur (sigstore)
+        uses: sigstore/cosign-installer@v4
+        with:
+          cosign-version: v2.4.1
+
+      - name: SBOM ve kaynak arşivini keyless imzala (sigstore/Fulcio — OIDC)
+        # Keyless imza: anahtar yönetmeliği gerektirmez. GitHub Actions OIDC
+        # kimlik token'ı ile Fulcio'dan kısa ömürlü sertifika alınır, her varlık
+        # `.sigstore.json` bundle'ıyla imzalanır (imza + sertifika + Rekor
+        # transparan avrepasi). Bu, Ed25519 anahtar yoluna ek bir katman;
+        # anahtar yoksa bile keyless imza üretilir (kurumsal güven kökü OIDC
+        # kimliğidir).
+        run: |
+          for f in "dist/ATIKVIEWER-${GITHUB_REF_NAME}-sbom.json" "dist/ATIKVIEWER-${GITHUB_REF_NAME}-kaynak.tar.gz"; do
+            cosign sign-blob "$f" \
+              --identity-token "${{ github.token }}" \
+              --bundle "${f}.sigstore.json"
+            echo "KEYLESS_SIG=$(basename "${f}.sigstore.json")" >> "$GITHUB_ENV"
+          done
+
       - name: Köken kanıtı (SLSA v1) üret ve imzala
         uses: actions/attest-build-provenance@v4
         with:
@@ -92,6 +112,19 @@ jobs:
             gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" || exit 1
           done
 
+      - name: Keyless imzaları denetle (sigstore/OIDC)
+        # Keyless bundle'ları, GitHub Actions OIDC kimliğine (sertifika kimliği
+        # + issuer) göre doğrular: imza + sertifika + Rekor avrepasi birlikte
+        # kiểm edilir. Görev (g-supplychain) açısından bu, anahtarsız güven
+        # kökü doğrulamasının kanıtı.
+        run: |
+          for f in "dist/ATIKVIEWER-${GITHUB_REF_NAME}-sbom.json" "dist/ATIKVIEWER-${GITHUB_REF_NAME}-kaynak.tar.gz"; do
+            cosign verify-blob "$f" \
+              --bundle "${f}.sigstore.json" \
+              --certificate-identity-regexp 'https://github.com/CehennemGibiyim/ArenaViewer.*' \
+              --certificate-oidc-issuer-regexp 'https://token.actions.githubusercontent.com'
+          done
+
       - name: Doğrulama betiğini sına (pozitif + negatif)
         run: node scripts/supplychain.mjs verify --dir dist --sbom dist/ATIKVIEWER-${GITHUB_REF_NAME}-sbom.json
 
@@ -103,9 +136,13 @@ jobs:
           gh release upload "${GITHUB_REF_NAME}" \
             dist/ATIKVIEWER-${GITHUB_REF_NAME}-kaynak.tar.gz \
             dist/ATIKVIEWER-${GITHUB_REF_NAME}-sbom.json \
-            dist/SHA256SUMS --clobber
-          # İmza yalnız kalıcı anahtarla atıldıysa yayına eklenir (geçici anahtar
-          # imzası güven kökü değildir; sürüme eklenmez).
+            dist/SHA256SUMS \
+            dist/ATIKVIEWER-${GITHUB_REF_NAME}-kaynak.tar.gz.sigstore.json \
+            dist/ATIKVIEWER-${GITHUB_REF_NAME}-sbom.json.sigstore.json --clobber
+          # Ed25519 imza yalnız kalıcı anahtarla atıldıysa yayına eklenir (geçici
+          # anahtar imzası güven kökü değildir; sürüme eklenmez). Keyless
+          # (sigstore/OIDC) bundle'ları ise her zaman üretildiği için yukarıda
+          # eklenir — anahtarsız güven kökü doğrulama için.
           if [ "$SIGNED" = "1" ]; then
             gh release upload "${GITHUB_REF_NAME}" dist/SIGNATURES.json --clobber
           fi
