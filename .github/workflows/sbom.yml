@@ -97,6 +97,7 @@ jobs:
           ls -la dist/
           for f in "dist/ATIKVIEWER-${REF_SAFE}-sbom.json" "dist/ATIKVIEWER-${REF_SAFE}-kaynak.tar.gz"; do
             if ! cosign sign-blob "$f" \
+              --yes \
               --identity-token "${{ github.token }}" \
               --bundle "${f}.sigstore.json" > /tmp/keyless.log 2>&1; then
               echo "::error::Keyless imzalama başarısız: $f"
