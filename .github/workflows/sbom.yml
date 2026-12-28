@@ -53,10 +53,14 @@ jobs:
         run: node scripts/supplychain.mjs licenses --sbom sbom.json
 
       - name: Kaynak arşivi + sağlama toplamları
+        # Branch ismi (ör. arena/90202710-arenaviewer) "/" içerir; git archive
+        # --prefix bir yol kalıpı olduğu için '/' prefix'te geçersizdir —
+        # isimden '/' karakterleri bash içinde çikarılarak tek parça hale getirilir.
         run: |
+          REF_SAFE="${GITHUB_REF_NAME//\//-}"
           mkdir -p dist
-          git archive --format=tar.gz --prefix="ATIKVIEWER-${GITHUB_REF_NAME}/" -o "dist/ATIKVIEWER-${GITHUB_REF_NAME}-kaynak.tar.gz" HEAD
-          cp sbom.json "dist/ATIKVIEWER-${GITHUB_REF_NAME}-sbom.json"
+          git archive --format=tar.gz --prefix="ATIKVIEWER-${REF_SAFE}/" -o "dist/ATIKVIEWER-${REF_SAFE}-kaynak.tar.gz" HEAD
+          cp sbom.json "dist/ATIKVIEWER-${REF_SAFE}-sbom.json"
           node scripts/supplychain.mjs manifest --dir dist
           cat dist/SHA256SUMS
 
@@ -77,6 +81,34 @@ jobs:
             echo "SIGNED=0" >> "$GITHUB_ENV"
           fi
 
+      - name: Cosign kur (sigstore)
+        uses: sigstore/cosign-installer@v4.1.4
+
+      - name: SBOM ve kaynak arşivini keyless imzala (sigstore/Fulcio — OIDC)
+        # Keyless imza: anahtar yönetmeliği gerektirmez. `id-token: write`
+        # permission'ı ile GitHub Actions OIDC ambient sağlayıcısı
+        # (ACTIONS_ID_TOKEN_REQUEST_URL / ACTIONS_ID_TOKEN_REQUEST_TOKEN)
+        # sağlar; cosign Fulcio'dan kısa ömürlü sertifika alır, her varlık
+        # `.sigstore.json` bundle'ıyla imzalanır (imza + sertifika + Rekor
+        # transparan avrepasi). Bu, Ed25519 anahtar yoluna ek bir katman;
+        # anahtar yoksa bile keyless imza üretilir (kurumsal güven kökü OIDC
+        # kimliğidir). --identity-token'a github.token GEÇİLMEMEZ: bu bir
+        # GitHub App installation token'ıdır, OIDC token değildir ve Fulcio
+        # bunu reddeder.
+        run: |
+          REF_SAFE="${GITHUB_REF_NAME//\//-}"
+          echo "::notice::OIDC ambient sağlayıcı: ${ACTIONS_ID_TOKEN_REQUEST_URL:+aktiful} ${ACTIONS_ID_TOKEN_REQUEST_TOKEN:+aktiful}"
+          for f in "dist/ATIKVIEWER-${REF_SAFE}-sbom.json" "dist/ATIKVIEWER-${REF_SAFE}-kaynak.tar.gz"; do
+            if ! cosign sign-blob "$f" \
+              --yes \
+              --bundle "${f}.sigstore.json" > /tmp/keyless.log 2>&1; then
+              echo "::error::Keyless imzalama başarısız: $f"
+              echo "::error::cosign çıktısı: [$(head -c 2000 /tmp/keyless.log | tr '\n' '|')]"
+              exit 1
+            fi
+            echo "KEYLESS_SIG=$(basename "${f}.sigstore.json")" >> "$GITHUB_ENV"
+          done
+
       - name: Köken kanıtı (SLSA v1) üret ve imzala
         uses: actions/attest-build-provenance@v4
         with:
@@ -92,20 +124,39 @@ jobs:
             gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" || exit 1
           done
 
+      - name: Keyless imzaları denetle (sigstore/OIDC)
+        # Keyless bundle'ları, GitHub Actions OIDC kimliğine (sertifika kimliği
+        # + issuer) göre doğrular: imza + sertifika + Rekor avrepasi birlikte
+        # kiểm edilir. Görev (g-supplychain) açısından bu, anahtarsız güven
+        # kökü doğrulamasının kanıtı.
+        run: |
+          REF_SAFE="${GITHUB_REF_NAME//\//-}"
+          for f in "dist/ATIKVIEWER-${REF_SAFE}-sbom.json" "dist/ATIKVIEWER-${REF_SAFE}-kaynak.tar.gz"; do
+            cosign verify-blob "$f" \
+              --bundle "${f}.sigstore.json" \
+              --certificate-identity-regexp 'https://github.com/CehennemGibiyim/ArenaViewer.*' \
+              --certificate-oidc-issuer-regexp 'https://token.actions.githubusercontent.com'
+          done
+
       - name: Doğrulama betiğini sına (pozitif + negatif)
-        run: node scripts/supplychain.mjs verify --dir dist --sbom dist/ATIKVIEWER-${GITHUB_REF_NAME}-sbom.json
+        run: node scripts/supplychain.mjs verify --dir dist --sbom "dist/ATIKVIEWER-$(echo "${GITHUB_REF_NAME}" | tr '/' '-')-sbom.json"
 
       - name: Release'e ekle (etiketli sürümde)
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          REF_SAFE="${GITHUB_REF_NAME//\//-}"
           gh release upload "${GITHUB_REF_NAME}" \
-            dist/ATIKVIEWER-${GITHUB_REF_NAME}-kaynak.tar.gz \
-            dist/ATIKVIEWER-${GITHUB_REF_NAME}-sbom.json \
-            dist/SHA256SUMS --clobber
-          # İmza yalnız kalıcı anahtarla atıldıysa yayına eklenir (geçici anahtar
-          # imzası güven kökü değildir; sürüme eklenmez).
+            "dist/ATIKVIEWER-${REF_SAFE}-kaynak.tar.gz" \
+            "dist/ATIKVIEWER-${REF_SAFE}-sbom.json" \
+            dist/SHA256SUMS \
+            "dist/ATIKVIEWER-${REF_SAFE}-kaynak.tar.gz.sigstore.json" \
+            "dist/ATIKVIEWER-${REF_SAFE}-sbom.json.sigstore.json" --clobber
+          # Ed25519 imza yalnız kalıcı anahtarla atıldıysa yayına eklenir (geçici
+          # anahtar imzası güven kökü değildir; sürüme eklenmez). Keyless
+          # (sigstore/OIDC) bundle'ları ise her zaman üretildiği için yukarıda
+          # eklenir — anahtarsız güven kökü doğrulama için.
           if [ "$SIGNED" = "1" ]; then
             gh release upload "${GITHUB_REF_NAME}" dist/SIGNATURES.json --clobber
           fi
