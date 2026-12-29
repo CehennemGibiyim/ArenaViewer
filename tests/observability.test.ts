@@ -132,7 +132,10 @@ ok(doc.includes("METRICS_TOKEN") && doc.includes("Bearer"), "belge token ve Bear
 ok(doc.includes("/api/metrics") && doc.includes("401"), "belge metrik yolunu ve 401 davranışını açıklar");
 ok(doc.includes("LOG_FORMAT=json"), "belge JSON günlük biçimini açıklar");
 ok(doc.includes("çalıştırılıp doğrulanmamıştır"), "belge örneklerin canlı yığında doğrulanmadığını yazar");
-ok(doc.includes("tüm kurumları"), "belge metriklerin kiracı kırılımı olmadığını yazar");
+ok(doc.includes("tüm kurumları"), "belge varsayılan toplam davranışını yazar");
+ok(doc.includes("METRICS_TENANT_BREAKDOWN=1"), "belge kiracı kırılımının opt-in anahtarını yazar");
+ok(route.includes("tenantBreakdownFromEnv") && route.includes("foldTenantCounts"), "rota kiracı kırılımını opt-in çözümleyip katlar");
+ok(OBSERVABILITY_LIMITS.some((x) => x.includes("METRICS_TENANT_BREAKDOWN=1")), "sınır listesi opt-in kırılımı yazar");
 ok(doc.includes("hasta kimliği"), "belge günlüklerde hasta kimliği uyarısını yazar");
 ok(doc.includes("## 6. Sınırlar") && doc.includes("## 7. Doğrulama"), "belgede sınırlar ve doğrulama bölümleri var");
 ok(OBSERVABILITY_LIMITS.length >= 6, "dürüst sınır listesi modülde yaşıyor");

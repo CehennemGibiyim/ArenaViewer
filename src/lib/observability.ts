@@ -198,7 +198,7 @@ export function missingDashboardPanels(dashboard: DashboardLike | null | undefin
 export const OBSERVABILITY_LIMITS = [
   "Örnek dosyalar canlı bir Prometheus/Grafana/Loki yığınına karşı çalıştırılıp doğrulanmamıştır.",
   "Metrikler istek anında veritabanından sayılır; `rate()` ile türetilen paneller toplam sayımın eğimini gösterir, gerçek olay hızı değildir.",
-  "`/api/metrics` sayımları tüm kurumları kapsar (kiracı bazlı kırılım yoktur).",
+  "`/api/metrics` iş sayımları varsayılan olarak tüm kurumları kapsar; kiracı kırılımı `METRICS_TENANT_BREAKDOWN=1` ile açılır (en büyük 50 kurum ayrı seri, gerisi `__other__`).",
   "`METRICS_TOKEN` tanımlı değilse uç nokta kimlik doğrulaması istemez; ağ güvenlik duvarıyla sınırlandırılmalıdır.",
   "Günlüklerde hasta kimliği bulunmamalıdır; JSON biçimi (`LOG_FORMAT=json`) toplayıcıda ayrıştırmayı kolaylaştırır.",
   "Bir iş/rapor durumu hiç yoksa ilgili seri **noktasız** döner; panel boş görünür — uydurma 0 üretilmez.",

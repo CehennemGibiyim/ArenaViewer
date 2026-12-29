@@ -19,16 +19,19 @@ import assert from "node:assert/strict";
 import {
   CounterVec,
   DEFAULT_MAX_SERIES,
+  DEFAULT_MAX_TENANT_SERIES,
   HistogramVec,
   MAX_MAX_SERIES,
   MIN_MAX_SERIES,
   MetricsRegistry,
   OVERFLOW,
   REGISTRY_METRIC_NAMES,
+  foldTenantCounts,
   normalizeRoute,
   resetMetricsRegistry,
   sanitizeLabelValue,
   statusClass,
+  tenantBreakdownFromEnv,
   maxSeriesFromEnv,
 } from "../src/lib/metricsRegistry";
 import { prometheusText } from "../src/lib/server/metrics";
@@ -245,6 +248,66 @@ const never = () => undefined;
   assert.ok(bad.issues[0]!.includes("METRICS_MAX_SERIES"), "geçersiz env kayıt defterinde raporlanır");
   resetMetricsRegistry();
   ok("sınır değerleri: en az bir seri, geçersiz env raporlanır");
+}
+
+// ── 10) Kiracı kırılımı: opt-in + __other__ katlaması ───────────────
+{
+  // Opt-in: tanımlı değilse ve kapatma değerlerinde kapalı (varsayılan global).
+  assert.deepEqual(tenantBreakdownFromEnv({}), { enabled: false, issue: null });
+  for (const off of ["0", "false", "off", "FALSE"]) {
+    assert.deepEqual(tenantBreakdownFromEnv({ METRICS_TENANT_BREAKDOWN: off }), { enabled: false, issue: null }, off);
+  }
+  for (const on of ["1", "true", "on", "TRUE", " On "]) {
+    assert.deepEqual(tenantBreakdownFromEnv({ METRICS_TENANT_BREAKDOWN: on }), { enabled: true, issue: null }, on);
+  }
+  // Geçersiz değer gizlilik yönünde kapalı kalır ve gerekçe döner (sessiz açılma yok).
+  const bad = tenantBreakdownFromEnv({ METRICS_TENANT_BREAKDOWN: "evet" });
+  assert.equal(bad.enabled, false, "geçersiz değer kırılımı açmaz");
+  assert.ok(bad.issue && bad.issue.includes("METRICS_TENANT_BREAKDOWN"), "geçersiz değer gerekçelendirilir");
+
+  // Katlama: en büyük 2 kurum kalır, gerisi toplamlarıyla __other__ olur.
+  const rows = [
+    { tenant: "acibadem", labels: { work_status: "onaylandi" }, value: 10 },
+    { tenant: "acibadem", labels: { work_status: "bekliyor" }, value: 2 },
+    { tenant: "", labels: { work_status: "onaylandi" }, value: 5 },
+    { tenant: "", labels: { work_status: "bekliyor" }, value: 4 },
+    { tenant: "medipol", labels: { work_status: "onaylandi" }, value: 7 },
+    { tenant: "kucuk-a", labels: { work_status: "onaylandi" }, value: 3 },
+    { tenant: "kucuk-b", labels: { work_status: "onaylandi" }, value: 1 },
+    { tenant: "kucuk-b", labels: { work_status: "bekliyor" }, value: 4 },
+  ];
+  const folded = foldTenantCounts(rows, 2);
+  const tenants = [...new Set(folded.map((p) => p.labels.tenant))].sort();
+  assert.deepEqual(tenants, ["-", OVERFLOW, "acibadem"].sort(), "en büyük 2 kurum + taşma kovası");
+  // Toplam korunur: katlama hiçbir satırı sessizce düşürmez.
+  assert.equal(
+    folded.reduce((s, p) => s + p.value, 0),
+    rows.reduce((s, r) => s + r.value, 0),
+    "katlama toplam adedi korur",
+  );
+  const overflowOnay = folded.find((p) => p.labels.tenant === OVERFLOW && p.labels.work_status === "onaylandi")!;
+  assert.equal(overflowOnay.value, 11, "taşan kurumların onaylandi adetleri kovada toplanır (7+3+1)");
+  const overflowBek = folded.find((p) => p.labels.tenant === OVERFLOW && p.labels.work_status === "bekliyor")!;
+  assert.equal(overflowBek.value, 4);
+  // Boş kurum '-' (atanmamış) etiketiyle görünür; hasta/çalışma kimliği etikete girmez.
+  assert.ok(folded.some((p) => p.labels.tenant === "-" && p.labels.work_status === "onaylandi" && p.value === 5), "boş kurum '-' olur");
+  assert.ok(folded.every((p) => p.labels.tenant && !p.labels.tenant.includes("TR-")), "etikette yalnız kurum kodu var");
+  // Determinizm: girdi sırası çıktıyı değiştirmez.
+  const shuffled = foldTenantCounts([...rows].reverse(), 2);
+  assert.deepEqual(shuffled, folded, "çıktı girdi sırasından bağımsız");
+  // Geçersiz adet satırı yok sayılır; sınır en az 1 kuruma düşer, varsayılan sabit.
+  const withBad = foldTenantCounts(
+    [
+      { tenant: "a", labels: { status: "x" }, value: Number.NaN },
+      { tenant: "a", labels: { status: "x" }, value: -3 },
+      { tenant: "a", labels: { status: "x" }, value: 2 },
+    ],
+    1,
+  );
+  assert.deepEqual(withBad, [{ labels: { status: "x", tenant: "a" }, value: 2 }]);
+  assert.equal(DEFAULT_MAX_TENANT_SERIES, 50);
+  assert.equal(foldTenantCounts(rows).filter((p) => p.labels.tenant === OVERFLOW).length, 0, "varsayılan sınırda tüm kurumlar kalır");
+  ok("kiracı kırılımı: opt-in çözümleme (fail-closed), __other__ katlaması, toplam korunur, determinizm");
 }
 
 console.log(`\ng-metrics kayıt defteri: ${count} kontrol geçti.`);

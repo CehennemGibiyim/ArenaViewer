@@ -18,7 +18,7 @@
     }
   ],
   "title": "ATIKVIEWER — Genel bakış (örnek)",
-  "description": "g-metrics örnek panosu. Örnek dosyalar canlı bir yığında çalıştırılmadı; metrik sayımları tüm kurumları kapsar ve istek anında DB'den sayılır.",
+  "description": "g-metrics örnek panosu. Örnek dosyalar canlı bir yığında çalıştırılmadı; metrik sayımları varsayılan olarak tüm kurumları kapsar (kiracı kırılımı METRICS_TENANT_BREAKDOWN=1 ile açılır) ve istek anında DB'den sayılır.",
   "uid": "atikviewer-ornek-genel-bakis",
   "tags": [
     "atikviewer",
@@ -212,7 +212,7 @@
       "id": 4,
       "type": "timeseries",
       "title": "Çalışmalar (iş durumu)",
-      "description": "atik_studies_total{work_status}: iş durumuna göre çalışma sayısı (tüm kurumlar).",
+      "description": "atik_studies_total{work_status}: iş durumuna göre çalışma sayısı (tüm kurumlar; METRICS_TENANT_BREAKDOWN=1 ise tenant etiketiyle, sum by (work_status) toplamı korur).",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
@@ -258,7 +258,7 @@
       "id": 5,
       "type": "timeseries",
       "title": "Raporlar (durum)",
-      "description": "atik_reports_total{status}: rapor durumuna göre sayı (tüm kurumlar).",
+      "description": "atik_reports_total{status}: rapor durumuna göre sayı (tüm kurumlar; METRICS_TENANT_BREAKDOWN=1 ise tenant etiketiyle, sum by (status) toplamı korur).",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"

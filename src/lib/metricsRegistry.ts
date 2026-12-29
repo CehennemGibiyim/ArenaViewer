@@ -91,6 +91,89 @@ export function maxSeriesFromEnv(env: Record<string, string | undefined> = proce
 }
 
 /**
+ * İş metriklerinde kiracı kırılımının üst sınırı: varsayılan yalnız en büyük
+ * 50 kurum etiketi açılır; gerisi `__other__` kovasına katlanır. Böylece
+ * `METRICS_TENANT_BREAKDOWN=1` açılsa bile seri sayısı kurum sayısıyla
+ * sınırsız büyümez (hasta/çalışma kimliği etikete hiç girmez; yalnız kurum
+ * kodu gider).
+ */
+export const DEFAULT_MAX_TENANT_SERIES = 50;
+
+/**
+ * `METRICS_TENANT_BREAKDOWN` çözümlemesi. Kırılım **opt-in**: tanımlı değilse
+ * (veya `0`/`false`/`off`) iş metrikleri eskisi gibi tüm kurumları kapsar.
+ * Geçersiz değer sessizce açılmaz — gizlilik tarafında hata kapalı yöne
+ * gitsin diye kırılım kapalı kalır ve gerekçe döner.
+ */
+export function tenantBreakdownFromEnv(
+  env: Record<string, string | undefined> = process.env,
+): { enabled: boolean; issue: string | null } {
+  const raw = (env.METRICS_TENANT_BREAKDOWN ?? "").trim();
+  const v = raw.toLowerCase();
+  if (!v || v === "0" || v === "false" || v === "off") return { enabled: false, issue: null };
+  if (v === "1" || v === "true" || v === "on") return { enabled: true, issue: null };
+  return {
+    enabled: false,
+    issue: `METRICS_TENANT_BREAKDOWN geçersiz (${raw}); 1/true/on açar, 0/false/off kapatır — gizlilik için kapalı kullanıldı.`,
+  };
+}
+
+/** Kiracı kırılımlı tek sayım satırı: kurum + durum etiketleri + adet. */
+export interface TenantCountRow {
+  tenant: string;
+  labels: Record<string, string>;
+  value: number;
+}
+
+const cmpStr = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * Kiracı satırlarını Prometheus noktalarına çevirir: kurum etiketi eklenir,
+ * aynı (kurum, etiketler) satırları toplanır ve en büyük `maxTenants` kurum
+ * dışında kalanlar toplamlarıyla birlikte `__other__` kovasına katlanır
+ * (sessiz kırpma yok — toplam korunur, kovada görünür). Kurum boşsa `-`
+ * (atanmamış) olur; geçersiz adet satırı yok sayılır. Çıktı deterministtir.
+ */
+export function foldTenantCounts(
+  rows: readonly TenantCountRow[],
+  maxTenants = DEFAULT_MAX_TENANT_SERIES,
+): Array<{ labels: Record<string, string>; value: number }> {
+  const cap = Math.max(1, Math.min(500, Math.trunc(maxTenants) || DEFAULT_MAX_TENANT_SERIES));
+  const clean: Array<{ tenant: string; labels: Record<string, string>; value: number }> = [];
+  for (const row of rows) {
+    const value = Number(row?.value);
+    if (!Number.isFinite(value) || value < 0) continue;
+    const labels: Record<string, string> = {};
+    for (const [k, v] of Object.entries(row.labels ?? {})) {
+      if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(k) || k === "tenant") continue;
+      labels[k] = sanitizeLabelValue(v);
+    }
+    clean.push({ tenant: sanitizeLabelValue(row.tenant ?? "", 24), labels, value });
+  }
+  const totals = new Map<string, number>();
+  for (const r of clean) totals.set(r.tenant, (totals.get(r.tenant) ?? 0) + r.value);
+  const kept = new Set(
+    [...totals.entries()]
+      .sort((a, b) => b[1] - a[1] || cmpStr(a[0], b[0]))
+      .slice(0, cap)
+      .map(([t]) => t),
+  );
+  const merged = new Map<string, { labels: Record<string, string>; value: number }>();
+  for (const r of clean) {
+    const tenant = kept.has(r.tenant) ? r.tenant : OVERFLOW;
+    const labels: Record<string, string> = { ...r.labels, tenant };
+    const key = Object.keys(labels).sort().map((k) => `${k}=${labels[k]}`).join("\u0000");
+    const hit = merged.get(key);
+    if (hit) hit.value += r.value;
+    else merged.set(key, { labels, value: r.value });
+  }
+  return [...merged.values()].sort(
+    (a, b) => cmpStr(a.labels.tenant ?? "", b.labels.tenant ?? "")
+      || cmpStr(JSON.stringify(a.labels), JSON.stringify(b.labels)),
+  );
+}
+
+/**
  * Sözleşme listesi: `/api/metrics` bu adları **her kazımada** üretir.
  * Pano doğrulaması bu listeyi rota kaynağındaki adlarla birleştirir; yeni bir
  * metrik eklenip panoya işlenmezse test kırılır (sessiz boş panel yok).

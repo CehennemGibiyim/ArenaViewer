@@ -24,6 +24,7 @@ bağlamak için hazırlanmış **örnek** yapılandırmaları açıklar. Dosyala
 |---|---|
 | `METRICS_TOKEN` tanımlı | `Authorization: Bearer <token>` zorunlu; eksikse **401** |
 | `METRICS_TOKEN` tanımlı değil | Uç nokta kimlik doğrulaması istemez — **ağ güvenlik duvarıyla sınırlandırın** |
+| `METRICS_TENANT_BREAKDOWN=1` | İş sayımlarına `tenant` etiketi eklenir (opt-in; varsayılan kapalı = tüm kurumlar tek toplam). Geçersiz değer kapalı kullanır |
 | İçerik | Prometheus metin biçimi (`text/plain; version=0.0.4`), `Cache-Control: no-store` |
 
 Token'ı dosyaya yazın (depoya **girmez**, izin `0400`):
@@ -96,9 +97,9 @@ Pano başlığı **«(örnek)»** etiketlidir; üretim panosu olarak değil, ba�
 |---|---|---|---|
 | `atik_db_up` | gauge | — | `select 1` denemesi |
 | `atik_build_info` | gauge (değer 1) | `version` | `APP_VERSION` |
-| `atik_studies_total` | gauge | `work_status` | `studies` tablosu |
-| `atik_reports_total` | gauge | `status` | `reports` tablosu |
-| `atik_notifications_total` | gauge | `kind`, `status` | `notifications` tablosu |
+| `atik_studies_total` | gauge | `work_status` (+ `tenant`, kırılım açıkken) | `studies` tablosu |
+| `atik_reports_total` | gauge | `status` (+ `tenant`, kırılım açıkken) | `reports` tablosu |
+| `atik_notifications_total` | gauge | `kind`, `status` (+ `tenant`, kırılım açıkken) | `notifications` tablosu (kurum bağlı raporun `org` alanından) |
 | `atik_audit_events_total` | counter | — | `audit_logs` sayısı |
 | `atik_api_auth_total` | counter | `route`, `outcome`, `role`, `tenant` | `authorize()` her çağrısında (`ok`/`oturum-yok`/`yetki-yok`) |
 | `atik_api_auth_seconds` | histogram | `route` (+ `le`) | Yetki katmanı süresi (oturum çözümü + rol denetimi) |
@@ -124,11 +125,18 @@ güncellenmesini ister.
 - Çok örnekli (replica) kurulumda her örnek kendi sayaçlarını üretir;
   Prometheus ikisini ayrı seri olarak kazır ve `sum(...)` ile toplar. Örnek
   başına kırılım gerekmiyorsa `sum by (...)` kullanın (pano böyle yapar).
-- Kiracı kırılımı **yalnız yetki denetiminde** vardır (`tenant` etiketi =
-  etkin üyelik kodu; oturumsuz istekte `-`). Çalışma/rapor/bildirim sayımları
-  hâlâ tüm kurumları kapsar; çok kurumlu kurulumda bu paneller toplam
-  göstergedir. Kiracı bazlı iş metrikleri ayrı bir iştir (kardinalite ve
-  hasta mahremiyeti nedeniyle bilinçli olarak eklenmedi).
+- Kiracı etiketi yetki denetiminde her zaman vardır (`tenant` = etkin üyelik
+  kodu; oturumsuz istekte `-`). İş sayımlarında (çalışma/rapor/bildirim)
+  kırılım **opt-in**'dir: `METRICS_TENANT_BREAKDOWN=1` tanımlanırsa aynı
+  metriklere `tenant` etiketi eklenir, tanımlı değilse sayımlar tüm kurumları
+  kapsar (varsayılan). Kırılım açıkken en büyük **50 kurum** ayrı seri açar,
+  gerisi toplamlarıyla `__other__` kovasına katlanır — seri sayısı kurum
+  sayısıyla sınırsız büyümez ve toplam korunur. Bildirim tablosunda kurum
+  sütunu olmadığı için kurum, bağlı raporun `org` alanından türetilir;
+  raporu olmayan bildirim `-` (atanmamış) kovasındadır. Hasta/çalışma
+  kimliği etikete hiç girmez. Pano sorguları `sum by (...)` kullandığından
+  kırılım açıkken de toplam panelleri aynen çalışır; kurum bazlı görmek
+  isterseniz `by (tenant, ...)` ile toplamak yeterlidir.
 - Yetki sayaçları **tüm HTTP isteklerini kapsamaz**: yalnız `authorize()`
   çağıran uçlar (API'nin çoğunluğu) sayılır. Statik sayfalar, proxy katmanı ve
   oturumsuz sağlık uçları bu sayaçlarda görünmez; tam HTTP metrikleri için
