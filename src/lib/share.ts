@@ -51,6 +51,8 @@ export interface ShareRow {
   expiresAt: Date | string;
   revokedAt: Date | string | null;
   accessCount: number;
+  /** Görüntüleme üst sınırı; null → sınırsız (f-share). Eski satırlarda undefined olabilir. */
+  maxAccessCount?: number | null;
   lastAccessAt: Date | string | null;
   /** Alıcı erişim kodu özeti — API yanıtlarına **konmaz** (f-share). */
   accessHash?: string | null;
@@ -70,6 +72,75 @@ export function ttlToExpiresAt(ttlHours: number, now = new Date()): Date {
 
 export function isShareKind(v: unknown): v is ShareKind {
   return typeof v === "string" && (SHARE_KINDS as readonly string[]).includes(v);
+}
+
+/** Link başına azami görüntüleme sayısının üst sınırı (kötüye kullanım/kazara dev değer yok). */
+export const SHARE_MAX_VIEWS_LIMIT = 1000;
+
+/**
+ * Son görüntüleme, kare sunumu için ne kadar geçerli sayılır: yükün açıldığı
+ * oturumda kareler istenir; limit dolduktan sonra da o oturum bitene kadar
+ * (10 dk) sunulur, yeni oturum açmak limiti tüketirdi.
+ */
+export const SHARE_FRAME_SESSION_MS = 10 * 60_000;
+
+export type MaxViewsParse =
+  | { ok: true; value: number | null }
+  | { ok: false; error: string };
+
+/**
+ * `maxViews` girişini çözer: boş/yok → sınırsız (`null`); tam sayı 1–1000 →
+ * limit. Geçersiz değer **sessizce sınırsıza düşürülmez**, reddedilir
+ * (kullanıcı limit koyduğunu sanırken bağlantının sınırsız kalması sessiz
+ * güvenlik kaybı olurdu).
+ */
+export function parseMaxViews(v: unknown): MaxViewsParse {
+  const err = `Görüntüleme limiti 1–${SHARE_MAX_VIEWS_LIMIT} arası tam sayı ya da boş (sınırsız) olmalı`;
+  if (v === undefined || v === null) return { ok: true, value: null };
+  if (typeof v === "boolean") return { ok: false, error: err };
+  let n: number;
+  if (typeof v === "number") {
+    n = v;
+  } else if (typeof v === "string") {
+    const s = v.trim();
+    if (!s) return { ok: true, value: null };
+    if (!/^\d+$/.test(s)) return { ok: false, error: err };
+    n = Number(s);
+  } else {
+    return { ok: false, error: err };
+  }
+  if (!Number.isInteger(n) || n < 1 || n > SHARE_MAX_VIEWS_LIMIT) return { ok: false, error: err };
+  return { ok: true, value: n };
+}
+
+/** Yük (sayfa/JSON) açılışı için limit doldu mu? */
+export function shareViewLimitReached(row: Pick<ShareRow, "accessCount" | "maxAccessCount">): boolean {
+  const max = row.maxAccessCount;
+  return max !== null && max !== undefined && Number.isFinite(max) && row.accessCount >= max;
+}
+
+/** Kalan görüntüleme hakkı; sınırsızsa `null`. */
+export function shareViewsLeft(row: Pick<ShareRow, "accessCount" | "maxAccessCount">): number | null {
+  const max = row.maxAccessCount;
+  if (max === null || max === undefined || !Number.isFinite(max)) return null;
+  return Math.max(0, max - row.accessCount);
+}
+
+/**
+ * Kare (görüntü) sunumu limit altında mı? Limit dolmamışsa her zaman evet
+ * (mevcut davranış); dolmuşsa yalnız son yük açılışının oturumu (10 dk)
+ * içinde evet — yeni bir yük açılışı zaten kapıdan geçemez, bu kural aynı
+ * oturumun karelerini kesmemek içindir.
+ */
+export function shareFrameAllowed(
+  row: Pick<ShareRow, "accessCount" | "maxAccessCount" | "lastAccessAt">,
+  now = new Date(),
+): boolean {
+  if (!shareViewLimitReached(row)) return true;
+  if (!row.lastAccessAt) return false;
+  const last = new Date(row.lastAccessAt).getTime();
+  if (!Number.isFinite(last)) return false;
+  return now.getTime() - last <= SHARE_FRAME_SESSION_MS;
 }
 
 /** Bağlantının şu an kullanılabilir olup olmadığı. */
