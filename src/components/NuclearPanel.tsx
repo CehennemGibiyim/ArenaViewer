@@ -198,7 +198,7 @@ export default function NuclearPanel({ series, onClose, onAddToFindings }: Props
           </div>
           <div className="flex items-center gap-2">
             {mtv && onAddToFindings && (
-              <button onClick={addLine} className="cursor-pointer rounded border border-cyan-400/50 px-2 py-0.5 text-[var(--ac-cyan200)] hover:bg-cyan-400/10">Rapora ekle</button>
+              <button data-help-id="nukleer-rapora-ekle" onClick={addLine} className="cursor-pointer rounded border border-cyan-400/50 px-2 py-0.5 text-[var(--ac-cyan200)] hover:bg-cyan-400/10">Rapora ekle</button>
             )}
             <button onClick={onClose} aria-label="Kapat" className="cursor-pointer rounded border border-[var(--t39)] px-2 py-0.5 hover:bg-[var(--t26)]">✕</button>
           </div>
@@ -331,7 +331,7 @@ export default function NuclearPanel({ series, onClose, onAddToFindings }: Props
               </label>
               <button
                 type="button"
-                onClick={() => void saveHistory()}
+                data-help-id="nukleer-gecmise-yaz" onClick={() => void saveHistory()}
                 disabled={histBusy || !series.patientId || !histMm.trim()}
                 className="cursor-pointer rounded bg-cyan-500 px-2.5 py-1 font-bold text-[var(--sl950)] hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-50"
               >{histBusy ? "Yazılıyor…" : "☁ Geçmişe yaz"}</button>
@@ -344,7 +344,7 @@ export default function NuclearPanel({ series, onClose, onAddToFindings }: Props
           <div className="mt-3 rounded border border-[var(--t25)] p-2">
             <div className="flex items-center justify-between">
               <b className="text-[var(--sl200)]">Zaman-aktivite eğrisi (TIC)</b>
-              <button onClick={() => setTic((r) => [...r, { t: "", v: "" }])} className="cursor-pointer rounded border border-[var(--t39)] px-2 py-0.5 hover:bg-[var(--t26)]">+ nokta</button>
+              <button data-help-id="tic-nokta-ekle" onClick={() => setTic((r) => [...r, { t: "", v: "" }])} className="cursor-pointer rounded border border-[var(--t39)] px-2 py-0.5 hover:bg-[var(--t26)]">+ nokta</button>
             </div>
             <div className="mt-1 space-y-1">
               {tic.map((r, i) => (
@@ -353,7 +353,7 @@ export default function NuclearPanel({ series, onClose, onAddToFindings }: Props
                   <input value={r.t} onChange={(e) => setTic((rows) => rows.map((x, k) => (k === i ? { ...x, t: e.target.value } : x)))} placeholder="sn" aria-label={`${i + 1}. nokta zamanı (sn)`} className="w-20 rounded border border-[var(--t34)] bg-[var(--t17)] px-1.5 py-0.5" />
                   <input value={r.v} onChange={(e) => setTic((rows) => rows.map((x, k) => (k === i ? { ...x, v: e.target.value } : x)))} placeholder="SUV/aktivite" aria-label={`${i + 1}. nokta değeri`} className="w-28 rounded border border-[var(--t34)] bg-[var(--t17)] px-1.5 py-0.5" />
                   {tic.length > 3 && (
-                    <button onClick={() => setTic((rows) => rows.filter((_, k) => k !== i))} aria-label={`${i + 1}. noktayı sil`} className="cursor-pointer text-[var(--ac-rose300)]">✕</button>
+                    <button data-help-id="tic-nokta-sil" onClick={() => setTic((rows) => rows.filter((_, k) => k !== i))} aria-label={`${i + 1}. noktayı sil`} className="cursor-pointer text-[var(--ac-rose300)]">✕</button>
                   )}
                 </div>
               ))}
