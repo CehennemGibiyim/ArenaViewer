@@ -12,6 +12,9 @@ import { buildAnonymizedDicom, zipAnonymized } from "@/lib/dicomWrite";
 import { deidSummary, deidWarnings, sanitizeDeidMetadata } from "@/lib/dicomDeid";
 import { annotationsToMeasurements, exportCoverage, siteCode } from "@/lib/measurementExport";
 import { buildMeasurementReportSr } from "@/lib/sr1500";
+import { resolveReportLinks, type StoredReportLink } from "@/lib/reportLinks";
+import { attachReportSentences } from "@/lib/srSentenceLinks";
+import type { LinkTarget } from "@/lib/sentenceLinks";
 import { walkSrTree } from "@/lib/srTree";
 import { writableAnnotationCount } from "@/lib/gspsGraphics";
 import { apiFetch } from "@/lib/csrfClient";
@@ -50,6 +53,10 @@ interface Props {
   pxMm?: number;
   /** Bölge (bulgu yeri kodu için) */
   bodyPart?: string;
+  /** r-link: son kayıtlı raporun bulgu metni (SR'ye cümle bağlamak için; yoksa bağlanmaz) */
+  linkText?: string;
+  linkTargets?: LinkTarget[];
+  storedLinks?: StoredReportLink[];
   toast: (m: string, ms?: number) => void;
 }
 
@@ -61,7 +68,7 @@ function download(blob: Blob, name: string) {
 }
 
 /** Dışa aktarma: cine video (WebM), kesit PNG ZIP, anahtar kesit DICOM KO. */
-export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0, flipH = false, flipV = false, keyImages, annotations = [], pxMm = 1, bodyPart = "", toast }: Props) {
+export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0, flipH = false, flipV = false, keyImages, annotations = [], pxMm = 1, bodyPart = "", linkText = "", linkTargets = [], storedLinks = [], toast }: Props) {
   const queueRef = useRef<HTMLDivElement>(null);
   const dlgRef = useRef<HTMLDivElement>(null);
 
@@ -350,11 +357,21 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
       toast("Yapılandırılmış SR için sayısal ölçüm gerekir (uzunluk, elipsoid, ROI, çokgen). Açı/Cobb/ok yazılmaz.", 7000);
       return;
     }
+    // r-link: aynı kesitteki bulguya bağlı rapor cümlelerini ölçüm gruplarına ekle.
+    // Eşleştirme birebir (SOP/kesit); eşleşmeyen cümle toast'ta açıkça söylenir.
+    let srMeasurements = measurements;
+    let srSentenceNote = "";
+    if (linkTargets.length && linkText) {
+      const resolved = resolveReportLinks(linkText, linkTargets, storedLinks);
+      const att = attachReportSentences(measurements, resolved.links, linkTargets, { sopUids: series.sopUids });
+      srMeasurements = att.measurements;
+      if (att.attachedSentences) srSentenceNote = ` · ${att.attachedSentences} rapor cümlesi ölçüm gruplarına bağlandı${att.droppedSentences ? `, ${att.droppedSentences} bulgulu cümle ölçümle eşleşmedi` : ""}`;
+    }
     const bytes = buildMeasurementReportSr({
       patientName: series.patientName, patientId: series.patientId, patientSex: series.patientSex,
       studyUid: series.studyUid, studyDate: series.studyDate, institution: series.institution,
       title: `${series.modality} ${bodyPart || series.description} ölçümleri`,
-      measurements,
+      measurements: srMeasurements,
       codeTable: table,
       cdeBundle: cdeFile ? buildCdeBundle(cdeFile) : null,
     });
@@ -373,7 +390,7 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
     const cdeNote = cdeFile ? `, CDE: ${cdeCoverage(terms, buildCdeBundle(cdeFile)).mapped}/${terms.length} terim` : "";
     // Lisans dipnotu: SCT/RID kodları kullanıldıysa beyanın türü SR notunda görünür.
     const licNote = table ? ` Lisans: ${claimNote(codeClaim?.kind ?? "lisans-gerekmez")}` : "";
-    toast(`TID 1500 SR indirildi: ${measurements.length} sayısal ölçüm${cov.skipped.length ? ` (yazılmayan: ${cov.skipped.join(", ")})` : ""}${mappedNote}${cdeNote}.${licNote}${treeWarn}`, treeWarn ? 12000 : 9000);
+    toast(`TID 1500 SR indirildi: ${measurements.length} sayısal ölçüm${cov.skipped.length ? ` (yazılmayan: ${cov.skipped.join(", ")})` : ""}${mappedNote}${cdeNote}.${licNote}${srSentenceNote}${treeWarn}`, treeWarn ? 12000 : 9000);
   };
 
   /** KO/PR nesnesini PACS'e STOW-RS ile gönderir (rapor SR'ı rapor penceresinden gider). */
