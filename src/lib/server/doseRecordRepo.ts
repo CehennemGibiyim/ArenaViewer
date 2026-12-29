@@ -25,7 +25,7 @@ import { dbDownRecently } from "./dbGuard";
 import { getSetting } from "./settings";
 import { studyOrgConditionFor } from "./tenantRepo";
 import { CUM_THRESHOLD_KEY, parseCumThresholds, type CumStudy, type CumThresholds, type DoseRecordInput } from "@/lib/doseCumulative";
-import { isPlaceholderPatientId, patientFamily } from "@/lib/patientIdentity";
+import { isPlaceholderPatientId, patientFamily, suggestPatientAliases, type PatientIdSuggestion } from "@/lib/patientIdentity";
 import { listPatientAliases, type PatientAlias } from "./patientAliasRepo";
 
 let schemaState: boolean | null = null;
@@ -283,4 +283,69 @@ export async function patientDoseForStudy(p: {
       cycle: fam.cycle,
     },
   };
+}
+
+export interface PatientAliasSuggestions {
+  patientId: string;
+  canonical: string;
+  merged: boolean;
+  cycle: boolean;
+  suggestions: PatientIdSuggestion[];
+}
+
+/** Kurumun doz kayıtlarındaki çözülmüş, anlamlı hasta numaraları (öneri havuzu). */
+async function knownPatientIds(org: string): Promise<Set<string>> {
+  const out = new Set<string>();
+  const PAGE = 1000;
+  let last = 0;
+  for (;;) {
+    const rows = await db
+      .select({ id: doseRecords.id, patientId: doseRecords.patientId })
+      .from(doseRecords)
+      .where(and(gt(doseRecords.id, last), eq(doseRecords.org, org)))
+      .orderBy(asc(doseRecords.id))
+      .limit(PAGE);
+    for (const r of rows) {
+      const id = groupingId(r.patientId);
+      if (id) out.add(id);
+    }
+    if (rows.length < PAGE) return out;
+    last = rows[rows.length - 1]!.id;
+  }
+}
+
+/**
+ * Çalışmanın hastası için **yazım-varyantı** eşleştirme önerileri (r-dose).
+ *
+ * Yalnız aday üretir: havuz bu kurumun doz kayıtlarındaki numaralardır;
+ * hastanın mevcut ailesi (kanonik + eşleştirilmişler) elenir. **Hiçbir şey
+ * birleştirilmez** — öneriyi kaydetmek hekimin gerekçeli, ayrı işlemidir
+ * (`savePatientAlias`). Depo yoksa `null` (uç 503 verir); çalışma/hasta
+ * yoksa boş liste döner (uydurma öneri yok).
+ */
+export async function suggestPatientAliasesForStudy(p: {
+  studyUid: string;
+  org?: string | null;
+}): Promise<PatientAliasSuggestions | null> {
+  if (!(await ensureDoseRecordSchema())) return null;
+  const org = (p.org ?? "").trim();
+  const study = await studyRow(p.studyUid, org);
+  const base: PatientAliasSuggestions = {
+    patientId: study?.patientId ?? "",
+    canonical: study?.patientId ?? "",
+    merged: false,
+    cycle: false,
+    suggestions: [],
+  };
+  if (!study?.patientId) return base;
+  const aliasRows: PatientAlias[] = (await listPatientAliases(study.org)) ?? [];
+  const fam = patientFamily(study.patientId, aliasRows);
+  base.canonical = fam.root;
+  base.cycle = fam.cycle;
+  base.merged = !fam.cycle && fam.members.some((m) => m !== fam.root);
+  const pool = await knownPatientIds(study.org);
+  base.suggestions = suggestPatientAliases(study.patientId, [...pool], {
+    exclude: fam.cycle ? [study.patientId] : fam.members,
+  });
+  return base;
 }

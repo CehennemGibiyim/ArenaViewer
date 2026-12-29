@@ -13,7 +13,10 @@
  *   5. döngü **409** ve toplamlar bozulmaz; gerekçesiz/kendine eşleştirme 400,
  *   6. eşleştirme silinince toplam **yeniden ayrışır**,
  *   7. **kurum ayrımı:** başka kurumun eşleştirmesi bu kurumun toplamını etkilemez,
- *   8. denetimde **hasta numarası yok** (yalnız kurum/eylem/gerekçe uzunluğu).
+ *   8. denetimde **hasta numarası yok** (yalnız kurum/eylem/gerekçe uzunluğu),
+ *   9. **öneriler salt okunur:** yazım varyantları önerilir (401/403/400),
+ *      öneri toplamı/eşleştirmeyi değiştirmez; onaylanan varyant aileye
+ *      girince öneriden düşer; havuz kurumla sınırlı.
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -39,6 +42,7 @@ async function main() {
   const { ensurePatientAliasSchema } = await import("../src/lib/server/patientAliasRepo");
   const records = await import("../src/app/api/dose/records/route");
   const aliases = await import("../src/app/api/dose/patient-aliases/route");
+  const suggestions = await import("../src/app/api/dose/patient-aliases/suggestions/route");
   const { patientAliases } = await import("../src/db/schema");
 
   const tag = randomUUID().slice(0, 8);
@@ -48,15 +52,29 @@ async function main() {
   const sP2 = `${root}.3`;
   const sP3 = `${root}.4`;
   const sOrgB = `${root}.5`;
+  const sVarT = `${root}.6`;
+  const sVarCase = `${root}.7`;
+  const sVarSep = `${root}.8`;
+  const sVarZero = `${root}.9`;
+  const sVarOther = `${root}.10`;
+  const sOrgBVar = `${root}.11`;
   const P1 = `P1-${tag}`;
   const P2 = `P2-${tag}`;
   const P3 = `P3-${tag}`;
+  // Varyant fikstürleri: kuyruk rakamla başlar ("77…") ki baştaki-sıfır
+  // varyantı da deterministik anahtar eşitliği versin.
+  const VT = `77${tag}`;
+  const PVar = `PV-${VT}`;
+  const PVarCase = `pv-${VT}`;
+  const PVarSep = `PV_${VT}`;
+  const PVarZero = `PV-0${VT}`;
+  const PVarOther = `QQ-${VT}`;
   const orgA = `orgA-${tag}`;
   const orgB = `orgB-${tag}`;
 
   const userIds: number[] = [];
   const studyIds: number[] = [];
-  const allUids = [sP1a, sP1b, sP2, sP3, sOrgB];
+  const allUids = [sP1a, sP1b, sP2, sP3, sOrgB, sVarT, sVarCase, sVarSep, sVarZero, sVarOther, sOrgBVar];
 
   const mkUser = async (role: "radyolog" | "teknisyen" | "arator") => {
     const [u] = await db
@@ -105,6 +123,10 @@ async function main() {
     }));
   const delAlias = (cookie: string, alias: string) =>
     aliases.DELETE(req(`/api/dose/patient-aliases?alias=${encodeURIComponent(alias)}`, cookie, { method: "DELETE" }));
+  const getSugg = async (cookie: string, studyUid: string) => {
+    const res = await suggestions.GET(req(`/api/dose/patient-aliases/suggestions?studyUid=${encodeURIComponent(studyUid)}`, cookie));
+    return { status: res.status, body: (await res.json()) as { patientId?: string; suggestions?: { patientId: string; reasons: string[] }[] } };
+  };
 
   try {
     assert.ok(await ensureDoseRecordSchema(), "dose_records şeması hazır");
@@ -129,6 +151,18 @@ async function main() {
     assert.equal((await saveDose(rad, sP2, 550)).status, 200, "P2 çalışma");
     assert.equal((await saveDose(rad, sP3, 300)).status, 200, "P3 çalışma");
     assert.equal((await saveDose(radB, sOrgB, 5000)).status, 200, "başka kurumun aynı numarası");
+    await mkStudy(sVarT, PVar, orgA);
+    await mkStudy(sVarCase, PVarCase, orgA);
+    await mkStudy(sVarSep, PVarSep, orgA);
+    await mkStudy(sVarZero, PVarZero, orgA);
+    await mkStudy(sVarOther, PVarOther, orgA);
+    await mkStudy(sOrgBVar, PVar, orgB);
+    assert.equal((await saveDose(rad, sVarT, 10)).status, 200, "varyant hedefi");
+    assert.equal((await saveDose(rad, sVarCase, 20)).status, 200, "harf varyantı");
+    assert.equal((await saveDose(rad, sVarSep, 40)).status, 200, "ayırıcı varyantı");
+    assert.equal((await saveDose(rad, sVarZero, 80)).status, 200, "sıfır varyantı");
+    assert.equal((await saveDose(rad, sVarOther, 160)).status, 200, "varyant olmayan");
+    assert.equal((await saveDose(radB, sOrgBVar, 7)).status, 200, "orgB aynı hedef numara");
 
     // 1) Yetki
     const anonGet = await aliases.GET(req("/api/dose/patient-aliases", ""));
@@ -207,7 +241,44 @@ async function main() {
     const removed = await db.select().from(auditLogs).where(eq(auditLogs.action, "dose.patient_alias_remove"));
     assert.ok(removed.length >= 1, "kaldırma da denetlenir");
 
-    console.log("PASS hasta kimlik eşleştirme: 401/403 → birleşme → zincir → döngü/400 → kaldırma → kurum ayrımı → gizlilik.");
+    // 9) Öneriler: salt okuma — varyantlar bulunur, hiçbir şey birleşmez
+    assert.equal((await getSugg("", sVarT)).status, 401, "oturumsuz öneri 401");
+    assert.equal((await getSugg(tek, sVarT)).status, 403, "teknisyen öneri göremez");
+    assert.equal((await getSugg(rad, "abc")).status, 400, "geçersiz UID öneri 400");
+    const unk = await getSugg(rad, `${root}.99`);
+    assert.equal(unk.status, 200, "bilinmeyen çalışma 200 (boş öneri)");
+    assert.deepEqual(unk.body.suggestions, [], "bilinmeyen çalışmada uydurma öneri yok");
+
+    const sg = await getSugg(rad, sVarT);
+    assert.equal(sg.status, 200, "öneri okunur");
+    assert.equal(sg.body.patientId, PVar, "öneri hedefi çalışmanın numarası");
+    const byId = new Map((sg.body.suggestions ?? []).map((s) => [s.patientId, s.reasons]));
+    assert.ok(byId.get(PVarCase)?.includes("case"), "harf varyantı önerilir");
+    assert.ok(byId.get(PVarSep)?.includes("separators"), "ayırıcı varyantı önerilir");
+    assert.ok(byId.get(PVarZero)?.includes("leading-zeros"), "sıfır varyantı önerilir");
+    assert.ok(!byId.has(PVarOther), "farklı numara önerilmez");
+    assert.ok(!byId.has(PVar), "numaranın kendisi önerilmez");
+    // Salt okuma kanıtı: eşleştirme sayısı ve toplam değişmedi.
+    const listAfterSugg = (await (await aliases.GET(req("/api/dose/patient-aliases", rad))).json()) as { count: number };
+    assert.equal(listAfterSugg.count, 1, "öneri eşleştirme oluşturmaz");
+    assert.equal((await getCum(rad, sVarT)).summary.totalDlp, 10, "öneri toplamı birleştirmez");
+
+    // Onay: harf varyantı gerekçeyle eşlenir → aileye girer, öneriden düşer.
+    assert.equal((await putAlias(rad, PVarCase, PVar, "Aynı hasta yazım varyantı")).status, 200, "öneri onaylanır");
+    const cumAfter = await getCum(rad, sVarT);
+    assert.equal(cumAfter.summary.totalDlp, 30, "onay sonrası toplam birleşir (10 + 20)");
+    assert.equal(cumAfter.identity?.merged, true, "birleşme işaretlenir");
+    const sg2 = await getSugg(rad, sVarT);
+    const ids2 = (sg2.body.suggestions ?? []).map((s) => s.patientId);
+    assert.ok(!ids2.includes(PVarCase), "aile üyesi artık önerilmez");
+    assert.ok(ids2.includes(PVarSep) && ids2.includes(PVarZero), "diğer varyantlar önerilmeye devam eder");
+
+    // Havuz kurumla sınırlı: orgB'nin önerilerinde orgA varyantları yok.
+    const sgB = await getSugg(radB, sOrgBVar);
+    assert.equal(sgB.status, 200, "orgB önerisi okunur");
+    assert.deepEqual(sgB.body.suggestions, [], "orgB havuzunda orgA varyantı yok");
+
+    console.log("PASS hasta kimlik eşleştirme: 401/403 → birleşme → zincir → döngü/400 → kaldırma → kurum ayrımı → gizlilik → öneri (salt okuma/onay/kurum).");
   } finally {
     await db.delete(doseRecords).where(inArray(doseRecords.studyUid, allUids)).catch(() => {});
     await db.delete(patientAliases).where(inArray(patientAliases.org, [orgA, orgB])).catch(() => {});
