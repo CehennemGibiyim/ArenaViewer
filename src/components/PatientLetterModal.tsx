@@ -98,8 +98,8 @@ export default function PatientLetterModal({ source, onClose }: Props) {
               <input type="checkbox" checked={includeFindings} onChange={(e) => setIncludeFindings(e.target.checked)} className="h-3 w-3 accent-cyan-500" />
               bulguları ekle
             </label>
-            <button onClick={() => void copy()} className="cursor-pointer rounded border border-[var(--t39)] px-2 py-0.5 hover:bg-[var(--t26)]">Kopyala</button>
-            <button onClick={printLetter} disabled={!source.approved} title={source.approved ? "Yazdır / PDF" : "Rapor onaylanmadan mektup verilemez"} className={`rounded border px-2 py-0.5 ${source.approved ? "cursor-pointer border-cyan-400/50 text-[var(--ac-cyan200)] hover:bg-cyan-400/10" : "cursor-not-allowed border-[var(--t39)] text-[var(--sl500)] opacity-60"}`}>🖨 Yazdır / PDF</button>
+            <button data-help-id="mektup-kopyala" onClick={() => void copy()} className="cursor-pointer rounded border border-[var(--t39)] px-2 py-0.5 hover:bg-[var(--t26)]">Kopyala</button>
+            <button data-help-id="mektup-yazdir" onClick={printLetter} disabled={!source.approved} title={source.approved ? "Yazdır / PDF" : "Rapor onaylanmadan mektup verilemez"} className={`rounded border px-2 py-0.5 ${source.approved ? "cursor-pointer border-cyan-400/50 text-[var(--ac-cyan200)] hover:bg-cyan-400/10" : "cursor-not-allowed border-[var(--t39)] text-[var(--sl500)] opacity-60"}`}>🖨 Yazdır / PDF</button>
             <button onClick={onClose} aria-label="Kapat" className="cursor-pointer rounded border border-[var(--t39)] px-2 py-0.5 hover:bg-[var(--t26)]">✕</button>
           </div>
         </div>
@@ -118,7 +118,7 @@ export default function PatientLetterModal({ source, onClose }: Props) {
             <span className="ml-1 text-[var(--sl500)]">(Ateşman 1997; ölçüm yaklaşıktır, hekim onayı gerekir)</span>
             <button
               type="button"
-              onClick={() => setGlossaryOpen((v) => !v)}
+              data-help-id="mektup-sozluk" onClick={() => setGlossaryOpen((v) => !v)}
               className="ml-2 cursor-pointer rounded border border-[var(--t39)] px-1.5 py-0.5 hover:bg-[var(--t26)]"
               title="Kuruma özel terim sözlüğü: satır başına 'terim = karşılık'"
             >

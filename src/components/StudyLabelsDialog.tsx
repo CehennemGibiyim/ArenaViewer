@@ -148,7 +148,7 @@ export default function StudyLabelsDialog({
                     type="button"
                     aria-pressed={active}
                     disabled={!usable || busy !== null}
-                    onClick={() => void toggle(d.id)}
+                    data-help-id="etiket-ac-kapat" onClick={() => void toggle(d.id)}
                     title={
                       !canEdit ? "Yalnız radyolog/yönetici etiket değiştirebilir"
                         : d.retired && !active ? "Emekli etiket yeni işaretlemede kullanılmaz"

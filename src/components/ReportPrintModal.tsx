@@ -199,7 +199,7 @@ function MicButton({ onText, onClear, onDictated }: {
   };
   return (
     <span className="inline-flex items-center">
-      <button type="button" onClick={toggle} title="Sesle dikte (Türkçe). Komutlar: nokta, virgül, iki nokta, yeni satır, yeni paragraf, temizle; sayılar ve tıbbi terimler otomatik düzeltilir." className={`ml-2 rounded px-1.5 text-[10px] font-bold ${on ? "animate-pulse bg-rose-500 text-white" : "bg-[var(--sl200)] text-[var(--sl700)] hover:bg-[var(--sl300)]"}`}>
+      <button type="button" data-help-id="rapor-dikte" onClick={toggle} title="Sesle dikte (Türkçe). Komutlar: nokta, virgül, iki nokta, yeni satır, yeni paragraf, temizle; sayılar ve tıbbi terimler otomatik düzeltilir." className={`ml-2 rounded px-1.5 text-[10px] font-bold ${on ? "animate-pulse bg-rose-500 text-white" : "bg-[var(--sl200)] text-[var(--sl700)] hover:bg-[var(--sl300)]"}`}>
         {on ? "● dinliyor" : "🎤 dikte"}
       </button>
       {hint && <span className="ml-1 text-[9px] italic text-[var(--sl500)]">{hint}</span>}
@@ -228,7 +228,7 @@ function ReportField({ name, rows, value, editing, onChange, onMic, onClear, onG
     text.split(/(Kesit \d+)/g).map((part, i) => {
       const m = /^Kesit (\d+)$/.exec(part);
       return m && onGotoSlice ? (
-        <button key={i} type="button" className="font-semibold text-[#0e7490] underline decoration-dotted print:no-underline" onClick={() => { onGotoSlice(Number(m[1])); onClose(); }}>{part}</button>
+        <button key={i} type="button" className="font-semibold text-[#0e7490] underline decoration-dotted print:no-underline" data-help-id="kesite-git" onClick={() => { onGotoSlice(Number(m[1])); onClose(); }}>{part}</button>
       ) : (<span key={i}>{part}</span>);
     });
   return (
@@ -971,18 +971,18 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
           <div className="flex flex-wrap items-center gap-2">
             {!approved && canWrite && (
               <>
-                <button onClick={() => setEditing(!editing)} className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-bold ${editing ? "bg-amber-500 text-[var(--sl950)]" : "border border-[var(--t39)] bg-[var(--t17)] text-[var(--sl200)] hover:bg-[var(--t26)]"}`}>{editing ? "Düzenlemeyi bitir" : "✎ Düzenle"}</button>
-                <button disabled={busy} onClick={() => void save("save")} className="cursor-pointer rounded-lg border border-cyan-400/40 px-3 py-1.5 text-xs font-bold text-[var(--ac-cyan300)] hover:bg-cyan-400/10 disabled:opacity-50">💾 Taslağı kaydet</button>
+                <button data-help-id="rapor-duzenle" onClick={() => setEditing(!editing)} className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-bold ${editing ? "bg-amber-500 text-[var(--sl950)]" : "border border-[var(--t39)] bg-[var(--t17)] text-[var(--sl200)] hover:bg-[var(--t26)]"}`}>{editing ? "Düzenlemeyi bitir" : "✎ Düzenle"}</button>
+                <button disabled={busy} data-help-id="rapor-kaydet" onClick={() => void save("save")} className="cursor-pointer rounded-lg border border-cyan-400/40 px-3 py-1.5 text-xs font-bold text-[var(--ac-cyan300)] hover:bg-cyan-400/10 disabled:opacity-50">💾 Taslağı kaydet</button>
                 <button onClick={() => setDialog(true)} data-help-id="rapor-onayla" className="cursor-pointer rounded-lg bg-gradient-to-r from-emerald-500 to-teal-500 px-4 py-1.5 text-xs font-bold text-[var(--sl950)] hover:from-emerald-400 hover:to-teal-400">✓ Onayla</button>
               </>
             )}
             <button type="button" onClick={downloadSr} data-help-id="rapor-disa-aktar" disabled={!approved} title={approved ? "Radyoloji raporu → DICOM Basic Text SR" : "Sadece radyoloji uzmanı onayı sonrası alınabilir"} className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${approved ? "cursor-pointer border-[var(--t39)] bg-[var(--t17)] text-[var(--sl200)] hover:bg-[var(--t26)]" : "cursor-not-allowed border-[var(--t39)] bg-[var(--t17)]/50 text-[var(--sl500)] opacity-60"}`}>DICOM SR ⬇</button>
-            {report.id && <button type="button" onClick={() => { setSigOpen((v) => !v); setSigMsg(""); if (!sigOpen) void loadSignatures(report.id!); }} title="Elektronik imza kaydı (NES değildir; içerik SHA-256 ile mühürlenir)" className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${sigOpen ? "border-emerald-400/60 bg-emerald-500/10 text-[var(--ac-emerald200)]" : "cursor-pointer border-[var(--t39)] bg-[var(--t17)] text-[var(--sl200)] hover:bg-[var(--t26)]"}`}>✍ İmza kaydı</button>}
-            {report.id && <button type="button" onClick={() => void downloadFhir(report.id!)} disabled={!approved} title={approved ? "FHIR DiagnosticReport indir" : "Sadece radyoloji uzmanı onayı sonrası alınabilir"} className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${approved ? "cursor-pointer border-[var(--t39)] bg-[var(--t17)] text-[var(--sl200)] hover:bg-[var(--t26)]" : "cursor-not-allowed border-[var(--t39)] bg-[var(--t17)]/50 text-[var(--sl500)] opacity-60"}`}>FHIR ⬇</button>}
-            {report.id && <button type="button" onClick={() => void sendToPacs(report.id!)} disabled={!approved || busy} title={approved ? "Raporu DICOM SR olarak yapılandırılmış PACS'e gönder (STOW-RS)" : "Sadece radyoloji uzmanı onayı sonrası gönderilebilir"} className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${approved ? "cursor-pointer border-violet-400/50 bg-violet-500/10 text-[var(--ac-violet200)] hover:bg-violet-500/20" : "cursor-not-allowed border-[var(--t39)] bg-[var(--t17)]/50 text-[var(--sl500)] opacity-60"}`}>PACS’e gönder ⇧</button>}
+            {report.id && <button type="button" data-help-id="imza-paneli-ac" onClick={() => { setSigOpen((v) => !v); setSigMsg(""); if (!sigOpen) void loadSignatures(report.id!); }} title="Elektronik imza kaydı (NES değildir; içerik SHA-256 ile mühürlenir)" className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${sigOpen ? "border-emerald-400/60 bg-emerald-500/10 text-[var(--ac-emerald200)]" : "cursor-pointer border-[var(--t39)] bg-[var(--t17)] text-[var(--sl200)] hover:bg-[var(--t26)]"}`}>✍ İmza kaydı</button>}
+            {report.id && <button type="button" data-help-id="rapor-fhir-indir" onClick={() => void downloadFhir(report.id!)} disabled={!approved} title={approved ? "FHIR DiagnosticReport indir" : "Sadece radyoloji uzmanı onayı sonrası alınabilir"} className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${approved ? "cursor-pointer border-[var(--t39)] bg-[var(--t17)] text-[var(--sl200)] hover:bg-[var(--t26)]" : "cursor-not-allowed border-[var(--t39)] bg-[var(--t17)]/50 text-[var(--sl500)] opacity-60"}`}>FHIR ⬇</button>}
+            {report.id && <button type="button" data-help-id="rapor-pacs-gonder" onClick={() => void sendToPacs(report.id!)} disabled={!approved || busy} title={approved ? "Raporu DICOM SR olarak yapılandırılmış PACS'e gönder (STOW-RS)" : "Sadece radyoloji uzmanı onayı sonrası gönderilebilir"} className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${approved ? "cursor-pointer border-violet-400/50 bg-violet-500/10 text-[var(--ac-violet200)] hover:bg-violet-500/20" : "cursor-not-allowed border-[var(--t39)] bg-[var(--t17)]/50 text-[var(--sl500)] opacity-60"}`}>PACS’e gönder ⇧</button>}
             <button onClick={() => setTranslateOpen(true)} data-help-id="rapor-ceviri" title="Cümle tablosuyla çeviri önizlemesi; tablo ve çeviri onayı doğrulanmaz, uzman incelemesi gerekir" className="cursor-pointer rounded-lg border border-sky-400/50 px-3 py-1.5 text-xs font-bold text-[var(--ac-sky200)] hover:bg-sky-400/10">🌐 Rapor çevirisi</button>
-            <button onClick={() => setLetterOpen(true)} title="Hasta dostu sonuç mektubu (TR/EN/DE, sade dil)" className="cursor-pointer rounded-lg border border-emerald-400/50 px-3 py-1.5 text-xs font-bold text-[var(--ac-emerald200)] hover:bg-emerald-400/10">💬 Hasta mektubu</button>
-            <button onClick={approved ? printReport : undefined} disabled={!approved} title={approved ? "Yazdır / PDF olarak kaydet" : "Sadece radyoloji uzmanı onayı sonrası alınabilir"} className={`rounded-lg px-3.5 py-1.5 text-xs font-bold ${approved ? "cursor-pointer bg-cyan-500 text-[var(--sl950)] hover:bg-cyan-400" : "cursor-not-allowed bg-[var(--sl600)] text-[var(--sl400)] opacity-60"}`}>🖨 Yazdır / PDF</button>
+            <button data-help-id="rapor-mektup" onClick={() => setLetterOpen(true)} title="Hasta dostu sonuç mektubu (TR/EN/DE, sade dil)" className="cursor-pointer rounded-lg border border-emerald-400/50 px-3 py-1.5 text-xs font-bold text-[var(--ac-emerald200)] hover:bg-emerald-400/10">💬 Hasta mektubu</button>
+            <button data-help-id="rapor-yazdir" onClick={approved ? printReport : undefined} disabled={!approved} title={approved ? "Yazdır / PDF olarak kaydet" : "Sadece radyoloji uzmanı onayı sonrası alınabilir"} className={`rounded-lg px-3.5 py-1.5 text-xs font-bold ${approved ? "cursor-pointer bg-cyan-500 text-[var(--sl950)] hover:bg-cyan-400" : "cursor-not-allowed bg-[var(--sl600)] text-[var(--sl400)] opacity-60"}`}>🖨 Yazdır / PDF</button>
             <button type="button" onClick={onClose} aria-label="Rapor penceresini kapat" className="cursor-pointer rounded-lg border border-[var(--t39)] bg-[var(--t17)] p-1.5 text-xs text-[var(--sl400)] hover:text-[var(--sl100)]">✕</button>
           </div>
         </div>
@@ -1029,13 +1029,13 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
               <span>Kaydın <b>nesne nitelikli elektronik imza olmadığını</b>, yalnızca içerik değişikliğini saptayan bir kayıt olduğunu anladım.</span>
             </label>
             <div className="flex flex-wrap items-center gap-2">
-              <button onClick={() => void signReport()} disabled={sigBusy || !approved || !sigAck} className="cursor-pointer rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-[var(--sl950)] hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40">{sigBusy ? "Kaydediliyor…" : "✍ Kaydı oluştur"}</button>
+              <button data-help-id="imza-at" onClick={() => void signReport()} disabled={sigBusy || !approved || !sigAck} className="cursor-pointer rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-[var(--sl950)] hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40">{sigBusy ? "Kaydediliyor…" : "✍ Kaydı oluştur"}</button>
               {sigMsg && <span className="text-[var(--sl300)]">{sigMsg}</span>}
             </div>
             {sigRecords.length > 0 && (
               <>
                 <div className="flex flex-wrap items-center gap-2 border-t border-[var(--t30)] pt-2">
-                  <button type="button" onClick={() => void reverifyReceipts()} disabled={sigBusy}
+                  <button type="button" data-help-id="makbuz-dogrula" onClick={() => void reverifyReceipts()} disabled={sigBusy}
                     title="Saklanan NES makbuzunu bugünkü anahtarla yeniden doğrular; sonuç denetim zincirine yazılır"
                     className="cursor-pointer rounded border border-cyan-400/50 bg-cyan-500/10 px-2 py-1 text-[10.5px] font-bold text-[var(--ac-cyan200)] hover:bg-cyan-500/20 disabled:opacity-40">
                     ⟲ Makbuzları yeniden doğrula
@@ -1129,13 +1129,13 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
               ))}
             </select>
             <span className="text-[10px] text-[var(--sl500)]" data-testid="tpl-indication-summary">{indicationSummary(tplGroups)}</span>
-            <button onClick={() => void saveTemplate()} className="rounded border border-[var(--t39)] px-2 py-1 text-[var(--sl200)] hover:bg-[var(--t26)]">Şablon olarak kaydet</button>
-            <button disabled={busy} onClick={() => void draftImpression()} className="rounded border border-violet-400/40 px-2 py-1 font-bold text-[var(--ac-violet200)] hover:bg-violet-400/10 disabled:opacity-50">✨ Taslak izlenim üret</button>
-            <button onClick={addMissed} className="rounded border border-amber-400/40 px-2 py-1 font-bold text-[var(--ac-amber200)] hover:bg-amber-400/10">＋ AI&apos;nın kaçırdığı bulgu</button>
+            <button data-help-id="rapor-sablon-kaydet" onClick={() => void saveTemplate()} className="rounded border border-[var(--t39)] px-2 py-1 text-[var(--sl200)] hover:bg-[var(--t26)]">Şablon olarak kaydet</button>
+            <button disabled={busy} data-help-id="rapor-taslak" onClick={() => void draftImpression()} className="rounded border border-violet-400/40 px-2 py-1 font-bold text-[var(--ac-violet200)] hover:bg-violet-400/10 disabled:opacity-50">✨ Taslak izlenim üret</button>
+            <button data-help-id="rapor-ai-bulgu-ekle" onClick={addMissed} className="rounded border border-amber-400/40 px-2 py-1 font-bold text-[var(--ac-amber200)] hover:bg-amber-400/10">＋ AI&apos;nın kaçırdığı bulgu</button>
             <button
               type="button"
               disabled={cumBusy}
-              onClick={() => void insertDoseNote()}
+              data-help-id="rapor-doz-notu" onClick={() => void insertDoseNote()}
               title="Hastanın kayıtlı çalışmalarındaki toplam DLP cümlesini Öneri alanına ekler; eşikler kurum politikasıdır ve cümle bunu yazar. İkinci basışta cümle güncellenir, çoğaltılmaz."
               className="rounded border border-cyan-400/40 px-2 py-1 font-bold text-cyan-200 hover:bg-cyan-400/10 disabled:opacity-50"
             >
@@ -1210,7 +1210,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                   <button
                     key={`${c.slice}-${c.label}`}
                     type="button"
-                    onClick={() => { if (onGotoSlice) { onGotoSlice(c.slice); onClose(); } }}
+                    data-help-id="kesite-git" onClick={() => { if (onGotoSlice) { onGotoSlice(c.slice); onClose(); } }}
                     disabled={!onGotoSlice}
                     title={`${c.label} — ${c.via === "kesit" ? "taslakta kesit numarası geçiyor" : "bulgu etiketi taslakta geçiyor"}`}
                     className="rounded border border-[var(--t30)] px-1 py-0.5 font-mono text-[10px] text-[var(--ac-cyan200)] hover:bg-[var(--t10)] disabled:opacity-60"
@@ -1342,7 +1342,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                                 return (
                                   <button key={`${c.source}:${c.code}:${c.label}`} type="button" disabled={added || !isValidIcd10(c.code)}
                                     title={icdDisplayLine(c)}
-                                    onClick={() => {
+                                    data-help-id="icd-kod-ekle" onClick={() => {
                                       setIcdCodes((p) => [...p, c.code]);
                                       set("impression", `${report.impression}${report.impression && !report.impression.endsWith("\n") ? "\n" : ""}ICD-10: ${c.code} — ${c.label}`);
                                     }}
@@ -1414,11 +1414,11 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                         return (
                           <tr key={f.id} className="border-b border-[var(--sl200)] align-top">
                             <td className="py-2.5 pr-2 font-bold"><div>{i + 1}. {f.label}</div><div className="mt-0.5 text-[9.5px] font-normal text-[var(--sl500)]">{f.anatomicalLocation}</div></td>
-                            <td className="py-2.5 pr-2"><div className="font-bold text-[#0e7490]">{onGotoSlice && f.category !== "Sistem" ? <button type="button" className="underline decoration-dotted print:no-underline" onClick={() => { onGotoSlice(f.keySliceNumber); onClose(); }}>Kesit {f.keySliceNumber}</button> : `Kesit ${f.keySliceNumber}`}</div><div className="font-mono text-[10px] text-[var(--sl600)]">{f.sliceRangeStr}</div>{f.zLocationMm !== undefined && <div className="font-mono text-[9px] text-[var(--sl400)]">z {f.zLocationMm > 0 ? "+" : ""}{f.zLocationMm} mm</div>}</td>
+                            <td className="py-2.5 pr-2"><div className="font-bold text-[#0e7490]">{onGotoSlice && f.category !== "Sistem" ? <button type="button" className="underline decoration-dotted print:no-underline" data-help-id="kesite-git" onClick={() => { onGotoSlice(f.keySliceNumber); onClose(); }}>Kesit {f.keySliceNumber}</button> : `Kesit ${f.keySliceNumber}`}</div><div className="font-mono text-[10px] text-[var(--sl600)]">{f.sliceRangeStr}</div>{f.zLocationMm !== undefined && <div className="font-mono text-[9px] text-[var(--sl400)]">z {f.zLocationMm > 0 ? "+" : ""}{f.zLocationMm} mm</div>}</td>
                             <td className="py-2.5 pr-2 leading-snug text-[var(--sl700)]"><div>{f.detail}</div><div className="mt-1 font-mono text-[9.5px] text-[var(--sl500)]">{f.densityOrSignal} · {f.sizeMmStr}{fmtConf(f) ? ` · ${fmtConf(f)}` : ""}{f.metrics?.volumeMl !== undefined ? ` · V ${f.metrics.volumeMl} mL` : ""}</div></td>
                             <td className="py-2.5 text-right font-bold">
                               {!approved && canWrite ? (
-                                <button type="button" onClick={() => cycle(f.id)} className={`cursor-pointer rounded border px-2 py-0.5 text-[10px] font-bold print:border-none ${st === "onaylandi" ? "border-emerald-300 bg-emerald-50 text-emerald-800" : st === "reddedildi" ? "border-rose-300 bg-rose-50 text-rose-800" : st === "duzenlendi" ? "border-amber-300 bg-amber-50 text-amber-800" : "border-[var(--sl300)] bg-[var(--sl100)] text-[var(--sl700)]"}`}>{STATUS_TR[st]}</button>
+                                <button type="button" data-help-id="bulgu-dongusu" onClick={() => cycle(f.id)} className={`cursor-pointer rounded border px-2 py-0.5 text-[10px] font-bold print:border-none ${st === "onaylandi" ? "border-emerald-300 bg-emerald-50 text-emerald-800" : st === "reddedildi" ? "border-rose-300 bg-rose-50 text-rose-800" : st === "duzenlendi" ? "border-amber-300 bg-amber-50 text-amber-800" : "border-[var(--sl300)] bg-[var(--sl100)] text-[var(--sl700)]"}`}>{STATUS_TR[st]}</button>
                               ) : <span>{STATUS_TR[st]}</span>}
                               {!approved && canWrite && needsReviewReason(st) && (
                                 <div className="mt-1 print:hidden">
@@ -1476,7 +1476,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                           ) : (
                             <div className="mt-0.5 flex flex-wrap items-center gap-2 print:hidden">
                               <span className="font-mono text-[9px] text-amber-700">İmza kaydı yok</span>
-                              {canWrite && <button onClick={() => void signAddendum(a.id)} disabled={busy} className="cursor-pointer rounded border border-emerald-600 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-800 hover:bg-emerald-50 disabled:opacity-40" title={`Yöntem: ${sigMethod}`}>✍ Bu eki imzala</button>}
+                              {canWrite && <button data-help-id="ekrapor-imzala" onClick={() => void signAddendum(a.id)} disabled={busy} className="cursor-pointer rounded border border-emerald-600 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-800 hover:bg-emerald-50 disabled:opacity-40" title={`Yöntem: ${sigMethod}`}>✍ Bu eki imzala</button>}
                             </div>
                           )}
                         </div>
@@ -1542,7 +1542,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                 {addenda.length > 0 && (
                   <p className={`mt-1 text-[10px] leading-snug ${addSeal.state === "imzasiz" ? "text-[var(--ac-amber300)]" : "text-[var(--ac-emerald300)]"}`}>{addSeal.note}</p>
                 )}
-                <button disabled={busy || !!addDecision} onClick={() => void addAddendum()} className="mt-2 cursor-pointer rounded bg-cyan-500 px-3 py-1 text-xs font-bold text-[var(--sl950)] disabled:opacity-40">Addendum kaydet</button>
+                <button disabled={busy || !!addDecision} data-help-id="ekrapor-ekle" onClick={() => void addAddendum()} className="mt-2 cursor-pointer rounded bg-cyan-500 px-3 py-1 text-xs font-bold text-[var(--sl950)] disabled:opacity-40">Addendum kaydet</button>
                 <span className="ml-2 text-[10px] text-[var(--sl500)]">Ek, rapordaki metinlerin aynısı olamaz; imza kaydı eke ayrıca düşülür.</span>
               </div>
             )}
@@ -1559,7 +1559,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                     {["eksik bulgu", "fazladan bulgu", "ölçüm/yerelizasyon hatası", "yanlış yorum", "teknik/kalite", "diğer"].map((t) => <option key={t} value={t}>{t}</option>)}
                   </select>
                   <input aria-label="Akran değerlendirme notu" value={peerNote} onChange={(e) => setPeerNote(e.target.value)} maxLength={4000} placeholder={peerResult === "uyumsuz" ? "Açıklama zorunlu…" : "Not (opsiyonel)"} className="min-w-40 flex-1 rounded border border-[var(--t34)] bg-[var(--t17)] px-2 py-1 text-xs text-[var(--sl200)]" />
-                  <button disabled={busy || (peerResult === "uyumsuz" && peerNote.trim().length < 5)} onClick={() => void sendPeerReview()} className="cursor-pointer rounded bg-violet-500 px-3 py-1 text-xs font-bold text-[var(--sl950)] hover:bg-violet-400 disabled:opacity-40">Kaydet</button>
+                  <button disabled={busy || (peerResult === "uyumsuz" && peerNote.trim().length < 5)} data-help-id="akran-inceleme" onClick={() => void sendPeerReview()} className="cursor-pointer rounded bg-violet-500 px-3 py-1 text-xs font-bold text-[var(--sl950)] hover:bg-violet-400 disabled:opacity-40">Kaydet</button>
                 </div>
                 {peerMsg && <div className="mt-2 text-[var(--ac-emerald300)]">✓ {peerMsg}</div>}
                 <ul className="mt-2 space-y-1.5">
@@ -1603,7 +1603,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                       className="w-24 rounded border border-[var(--t34)] bg-[var(--t17)] px-2 py-1 font-mono text-xs tracking-[0.2em] text-[var(--sl200)]"
                     />
                   </label>
-                  <button disabled={busy} onClick={() => void createShare()} className="cursor-pointer rounded bg-cyan-500 px-3 py-1 text-xs font-bold text-[var(--sl950)] hover:bg-cyan-400 disabled:opacity-40">Bağlantı oluştur + kopyala</button>
+                  <button disabled={busy} data-help-id="paylasim-link-olustur" onClick={() => void createShare()} className="cursor-pointer rounded bg-cyan-500 px-3 py-1 text-xs font-bold text-[var(--sl950)] hover:bg-cyan-400 disabled:opacity-40">Bağlantı oluştur + kopyala</button>
                 </div>
                 {shareMsg && <div className="mt-2 text-[var(--ac-emerald300)]">✓ {shareMsg}</div>}
                 {shareQr && <div className="mt-2"><ShareQrCard key={shareQr.url} url={shareQr.url} code={shareQr.code} compact /></div>}
@@ -1617,7 +1617,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                         <span className={`text-[10.5px] font-bold ${st === "aktif" ? "text-[var(--ac-emerald300)]" : st === "kapatildi" ? "text-[var(--ac-rose300)]" : "text-[var(--ac-amber300)]"}`}>{st === "aktif" ? "aktif" : st}</span>
                         {sh.protected && <span className="rounded bg-[var(--t25)] px-1 text-[9.5px] font-bold text-[var(--sl300)]" title="Alıcı erişim kodu gerekir">🔒 kodlu</span>}
                         <span className="text-[10.5px] text-[var(--sl500)]">{new Date(sh.expiresAt).toLocaleString("tr-TR")} · {sh.accessCount} erişim{sh.maxAccessCount ? ` · en fazla ${sh.maxAccessCount} açılış` : ""}</span>
-                        {st === "aktif" && <button onClick={() => void revokeShare(sh.token)} className="ml-auto cursor-pointer rounded border border-rose-400/40 px-2 py-0.5 text-[10.5px] font-bold text-[var(--ac-rose200)] hover:bg-rose-400/10">Kapat</button>}
+                        {st === "aktif" && <button data-help-id="paylasim-link-kapat" onClick={() => void revokeShare(sh.token)} className="ml-auto cursor-pointer rounded border border-rose-400/40 px-2 py-0.5 text-[10.5px] font-bold text-[var(--ac-rose200)] hover:bg-rose-400/10">Kapat</button>}
                       </li>
                     );
                   })}
@@ -1626,7 +1626,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
             )}
             {report.id && (
               <div className="rounded-lg border border-[var(--t30)] bg-[var(--t05)] p-3 text-xs text-[var(--sl300)]">
-                <button onClick={() => setShowVersions((v) => !v)} className="font-bold text-[var(--sl200)]">{showVersions ? "▾" : "▸"} Sürüm geçmişi ({versions.length})</button>
+                <button data-help-id="surum-gecmisi-ac" onClick={() => setShowVersions((v) => !v)} className="font-bold text-[var(--sl200)]">{showVersions ? "▾" : "▸"} Sürüm geçmişi ({versions.length})</button>
                 {showVersions && (
                   <>
                     <ul className="mt-2 space-y-1.5 text-[10.5px]">
@@ -1641,10 +1641,10 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                               <span className="font-mono text-[var(--sl300)]">v{v.versionNo} · {v.action} · {v.createdByName} · {new Date(v.createdAt).toLocaleString("tr-TR")}{isCurrent && <span className="ml-1 rounded bg-cyan-500/20 px-1 text-[9px] text-[var(--ac-cyan300)]">GÜNCEL</span>}</span>
                               <span className="flex shrink-0 items-center gap-1.5">
                                 {canDiff && (
-                                  <button onClick={() => setDiffPair((cur) => (cur === v.versionNo ? null : v.versionNo))} title={`v${v.versionNo - 1} ile metin farkı`} className="cursor-pointer rounded border border-[var(--t39)] px-1.5 py-0.5 text-[9.5px] font-bold text-[var(--sl200)] hover:bg-[var(--t26)]">{diffPair === v.versionNo ? "Farkı kapat" : "↔ Öncekiyle fark"}</button>
+                                  <button data-help-id="surum-sec" onClick={() => setDiffPair((cur) => (cur === v.versionNo ? null : v.versionNo))} title={`v${v.versionNo - 1} ile metin farkı`} className="cursor-pointer rounded border border-[var(--t39)] px-1.5 py-0.5 text-[9.5px] font-bold text-[var(--sl200)] hover:bg-[var(--t26)]">{diffPair === v.versionNo ? "Farkı kapat" : "↔ Öncekiyle fark"}</button>
                                 )}
                                 {!isCurrent && (
-                                  <button onClick={() => void restoreVersion(v.versionNo)} disabled={!canRestore} title={report.status === "onaylandi" ? "Onaylı rapor geri yüklenemez; addendum ekleyin" : !v.snapshot ? "Bu sürümün anlık görüntüsü yok" : `v${v.versionNo} içeriğini yeni sürüm olarak geri yükle`} className="cursor-pointer rounded border border-amber-600/60 px-1.5 py-0.5 text-[9.5px] font-bold text-[var(--ac-amber300)] hover:bg-amber-500/10 disabled:cursor-not-allowed disabled:opacity-40">↩ Bu sürüme dön</button>
+                                  <button data-help-id="surum-geri-yukle" onClick={() => void restoreVersion(v.versionNo)} disabled={!canRestore} title={report.status === "onaylandi" ? "Onaylı rapor geri yüklenemez; addendum ekleyin" : !v.snapshot ? "Bu sürümün anlık görüntüsü yok" : `v${v.versionNo} içeriğini yeni sürüm olarak geri yükle`} className="cursor-pointer rounded border border-amber-600/60 px-1.5 py-0.5 text-[9.5px] font-bold text-[var(--ac-amber300)] hover:bg-amber-500/10 disabled:cursor-not-allowed disabled:opacity-40">↩ Bu sürüme dön</button>
                                 )}
                               </span>
                             </div>
@@ -1743,7 +1743,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
             {error && <div className="mt-2 text-xs font-semibold text-[var(--ac-rose300)]">{error}</div>}
             <div className="mt-4 flex justify-end gap-2">
               <button onClick={() => { setDialog(false); setError(""); }} className="cursor-pointer rounded-lg border border-[var(--t34)] px-3.5 py-1.5 text-xs text-[var(--sl300)] hover:bg-[var(--t26)]">İptal</button>
-              <button disabled={busy || pending > 0 || missingReasons.length > 0 || !user.fullName.trim()} onClick={() => void save("approve")} className="cursor-pointer rounded-lg bg-emerald-500 px-4 py-1.5 text-xs font-bold text-[var(--sl950)] hover:bg-emerald-400 disabled:opacity-40">{busy ? "Onaylanıyor…" : "✓ Onayla ve kilitle"}</button>
+              <button disabled={busy || pending > 0 || missingReasons.length > 0 || !user.fullName.trim()} data-help-id="rapor-onayla-ver" onClick={() => void save("approve")} className="cursor-pointer rounded-lg bg-emerald-500 px-4 py-1.5 text-xs font-bold text-[var(--sl950)] hover:bg-emerald-400 disabled:opacity-40">{busy ? "Onaylanıyor…" : "✓ Onayla ve kilitle"}</button>
             </div>
             {pending > 0 && <div className="mt-2 text-[11px] text-[var(--ac-amber300)]">{pending} bulgu gözden geçirilmedi.</div>}
             {missingReasons.length > 0 && <div className="mt-2 text-[11px] text-[var(--ac-rose300)]">{missingReasons.length} bulgu için ret/düzenleme gerekçesi eksik; onay için gerekçe zorunlu.</div>}

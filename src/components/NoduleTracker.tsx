@@ -281,15 +281,15 @@ export default function NoduleTracker({ patientId, patientName, studyDate, measu
               {tracks.length === 0 && <div className="text-[var(--sl500)]">Henüz nodül yok. Aşağıdan ekleyin.</div>}
               {tracks.map((t, i) => (
                 <div key={t.id} className={`flex items-center justify-between rounded px-2 py-1 ${sel === t.id ? "bg-cyan-400/10 ring-1 ring-cyan-400/40" : ""}`}>
-                  <button className="flex-1 cursor-pointer text-left" onClick={() => setSel(t.id)}><span className="mr-2 inline-block h-2 w-2 rounded-full" style={{ background: COLORS[i % COLORS.length] }} />{t.label}{t.location ? ` · ${t.location}` : ""} <span className="text-[var(--sl500)]">({KIND_LABEL[t.kind]}, {t.points.length} ölçüm{authors[t.id] ? ` · son: ${authors[t.id]}` : ""})</span></button>
-                  <button aria-label={`${t.label} sil`} className="cursor-pointer px-1 text-[var(--sl500)] hover:text-[var(--ac-red400)]" onClick={() => { if (window.confirm(`${t.label} ve tüm ölçümleri silinsin mi?`)) delTrack(t.id); }}>🗑</button>
+                  <button className="flex-1 cursor-pointer text-left" data-help-id="nodul-sec" onClick={() => setSel(t.id)}><span className="mr-2 inline-block h-2 w-2 rounded-full" style={{ background: COLORS[i % COLORS.length] }} />{t.label}{t.location ? ` · ${t.location}` : ""} <span className="text-[var(--sl500)]">({KIND_LABEL[t.kind]}, {t.points.length} ölçüm{authors[t.id] ? ` · son: ${authors[t.id]}` : ""})</span></button>
+                  <button aria-label={`${t.label} sil`} className="cursor-pointer px-1 text-[var(--sl500)] hover:text-[var(--ac-red400)]" data-help-id="nodul-sil" onClick={() => { if (window.confirm(`${t.label} ve tüm ölçümleri silinsin mi?`)) delTrack(t.id); }}>🗑</button>
                 </div>
               ))}
               <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-[var(--t25)] pt-2">
                 <input aria-label="Nodül adı" placeholder="Ad (ör. N1)" value={newLabel} onChange={(e) => setNewLabel(e.target.value)} className={`${inp} w-20`} />
                 <input aria-label="Konum" placeholder="Konum (SÜL…)" value={newLoc} onChange={(e) => setNewLoc(e.target.value)} className={`${inp} w-24`} />
                 <select aria-label="Tür" value={newKind} onChange={(e) => setNewKind(e.target.value as NoduleKind)} className={inp}>{(Object.keys(KIND_LABEL) as NoduleKind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}</select>
-                <button data-testid="add-nodule" onClick={addTrack} className="cursor-pointer rounded bg-cyan-500 px-2 py-0.5 font-bold text-black">＋ Nodül</button>
+                <button data-testid="add-nodule" data-help-id="nodul-ekle" onClick={addTrack} className="cursor-pointer rounded bg-cyan-500 px-2 py-0.5 font-bold text-black">＋ Nodül</button>
               </div>
             </div>
             {cur && (
@@ -300,17 +300,17 @@ export default function NoduleTracker({ patientId, patientName, studyDate, measu
                   <input aria-label="Çap (mm)" placeholder="Çap mm" value={diam} onChange={(e) => setDiam(e.target.value)} className={`${inp} w-20`} />
                   {cur.kind === "partsolid" && <input aria-label="Solid bileşen (mm)" placeholder="Solid mm" value={solid} onChange={(e) => setSolid(e.target.value)} className={`${inp} w-20`} />}
                   <input aria-label="Not" placeholder="Not" value={note} onChange={(e) => setNote(e.target.value)} className={`${inp} w-28`} />
-                  <button data-testid="add-point" onClick={addPoint} className="cursor-pointer rounded bg-cyan-500 px-2 py-0.5 font-bold text-black">Ekle</button>
+                  <button data-testid="add-point" data-help-id="nodul-olcum-ekle" onClick={addPoint} className="cursor-pointer rounded bg-cyan-500 px-2 py-0.5 font-bold text-black">Ekle</button>
                 </div>
                 {measurements.length > 0 && (
                   <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--sl400)]">Açık görüntüdeki ölçümden al:
-                    {measurements.map((m, i) => <button key={i} onClick={() => setDiam(m.mm.toFixed(1))} className="cursor-pointer rounded border border-[var(--t39)] px-1.5 py-0.5 hover:bg-[var(--t26)]">{m.label} · K{m.slice + 1} · {m.mm.toFixed(1)} mm</button>)}
+                    {measurements.map((m, i) => <button key={i} data-help-id="nodul-olcumden-doldur" onClick={() => setDiam(m.mm.toFixed(1))} className="cursor-pointer rounded border border-[var(--t39)] px-1.5 py-0.5 hover:bg-[var(--t26)]">{m.label} · K{m.slice + 1} · {m.mm.toFixed(1)} mm</button>)}
                   </div>
                 )}
                 {msg && <div className="mt-1 text-[var(--ac-amber300)]">{msg}</div>}
                 <table className="mt-2 w-full text-left"><tbody>
                   {sortedPts(cur).map((p) => (
-                    <tr key={p.date} className="border-t border-[var(--t25)]"><td className="py-0.5 font-mono">{p.date}</td><td className="font-mono text-[var(--ac-cyan300)]">{p.diameterMm.toFixed(1)} mm{p.solidMm ? ` (solid ${p.solidMm})` : ""}</td><td className="text-[var(--sl500)]">{p.note}</td><td className="text-right"><button aria-label={`${p.date} sil`} className="cursor-pointer text-[var(--sl500)] hover:text-[var(--ac-red400)]" onClick={() => delPoint(p.date)}>✕</button></td></tr>
+                    <tr key={p.date} className="border-t border-[var(--t25)]"><td className="py-0.5 font-mono">{p.date}</td><td className="font-mono text-[var(--ac-cyan300)]">{p.diameterMm.toFixed(1)} mm{p.solidMm ? ` (solid ${p.solidMm})` : ""}</td><td className="text-[var(--sl500)]">{p.note}</td><td className="text-right"><button aria-label={`${p.date} sil`} className="cursor-pointer text-[var(--sl500)] hover:text-[var(--ac-red400)]" data-help-id="nodul-nokta-sil" onClick={() => delPoint(p.date)}>✕</button></td></tr>
                   ))}
                 </tbody></table>
               </div>
@@ -408,7 +408,7 @@ export default function NoduleTracker({ patientId, patientName, studyDate, measu
                     {tracks.map((t) => {
                       const on = targets.includes(t.id);
                       return (
-                        <button key={t.id} type="button" onClick={() => setTargets((cur) => (on ? cur.filter((x) => x !== t.id) : [...cur, t.id]))}
+                        <button key={t.id} type="button" data-help-id="nodul-hedefleri-ac" onClick={() => setTargets((cur) => (on ? cur.filter((x) => x !== t.id) : [...cur, t.id]))}
                           className={`cursor-pointer rounded border px-1.5 py-0.5 text-[10px] ${on ? "border-cyan-400/60 bg-cyan-400/15 text-[var(--ac-cyan200)]" : "border-[var(--t39)] text-[var(--sl400)] hover:bg-[var(--t26)]"}`}>
                           {on ? "★ " : "☆ "}{t.label}
                         </button>
@@ -571,8 +571,8 @@ export default function NoduleTracker({ patientId, patientName, studyDate, measu
         <div className="flex items-center justify-between border-t border-[var(--t25)] px-4 py-2">
           <span className="text-[var(--sl500)]">{tracks.length} nodül · {tracks.reduce((a, t) => a + t.points.length, 0)} ölçüm{cloudMsg ? ` · ${cloudMsg}` : ""}{serverMsg ? ` · ${serverMsg}` : ""}</span>
           <div className="flex items-center gap-2">
-            <button onClick={() => setShowHistory(true)} className="cursor-pointer rounded border border-[var(--t39)] px-3 py-1 hover:bg-[var(--t26)]">☁ Sunucu geçmişi</button>
-            <button disabled={tracks.length === 0} onClick={downloadCsv} className="cursor-pointer rounded border border-[var(--t39)] px-3 py-1 font-bold hover:bg-[var(--t26)] disabled:opacity-40">CSV indir</button>
+            <button data-help-id="nodul-gecmis" onClick={() => setShowHistory(true)} className="cursor-pointer rounded border border-[var(--t39)] px-3 py-1 hover:bg-[var(--t26)]">☁ Sunucu geçmişi</button>
+            <button disabled={tracks.length === 0} data-help-id="nodul-csv" onClick={downloadCsv} className="cursor-pointer rounded border border-[var(--t39)] px-3 py-1 font-bold hover:bg-[var(--t26)] disabled:opacity-40">CSV indir</button>
           </div>
         </div>
       </div>

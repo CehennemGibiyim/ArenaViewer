@@ -508,7 +508,7 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
           <h2 className="text-sm font-black tracking-wide text-[var(--sl100)]">Çalışma listesi</h2>
           <div className="flex min-w-0 items-center gap-1 overflow-x-auto">
           {(["liste", "triaj", "pacs", "mwl", "kohort"] as const).map((t) => (
-            <button key={t} onClick={() => setTab(t)} className={`min-h-9 shrink-0 rounded px-3 py-1.5 text-xs font-bold ${tab === t ? "bg-cyan-400/15 text-[var(--ac-cyan300)] ring-1 ring-cyan-400/40" : "text-[var(--sl400)] hover:text-[var(--sl200)]"}`}>{t === "liste" ? "Yerel / HBYS" : t === "triaj" ? "AI Triaj" : t === "pacs" ? "PACS (DICOMweb)" : t === "mwl" ? "İş listesi (MWL)" : "Kohort"}</button>
+            <button key={t} data-help-id="liste-sekme" onClick={() => setTab(t)} className={`min-h-9 shrink-0 rounded px-3 py-1.5 text-xs font-bold ${tab === t ? "bg-cyan-400/15 text-[var(--ac-cyan300)] ring-1 ring-cyan-400/40" : "text-[var(--sl400)] hover:text-[var(--sl200)]"}`}>{t === "liste" ? "Yerel / HBYS" : t === "triaj" ? "AI Triaj" : t === "pacs" ? "PACS (DICOMweb)" : t === "mwl" ? "İş listesi (MWL)" : "Kohort"}</button>
           ))}
           </div>
           <button type="button" onClick={onClose} aria-label="Çalışma listesini kapat" className="ml-auto min-h-9 cursor-pointer rounded border border-[var(--t39)] bg-[var(--t17)] px-2.5 py-1 text-xs text-[var(--sl300)] hover:text-white">✕</button>
@@ -522,7 +522,7 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
                 <option value="">Tüm durumlar</option>
                 {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
-              <button type="button" onClick={() => setColumnsOpen((v) => !v)} aria-expanded={columnsOpen} aria-controls="worklist-columns-panel" className="min-h-9 cursor-pointer rounded border border-[var(--t30)] bg-[var(--t10)] px-2 text-[var(--sl300)] hover:text-[var(--sl100)]" title="Liste sütunlarının görünürlüğünü seç (hesabınızda saklanır)">Sütunlar</button>
+              <button type="button" data-help-id="liste-sutunlar" onClick={() => setColumnsOpen((v) => !v)} aria-expanded={columnsOpen} aria-controls="worklist-columns-panel" className="min-h-9 cursor-pointer rounded border border-[var(--t30)] bg-[var(--t10)] px-2 text-[var(--sl300)] hover:text-[var(--sl100)]" title="Liste sütunlarının görünürlüğünü seç (hesabınızda saklanır)">Sütunlar</button>
               <span className="hidden text-[var(--sl500)] sm:inline">Triyaj önceliğine göre sıralıdır (en acil üstte).</span>
               <label className="flex min-h-9 cursor-pointer items-center gap-1.5 rounded border border-[var(--t30)] bg-[var(--t10)] px-2 text-[var(--sl300)]" title="Yalnız bu cihazda, maskeli ve 24 saat geçerli salt-okunur kopya. Sunucuya/PACS'a yazılmaz; çıkışta silinir.">
                 <input type="checkbox" checked={offlineOn} onChange={toggleOffline} className="h-4 w-4" />
@@ -539,10 +539,10 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
                 </span>
               )}
               {offlineMeta && offlineKalan.state !== "yok" && (
-                <button type="button" onClick={clearOfflineCopy} className="min-h-9 cursor-pointer rounded border border-[var(--t30)] px-2 text-[10px] text-[var(--sl400)] hover:text-[var(--ac-rose300)]" title={`Son kopya: ${new Date(offlineMeta.savedAt).toLocaleString("tr-TR")} · ${offlineMeta.count} satır`}>kopyayı sil</button>
+                <button type="button" data-help-id="liste-kopya-sil" onClick={clearOfflineCopy} className="min-h-9 cursor-pointer rounded border border-[var(--t30)] px-2 text-[10px] text-[var(--sl400)] hover:text-[var(--ac-rose300)]" title={`Son kopya: ${new Date(offlineMeta.savedAt).toLocaleString("tr-TR")} · ${offlineMeta.count} satır`}>kopyayı sil</button>
               )}
               {worklistMsg && <span className="text-[10px] text-[var(--sl400)]">{worklistMsg}</span>}
-              <button onClick={() => void load()} className="ml-auto min-h-9 cursor-pointer px-1 text-[var(--ac-cyan400)]">⟳ yenile</button>
+              <button data-help-id="liste-yenile" onClick={() => void load()} className="ml-auto min-h-9 cursor-pointer px-1 text-[var(--ac-cyan400)]">⟳ yenile</button>
             </div>
             {columnsOpen && (
               <div id="worklist-columns-panel" className="flex flex-wrap items-center gap-2 border-b border-[var(--t22)] px-4 py-2 text-[11px]" role="group" aria-label="Liste sütun görünürlüğü">
@@ -553,7 +553,7 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
                     {col.label}
                   </label>
                 ))}
-                <button type="button" onClick={resetListeColumns} className="min-h-7 cursor-pointer rounded border border-[var(--t30)] px-2 text-[var(--sl400)] hover:text-[var(--ac-cyan300)]">tümünü göster</button>
+                <button type="button" data-help-id="liste-sutun-goster" onClick={resetListeColumns} className="min-h-7 cursor-pointer rounded border border-[var(--t30)] px-2 text-[var(--sl400)] hover:text-[var(--ac-cyan300)]">tümünü göster</button>
                 <span className="text-[var(--sl600)]">tercih hesabınızda saklanır; hasta bilgisi yazılmaz</span>
               </div>
             )}
@@ -562,7 +562,7 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
                 <span className="text-[var(--sl500)]">Etiket:</span>
                 <button
                   type="button"
-                  onClick={() => setLabelFilter("")}
+                  data-help-id="liste-filtre-temizle" onClick={() => setLabelFilter("")}
                   aria-pressed={labelFilter === ""}
                   className={`min-h-7 cursor-pointer rounded-full border px-2 ${labelFilter === "" ? "border-cyan-400/50 bg-cyan-500/15 text-[var(--ac-cyan300)]" : "border-[var(--t30)] text-[var(--sl400)] hover:text-[var(--sl200)]"}`}
                 >Tümü{rows.length ? ` (${rows.length})` : ""}</button>
@@ -570,7 +570,7 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
                   <button
                     key={b.id}
                     type="button"
-                    onClick={() => setLabelFilter((cur) => (cur === b.id ? "" : b.id))}
+                    data-help-id="liste-etiket-filtre" onClick={() => setLabelFilter((cur) => (cur === b.id ? "" : b.id))}
                     aria-pressed={labelFilter === b.id}
                     title={`${b.label} — ${b.count} çalışma${b.custom ? " (kurum etiketi)" : ""}`}
                     className={`min-h-7 cursor-pointer rounded-full border px-2 ${labelFilter === b.id ? LABEL_TONE[b.tone] ?? LABEL_TONE.slate : "border-[var(--t30)] text-[var(--sl400)] hover:text-[var(--sl200)]"}`}
@@ -649,18 +649,18 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
                         </select>
                       </td>
                       )}
-                      {worklistColumns.atanan && <td className="hidden border-b border-[var(--t18)] px-3 py-2 text-[var(--sl300)] md:table-cell">{s.assignedToName || (canAssign ? <button onClick={() => void patch(s.id, { assignTo: "me" })} className="cursor-pointer text-[var(--ac-cyan400)] hover:underline">bana ata</button> : "—")}</td>}
+                      {worklistColumns.atanan && <td className="hidden border-b border-[var(--t18)] px-3 py-2 text-[var(--sl300)] md:table-cell">{s.assignedToName || (canAssign ? <button data-help-id="liste-kendine-ata" onClick={() => void patch(s.id, { assignTo: "me" })} className="cursor-pointer text-[var(--ac-cyan400)] hover:underline">bana ata</button> : "—")}</td>}
                       {worklistColumns.rapor && <td className="hidden border-b border-[var(--t18)] px-3 py-2 md:table-cell">{s.reportStatus ? <span className={s.reportStatus === "onaylandi" ? "text-[var(--ac-emerald300)]" : "text-[var(--ac-rose300)]"}>{s.reportStatus === "onaylandi" ? "onaylı" : "taslak"}</span> : <span className="text-[var(--sl600)]">—</span>}</td>}
                       <td className="border-b border-[var(--t18)] px-3 py-2 text-right">
                         <span className="inline-flex items-center gap-1">
                           <button
                             type="button"
-                            onClick={() => setLabelRow(s)}
+                            data-help-id="liste-etiketler" onClick={() => setLabelRow(s)}
                             title="Ekip etiketleri (tümör konseyi, ikinci okuma…)"
                             aria-label={`Ekip etiketleri: ${s.patientName}`}
                             className="min-h-9 cursor-pointer rounded border border-[var(--t30)] px-2 py-1 text-xs text-[var(--sl300)] hover:border-cyan-400/50 hover:text-[var(--ac-cyan300)]"
                           >🏷</button>
-                          {s.hasFiles ? <button onClick={() => { onOpenStudy(s); onClose(); }} className="min-h-9 cursor-pointer rounded bg-cyan-500 px-3 py-1 font-bold text-[var(--sl950)] hover:bg-cyan-400">Aç</button> : <span className="text-[10px] text-[var(--sl600)]">görüntü yok</span>}
+                          {s.hasFiles ? <button data-help-id="liste-calismayi-ac" onClick={() => { onOpenStudy(s); onClose(); }} className="min-h-9 cursor-pointer rounded bg-cyan-500 px-3 py-1 font-bold text-[var(--sl950)] hover:bg-cyan-400">Aç</button> : <span className="text-[10px] text-[var(--sl600)]">görüntü yok</span>}
                         </span>
                       </td>
                     </tr>
@@ -691,7 +691,7 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
                 {["CT", "MR", "CR", "DX", "US", "MG", "NM", "PT", "RF", "XA"].map((m) => <option key={m} value={m}>{m}</option>)}
               </select>
               <label className="flex items-center gap-1 text-[var(--sl400)]"><input type="checkbox" checked={mwlOpen} onChange={(e) => setMwlOpen(e.target.checked)} /> yalnız açık işler</label>
-              <button onClick={() => void loadMwl()} className="cursor-pointer rounded bg-cyan-500 px-3 py-1.5 font-bold text-[var(--sl950)] hover:bg-cyan-400">{mwlBusy ? "Sorgulanıyor…" : "Sorgula"}</button>
+              <button data-help-id="mwl-yukle" onClick={() => void loadMwl()} className="cursor-pointer rounded bg-cyan-500 px-3 py-1.5 font-bold text-[var(--sl950)] hover:bg-cyan-400">{mwlBusy ? "Sorgulanıyor…" : "Sorgula"}</button>
               <span className="text-[var(--sl500)]">Tarih boşsa PACS bugünü döndürür. Kaynak: Yönetim → Entegrasyon → MWL kökü / DIMSE köprüsü.</span>
             </div>
             {mwlErr && <div className="border-b border-[var(--t25)] px-4 py-2 text-xs font-semibold text-[var(--ac-rose300)]">{mwlErr}</div>}
@@ -713,7 +713,7 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
                       <td className="border-b border-[var(--t18)] px-3 py-2 text-[var(--sl400)]">{m.stationAeTitle || "—"}</td>
                       <td className="border-b border-[var(--t18)] px-3 py-2 text-[var(--sl300)]">{MWL_STATUS[m.status] ?? m.status}</td>
                       <td className="border-b border-[var(--t18)] px-3 py-2 text-right">
-                        <button disabled={mwlBusy} onClick={() => void takeMwl(m)} className="cursor-pointer rounded bg-cyan-500 px-2.5 py-1 font-bold text-[var(--sl950)] hover:bg-cyan-400 disabled:opacity-50">Çalışmaya al</button>
+                        <button disabled={mwlBusy} data-help-id="mwl-al" onClick={() => void takeMwl(m)} className="cursor-pointer rounded bg-cyan-500 px-2.5 py-1 font-bold text-[var(--sl950)] hover:bg-cyan-400 disabled:opacity-50">Çalışmaya al</button>
                       </td>
                     </tr>
                   ))}
@@ -727,7 +727,7 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
           <>
             <div className="flex items-center gap-2 border-b border-[var(--t25)] px-4 py-2 text-xs">
               <input aria-label="PACS hasta adı veya ID ara (QIDO-RS)" value={pq} onChange={(e) => setPq(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void searchPacs()} placeholder="Hasta adı veya ID (QIDO-RS)…" className="w-72 rounded border border-[var(--t30)] bg-[var(--t10)] px-2 py-1.5 text-[var(--sl200)] placeholder:text-[var(--sl600)] focus:outline-none" />
-              <button onClick={() => void searchPacs()} className="cursor-pointer rounded bg-cyan-500 px-3 py-1.5 font-bold text-[var(--sl950)]">Ara</button>
+              <button data-help-id="liste-pacs-ara" onClick={() => void searchPacs()} className="cursor-pointer rounded bg-cyan-500 px-3 py-1.5 font-bold text-[var(--sl950)]">Ara</button>
               <span className="text-[var(--sl500)]">PACS adresi: Yönetim → Entegrasyon.</span>
             </div>
             {pacsErr && <div className="border-b border-[var(--t25)] px-4 py-2 text-xs font-semibold text-[var(--ac-rose300)]">{pacsErr}</div>}
@@ -743,7 +743,7 @@ export default function WorklistModal({ open, onClose, user, onOpenStudy, onOpen
                       <td className="border-b border-[var(--t18)] px-3 py-2 font-bold text-[var(--ac-cyan300)]">{s.modalities}</td>
                       <td className="border-b border-[var(--t18)] px-3 py-2 text-[var(--sl300)]">{s.description}</td>
                       <td className="border-b border-[var(--t18)] px-3 py-2 text-[var(--sl400)]">{s.instances}</td>
-                      <td className="border-b border-[var(--t18)] px-3 py-2 text-right"><button onClick={() => void openPreview(s)} title="İlk kare önizleme — yalnız 1 kesit indirilir (tanılama için seriyi açın)" className="mr-1 cursor-pointer rounded border border-[var(--t39)] bg-[var(--t17)] px-2 py-1 text-[var(--sl200)] hover:border-cyan-400 hover:text-[var(--ac-cyan300)]">👁</button><button onClick={() => { onOpenPacs(s); onClose(); }} className="min-h-9 cursor-pointer rounded bg-cyan-500 px-3 py-1 font-bold text-[var(--sl950)] hover:bg-cyan-400">Getir ve aç</button></td>
+                      <td className="border-b border-[var(--t18)] px-3 py-2 text-right"><button data-help-id="liste-onizle" onClick={() => void openPreview(s)} title="İlk kare önizleme — yalnız 1 kesit indirilir (tanılama için seriyi açın)" className="mr-1 cursor-pointer rounded border border-[var(--t39)] bg-[var(--t17)] px-2 py-1 text-[var(--sl200)] hover:border-cyan-400 hover:text-[var(--ac-cyan300)]">👁</button><button data-help-id="liste-pacs-ac" onClick={() => { onOpenPacs(s); onClose(); }} className="min-h-9 cursor-pointer rounded bg-cyan-500 px-3 py-1 font-bold text-[var(--sl950)] hover:bg-cyan-400">Getir ve aç</button></td>
                     </tr>
                   ))}
                 </tbody>

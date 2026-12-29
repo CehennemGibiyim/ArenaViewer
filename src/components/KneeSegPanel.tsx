@@ -96,7 +96,7 @@ export default function KneeSegPanel({ series, onClose, onAddToFindings }: Props
           <div className="flex items-center gap-2">
             {stats && spacing && onAddToFindings && (
               <button
-                onClick={() => onAddToFindings(kneeSegSummaryText(stats, { elapsedMs, model, spacing }))}
+                data-help-id="diz-rapora-ekle" onClick={() => onAddToFindings(kneeSegSummaryText(stats, { elapsedMs, model, spacing }))}
                 className="cursor-pointer rounded border border-cyan-400/50 px-2 py-0.5 text-[var(--ac-cyan200)] hover:bg-cyan-400/10"
               >
                 Rapora ekle
@@ -155,7 +155,7 @@ export default function KneeSegPanel({ series, onClose, onAddToFindings }: Props
               </div>
 
               <KneeDicomExportNotice />
-              <button onClick={() => setCardOpen((v) => !v)} className="mt-2 cursor-pointer rounded border border-[var(--t39)] px-2 py-1 text-[var(--sl300)] hover:bg-[var(--t26)]">
+              <button data-help-id="diz-model-karti" onClick={() => setCardOpen((v) => !v)} className="mt-2 cursor-pointer rounded border border-[var(--t39)] px-2 py-1 text-[var(--sl300)] hover:bg-[var(--t26)]">
                 {cardOpen ? "Model kartını gizle" : "Model kartını göster"}
               </button>
               {cardOpen && (

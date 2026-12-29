@@ -140,7 +140,7 @@ export default function CalciumPanel({ series, slice, onClose, onAddToFindings }
           </div>
           <div className="flex items-center gap-2">
             {result && onAddToFindings && (
-              <button onClick={addLine} data-testid="calcium-add" className="cursor-pointer rounded border border-cyan-400/50 px-2 py-0.5 text-[var(--ac-cyan200)] hover:bg-cyan-400/10">Rapora ekle</button>
+              <button data-help-id="kalsiyum-rapora-ekle" onClick={addLine} data-testid="calcium-add" className="cursor-pointer rounded border border-cyan-400/50 px-2 py-0.5 text-[var(--ac-cyan200)] hover:bg-cyan-400/10">Rapora ekle</button>
             )}
             <button onClick={onClose} aria-label="Kapat" className="cursor-pointer rounded border border-[var(--t39)] px-2 py-0.5 hover:bg-[var(--t26)]">✕</button>
           </div>
@@ -178,7 +178,7 @@ export default function CalciumPanel({ series, slice, onClose, onAddToFindings }
 
           <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[10px] text-[var(--sl500)]">
             <span>Eşik ≥{CALCIUM_THRESHOLD_HU} HU · en küçük odak {MIN_LESION_MM2} mm² · 8-komşuluk bağlantı · kenar şeridi {2} px dışlanır</span>
-            <button onClick={run} className="cursor-pointer rounded border border-[var(--t39)] px-2 py-0.5 text-[var(--sl200)] hover:bg-[var(--t26)]">Yeniden tara</button>
+            <button data-help-id="kalsiyum-yeniden-tara" onClick={run} className="cursor-pointer rounded border border-[var(--t39)] px-2 py-0.5 text-[var(--sl200)] hover:bg-[var(--t26)]">Yeniden tara</button>
           </div>
 
           {busy && <div className="mt-2 text-[var(--sl400)]">Pikseller taranıyor…</div>}

@@ -132,8 +132,8 @@ export default function ShareImageDialog({
               {result.maxViews ? <> · en fazla {result.maxViews} kez açılabilir</> : null}
             </p>
             <div className="flex justify-end gap-2">
-              <button className="cursor-pointer rounded border border-[var(--t39)] px-3 py-1" onClick={() => void copy(result.url)}>{t("share.copy")}</button>
-              <a className="cursor-pointer rounded bg-cyan-500 px-3 py-1 font-bold text-black" href={result.url} target="_blank" rel="noreferrer">{t("share.open")}</a>
+              <button className="cursor-pointer rounded border border-[var(--t39)] px-3 py-1" data-help-id="paylas-goruntu-kopyala" onClick={() => void copy(result.url)}>{t("share.copy")}</button>
+              <a data-help-id="paylas-goruntu-ac" className="cursor-pointer rounded bg-cyan-500 px-3 py-1 font-bold text-black" href={result.url} target="_blank" rel="noreferrer">{t("share.open")}</a>
               <button className="cursor-pointer rounded border border-[var(--t39)] px-3 py-1" onClick={onClose}>{t("common.close")}</button>
             </div>
           </div>
@@ -192,7 +192,7 @@ export default function ShareImageDialog({
             </div>
             <div className="mt-4 flex justify-end gap-2">
               <button className="cursor-pointer rounded border border-[var(--t39)] px-3 py-1" onClick={onClose} disabled={busy}>{t("common.cancel")}</button>
-              <button className="cursor-pointer rounded bg-cyan-500 px-3 py-1 font-bold text-black disabled:opacity-50" disabled={busy || !!plan.error || !riskAccepted} onClick={() => void create()}>
+              <button className="cursor-pointer rounded bg-cyan-500 px-3 py-1 font-bold text-black disabled:opacity-50" disabled={busy || !!plan.error || !riskAccepted} data-help-id="paylas-goruntu-olustur" onClick={() => void create()}>
                 {busy ? (progress ? `${progress.done}/${progress.total}` : "…") : t("share.create")}
               </button>
             </div>

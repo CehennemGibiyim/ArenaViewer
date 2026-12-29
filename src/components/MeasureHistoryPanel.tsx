@@ -82,7 +82,7 @@ export default function MeasureHistoryPanel({ patientId, refreshKey = 0, onClose
         <div className="flex items-center justify-between border-b border-[var(--t25)] px-4 py-2">
           <b className="text-sm text-[var(--sl100)]">Ölçüm geçmişi · sunucu</b>
           <div className="flex items-center gap-2">
-            <button onClick={downloadCsv} disabled={series.length === 0} className="cursor-pointer rounded border border-[var(--t39)] px-2 py-0.5 hover:bg-[var(--t26)] disabled:opacity-40">CSV indir</button>
+            <button data-help-id="gecmis-csv-indir" onClick={downloadCsv} disabled={series.length === 0} className="cursor-pointer rounded border border-[var(--t39)] px-2 py-0.5 hover:bg-[var(--t26)] disabled:opacity-40">CSV indir</button>
             <button onClick={onClose} aria-label="Kapat" className="cursor-pointer rounded border border-[var(--t39)] px-2 py-0.5 hover:bg-[var(--t26)]">✕</button>
           </div>
         </div>

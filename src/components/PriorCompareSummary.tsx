@@ -90,7 +90,7 @@ export default function PriorCompareSummary({ currentSeries, priorSeries, onClos
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
-        aria-label="Önceki tetkikle interval değişim özeti"
+        data-help-id="onceki-ozet" aria-label="Önceki tetkikle interval değişim özeti"
         tabIndex={-1}
       >
         <div className="flex items-center justify-between border-b border-[var(--t30)] px-4 py-2">
