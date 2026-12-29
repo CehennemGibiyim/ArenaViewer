@@ -14,7 +14,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import {
   HELP_HIGHLIGHT_MS, HELP_HIT_CLASS, HELP_UI_ATTR, HELP_UI_TEXT,
-  clearHelpHighlight, helpAnchorSelector, highlightHelp, modalOpen,
+  clearHelpHighlight, helpAnchorSelector, highlightHelp, highlightHelpInContext, modalOpen,
   type HelpHighlightEl, type HelpHighlightRoot,
 } from "../src/lib/helpHighlight";
 import { ADMIN_TABS } from "../src/lib/helpDock";
@@ -34,6 +34,7 @@ const ok = (cond: boolean, msg: string) => {
 class FakeEl implements HelpHighlightEl {
   attrs = new Map<string, string>();
   scrolled = 0;
+  children: FakeEl[] = [];
   constructor(public id: string) { this.attrs.set(HELP_UI_ATTR, id); }
   getAttribute(name: string) { return this.attrs.get(name) ?? null; }
   setAttribute(name: string, value: string) { this.attrs.set(name, value); }
@@ -41,16 +42,35 @@ class FakeEl implements HelpHighlightEl {
   hasAttribute(name: string) { return this.attrs.has(name); }
   scrollIntoView() { this.scrolled += 1; }
   className() { return this.attrs.get("class") ?? ""; }
+  querySelectorAll(selector: string) {
+    const byId = selector.match(/^\[data-help-id="([^"]+)"\]$/);
+    if (!byId) return [];
+    const out: FakeEl[] = [];
+    const walk = (els: FakeEl[]) => {
+      for (const e of els) {
+        if (e.attrs.get(HELP_UI_ATTR) === byId[1]) out.push(e);
+        walk(e.children);
+      }
+    };
+    walk(this.children);
+    return out;
+  }
 }
 class FakeRoot implements HelpHighlightRoot {
-  hasModal = false;
+  modals: FakeEl[] = [];
   constructor(public els: FakeEl[]) {}
+  private all(): FakeEl[] {
+    const out: FakeEl[] = [];
+    const walk = (els: FakeEl[]) => { for (const e of els) { out.push(e); walk(e.children); } };
+    walk(this.els);
+    return out;
+  }
   querySelectorAll(selector: string) {
-    if (selector === '[aria-modal="true"]') return (this.hasModal ? [{} as HelpHighlightEl, {} as HelpHighlightEl] : []) as HelpHighlightEl[];
+    if (selector === '[aria-modal="true"]') return this.modals;
     const byId = selector.match(/^\[data-help-id="([^"]+)"\]$/);
-    if (byId) return this.els.filter((e) => e.attrs.get(HELP_UI_ATTR) === byId[1]);
+    if (byId) return this.all().filter((e) => e.attrs.get(HELP_UI_ATTR) === byId[1]);
     const byTarget = selector.match(/^\[data-help-id-target\]$/);
-    if (byTarget) return this.els.filter((e) => e.attrs.has(`${HELP_UI_ATTR}-target`));
+    if (byTarget) return this.all().filter((e) => e.attrs.has(`${HELP_UI_ATTR}-target`));
     return [];
   }
 }
@@ -112,12 +132,43 @@ ok(!helpAnchorSelector("a;b").includes(";"), "seçiciye noktalı virgül sızmaz
 {
   const root = new FakeRoot([new FakeEl("pacs-gonder")]);
   ok(modalOpen(root) === false, "modal yokken engel yok");
-  root.hasModal = true;
+  root.modals = [new FakeEl("sahte-modal"), new FakeEl("sahte-modal-2")];
   ok(modalOpen(root) === true, "aria-modal='true' işaretli öğe modal sayılır");
   ok(HELP_UI_TEXT.blockedByDialog.includes("pencere"), "modal engeli için dürüst metin var");
   const panel = readFileSync(path.join(path.resolve(__dirname, ".."), "src/components/HelpCenter.tsx"), "utf8");
-  ok(panel.includes("modalOpen(document)"), "panel vurgu öncesi modal denetimi yapar");
-  ok(panel.includes("blocked: true"), "engellenen vurgu ayrı durum olarak işaretlenir");
+  ok(panel.includes("highlightHelpInContext(anchors, document)"), "panel bağlam-duyarlı vurguyu çağırır");
+  ok(panel.includes('where === "blocked"'), "engellenen vurgu ayrı durum olarak işaretlenir");
+  ok(panel.includes("HELP_UI_TEXT.inModal"), "modal-içi vurgu metni panelde kullanılır");
+}
+
+// ── 2c. modal-duyarlı vurgu: içi bulunur, arkası boyanmaz ────────────────────
+{
+  const pageEl = new FakeEl("pacs-gonder");
+  const inside = new FakeEl("drl-kaydet");
+  const modal = new FakeEl("doz-panel");
+  modal.children = [inside];
+  const root = new FakeRoot([pageEl, modal]);
+  root.modals = [modal];
+
+  const noModal = highlightHelpInContext(["pacs-gonder"], new FakeRoot([new FakeEl("pacs-gonder")]));
+  ok(noModal.where === "page" && noModal.result.found === 1, "modal yokken sayfa öğesi vurgulanır (page)");
+  const missing = highlightHelpInContext(["yok"], new FakeRoot([]));
+  ok(missing.where === "missing" && missing.result.found === 0, "modal yok ve öğe yoksa missing (uydurma yok)");
+
+  const blocked = highlightHelpInContext(["pacs-gonder"], root);
+  ok(blocked.where === "blocked" && blocked.result.found === 0, "modal açıkken sayfa öğesi vurgulanmaz (blocked)");
+  ok(!pageEl.className().includes(HELP_HIT_CLASS), "arkadaki öğe boyanmaz");
+
+  const inModal = highlightHelpInContext(["drl-kaydet"], root);
+  ok(inModal.where === "modal" && inModal.result.found === 1 && inModal.result.scrolled, "modal içi öğe vurgulanır ve kaydırılır");
+  ok(inside.attrs.get(`${HELP_UI_ATTR}-target`) === "drl-kaydet", "modal içi öğeye vurgu izi yazılır");
+  ok(HELP_UI_TEXT.inModal.includes("pencerede"), "modal-içi vurgu metni var");
+
+  const rootHit = highlightHelpInContext(["doz-panel"], root);
+  ok(rootHit.where === "modal" && rootHit.result.found === 1, "modal kökünün kendisi de çapa olabilir");
+
+  const cleared = clearHelpHighlight(root);
+  ok(cleared >= 2 && !inside.hasAttribute(`${HELP_UI_ATTR}-target`), "temizlik modal içini de kapsar");
 }
 
 // ── 3. çapalar depoda gerçekten var ─────────────────────────────────────────
@@ -208,7 +259,7 @@ ok([...declared.values()].every((files) => files.length >= 1), "her çapa en az 
 
 // ── 4. panel sözleşmesi (kaynak denetimi) ───────────────────────────────────
 const panel = readFileSync(path.join(root, "src/components/HelpCenter.tsx"), "utf8");
-ok(panel.includes("highlightHelp(anchors, document)"), "panel vurguyu saf modülden çağırır");
+ok(panel.includes("highlightHelpInContext(anchors, document)"), "panel vurguyu saf modülden bağlam-duyarlı çağırır");
 ok(panel.includes("clearHelpHighlight(document)"), "panel vurguyu temizler (kalıcı iz yok)");
 ok(panel.includes("HELP_UI_TEXT.missing"), "bulunamayan öğe için dürüst mesaj gösterilir");
 ok(panel.includes("role=\"status\""), "vurgu sonucu ekran okuyucuya duyurulur");

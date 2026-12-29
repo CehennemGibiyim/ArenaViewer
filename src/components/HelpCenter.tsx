@@ -20,8 +20,8 @@ import {
 } from "@/lib/helpCenter";
 import { stepAnchor, stepImageFor } from "@/lib/guideStory";
 import {
-  HELP_HIGHLIGHT_MS, HELP_UI_TEXT, clearHelpHighlight, highlightHelp, modalOpen,
-  type HelpHighlightResult,
+  HELP_HIGHLIGHT_MS, HELP_UI_TEXT, clearHelpHighlight, highlightHelpInContext,
+  type HelpHighlightResult, type HelpHighlightWhere,
 } from "@/lib/helpHighlight";
 import type { HelpSelection } from "@/lib/helpCenter";
 
@@ -68,7 +68,7 @@ export default function HelpCenter({
   const [query, setQuery] = useState(initialQuery);
   const [area, setArea] = useState<HelpArea | "all">("all");
   /** Son "Ekranda göster" sonucu — kullanıcıya dürüst geri bildirim. */
-  const [lastHit, setLastHit] = useState<{ id: string; result: HelpHighlightResult; blocked?: boolean } | null>(null);
+  const [lastHit, setLastHit] = useState<{ id: string; result: HelpHighlightResult; where?: HelpHighlightWhere } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
@@ -115,11 +115,8 @@ export default function HelpCenter({
     const t = window.setTimeout(() => {
       clearHelpHighlight(document);
       if (entry) {
-        if (modalOpen(document)) {
-          setLastHit({ id: entry.id, result: { found: 0, ids: [], scrolled: false }, blocked: true });
-        } else {
-          setLastHit({ id: entry.id, result: highlightHelp([showAnchor], document) });
-        }
+        const hit = highlightHelpInContext([showAnchor], document);
+        setLastHit({ id: entry.id, result: hit.result, where: hit.where });
       }
       onAnchorApplied?.();
     }, 0);
@@ -128,14 +125,10 @@ export default function HelpCenter({
 
   const showOnScreen = (helpId: string, anchors: readonly string[]) => {
     clearHelpHighlight(document);
-    // Modal açıkken arkadaki öğe görünmez/tıklanamaz: yanıltıcı vurgu yerine
-    // "önce pencereyi kapat" denir.
-    if (modalOpen(document)) {
-      setLastHit({ id: helpId, result: { found: 0, ids: [], scrolled: false }, blocked: true });
-      return;
-    }
-    const result = highlightHelp(anchors, document);
-    setLastHit({ id: helpId, result });
+    // Modal-duyarlı arama: öğe açık pencerenin içindeyse orada vurgulanır;
+    // yalnız sayfadaysa hiçbir şey işaretlenmez ve "önce kapat" denir.
+    const hit = highlightHelpInContext(anchors, document);
+    setLastHit({ id: helpId, result: hit.result, where: hit.where });
   };
 
   // Seçili öğenin kaydı: listede **öne** alınır, ayrıca üstte "şu an seçili"
@@ -304,8 +297,10 @@ export default function HelpCenter({
                     role="status"
                     className="mt-1 rounded border border-[var(--t30)] bg-[var(--t08)] px-2 py-1 text-[10px] leading-snug text-[var(--sl400)]"
                   >
-                    {lastHit.blocked
+                    {lastHit.where === "blocked"
                       ? HELP_UI_TEXT.blockedByDialog
+                      : lastHit.where === "modal"
+                      ? `${lastHit.result.found} ${HELP_UI_TEXT.inModal}`
                       : lastHit.result.found === 0
                       ? HELP_UI_TEXT.missing
                       : `${lastHit.result.found} ${lastHit.result.found > 1 ? HELP_UI_TEXT.multiple : HELP_UI_TEXT.found}`}

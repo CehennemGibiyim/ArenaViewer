@@ -31,7 +31,8 @@ export const HELP_HIGHLIGHT_MS = 6000;
 export const HELP_UI_TEXT = {
   action: "Ekranda göster",
   found: "ekranda vurgulandı",
-  blockedByDialog: "Şu an bir pencere (modal) açık — kapatıp yeniden deneyin. Kapalı pencere yalnız görünmez, tıklanamaz.",
+  inModal: "açık pencerede vurgulandı",
+  blockedByDialog: "Şu an bir pencere (modal) açık ve öğe o pencerenin içinde değil — pencereyi kapatıp yeniden deneyin. Arkadaki öğe görünmez, tıklanamaz.",
   missing: "Bu öğe şu an ekranda yok — ilgili seri/panel açılmamış olabilir. Kılavuz bağlantısı yine geçerli.",
   multiple: "öğe vurgulandı",
 } as const;
@@ -41,6 +42,8 @@ export interface HelpHighlightEl {
   setAttribute(name: string, value: string): void;
   removeAttribute(name: string): void;
   hasAttribute(name: string): boolean;
+  getAttribute?: (name: string) => string | null;
+  querySelectorAll?: (selector: string) => ArrayLike<HelpHighlightEl>;
   scrollIntoView?: (options?: { block?: "start" | "center" | "end" | "nearest"; behavior?: "auto" | "smooth" }) => void;
 }
 
@@ -79,6 +82,11 @@ export function helpAnchorSelector(helpId: string): string {
  * kaydırılır; diğerleri yalnız işaretlenir. Aynı öğe iki çapaya da uyuyorsa
  * ikinci kez sayılmaz.
  */
+function markEl(el: HelpHighlightEl, id: string): void {
+  el.setAttribute(HELP_UI_ATTR + "-target", id);
+  el.setAttribute("class", appendClass(el, HELP_HIT_CLASS));
+}
+
 export function highlightHelp(
   anchors: readonly string[],
   root: HelpHighlightRoot,
@@ -97,8 +105,7 @@ export function highlightHelp(
       const el = nodes[i];
       if (!el) continue;
       match = match ?? el;
-      el.setAttribute(HELP_UI_ATTR + "-target", id);
-      el.setAttribute("class", appendClass(el, HELP_HIT_CLASS));
+      markEl(el, id);
       count += 1;
     }
     if (!match) continue;
@@ -113,13 +120,89 @@ export function highlightHelp(
   return { found: count, ids, scrolled };
 }
 
+/** Bağlamlı vurgu sonucu: öğe sayfada mı, açık pencerede mi, engelli mi, yok mu? */
+export type HelpHighlightWhere = "page" | "modal" | "blocked" | "missing";
+
+export interface HelpHighlightContextResult {
+  result: HelpHighlightResult;
+  where: HelpHighlightWhere;
+}
+
+/**
+ * Modal-duyarlı vurgu (w-help-live).
+ *
+ * Modal açıkken sayfa inert'tir: arkadaki öğe görünmez/tıklanamaz, onu
+ * vurgulamak "burada" demek yanıltıcı olur. Bu yüzden modal varken **yalnız
+ * modal köklerinin içi** aranır:
+ *  - öğe açık pencerenin içindeyse → `where: "modal"` (görünür ve tıklanabilir),
+ *  - öğe yalnız sayfadaysa → `where: "blocked"` (hiçbir şey işaretlenmez),
+ *  - modal yoksa sayfa aranır; bulunamazsa `where: "missing"`.
+ * Modal kökünün **kendisi** de çapa taşıyabilir (panel kökü gibi) — kökün kendi
+ * `data-help-id`si de bakılır, yalnız torunlar değil.
+ */
+export function highlightHelpInContext(
+  anchors: readonly string[],
+  root: HelpHighlightRoot,
+): HelpHighlightContextResult {
+  let modalRoots: HelpHighlightEl[] = [];
+  try {
+    const nodes = root.querySelectorAll('[aria-modal="true"]');
+    for (let i = 0; i < nodes.length; i += 1) {
+      const el = nodes[i];
+      if (el) modalRoots.push(el);
+    }
+  } catch {
+    modalRoots = [];
+  }
+  if (modalRoots.length === 0) {
+    const result = highlightHelp(anchors, root);
+    return { result, where: result.found > 0 ? "page" : "missing" };
+  }
+
+  const ids: string[] = [];
+  let first: HelpHighlightEl | null = null;
+  let count = 0;
+  for (const anchor of anchors ?? []) {
+    const id = (anchor ?? "").trim();
+    if (!SAFE_ID.test(id) || ids.includes(id)) continue;
+    let matched = false;
+    for (const mroot of modalRoots) {
+      // Kökün kendisi çapa ise (panel kökü) torun aramadan önce işaretle.
+      if (mroot.getAttribute?.(HELP_UI_ATTR) === id) {
+        markEl(mroot, id);
+        count += 1;
+        matched = true;
+        first = first ?? mroot;
+      }
+      const nodes = mroot.querySelectorAll?.(helpAnchorSelector(id));
+      if (!nodes) continue;
+      for (let i = 0; i < nodes.length; i += 1) {
+        const el = nodes[i];
+        if (!el) continue;
+        markEl(el, id);
+        count += 1;
+        matched = true;
+        first = first ?? el;
+      }
+    }
+    if (matched) ids.push(id);
+  }
+  let scrolled = false;
+  if (first?.scrollIntoView) {
+    first.scrollIntoView({ block: "center", behavior: "smooth" });
+    scrolled = true;
+  }
+  const result: HelpHighlightResult = { found: count, ids, scrolled };
+  return { result, where: count > 0 ? "modal" : "blocked" };
+}
+
 /**
  * Ekranda modal (kapatılamayan pencere) var mı?
  *
- * Neden: modal açıkken arkadaki düğmeler **görünmez ve tıklanamaz**; bunları
- * vurgulamak "burada" demek yanıltıcı olur. Panel bunun yerine "önce pencereyi
- * kapat" der. `aria-modal="true"` işaretli öğe varsa modal kabul edilir — asgari
- * ve yanlış-pozitifi düşük bir ölçüt.
+ * `aria-modal="true"` işaretli öğe varsa modal kabul edilir — asgari ve
+ * yanlış-pozitifi düşük bir ölçüt. Bağlamlı vurgu (`highlightHelpInContext`)
+ * modal köklerini bununla bulur; bu işlev tek başına "modal var mı" sorusu
+ * için ve testlerde kullanılır.
  */
 export function modalOpen(root: { querySelectorAll(selector: string): ArrayLike<unknown> }): boolean {
   try {

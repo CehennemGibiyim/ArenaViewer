@@ -377,7 +377,7 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
               ["brush", "🖌 Fırça"], ["erase", "🧽 Silgi"], ["threshold", "📏 Eşik dolgusu"], ["grow", "🌊 Bölge büyüt"],
               ["fill", "⭕ Deliği doldur"], ["island", "⧄ Adayı sil"],
             ] as [Tool, string][]).map(([t, tLabel]) => (
-              <button key={t} onClick={() => setTool(t)}
+              <button key={t} data-help-id="seg-araclari" onClick={() => setTool(t)}
                 className={`rounded border px-2 py-1 ${tool === t ? "border-cyan-400 bg-cyan-400/15 text-[var(--ac-cyan200)]" : "border-[var(--t35)] text-[var(--sl300)] hover:border-cyan-400/50"}`}>{tLabel}</button>
             ))}
             <label className="ml-2 flex items-center gap-1 text-[var(--sl400)]">Yarıçap
@@ -385,9 +385,9 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
               <b className="w-6 text-right font-mono text-[var(--sl200)]">{radius}</b>
             </label>
             <span className="ml-auto flex items-center gap-1">
-              <button type="button" aria-label="Önceki kesit" className="rounded border border-[var(--t35)] px-2 py-1 text-[var(--sl300)] hover:border-cyan-400/50" onClick={() => setSlice(Math.max(0, slice - 1))} disabled={slice <= 0}>◀</button>
+              <button type="button" data-help-id="seg-kesit-onceki" aria-label="Önceki kesit" className="rounded border border-[var(--t35)] px-2 py-1 text-[var(--sl300)] hover:border-cyan-400/50" onClick={() => setSlice(Math.max(0, slice - 1))} disabled={slice <= 0}>◀</button>
               <span className="font-mono text-[var(--sl300)]">{slice + 1}/{sliceCount}</span>
-              <button type="button" aria-label="Sonraki kesit" className="rounded border border-[var(--t35)] px-2 py-1 text-[var(--sl300)] hover:border-cyan-400/50" onClick={() => setSlice(Math.min(sliceCount - 1, slice + 1))} disabled={slice >= sliceCount - 1}>▶</button>
+              <button type="button" data-help-id="seg-kesit-sonraki" aria-label="Sonraki kesit" className="rounded border border-[var(--t35)] px-2 py-1 text-[var(--sl300)] hover:border-cyan-400/50" onClick={() => setSlice(Math.min(sliceCount - 1, slice + 1))} disabled={slice >= sliceCount - 1}>▶</button>
             </span>
           </div>
           <canvas
@@ -434,7 +434,7 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
               <span className="text-[var(--sl500)]">…</span>
               <input aria-label="Eşik üst sınırı (HU)" type="number" value={hi} onChange={(e) => setHi(Number(e.target.value))} className="w-20 rounded border border-[var(--t35)] bg-[var(--t05)] px-1 py-0.5 text-[var(--sl200)]" />
               <button className="ml-auto rounded border border-[var(--t35)] px-1.5 py-0.5 text-[var(--sl300)] hover:border-cyan-400/50"
-                onClick={() => { setLo(Math.round(wl - ww / 2)); setHi(Math.round(wl + ww / 2)); }}>WL/WW</button>
+                data-help-id="seg-wlww" onClick={() => { setLo(Math.round(wl - ww / 2)); setHi(Math.round(wl + ww / 2)); }}>WL/WW</button>
             </div>
           </div>
 
@@ -442,7 +442,7 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
             <div className="flex items-center gap-1 text-[var(--sl400)]">
               AI tohumu (model çıktısı)
               <button className="ml-auto rounded border border-[var(--t35)] px-1.5 py-0.5 text-[var(--sl300)] hover:border-cyan-400/50"
-                onClick={() => seedInputRef.current?.click()}>JSON yükle</button>
+                data-help-id="seg-json-yukle" onClick={() => seedInputRef.current?.click()}>JSON yükle</button>
               <input aria-label="JSON dosyasından segment yükle" ref={seedInputRef} type="file" accept="application/json,.json" className="hidden"
                 onChange={(e) => { const f = e.target.files?.[0]; if (f) void importSeed(f); e.target.value = ""; }} />
             </div>
@@ -452,7 +452,7 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
                 {isAiSeedConfirmed(seed) ? (
                   <div className="text-[10px] text-[var(--ac-emerald200)]">Tohum onaylandı — SEG/RTSTRUCT dışa aktarımı geometri nedeniyle kapalı.</div>
                 ) : (
-                  <button className="w-full rounded border border-amber-400/50 px-1.5 py-0.5 text-[var(--ac-amber200)] hover:bg-amber-400/10" onClick={confirmSeed}>✔ Tohumu onayla</button>
+                  <button data-help-id="seg-tohumu-onayla" className="w-full rounded border border-amber-400/50 px-1.5 py-0.5 text-[var(--ac-amber200)] hover:bg-amber-400/10" onClick={confirmSeed}>✔ Tohumu onayla</button>
                 )}
               </div>
             ) : (
@@ -469,22 +469,22 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
 
           <div className="grid grid-cols-3 gap-1">
             <button data-help-id="seg-geri-al" data-testid="seg-undo" disabled={!canUndo(history)} title="Son maske değişikliğini geri al" className="rounded border border-[var(--t35)] px-2 py-1 text-[var(--sl300)] hover:border-cyan-400/50 disabled:opacity-40" onClick={undo}>↶ Geri al</button>
-            <button data-testid="seg-redo" disabled={!canRedo(history)} title="Geri alınan değişikliği yeniden uygula" className="rounded border border-[var(--t35)] px-2 py-1 text-[var(--sl300)] hover:border-cyan-400/50 disabled:opacity-40" onClick={redo}>↷ Yinele</button>
+            <button data-help-id="seg-yinele" data-testid="seg-redo" disabled={!canRedo(history)} title="Geri alınan değişikliği yeniden uygula" className="rounded border border-[var(--t35)] px-2 py-1 text-[var(--sl300)] hover:border-cyan-400/50 disabled:opacity-40" onClick={redo}>↷ Yinele</button>
             <button data-help-id="seg-arasi-doldur" data-testid="seg-interpolate" title="İki boyalı kesit arasındaki boş kesitleri şekil tabanlı doldurur (en çok 20 kesitlik boşluk; öneridir)" className="rounded border border-amber-400/40 px-2 py-1 text-[var(--ac-amber200)] hover:bg-amber-400/10" onClick={interpolate}>⟳ Arası doldur</button>
           </div>
 
           <div className="grid grid-cols-2 gap-1">
-            <button className="rounded border border-[var(--t35)] px-2 py-1 text-[var(--sl300)] hover:border-cyan-400/50" onClick={copyToNext}>Sonraki kesite kopyala</button>
-            <button className="rounded border border-[var(--t35)] px-2 py-1 text-[var(--sl300)] hover:border-cyan-400/50" onClick={clearSlice}>Bu kesiti sil</button>
-            <button className="rounded border border-rose-400/40 px-2 py-1 text-[var(--ac-rose300)] hover:bg-rose-400/10" onClick={clearAll}>Tümünü sil</button>
-            <button className="rounded border border-[var(--t35)] px-2 py-1 text-[var(--sl300)] hover:border-cyan-400/50" onClick={() => { persist(mask); toast("Maske bu tarayıcıda kaydedildi.", 4000); }}>Kaydet</button>
+            <button className="rounded border border-[var(--t35)] px-2 py-1 text-[var(--sl300)] hover:border-cyan-400/50" data-help-id="seg-kesite-kopyala" onClick={copyToNext}>Sonraki kesite kopyala</button>
+            <button className="rounded border border-[var(--t35)] px-2 py-1 text-[var(--sl300)] hover:border-cyan-400/50" data-help-id="seg-kesit-sil" onClick={clearSlice}>Bu kesiti sil</button>
+            <button className="rounded border border-rose-400/40 px-2 py-1 text-[var(--ac-rose300)] hover:bg-rose-400/10" data-help-id="seg-tumunu-sil" onClick={clearAll}>Tümünü sil</button>
+            <button className="rounded border border-[var(--t35)] px-2 py-1 text-[var(--sl300)] hover:border-cyan-400/50" data-help-id="seg-kaydet" onClick={() => { persist(mask); toast("Maske bu tarayıcıda kaydedildi.", 4000); }}>Kaydet</button>
           </div>
 
           <div className="grid grid-cols-1 gap-1" data-testid="seg-export-blocked">
-            <button type="button" disabled title="Hasta geometrisi doğrulanmadı" className="rounded border border-[var(--t35)] px-2 py-1 opacity-40">🧩 DICOM SEG indir</button>
-            <button type="button" disabled title="Hasta geometrisi doğrulanmadı" className="rounded border border-[var(--t35)] px-2 py-1 opacity-40">🧩 RTSTRUCT indir</button>
-            <button type="button" disabled title="Hasta geometrisi doğrulanmadı" className="rounded border border-[var(--t35)] px-2 py-1 opacity-40">☁ SEG → PACS (STOW)</button>
-            <button type="button" disabled title="Hasta geometrisi doğrulanmadı" className="rounded border border-[var(--t35)] px-2 py-1 opacity-40">☁ RTSTRUCT → PACS (STOW)</button>
+            <button type="button" data-help-id="seg-indir" disabled title="Hasta geometrisi doğrulanmadı" className="rounded border border-[var(--t35)] px-2 py-1 opacity-40">🧩 DICOM SEG indir</button>
+            <button type="button" data-help-id="seg-indir" disabled title="Hasta geometrisi doğrulanmadı" className="rounded border border-[var(--t35)] px-2 py-1 opacity-40">🧩 RTSTRUCT indir</button>
+            <button type="button" data-help-id="seg-indir" disabled title="Hasta geometrisi doğrulanmadı" className="rounded border border-[var(--t35)] px-2 py-1 opacity-40">☁ SEG → PACS (STOW)</button>
+            <button type="button" data-help-id="seg-indir" disabled title="Hasta geometrisi doğrulanmadı" className="rounded border border-[var(--t35)] px-2 py-1 opacity-40">☁ RTSTRUCT → PACS (STOW)</button>
           </div>
 
           <p className="rounded border border-amber-400/30 bg-amber-400/5 p-2 text-[10px] leading-relaxed text-[var(--ac-amber200)]">

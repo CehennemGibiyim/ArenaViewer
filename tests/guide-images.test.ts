@@ -128,7 +128,7 @@ ok(panel.includes("stepImageFor("), "panel kaydın adım görselini çözer");
 ok(panel.includes("help-step-image-"), "panel görsele test edilebilir bağlantı basar");
 ok(panel.includes("HELP_PANEL_TEXT.stepImage"), "bağlantı metni tek kaynaktan gelir");
 ok(panel.includes("showAnchor") && panel.includes("onAnchorApplied"), "panel dış isteği (çapa) kabul eder ve uygulandığını bildirir");
-ok(panel.includes("modalOpen(document)") && panel.includes("blocked: true"), "dış istek de modal kuralına uyar");
+ok(panel.includes("highlightHelpInContext([showAnchor], document)") && panel.includes('where === "blocked"'), "dış istek de modal kuralına uyar (bağlam-duyarlı vurgu)");
 
 // ── 5. Kılavuz → arayüz bağı ───────────────────────────────────────────────
 const page = read("src/app/resimlianlatim/page.tsx");

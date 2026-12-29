@@ -703,12 +703,12 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
     title: "Nükleer tıp paneli (MTV / SUV / TIC)",
     area: "ai",
     summary:
-      "PET/NM serisinde eşik tabanlı MTV, 1 cm³ küre SUVpeak, SUVmean ve ROI tabanlı TIC sınıflandırması üretir. SUV çarpanı yoksa panel bunu söyler ve elle giriş ister; sonuç ölçüm yardımcısıdır.",
+      "PET/NM serisinde eşik tabanlı MTV, 1 cm³ küre SUVpeak, SUVmean ve ROI tabanlı TIC sınıflandırması üretir. SUV çarpanı yoksa panel bunu söyler ve elle giriş ister; sonuç ölçüm yardımcısıdır. Özet bulgulara eklenebilir, ölçüm hasta geçmişine yazılabilir; TIC noktaları elle eklenip silinir.",
     when: "PET'te metabolik hacim veya zaman-aktivite eğrisi ölçerken.",
     target: { section: "ai", step: "Adayları incele", menu: "Bölge 5 — MPR · 3B · PNG · Anonim DICOM · Nodül" },
     source: "src/components/NuclearPanel.tsx",
     match: ["Nükleer tıp: eşik tabanlı MTV/SUVpeak ve TIC (zaman-aktivite) sınıflandırması"],
-    anchors: ["nukleer-panel"],
+    anchors: ["nukleer-panel", "nukleer-rapora-ekle", "nukleer-gecmise-yaz", "tic-nokta-ekle", "tic-nokta-sil"],
   },
   {
     id: "tic-panel",
@@ -763,12 +763,12 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
     title: "Radyasyon dozu paneli (RDSR, DRL)",
     area: "report",
     summary:
-      "RDSR dosyasından CTDIvol/DLP ve yaklaşık etkin dozu okur, kurum DRL değerleriyle karşılaştırır ve sürüm geçmişini tutar. Değerler **yalnız belgede yazılanlardır**; dozimetri ölçümü değildir ve cihazdan ölçüm almaz.",
+      "RDSR dosyasından CTDIvol/DLP ve yaklaşık etkin dozu okur, kurum DRL değerleriyle karşılaştırır ve sürüm geçmişini tutar. Değerler **yalnız belgede yazılanlardır**; dozimetri ölçümü değildir ve cihazdan ölçüm almaz. PACS'ta bu çalışmanın RDSR nesneleri aratılabilir, örnek özet eklenebilir; özet panoya kopyalanır ya da metin dosyası olarak indirilir.",
     when: "Tetkik dozunu DRL ile karşılaştırırken veya doz kaydı raporlarken.",
     target: { section: "rapor", menu: "Bölge 8 — Ölçüm araç çubuğu" },
     source: "src/components/DosePanel.tsx",
     match: ["Radyasyon dozu: RDSR (X-Ray Radiation Dose SR) dosyası oku; CTDIvol/DLP, etkin doz (yaklaşık) ve DRL karşılaştırması. Değerler yalnız belgede yazılanlardır; dozimetri ölçümü değildir."],
-    anchors: ["doz-panel"],
+    anchors: ["doz-panel", "doz-pacs-bul", "doz-ornek-ekle", "doz-listeyi-temizle", "doz-ozeti-kopyala", "doz-txt-indir"],
   },
   {
     id: "hakkinda-panel",
@@ -812,24 +812,73 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
     title: "Kurum DRL'si: kaydet, onayla, geri al",
     area: "report",
     summary:
-      "Düzenlenen/kişisel/mevcut kurum değerlerini kurum DRL'si olarak kaydeder; onay zorunlu modunda yeni değer **ikinci kişi onaylayınca** canlıya yazılır. Kaydeden kendi sürümünü onaylayamaz; onay geri alma gerekçelidir ve canlı değer bir önceki onaylı sürüme döner. Örnek değerler yazılmaz, her işlem denetime düşer.",
+      "Düzenlenen/kişisel/mevcut kurum değerlerini kurum DRL'si olarak kaydeder; onay zorunlu modunda yeni değer **ikinci kişi onaylayınca** canlıya yazılır. Kaydeden kendi sürümünü onaylayamaz; onay geri alma gerekçelidir ve canlı değer bir önceki onaylı sürüme döner. Örnek değerler yazılmaz, her işlem denetime düşer. Bölge değeri örnek değere döndürülebilir; onay kuyruğu kurum kanallarına bildirilebilir, sürüm ikinci kişiyle onaylanıp gerekçesiyle reddedilebilir.",
     when: "Kurumun doz referans düzeylerini tanımlarken veya sürüm onaylarken (radyolog/yönetici).",
     target: { section: "rapor", menu: "Bölge 8 — Ölçüm araç çubuğu" },
     source: "src/components/DosePanel.tsx",
     match: ["Kurum DRL"],
-    anchors: ["drl-kaydet"],
+    anchors: ["drl-kaydet", "drl-ornege-don", "drl-bildir", "drl-onayla", "drl-reddet", "drl-geri-al"],
+  },
+  {
+    id: "drl-gecmis",
+    title: "DRL sürüm geçmişi: tarihte geçerli değer ve dışa aktarım",
+    area: "report",
+    summary:
+      "Sürüm geçmişinden eski değer taslağa yüklenebilir (kaydetmeden canlı değişmez); tarih seçilirse o gün geçerli sürüm gösterilir. Geçmiş CSV/JSON olarak indirilebilir; hasta verisi yoktur, gerekçeler yalnız açıkça istenen indirmede yer alır.",
+    when: "Eski DRL değerini geri yüklerken veya denetim için geçmişi dışa aktarırken.",
+    target: { section: "rapor", menu: "Bölge 8 — Ölçüm araç çubuğu" },
+    source: "src/components/DosePanel.tsx",
+    match: ["Taslağa yükle", "Bugüne dön"],
+    anchors: ["drl-taslaga-yukle", "drl-bugune-don", "drl-dis-aktar"],
+  },
+  {
+    id: "doz-kumulatif",
+    title: "Kümülatif hasta dozu ve kimlik eşleştirme",
+    area: "report",
+    summary:
+      "Bu raporun doz özeti hastanın kümülatif kaydına eklenir (aynı çalışma güncellenir, mükerrer toplam olmaz). Aynı hastanın farklı numaraları gerekçeyle eşleştirilebilir; önerilen benzer numaralar onaylanmadan bağlanmaz ve eşleştirme her an kaldırılabilir.",
+    when: "Hastanın önceki çalışmalarıyla doz toplamını birleştirirken.",
+    target: { section: "rapor", menu: "Bölge 8 — Ölçüm araç çubuğu" },
+    source: "src/components/DosePanel.tsx",
+    match: ["Bu raporu toplama ekle", "Bağla"],
+    anchors: ["doz-toplama-ekle", "alias-bagla", "alias-eslestir", "alias-kaldir"],
+  },
+  {
+    id: "doz-kalite",
+    title: "Kurum doz kalitesi ve bölge eşlemesi",
+    area: "report",
+    summary:
+      "Kayıtlı CT çalışmalarının DRL aşım oranı bölge bazında gösterilir; bölgeye eşlenemeyen çalışma metinleri tek tıkla kurumsal eşlemeye eklenebilir ya da silinebilir. Eşleme kurum geneli geçerlidir; oran yalnız eşlenen çalışmalarla hesaplanır, eşlenemeyenler ayrıca sayılır.",
+    when: "Bölümün DRL uyumunu izlerken veya eşlenemeyen çalışma başlıklarını düzeltirken.",
+    target: { section: "rapor", menu: "Bölge 8 — Ölçüm araç çubuğu" },
+    source: "src/components/DosePanel.tsx",
+    match: ["Kurum doz kalitesi"],
+    anchors: ["kalite-yenile", "bolge-esle", "bolge-esle-sil"],
   },
   {
     id: "seg-editor-araclari",
     title: "Segmentasyon editörü araçları (fırça, ara doldurma, geri al)",
     area: "measure",
     summary:
-      "Fırça/silgi ile maske çizer, eşik dolgusu ve bölge büyütme ile tohumdan alan üretir, «Arası doldur» iki boyalı kesit arasındaki boşlukları şekil tabanlı tahmin eder (en çok 20 kesit, **öneridir**). Geri al/yinele geçmişi tutar; maske tarayıcıda saklanır. SEG/RTSTRUCT indirme ve PACS gönderimi hasta geometrisi doğrulanana kadar kapalıdır.",
+      "Fırça/silgi ile maske çizer, eşik dolgusu ve bölge büyütme ile tohumdan alan üretir, «Arası doldur» iki boyalı kesit arasındaki boşlukları şekil tabanlı tahmin eder (en çok 20 kesit, **öneridir**). Geri al/yinele geçmişi tutar; maske tarayıcıda saklanır. SEG/RTSTRUCT indirme ve PACS gönderimi hasta geometrisi doğrulanana kadar kapalıdır. Kesitler arası gezinilir, kesit kopyalanır ya da silinir, maske bu tarayıcıda kaydedilir; AI tohumu JSON'dan yüklenip onaylanır (onay geometri kilidini kaldırmaz).",
     when: "Bir organ/lezyon maskesini elle düzeltirken veya AI tohumunu gözden geçirirken.",
     target: { section: "calisma-acma", step: "Ölçüm al ve anahtar kesit ekle", menu: "Bölge 6 — Segmentasyon · Dışa aktar · Tam ekran · İkinci ekran" },
     source: "src/components/SegEditor.tsx",
     match: ["Segmentasyon editörü: fırça/silgi, eşik dolgusu, bölge büyütme, hacim (mL); DICOM SEG/RTSTRUCT dışa aktarımı kapalı"],
-    anchors: ["seg-araclari", "seg-geri-al", "seg-arasi-doldur"],
+    anchors: ["seg-araclari", "seg-geri-al", "seg-arasi-doldur", "seg-yinele", "seg-kesit-onceki", "seg-kesit-sonraki", "seg-wlww", "seg-json-yukle", "seg-tohumu-onayla", "seg-kesite-kopyala", "seg-kesit-sil", "seg-tumunu-sil", "seg-kaydet"],
+  },
+
+  {
+    id: "seg-indirme",
+    title: "SEG/RTSTRUCT indirme neden kapalı",
+    area: "measure",
+    summary:
+      "Bu editörden DICOM SEG/RTSTRUCT indirme ve PACS'e gönderim **kapalıdır**: maske tarayıcıda saklanır ve hasta geometrisi (yön/konum/UID eşleşmesi) doğrulanmadan dışa aktarım yanlış hizalama riski taşır. Düğmeler bu yüzden devre dışıdır; maske yalnız bu oturumda düzenlenir ve kaydedilir.",
+    when: "Segmentasyonu dosyaya/PACS'e aktarmak isteyip düğmelerin kapalı olduğunu görünce.",
+    target: { section: "calisma-acma", step: "Ölçüm al ve anahtar kesit ekle", menu: "Bölge 6 — Segmentasyon · Dışa aktar · Tam ekran · İkinci ekran" },
+    source: "src/components/SegEditor.tsx",
+    match: ["Hasta geometrisi doğrulanmadı"],
+    anchors: ["seg-indir"],
   },
 
   // ── Yapay zekâ ──

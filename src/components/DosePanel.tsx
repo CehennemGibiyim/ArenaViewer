@@ -1016,7 +1016,7 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
           </label>
           <button
             type="button"
-            onClick={() => void addFromPacs()}
+            data-help-id="doz-pacs-bul" onClick={() => void addFromPacs()}
             disabled={busy || !studyUid}
             title={studyUid
               ? "PACS'ta bu çalışmanın RDSR (X-Ray Radiation Dose SR) nesnelerini arar ve tarayıcıda çözer."
@@ -1025,9 +1025,9 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
           >
             PACS&apos;tan bul (RDSR)
           </button>
-          <button type="button" onClick={addSample} className="cursor-pointer rounded-md border border-violet-400/40 px-3 py-1.5 text-xs font-bold text-violet-200 hover:bg-violet-400/10">Örnek özet ekle</button>
+          <button type="button" data-help-id="doz-ornek-ekle" onClick={addSample} className="cursor-pointer rounded-md border border-violet-400/40 px-3 py-1.5 text-xs font-bold text-violet-200 hover:bg-violet-400/10">Örnek özet ekle</button>
           {entries.length > 0 && (
-            <button type="button" onClick={() => { setEntries([]); setActive(0); setError(""); setMsg(""); }}
+            <button type="button" data-help-id="doz-listeyi-temizle" onClick={() => { setEntries([]); setActive(0); setError(""); setMsg(""); }}
               className="cursor-pointer rounded-md border border-rose-400/40 px-3 py-1.5 text-xs font-bold text-rose-200 hover:bg-rose-400/10">
               Listeyi temizle
             </button>
@@ -1135,7 +1135,7 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                       {originOf(region) === "taslak" ? "kaydedilmemiş değişiklik" : DRL_ORIGIN_LABEL[originOf(region) as DrlOrigin]}
                     </span>
                   </span>
-                  <button type="button" onClick={() => resetDrlRegion(region)}
+                  <button type="button" data-help-id="drl-ornege-don" onClick={() => resetDrlRegion(region)}
                     className="cursor-pointer rounded border border-slate-500/40 px-2 py-0.5 text-[10px] text-slate-300 hover:bg-white/10">Örnek değere dön</button>
                 </div>
                 <div className="mt-2 grid grid-cols-2 gap-2">
@@ -1231,7 +1231,7 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                   <button
                     type="button"
                     disabled={notifyBusy}
-                    onClick={() => void notifyQueue()}
+                    data-help-id="drl-bildir" onClick={() => void notifyQueue()}
                     title="Onay bekleyen sürümleri kurumun bildirim kanallarına (e-posta/SMS/pager/webhook) iletir. Tekrar koruması: aynı sürümler 24 saat, her durumda 60 dakika. Bildirim sürümü onaylamaz."
                     className="cursor-pointer rounded border border-cyan-400/40 px-1.5 py-0.5 text-[10px] font-bold text-cyan-200 hover:bg-cyan-400/10 disabled:opacity-40"
                   >Kanallara bildir</button>
@@ -1274,7 +1274,7 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                         <button
                           type="button"
                           disabled={histBusy}
-                          onClick={() => void approveVersion(it.id, setQueueMsg)}
+                          data-help-id="drl-onayla" onClick={() => void approveVersion(it.id, setQueueMsg)}
                           title="Sürümü onayla ve canlı DRL'e yaz (ikinci kişi kuralı)."
                           className="cursor-pointer rounded border border-emerald-400/50 bg-emerald-500/10 px-1.5 py-0.5 font-bold text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-40"
                         >Onayla</button>
@@ -1313,26 +1313,26 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                     />
                   </label>
                   {histAt && (
-                    <button type="button" onClick={() => setHistAt("")} className="cursor-pointer rounded border border-slate-500/40 px-1.5 py-0.5 text-slate-300 hover:bg-white/10">Bugüne dön</button>
+                    <button type="button" data-help-id="drl-bugune-don" onClick={() => setHistAt("")} className="cursor-pointer rounded border border-slate-500/40 px-1.5 py-0.5 text-slate-300 hover:bg-white/10">Bugüne dön</button>
                   )}
                   <span role="status" aria-live="polite" className="text-slate-500">
                     {histBusy ? "Yükleniyor…" : histMsg}
                   </span>
                   {/* Dışa aktarım (r-dose): kalite denetimi için dosya; hasta verisi yok. */}
                   <a
-                    href={`/api/dose/drl/history/export?format=csv${histAt ? `&at=${encodeURIComponent(histAt)}` : ""}`}
+                    data-help-id="drl-dis-aktar" href={`/api/dose/drl/history/export?format=csv${histAt ? `&at=${encodeURIComponent(histAt)}` : ""}`}
                     download
                     className="rounded border border-slate-500/40 px-1.5 py-0.5 text-slate-300 hover:bg-white/10"
                     title="DRL sürüm geçmişini CSV olarak indir (hasta verisi yok)"
                   >⬇ CSV</a>
                   <a
-                    href={`/api/dose/drl/history/export?format=json${histAt ? `&at=${encodeURIComponent(histAt)}` : ""}`}
+                    data-help-id="drl-dis-aktar" href={`/api/dose/drl/history/export?format=json${histAt ? `&at=${encodeURIComponent(histAt)}` : ""}`}
                     download
                     className="rounded border border-slate-500/40 px-1.5 py-0.5 text-slate-300 hover:bg-white/10"
                     title="DRL sürüm geçmişini JSON olarak indir (o günkü eşikler dahil)"
                   >⬇ JSON</a>
                   <a
-                    href={`/api/dose/drl/history/export?format=csv&notes=1${histAt ? `&at=${encodeURIComponent(histAt)}` : ""}`}
+                    data-help-id="drl-dis-aktar" href={`/api/dose/drl/history/export?format=csv&notes=1${histAt ? `&at=${encodeURIComponent(histAt)}` : ""}`}
                     download
                     className="rounded border border-amber-400/40 px-1.5 py-0.5 text-amber-200 hover:bg-amber-400/10"
                     title="Gerekçe metinlerini de ekleyerek indir (operatör yazımı; kimlik içerebilir, kırpılır)"
@@ -1367,7 +1367,7 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                     {history.effective.entries.map((e) => `${e.region}${e.dlp !== undefined ? ` DLP ${e.dlp}` : ""}${e.ctdiVol !== undefined ? ` CTDIvol ${e.ctdiVol}` : ""}`).join(" · ") || "boş"}
                     <button
                       type="button"
-                      onClick={() => {
+                      data-help-id="drl-taslaga-yukle" onClick={() => {
                         setDraft(Object.fromEntries(history.effective!.entries.map((e) => [e.region, { ctdiVol: e.ctdiVol, dlp: e.dlp }])));
                         setDrlMsg("Eski sürüm taslağa yüklendi; «Kurum DRL'sine kaydet» demeden kurum değeri değişmez.");
                       }}
@@ -1409,7 +1409,7 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                             <button
                               type="button"
                               disabled={histBusy}
-                              onClick={() => void approveVersion(row.id)}
+                              data-help-id="drl-onayla" onClick={() => void approveVersion(row.id)}
                               title="İkinci kişi onayı: kaydeden kendi sürümünü onaylayamaz. Onay denetime yazılır."
                               className="cursor-pointer rounded border border-emerald-400/50 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-40"
                             >Onayla</button>
@@ -1421,7 +1421,7 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                             <button
                               type="button"
                               disabled={histBusy}
-                              onClick={() => void revokeVersion(row.id)}
+                              data-help-id="drl-geri-al" onClick={() => void revokeVersion(row.id)}
                               title="Onayı geri al: canlı DRL önceki onaylı sürüme döner (önceki yoksa kurum DRL'si silinir). Gerekçe zorunludur."
                               className="cursor-pointer rounded border border-orange-400/50 bg-orange-500/10 px-1.5 py-0.5 text-[10px] font-bold text-orange-200 hover:bg-orange-500/20 disabled:opacity-40"
                             >Onayı geri al</button>
@@ -1443,7 +1443,7 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                               <button
                                 type="button"
                                 disabled={histBusy}
-                                onClick={() => void rejectVersion(row.id)}
+                                data-help-id="drl-reddet" onClick={() => void rejectVersion(row.id)}
                                 title="Ret gerekçesi zorunludur; canlı DRL değişmez. Red kaydı denetime ve geçmişe yazılır."
                                 className="cursor-pointer rounded border border-rose-400/50 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20 disabled:opacity-40"
                               >Reddet</button>
@@ -1451,7 +1451,7 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                           )}
                           <button
                             type="button"
-                            onClick={() => {
+                            data-help-id="drl-taslaga-yukle" onClick={() => {
                               setDraft(Object.fromEntries(row.entries.map((e) => [e.region, { ctdiVol: e.ctdiVol, dlp: e.dlp }])));
                               setDrlMsg("Sürüm taslağa yüklendi; kaydetmedikçe kurum değeri değişmez.");
                             }}
@@ -1499,8 +1499,8 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
             )}
 
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" onClick={() => void copy()} className="cursor-pointer rounded bg-cyan-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-cyan-400">Özeti kopyala</button>
-              <button type="button" onClick={download} className="cursor-pointer rounded border border-slate-500/40 px-3 py-1.5 text-xs font-bold text-slate-200 hover:bg-white/10">.txt indir</button>
+              <button type="button" data-help-id="doz-ozeti-kopyala" onClick={() => void copy()} className="cursor-pointer rounded bg-cyan-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-cyan-400">Özeti kopyala</button>
+              <button type="button" data-help-id="doz-txt-indir" onClick={download} className="cursor-pointer rounded border border-slate-500/40 px-3 py-1.5 text-xs font-bold text-slate-200 hover:bg-white/10">.txt indir</button>
             </div>
           </div>
         )}
@@ -1514,7 +1514,7 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
               </span>
               <button
                 type="button"
-                onClick={() => void addCumulative()}
+                data-help-id="doz-toplama-ekle" onClick={() => void addCumulative()}
                 disabled={cumBusy || !current}
                 title="Bu raporun DLP özetini hastanın kaydına ekler. Aynı çalışma yeniden eklenirse satır GÜNCELLENİR (mükerrer toplam olmaz); DLP'si olmayan rapor eklenemez."
                 className="cursor-pointer rounded border border-cyan-400/50 bg-cyan-500/10 px-2.5 py-1 text-[10.5px] font-bold text-cyan-200 hover:bg-cyan-500/20 disabled:cursor-not-allowed disabled:opacity-40"
@@ -1595,7 +1595,7 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                             <span className="font-mono">{al}</span>
                             <button
                               type="button"
-                              onClick={() => void unlinkAlias(al)}
+                              data-help-id="alias-kaldir" onClick={() => void unlinkAlias(al)}
                               disabled={aliasBusy}
                               title="Eşleştirmeyi kaldır (toplam yeniden ayrışır)"
                               className="cursor-pointer text-cyan-300/80 hover:text-rose-300 disabled:opacity-40"
@@ -1622,7 +1622,7 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                               </span>
                               <button
                                 type="button"
-                                onClick={() => void linkSuggestion(s.patientId)}
+                                data-help-id="alias-bagla" onClick={() => void linkSuggestion(s.patientId)}
                                 disabled={aliasBusy}
                                 title="Bu numarayı yazım farkı gerekçesiyle bu hastaya bağlar (otomatik birleştirme yok; her an kaldırılabilir)"
                                 className="cursor-pointer font-bold text-amber-300/80 hover:text-amber-200 disabled:opacity-40"
@@ -1653,7 +1653,7 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                       </select>
                       <button
                         type="button"
-                        onClick={() => void linkAlias()}
+                        data-help-id="alias-eslestir" onClick={() => void linkAlias()}
                         disabled={aliasBusy || !aliasInput.trim()}
                         title="Girilen numarayı bu hastaya bağlar. Gerekçe denetime yazılır (numara yazılmaz)."
                         className="cursor-pointer rounded border border-cyan-400/50 bg-cyan-500/10 px-2 py-1 text-[10px] font-bold text-cyan-200 hover:bg-cyan-500/20 disabled:cursor-not-allowed disabled:opacity-40"
@@ -1688,7 +1688,7 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
               </select>
               <button
                 type="button"
-                onClick={() => setQualityTick((n) => n + 1)}
+                data-help-id="kalite-yenile" onClick={() => setQualityTick((n) => n + 1)}
                 title="Kayıtlı çalışmaları yeniden toplar (doz panelinden yeni kayıt eklendiyse)."
                 className="cursor-pointer rounded border border-slate-500/40 px-2 py-0.5 text-[10px] text-slate-300 hover:bg-white/10"
               >Yenile</button>
@@ -1834,7 +1834,7 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                               </select>
                               <button
                                 type="button"
-                                disabled={mapBusy || !mapDraft[u.label]}
+                                data-help-id="bolge-esle" disabled={mapBusy || !mapDraft[u.label]}
                                 onClick={() => {
                                   const region = mapDraft[u.label];
                                   if (!region) return;
@@ -1869,7 +1869,7 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                         {regionMap.canEdit && (
                           <button
                             type="button"
-                            aria-label={`${e.match} eşlemesini sil`}
+                            data-help-id="bolge-esle-sil" aria-label={`${e.match} eşlemesini sil`}
                             disabled={mapBusy}
                             onClick={() => void saveMap(regionMap.entries.filter((x) => x.match !== e.match), `«${e.match}» eşlemesi silindi.`)}
                             className="cursor-pointer px-0.5 text-rose-300 hover:text-rose-200 disabled:opacity-40"
