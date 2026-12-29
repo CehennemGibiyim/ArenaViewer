@@ -6,7 +6,7 @@
  * eşik modları) doğrulanır.
  */
 import {
-  metabolicTumorVolume, resolveSuvThreshold, sampleSuvVoxels, subtractionSummary,
+  metabolicTumorVolume, mtvPerSlice, resolveSuvThreshold, sampleSuvVoxels, subtractionSummary,
   suvMeanAbove, ticCurve,
 } from "../src/lib/nuclear";
 
@@ -72,6 +72,30 @@ ok(metabolicTumorVolume([], 0.5).mtvMl === 0, "veri yoksa MTV 0");
 ok(metabolicTumorVolume(vals, 0.5, 99).advice.includes("MTV 0"), "eşik çok yüksekse uyarı yazılır");
 ok(suvMeanAbove(vals, 4) === 6.33, "eşik üstü SUV ortalaması (19/3 → 6,33)");
 ok(suvMeanAbove(vals, 99) === null, "eşik üstü voksel yoksa null");
+
+// ── kesit başına MTV ──
+ok(s.bySlice.length === 4 && s.bySlice.map((x) => x.sliceIndex).join() === "0,1,2,3", "örnekleme kesitleri korur (z indeksiyle)");
+ok(s.bySlice[0].values.length === 0 && s.bySlice[1].values.length === 64 && s.bySlice[2].values.length === 64, "kesit değerleri ayrı tutulur (boş kesit de listede)");
+ok(sampleSuvVoxels((z) => slices[z], W, H, 4, 8, { factor: 0 }).bySlice.length === 0, "çarpan yoksa kesit listesi boş");
+const per = mtvPerSlice(s.bySlice, s.voxelMl, 2.5);
+ok(per.sampledSlices === 4 && per.positiveSlices === 1 && per.rows.length === 1, "eşik üstü yalnız bir kesit (SUV 5'ler)");
+ok(per.rows[0]?.sliceIndex === 1 && per.rows[0]?.voxelCount === 64, "kesit satırı: z=1, 64 voksel");
+ok(per.rows[0]?.suvMax === 5 && per.rows[0]?.suvMeanAbove === 5, "kesit SUVmaks ve eşik üstü ortalama");
+ok(Math.abs(per.rows[0]!.volumeMl - 0.51) < 1e-9, "kesit hacmi 64 × 0,008 → 0,51 mL");
+ok(Math.abs(per.totalMl - metabolicTumorVolume(s.values, s.voxelMl, 2.5).mtvMl) < 1e-9, "kesit toplamı toplam MTV ile aynı");
+ok(per.totalVoxelCount === 64, "toplam eşik üstü voksel");
+ok(capped.bySlice.map((x) => x.sliceIndex).join() === "0,2", "adım örneklemesi kesit atlar (0,2)");
+const perStepped = mtvPerSlice(capped.bySlice, capped.voxelMl, 4);
+ok(perStepped.rows.length === 1 && perStepped.rows[0]?.sliceIndex === 2, "adımlı kesitte yalnız z=2 eşiği geçer");
+ok(Math.abs(perStepped.totalMl - metabolicTumorVolume(capped.values, capped.voxelMl, 4).mtvMl) < 1e-9, "adımlı toplam da tutarlı");
+const manual = mtvPerSlice(
+  [{ sliceIndex: 5, values: [9] }, { sliceIndex: 2, values: [9, 1] }, { sliceIndex: 3, values: [0.5] }],
+  0.5, 2.5,
+);
+ok(manual.rows.map((r) => r.sliceIndex).join() === "2,5" && manual.sampledSlices === 3 && manual.positiveSlices === 2, "satırlar z sırasında, boş kesit elenir");
+ok(manual.totalMl === 1 && manual.rows[0]?.suvMax === 9, "elle örnekte toplam ve kesit maksimumu");
+ok(mtvPerSlice([], 0.5, 2.5).rows.length === 0 && mtvPerSlice([], 0.5, 2.5).totalMl === 0, "kesit yoksa boş özet");
+ok(mtvPerSlice(s.bySlice, s.voxelMl, Number.NaN).rows.length === 0, "geçersiz eşikte satır yok (uydurma yok)");
 
 if (failed) { console.error(`${failed} nükleer tıp testi başarısız`); process.exit(1); }
 console.log("Tüm nükleer tıp testleri geçti.");
