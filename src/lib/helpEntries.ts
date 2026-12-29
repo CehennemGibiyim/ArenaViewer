@@ -361,7 +361,7 @@ export const CARD_HELP_ENTRIES: HelpEntry[] = [
     target: { section: "sorun", menu: "14. Sayfalar" },
     source: "src/components/RestoreWizardPanel.tsx",
     match: ["Yedekten geri yükleme planı"],
-    anchors: ["kart-yedek-geri-yukle"],
+    anchors: ["kart-yedek-geri-yukle", "yedek-dosya-sec", "yedek-dogrula", "yedek-plan", "yedek-rapor-indir", "yedek-manifest-ac"],
   },
   {
     id: "kart-denetim-zinciri",
@@ -510,6 +510,43 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
     anchors: ["sunucuya-kaydet"],
   },
 
+  {
+    id: "liste-pacs-mwl-islemleri",
+    title: "Çalışma listesi: MWL ve PACS işlemleri",
+    area: "file",
+    summary:
+      "MWL sekmesinde tarih ve açık-iş süzgeciyle sorgu yapılır; «Çalışmaya al» kaydı yerel listeye getirir. PACS sekmesinde QIDO-RS ile arama yapılır, 👁 ilk kare önizleme açar ve «Getir ve aç» çalışmayı görüntüleyiciye taşır. PACS adresi Yönetim → Entegrasyon altında tanımlanır.",
+    when: "Tetkik çalışma listesinde değil de PACS/MWL sorgusunda ararken.",
+    target: { section: "calisma-acma", step: "Dosya / klasör / ZIP yükle", menu: "Bölge 1 — Dosya & çalışma listesi" },
+    source: "src/components/WorklistModal.tsx",
+    match: ["Çalışmaya al", "Getir ve aç"],
+    anchors: ["mwl-yukle", "mwl-al", "liste-pacs-ara", "liste-onizle", "liste-pacs-ac"],
+  },
+  {
+    id: "ekip-etiketleri",
+    title: "Ekip etiketleri: aç/kapat ve listede süz",
+    area: "file",
+    summary:
+      "Satırdaki 🏷 düğmesi çalışmanın ekip etiketlerini açar; diyalogda her etiket açılıp kapatılabilir. Etiketler tümör konseyi/ikinci okuma gibi ekip işaretleridir; listede aynı etiketle süzme üstteki hap düğmelerle yapılır. Etiket değiştirmek çalışmanın görüntüsünü değiştirmez.",
+    when: "Çalışmayı ekipce işaretleyip sonradan aynı işaretle geri bulmak istediğinizde.",
+    target: { section: "calisma-acma", step: "Dosya / klasör / ZIP yükle", menu: "Bölge 1 — Dosya & çalışma listesi" },
+    source: "src/components/WorklistModal.tsx",
+    match: ["Ekip etiketleri"],
+    anchors: ["liste-etiketler", "etiket-ac-kapat"],
+  },
+  {
+    id: "yukleme-sonucu",
+    title: "Yükleme raporu: açılamayan dosyalar",
+    area: "file",
+    summary:
+      "Klasör/ZIP yüklemesinin sonucu dosya dosya sayılır: DICOM, piksel verisi olmayan nesneler, desteklenmeyen sıkıştırma ve çözülemeyen dosyalar ayrı satırlarda görünür. Hiç görüntü açılmadıysa kök seçimi, boş klasör ve sıkıştırma biçimi için ne yapılacağı yazılır; Tamam raporu kapatır.",
+    when: "Yüklenen klasörden görüntü açılmadığında ya da bazı dosyaların neden atlandığını görmek istediğinizde.",
+    target: { section: "calisma-acma", step: "Dosya / klasör / ZIP yükle", menu: "Bölge 1 — Dosya & çalışma listesi" },
+    source: "src/components/ImportReportDialog.tsx",
+    match: ["Yükleme raporu"],
+    anchors: ["rapor-ice-sonuc", "rapor-ice-tamam"],
+  },
+
   // ── Görüntüleme ──
   {
     id: "wl-pencere",
@@ -610,7 +647,7 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
     when: "Takip çalışmalarında büyüme/küçülme gösterirken.",
     target: { section: "rapor", menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş" },
     source: "src/components/MeasureHistoryPanel.tsx",
-    anchors: ["olcum-gecmisi"],
+    anchors: ["olcum-gecmisi", "gecmis-csv-indir", "gecmis-kaydet"],
   },
 
   {
@@ -667,12 +704,12 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
     title: "Asma protokolü editörü (özel kurallar)",
     area: "view",
     summary:
-      "Modalite/protokol/bölge eşleşmesine göre ızgara düzenini kuran **kurum kurallarını** düzenler. Kural yoksa uygulama kendi varsayılanını kullanır; editör yalnız kural yazar, görüntüyü değiştirmez.",
+      "Modalite/protokol/bölge eşleşmesine göre ızgara düzenini kuran **kurum kurallarını** düzenler. Kural yoksa uygulama kendi varsayılanını kullanır; editör yalnız kural yazar, görüntüyü değiştirmez. Yeni protokol, JSON içe/dışa aktarım, protokol seçme/silme, kural düzenleme ve uygulama aynı editördendir.",
     when: "Kurumun her tetkik türü için istediği düzeni kalıcı hale getirirken.",
     target: { section: "calisma-acma", step: "Seriyi seç ve pencerele", menu: "Bölge 4 — Protokoller · Senkron · Görünüm" },
     source: "src/components/HangingProtocolEditorModal.tsx",
     match: ["Özel Asma Protokolü Kuralları Editörü"],
-    anchors: ["asma-protokolu-dugme"],
+    anchors: ["asma-protokolu-dugme", "asma-yeni-protokol", "asma-ice-aktar-ac", "asma-disa-aktar", "asma-ice-tamamla", "asma-protokol-sec", "asma-ozel-protokol-sec", "asma-protokol-sil", "asma-kural-duzenle", "asma-uygula", "asma-duzenleme-vazgec", "asma-kaydet"],
   },
   {
     id: "disa-aktar-hizli",
@@ -684,19 +721,19 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
     target: { section: "rapor", step: "Dışa aktar / paylaş", menu: "Bölge 6 — Segmentasyon · Dışa aktar · Tam ekran · İkinci ekran" },
     source: "src/components/ExportMenu.tsx",
     match: ["Geçerli kesiti PNG kaydet", "Anonimleştirilmiş DICOM (ZIP)"],
-    anchors: ["png-dugme", "anonim-dugme", "pacs-gonder"],
+    anchors: ["png-dugme", "anonim-dugme", "pacs-gonder", "png-onizleme", "png-indir", "png-yeni-sekme"],
   },
   {
     id: "nodul-takibi",
     title: "Nodül takibi (ölçüm özeti, otomatik öneriler kapalı)",
     area: "ai",
     summary:
-      "Aynı hastanın nodül ölçümlerini zaman serisinde izler ve hacim ikilenme süresini (VDT) hesaplar. Otomatik Lung-RADS kategorisi kapalıdır; risk hesabı yapılmaz.",
+      "Aynı hastanın nodül ölçümlerini zaman serisinde izler ve hacim ikilenme süresini (VDT) hesaplar. Otomatik Lung-RADS kategorisi kapalıdır; risk hesabı yapılmaz. Ölçüm noktaları eklenip silinebilir; hedef seçimi, CSV indirme ve sunucu geçmişi aynı paneldendir.",
     when: "Akciğer nodülünü takip çalışmalarında karşılaştırırken.",
     target: { section: "ai", step: "Adayları incele", menu: "Bölge 5 — MPR · 3B · PNG · Anonim DICOM · Nodül" },
     source: "src/components/NoduleTracker.tsx",
     match: ["Nodül takibi: ölçüm özeti ve tahmini hacim ikilenme süresi (otomatik öneriler kapalı)"],
-    anchors: ["nodul-takibi"],
+    anchors: ["nodul-takibi", "nodul-sec", "nodul-sil", "nodul-ekle", "nodul-olcum-ekle", "nodul-olcumden-doldur", "nodul-nokta-sil", "nodul-hedefleri-ac", "nodul-gecmis", "nodul-csv"],
   },
   {
     id: "nukleer-panel",
@@ -715,36 +752,36 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
     title: "TIC · ROI zaman-yoğunluk eğrisi",
     area: "ai",
     summary:
-      "Hekimin çizdiği ROI'yi aynı Frame of Reference'taki dinamik serilerde konumla eşler; wash-out/plato/progresif sınıfı ve faz tablosunu üretir. Zaman etiketi yoksa eksen faz sırası olur ve sınıflama yapılmaz.",
+      "Hekimin çizdiği ROI'yi aynı Frame of Reference'taki dinamik serilerde konumla eşler; wash-out/plato/progresif sınıfı ve faz tablosunu üretir. Zaman etiketi yoksa eksen faz sırası olur ve sınıflama yapılmaz. Özet akışa eklenebilir ve CSV panoya kopyalanabilir.",
     when: "Dinamik kontrastlı seride (karaciğer, meme, prostata) eğri çıkarırken.",
     target: { section: "ai", step: "Adayları incele", menu: "Bölge 8 — Ölçüm araç çubuğu" },
     source: "src/components/TicPanel.tsx",
     match: ["ROI tabanlı TIC: aynı bölgeyi dinamik serilerde ölç, wash-out/plato/progresif sınıfla"],
-    anchors: ["tic-panel"],
+    anchors: ["tic-panel", "tic-akisa-ekle", "tic-csv-kopyala"],
   },
   {
     id: "akciger-panel",
     title: "Akciğer kantitasyonu (LAA-950, PD15)",
     area: "ai",
     summary:
-      "BT'de histogram örnekleyerek LAA-950, ortalama HU, PD15 ve tahmini hacmi hesaplar; kesit dağılım profili çizer. Lob/fissür ayrımı ve SAM tabanlı segmentasyon yoktur, hacim örnekleme tabanlı tahmindir.",
+      "BT'de histogram örnekleyerek LAA-950, ortalama HU, PD15 ve tahmini hacmi hesaplar; kesit dağılım profili çizer. Lob/fissür ayrımı ve SAM tabanlı segmentasyon yoktur, hacim örnekleme tabanlı tahmindir. «Rapora ekle» özeti tek bulgu satırı yazar.",
     when: "Amfizem/obstrüktif patern değerlendirmesinde sayısal özet isterken.",
     target: { section: "ai", step: "Adayları incele", menu: "Bölge 5 — MPR · 3B · PNG · Anonim DICOM · Nodül" },
     source: "src/components/LungQuantPanel.tsx",
     match: ["Akciğer kantitasyonu: LAA-950, ortalama HU, PD15, hacim ve kesit dağılımı (kural tabanlı)"],
-    anchors: ["akciger-panel"],
+    anchors: ["akciger-panel", "akciger-rapora-ekle"],
   },
   {
     id: "kalsiyum-panel",
     title: "Koroner kalsiyum (Agatston, piksel tabanlı)",
     area: "ai",
     summary:
-      "≥130 HU eşiği ve 8-komşuluk bağlantı analiziyle odakları **gerçek piksellerden** bulur, Agatston skoru ve S0–S4 kategorisi üretir. Damar ataması ROI kutusundan gelir; eğitilmiş segmentasyon ve DEXA korelasyonu yoktur, kontrastlı seride kullanılmaz.",
+      "≥130 HU eşiği ve 8-komşuluk bağlantı analiziyle odakları **gerçek piksellerden** bulur, Agatston skoru ve S0–S4 kategorisi üretir. Damar ataması ROI kutusundan gelir; eğitilmiş segmentasyon ve DEXA korelasyonu yoktur, kontrastlı seride kullanılmaz. «Rapora ekle» sonucu tek bulgu satırı yazar; yeniden çalıştırma analizi tazeler.",
     when: "Kontrastsız BT'de koroner kalsiyum yükünü sayısal özetlerken.",
     target: { section: "ai", step: "Adayları incele", menu: "Bölge 5 — MPR · 3B · PNG · Anonim DICOM · Nodül" },
     source: "src/components/CalciumPanel.tsx",
     match: ["Koroner kalsiyum: piksellerden eşik + bağlantı analiziyle Agatston (ROI kutulu, model değil)"],
-    anchors: ["kalsiyum-panel"],
+    anchors: ["kalsiyum-panel", "kalsiyum-rapora-ekle", "kalsiyum-yeniden-tara"],
   },
   {
     id: "diz-panel",
@@ -756,7 +793,7 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
     target: { section: "ai", step: "Adayları incele", menu: "Bölge 6 — Segmentasyon · Dışa aktar · Tam ekran · İkinci ekran" },
     source: "src/components/KneeSegPanel.tsx",
     match: ["Diz MR segmentasyonu: menisküs/kıkırdak/kemik (nnU-Net, MIT, araştırma amaçlı — yırtık tanısı konmaz)"],
-    anchors: ["diz-panel"],
+    anchors: ["diz-panel", "diz-rapora-ekle", "diz-model-karti"],
   },
   {
     id: "doz-panel",
@@ -780,19 +817,19 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
     target: { section: "ilk-acilis", step: "Ana arayüz", menu: "Bölge 8 — Ölçüm araç çubuğu" },
     source: "src/components/IntendedUseModal.tsx",
     match: ["Hakkında: amaçlanan kullanım, amaçlanmayan kullanımlar, sınırlar ve sürüm bilgisi"],
-    anchors: ["hakkinda-modal"],
+    anchors: ["hakkinda-panel", "hakkinda-modal", "hakkinda-kopyala"],
   },
   {
     id: "calisma-listesi-modal",
     title: "Çalışma listesi ve PACS tarayıcısı",
     area: "file",
     summary:
-      "Çalışma listesini süzer, PACS'ten (QIDO/WADO) tetkik getirir ve seçilen çalışmayı açar. Önizleme için tek kare indirilir; tam açılış iskelet kurup pikselleri dalgalar hâlinde doldurur.",
+      "Çalışma listesini süzer, PACS'ten (QIDO/WADO) tetkik getirir ve seçilen çalışmayı açar. Önizleme için tek kare indirilir; tam açılış iskelet kurup pikselleri dalgalar hâlinde doldurur. Sütun görünürlüğü hesaba kaydedilir; çevrimdışı kopya yalnız bu cihazda kalır ve silinebilir.",
     when: "Yerel dosya yerine sunucudaki/PACS'teki çalışmayı açarken.",
     target: { section: "calisma-acma", step: "Dosya / klasör / ZIP yükle", menu: "Bölge 1 — Dosya & çalışma listesi" },
     source: "src/components/WorklistModal.tsx",
     match: ["Çalışma listesi / PACS"],
-    anchors: ["calisma-listesi-modal"],
+    anchors: ["calisma-listesi-modal", "liste-sekme", "liste-sutunlar", "liste-sutun-goster", "liste-kopya-sil", "liste-yenile", "liste-filtre-temizle", "liste-etiket-filtre", "liste-kendine-ata", "liste-calismayi-ac"],
   },
   {
     id: "gsps-ice-alma",
@@ -804,7 +841,7 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
     target: { section: "calisma-acma", step: "Ölçüm al ve anahtar kesit ekle", menu: "Bölge 8 — Ölçüm araç çubuğu" },
     source: "src/components/ExportMenu.tsx",
     match: ["PR (sunum durumu) belgesindeki ölçümleri çalışmaya al — kesit eşleşmesi SOP Instance UID ile yapılır"],
-    anchors: ["gsps-ice-alma"],
+    anchors: ["gsps-ice-alma", "gsps-ice-alma-modal"],
   },
 
   {
@@ -881,6 +918,19 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
     anchors: ["seg-indir"],
   },
 
+  {
+    id: "onceki-tetkik-ozeti",
+    title: "Önceki tetkikle interval değişim özeti",
+    area: "measure",
+    summary:
+      "Aynı hastanın bazal ve izlem tetkiklerinde eşleşen ölçümlerin interval değişimini özetler; hasta ve tetkik tarihleri başlıkta karşılaştırılır. Özet salt okunur bir penceredir: ölçüm çizilmez, bazal ya da izlem serisi değiştirilmez. Eşleşen ölçümler satır satır değişim değeriyle listelenir.",
+    when: "Takip tetkikinde ölçümlerin eskisine göre ne kadar değiştiğini tek pencerede görmek istediğinizde.",
+    target: { section: "calisma-acma", step: "Ölçüm al ve anahtar kesit ekle", menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş" },
+    source: "src/components/PriorCompareSummary.tsx",
+    match: ["Önceki tetkikle interval değişim özeti"],
+    anchors: ["interval-ozeti", "onceki-ozet"],
+  },
+
   // ── Yapay zekâ ──
   {
     id: "ai-analiz",
@@ -927,7 +977,7 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
     target: { section: "rapor", step: "Onayla (kilitlenir)", menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş" },
     source: "src/components/ReportPrintModal.tsx",
     match: ["Rapor imzasında görünecek hekim adı"],
-    anchors: ["rapor-onayla"],
+    anchors: ["rapor-onayla", "rapor-onayla-ver"],
   },
   {
     id: "rapor-disa-aktar",
@@ -938,7 +988,7 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
     when: "Raporu HBYS'ye, PACS'e veya hastaya iletirken.",
     target: { section: "rapor", step: "Dışa aktar / paylaş", menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş" },
     source: "src/components/ExportMenu.tsx",
-    anchors: ["rapor-disa-aktar", "disa-aktar-menu", "rapor-ceviri", "kod-kapsam"],
+    anchors: ["rapor-disa-aktar", "disa-aktar-menu", "rapor-ceviri", "kod-kapsam", "rapor-fhir-indir", "rapor-pacs-gonder", "rapor-yazdir", "paylasim-link-olustur", "paylasim-link-kapat", "dis-olcum-sr"],
   },
   {
     id: "pacs-gonder",
@@ -949,7 +999,7 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
     when: "Sonucu arşive geri yazarken.",
     target: { section: "rapor", step: "Dışa aktar / paylaş", menu: "Bölge 6 — Segmentasyon · Dışa aktar · Tam ekran · İkinci ekran" },
     source: "src/app/api/pacs/stow/route.ts",
-    anchors: ["pacs-gonder"],
+    anchors: ["pacs-gonder", "pacs-kuyruk-ac", "kuyruk-kaldir", "kuyruk-gonder", "pacs-stow-gonder"],
   },
 
   {
@@ -962,6 +1012,138 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
     target: { section: "rapor", step: "Dışa aktar / paylaş", menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş" },
     source: "src/app/api/his/fhir/series/route.ts",
     anchors: ["fhir-seri"],
+  },
+
+  {
+    id: "rapor-yazma-araclari",
+    title: "Rapor yazma araçları: dikte ve düzenleme",
+    area: "report",
+    summary:
+      "Sesle dikte (Türkçe) bulgu metnini konuşarak yazdırır; Düzenle/Kaydet yazma alanını açıp taslağı kaydeder. Bulgu satırındaki kesit düğmesi görüntüleyiciyi ilgili kesite taşır, döngü düğmesi aynı bulgunun kesitleri arasında dolaşır. ICD ekle tanıyı kod listesine ekler; onaylı raporun kilidi ayrıca geçerlidir.",
+    when: "Rapor yazarken dikteyi, kesit gezinmeyi ya da ICD kod eklemeyi aradığınızda.",
+    target: { section: "rapor", step: "Raporu aç", menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş" },
+    source: "src/components/ReportPrintModal.tsx",
+    match: ["Sesle dikte (Türkçe)"],
+    anchors: ["rapor-dikte", "rapor-duzenle", "rapor-kaydet", "kesite-git", "bulgu-dongusu", "icd-kod-ekle"],
+  },
+  {
+    id: "rapor-yardimci-icerik",
+    title: "Rapor yardımcıları: şablon, taslak, doz notu",
+    area: "report",
+    summary:
+      "Şablonu kaydet geçerli rapor gövdesini kurum şablonu olarak saklar. Taslak, AI önerisinden sonuç taslağı hazırlar; «＋ AI’nın kaçırdığı bulgu» hekimin elle eklediği bulguyu taslağa işler. Doz notu çalışmanın doz özetini bulgu metnine ekler. Bunların hiçbiri raporu kendiliğinden onaylamaz.",
+    when: "Şablon saklarken, sonuç taslağı hazırlarken ya da doz özetini metne işlerken.",
+    target: { section: "rapor", step: "Raporu aç", menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş" },
+    source: "src/components/ReportPrintModal.tsx",
+    match: ["şablon", "taslak"],
+    anchors: ["rapor-sablon-kaydet", "rapor-taslak", "rapor-ai-bulgu-ekle", "rapor-doz-notu"],
+  },
+  {
+    id: "rapor-imza-islemleri",
+    title: "İmza paneli, makbuz doğrulama ve ek raporlar",
+    area: "report",
+    summary:
+      "İmza paneli imza bilgisini gösterir; buradan imzalama ve makbuz doğrulama yapılır. Ek raporlar onay sonrası açıklamaları ayrı kayıt olarak ekler; ekleme ve imzalama ayrı adımlardır. İmza/onay kuralları onay penceresinde ayrıca denetlenir; panel tek başına raporu onaylı saymaz.",
+    when: "İmzayı atarken, makbuzu yeniden doğrularken ya da ek rapor yazarken.",
+    target: { section: "rapor", step: "Onayla (kilitlenir)", menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş" },
+    source: "src/components/ReportPrintModal.tsx",
+    match: ["İmza paneli"],
+    anchors: ["imza-paneli-ac", "imza-at", "makbuz-dogrula", "ekrapor-ekle", "ekrapor-imzala"],
+  },
+  {
+    id: "rapor-surum-gecmisi",
+    title: "Rapor sürümleri: karşılaştırma ve geri yükleme",
+    area: "report",
+    summary:
+      "Sürüm geçmişi raporun önce kaydedilmiş sürümlerini açar; iki sürüm seçilince farkları karşılaştırılır. Geri yükle, seçilen sürümün içeriğini düzenleme alanına geri getirir; onay ve denetim kuralları ayrıca uygulanır. Geri yükleme, raporun o anki onay durumunu kendiliğinden değiştirmez.",
+    when: "Önceki bir rapor sürümüyle farkı görmek ya da içeriği geri getirmek istediğinizde.",
+    target: { section: "rapor", step: "Onayla (kilitlenir)", menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş" },
+    source: "src/components/ReportPrintModal.tsx",
+    match: ["Sürüm geçmişi"],
+    anchors: ["surum-gecmisi-ac", "surum-sec", "surum-geri-yukle"],
+  },
+  {
+    id: "rapor-akran-inceleme",
+    title: "Akran incelemesine gönderme",
+    area: "report",
+    summary:
+      "Raporu ikinci okuma/akran incelemesine gönderir ve bir inceleme isteği oluşturur. Gönderim, raporun onayını kendiliğinden vermez; akran yanıtı ayrıca rapora işlenir. İncelemeyi kimin yapacağı ve yanıtın nerede görüneceği kurum akışına göre değişir.",
+    when: "Raporu ikinci bir hekimin gözden geçirmesini istediğinizde.",
+    target: { section: "rapor", step: "Onayla (kilitlenir)", menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş" },
+    source: "src/components/ReportPrintModal.tsx",
+    match: ["Akran incelemesi"],
+    anchors: ["akran-inceleme"],
+  },
+  {
+    id: "hasta-mektubu",
+    title: "Hasta mektubu: kopyala, yazdır, sözlük",
+    area: "report",
+    summary:
+      "Rapor yazma ekranındaki mektup düğmesi sade dilli hasta mektubunu açar; dil ve okuma düzeyi (sade/standart) seçilebilir, bulgular istenirse eklenir. Kopyala metni panoya alır; Yazdır/PDF yalnız rapor onaylıysa çalışır. Terim sözlüğü kuruma özel karşılıkları gösterir; okunabilirlik notu hekim onayı gerektiğini söyler.",
+    when: "Hastaya açıklamalı mektup verirken ya da yazdırmanın neden kapalı olduğunu sorarken.",
+    target: { section: "rapor", step: "Dışa aktar / paylaş", menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş" },
+    source: "src/components/PatientLetterModal.tsx",
+    match: ["Hasta mektubu"],
+    anchors: ["rapor-mektup", "mektup-kopyala", "mektup-yazdir", "mektup-sozluk"],
+  },
+  {
+    id: "rapor-ceviri-islemleri",
+    title: "Rapor çevirisi: tablo ve kopyalama",
+    area: "report",
+    summary:
+      "Çeviri kurumun cümle tablosuyla yapılır; tablo dosya olarak yüklenebilir ya da elle yazılabilir. Tabloda olmayan cümle kaynak dilde kalır ve kısmi çeviri yüzdeyle işaretlenir; ekran makine çevirisi yapmaz. Kopyala çevrilmiş metni panoya alır; tam eşleşme rapor onayı demek değildir.",
+    when: "Rapor gövdesini başka dilde verirken tablonun nasıl yükleneceğini aradığınızda.",
+    target: { section: "rapor", step: "Dışa aktar / paylaş", menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş" },
+    source: "src/components/ReportTranslationModal.tsx",
+    match: ["Rapor çevirisi (kurum tablosuyla)"],
+    anchors: ["ceviri-dosya-sec", "ceviri-tablo", "ceviri-kopyala"],
+  },
+  {
+    id: "dis-pencereleri",
+    title: "Dışa aktarım pencereleri: video, ZIP, CD, KO, PR",
+    area: "export",
+    summary:
+      "Video, PNG ZIP, anonim DICOM, hasta CD'si, KO ve PR açıcıları türlerine göre pencere açar. Pencerede Başlat aktarımı yapar, İptal işlemi durdurur; anonim penceresi kimlik alanları temizlenmiş ZIP'i indirir. Piksellere gömülü kimlik yine de kalabilir, anonimlik doğrulanmaz.",
+    when: "Cine video, kesit ZIP'i, hasta CD'si, KO ya da PR üretirken.",
+    target: { section: "rapor", step: "Dışa aktar / paylaş", menu: "Bölge 6 — Segmentasyon · Dışa aktar · Tam ekran · İkinci ekran" },
+    source: "src/components/ExportMenu.tsx",
+    match: ["Cine video", "Hasta CD'si"],
+    anchors: ["dis-video", "dis-zip", "dis-anon", "dis-cd", "dis-ko", "dis-pr", "dis-baslat", "dis-iptal", "anon-uygula"],
+  },
+  {
+    id: "kod-esleme-islemleri",
+    title: "Kurum kod eşlemesi ve RSNA CDE işlemleri",
+    area: "export",
+    summary:
+      "Kurum kod eşlemesi lisans beyanıyla yüklenir; yalnız özel 99ATIKVIEWER kodları değişir ve kayıt kaldırılabilir. RSNA CDE paketi yüklenince ayrıntısı gösterilir ve oturumdan kaldırılabilir. Kod kapsamı penceresi CSV ile boş şablon indirir; şablon doldurulup geri yüklenmeden kodlar değişmez.",
+    when: "SR kodlarını kuruma göre değiştirirken ya da CDE paketini ayarlarken.",
+    target: { section: "rapor", step: "Dışa aktar / paylaş", menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş" },
+    source: "src/components/ExportMenu.tsx",
+    match: ["Kurum kod eşlemesi"],
+    anchors: ["kod-dosya-yukle", "kod-kaldir", "kod-claim", "cde-dosya-yukle", "cde-ac", "cde-kaldir", "kapsam-csv", "kapsam-sablon"],
+  },
+  {
+    id: "dis-seg-rtstruct-kapali",
+    title: "SEG/RTSTRUCT dışa aktarımı kapalı",
+    area: "export",
+    summary:
+      "SEG ve RTSTRUCT indirme ile PACS'e gönderme düğmeleri menüde kapalı görünür; hasta geometrisi ve kaynak eşlemesi doğrulanana kadar bu yoldan nesne üretilmez. Kapalılık bir hata değildir, bilerek bırakılmış sınırdır; segmentasyon maskesi tarayıcıda düzenlenmeye devam edilebilir.",
+    when: "Segmentasyonu dosyaya aktarmak isteyip düğmelerin kapalı olduğunu görünce.",
+    target: { section: "rapor", step: "Dışa aktar / paylaş", menu: "Bölge 6 — Segmentasyon · Dışa aktar · Tam ekran · İkinci ekran" },
+    source: "src/components/ExportMenu.tsx",
+    match: ["Segmentasyon → DICOM SEG (kapalı)"],
+    anchors: ["seg-gonder-kapali", "rtstruct-gonder-kapali", "seg-indir-kapali", "rtstruct-indir-kapali"],
+  },
+  {
+    id: "goruntu-paylasim",
+    title: "Görüntü paylaşım bağlantısı",
+    area: "export",
+    summary:
+      "Dışa aktar menüsündeki paylaş açıcısı görüntü paylaşım penceresini açar. Kesit aralığı, süre, görüntüleme sınırı ve isteğe bağlı kod seçilir; risk onayı işaretlenmeden oluştur düğmesi çalışmaz. Bağlantı kopyalanabilir ve yeni sekmede açılabilir; JPEG pikselleri/metaverisi kimlik içerebilir, anonimlik doğrulanmaz.",
+    when: "Serinin bir bölümünü süreli bağlantıyla paylaşırken.",
+    target: { section: "rapor", step: "Dışa aktar / paylaş", menu: "Bölge 6 — Segmentasyon · Dışa aktar · Tam ekran · İkinci ekran" },
+    source: "src/components/ShareImageDialog.tsx",
+    anchors: ["paylas-ac", "paylas-goruntu-olustur", "paylas-goruntu-kopyala", "paylas-goruntu-ac"],
   },
 
   // ── Ayarlar & hesap ──
