@@ -1139,11 +1139,11 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
     title: "Görüntü paylaşım bağlantısı",
     area: "export",
     summary:
-      "Dışa aktar menüsündeki paylaş açıcısı görüntü paylaşım penceresini açar. Kesit aralığı, süre, görüntüleme sınırı ve isteğe bağlı kod seçilir; risk onayı işaretlenmeden oluştur düğmesi çalışmaz. Bağlantı kopyalanabilir ve yeni sekmede açılabilir; JPEG pikselleri/metaverisi kimlik içerebilir, anonimlik doğrulanmaz.",
+      "Dışa aktar menüsündeki paylaş açıcısı görüntü paylaşım penceresini açar. Kesit aralığı, süre, görüntüleme sınırı ve isteğe bağlı kod seçilir; risk onayı işaretlenmeden oluştur düğmesi çalışmaz. Ekran ölçümleri istenirse (varsayılan açık) etiketleriyle karelere yakılır; ok notu serbest metni de alıcıya görünür. Bağlantı kopyalanabilir ve yeni sekmede açılabilir; JPEG pikselleri/metaverisi kimlik içerebilir, anonimlik doğrulanmaz.",
     when: "Serinin bir bölümünü süreli bağlantıyla paylaşırken.",
     target: { section: "rapor", step: "Dışa aktar / paylaş", menu: "Bölge 6 — Segmentasyon · Dışa aktar · Tam ekran · İkinci ekran" },
     source: "src/components/ShareImageDialog.tsx",
-    anchors: ["paylas-ac", "paylas-goruntu-olustur", "paylas-goruntu-kopyala", "paylas-goruntu-ac"],
+    anchors: ["paylas-ac", "paylas-goruntu-olustur", "paylas-goruntu-kopyala", "paylas-goruntu-ac", "paylas-olcum-yak"],
   },
 
   // ── Ayarlar & hesap ──

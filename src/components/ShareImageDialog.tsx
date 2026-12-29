@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState, useRef } from "react";
-import type { SeriesData } from "@/lib/types";
+import type { Annotation, SeriesData } from "@/lib/types";
 import { renderSliceCanvas } from "@/lib/exportMedia";
 import { apiFetch } from "@/lib/csrfClient";
 import { useI18n } from "@/lib/i18n";
 import { SHARE_IMAGE_MAX_SIDE, SHARE_IMAGE_QUALITY, formatBytes, sampleSelection } from "@/lib/shareImage";
 import { normalizeAccessCode } from "@/lib/shareAccess";
 import { absoluteShareUrl } from "@/lib/shareLink";
+import { annotationsVisibleOn, drawSliceOverlay, planSliceOverlay } from "@/lib/shareOverlay";
 import ShareQrCard from "./ShareQrCard";
 import { useFocusTrap } from "@/lib/useFocusTrap";
 
@@ -22,9 +23,13 @@ const ttlLabel = (h: number) => (h >= 24 ? `${h / 24} gün` : `${h} saat`);
  * arayüzlerde de görünür — bu bir güvenlik uyarısıdır, süsleme değildir.
  */
 export default function ShareImageDialog({
-  series, wl, ww, invert, slice, onClose, toast,
+  series, wl, ww, invert, slice, annotations = [], pxMm = 1, onClose, toast,
 }: {
   series: SeriesData;
+  /** Ekran ölçümleri; istenirse paylaşım karelerine yakılır (f-share). */
+  annotations?: Annotation[];
+  /** Piksel→mm ölçeği (yakılan etiketlerin mm değerleri için). */
+  pxMm?: number;
   wl: number; ww: number; invert: boolean; slice: number;
   onClose: () => void;
   toast: (m: string, ms?: number) => void;
@@ -45,16 +50,26 @@ export default function ShareImageDialog({
   const [error, setError] = useState("");
   // Uyarının kabulü gizlilik doğrulaması değildir; seçim değişince sıfırlanır.
   const [acceptedRiskKey, setAcceptedRiskKey] = useState("");
-  const riskKey = JSON.stringify([series.id, n, from, to, wl, ww, invert]);
-  const riskAccepted = acceptedRiskKey === riskKey;
+
   // Alıcı erişim kodu (boş = kod yok). Kod QR'a gömülmez; ayrı kanaldan iletilir.
   const [code, setCode] = useState("");
+  // Ölçüm yakma varsayılan açık; kapatmak risk kabulünü de sıfırlar (riskKey).
+  const [burnOverlay, setBurnOverlay] = useState(true);
 
   // Geniş aralık seyreltilir (her n. kesit) — kullanıcı diyalogda kaç kesit gideceğini görür.
   const plan = useMemo(() => sampleSelection(n, from, to), [n, from, to]);
+  const overlaySource = annotationsVisibleOn(annotations, plan.slices);
+  const overlayFrames = new Set(overlaySource.map((a) => a.slice)).size;
+  const overlayOn = burnOverlay && overlaySource.length > 0;
+  const riskKey = JSON.stringify([series.id, n, from, to, wl, ww, invert, overlayOn]);
+  const riskAccepted = acceptedRiskKey === riskKey;
 
   const renderFrame = (s: number): { b64: string; width: number; height: number } => {
     const canvas = renderSliceCanvas(series, s, { wl, ww, invert, maxSide: SHARE_IMAGE_MAX_SIDE });
+    if (overlayOn) {
+      const ctx = canvas.getContext("2d");
+      if (ctx) drawSliceOverlay(ctx, planSliceOverlay(annotations, s, { sx: canvas.width / series.width, sy: canvas.height / series.height, pxMm, unit: series.unit }), canvas.width, canvas.height);
+    }
     const url = canvas.toDataURL("image/jpeg", SHARE_IMAGE_QUALITY);
     const b64 = url.slice(url.indexOf(",") + 1);
     return { b64, width: canvas.width, height: canvas.height };
@@ -172,7 +187,12 @@ export default function ShareImageDialog({
                 Kod verirseniz alıcı önce kodu girer (5 yanlış denemede 15 dk kilit). Boş bırakılırsa bağlantıyı bilen herkes açar.
               </div>
               <div className="text-[10.5px] leading-relaxed text-[var(--sl500)]">
-                {plan.error
+                <label className="flex items-start gap-2 text-[var(--sl200)]">
+                <input data-help-id="paylas-olcum-yak" type="checkbox" checked={burnOverlay} disabled={overlaySource.length === 0} onChange={(e) => setBurnOverlay(e.target.checked)} />
+                <span>Ölçümleri karelere yak{overlaySource.length ? ` (${overlaySource.length} ölçüm, ${overlayFrames} karede)` : " (seçili aralıklarda ölçüm yok)"}</span>
+              </label>
+              {burnOverlay && overlaySource.length > 0 && <div className="text-[10px] leading-relaxed text-[var(--sl500)]">Ok notlarındaki serbest metin dahil ölçüm etiketleri, bağlantıyı açan herkesçe görülür.</div>}
+              {plan.error
                   ? <span className="text-[var(--ac-rose300)]">{plan.error}</span>
                   : t("share.plan", { n: plan.slices.length, stride: plan.stride ?? 1 })}
               </div>

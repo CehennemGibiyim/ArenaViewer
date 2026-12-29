@@ -13,7 +13,7 @@
  *  - Pencere/seviye (WL/WW) yalnız uygulama anında kullanılır, sunucuda kalır.
  *  - Görüntü sunucuda **gömülü olarak** (nesne depolamada) tutulur; süresi dolan ya da
  *    kapatılan bağlantının görüntü blob'u **silinir** (artık erişilemez).
- *  - Ölçüm/AI bulgusu paylaşılan kesite **çizilmez** — çizim yalnız rapor ekranında.
+ *  - Ölçüm imleci istenirse karelere yakılır (varsayılan açık; ok notu metni dahil etiketler alıcıya görünür); AI bulgusu çizilmez.
  *  - Bu bir teşhis aracı değildir; paylaşım sayfası "tanı için kullanılamaz" der.
  *
  * Bu dosya saf hesaplama/doğrulamadır; HTTP/DB/Depolama katmanı ayrıdır.

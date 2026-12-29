@@ -452,7 +452,7 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
         </div>
       )}
       {shareOpen && series && (
-        <ShareImageDialog series={series} wl={wl} ww={ww} invert={invert} slice={slice} toast={toast} onClose={() => setShareOpen(false)} />
+        <ShareImageDialog series={series} wl={wl} ww={ww} invert={invert} slice={slice} annotations={annotations} pxMm={pxMm} toast={toast} onClose={() => setShareOpen(false)} />
       )}
       {pendingCode && (
         <div role="dialog" aria-modal="true" aria-label="Kod sözlüğü lisans beyanı" data-testid="code-license-dialog" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
