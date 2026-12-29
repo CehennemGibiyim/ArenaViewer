@@ -418,8 +418,8 @@ export const BASE_ITEMS: GapItem[] = [
     id: "r-link", category: "report", title: "Rapor–görüntü bağlama (cümleye tıkla → kesite git)",
     status: "kismi", priority: "P2", effort: "S",
     market: ["PowerScribe", "OHIF"],
-    ours: "Bulgu kartından kesite gidiliyor. **Cümle düzeyinde bağ:** rapor metni cümlelere bölünür, her cümle bir bulguya bağlanır (açık «Kesit N» önce, yoksa etiketle ortak sözcük) ve rapor ekranındaki «Cümle → bulgu bağlantısı» listesinde tıklanabilir olur; tıklama kesiti açar ve bulgu kutusunu vurgular. Bağlanamayan cümle soluk gösterilir (uydurma bağ yok); kapsam oranı yazılır (`src/lib/sentenceLinks.ts`, `tests/sentence-links.test.ts`).",
-    action: "Kalan: bağın rapora kalıcı yazılması (şu an ekranda hesaplanır) ve cümle–bulgu bağının SR çıktısına (TID 1500 ilişki düğümü) taşınması.",
+    ours: "Bulgu kartından kesite gidiliyor. **Cümle düzeyinde bağ:** rapor metni cümlelere bölünür, her cümle bir bulguya bağlanır (açık «Kesit N» önce, yoksa etiketle ortak sözcük) ve rapor ekranındaki «Cümle → bulgu bağlantısı» listesinde tıklanabilir olur; tıklama kesiti açar ve bulgu kutusunu vurgular. Bağlanamayan cümle soluk gösterilir (uydurma bağ yok); kapsam oranı yazılır (`src/lib/sentenceLinks.ts`, `tests/sentence-links.test.ts`). **Kalıcılık tamamlandı:** elle düzeltilen bağlar `reports.finding_links` JSONB'sinde saklanır (`src/lib/reportLinks.ts` + `reportLinksRepo.ts`, `test:report-links` 50 assert); otomatik bağlar metinden yeniden hesaplanır, elle bağ yalnız metni aynı kalan cümleye yeniden uygulanır. **SR'ye taşıma tamamlandı:** TID 1500 ölçüm grupları, aynı kesitteki (SOP UID/kesit indeksi birebir) bulguya bağlı cümleleri 99ATIKVIEWER özel kodlu TEXT öğesi olarak yazar (`src/lib/srSentenceLinks.ts`, `Measurement.sentences`, `test:sr-sentence-links`); eşleşmeyen cümle toast'ta açıkça söylenir, standart kod uydurulmaz.",
+    action: "Kalan sınır: cümle SR'de yalnız aynı kesitte sayısal ölçümü olan bulguya bağlanır; ölçümü olmayan bulgunun cümleleri TID 1500'e düğüm olarak yazılmaz (rapor Basic Text SR'ında metin olarak sürer).",
   },
 
   // ───────── WORKFLOW ─────────

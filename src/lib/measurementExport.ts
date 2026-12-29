@@ -38,7 +38,7 @@ export function annotationToMeasurements(a: Annotation, o: MeasureExportOptions,
   const image = o.series?.seriesUid && o.series.sopClassUid && o.series.sopUids?.[a.slice]
     ? { seriesUid: o.series.seriesUid, sopClassUid: o.series.sopClassUid, sopUid: o.series.sopUids[a.slice] }
     : undefined;
-  const base = { trackingId: id, finding: o.finding ?? atikCode("MEASUREMENT", "Ölçüm"), site: o.site, image };
+  const base = { trackingId: id, finding: o.finding ?? atikCode("MEASUREMENT", "Ölçüm"), site: o.site, image, slice: a.slice };
   const mm = (v: number) => f2(v * o.pxMm);
 
   switch (a.kind) {

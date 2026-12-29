@@ -984,7 +984,7 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
     title: "Dışa aktarım: PDF, DICOM SR, FHIR, paylaşım",
     area: "export",
     summary:
-      "PDF yazdırma, DICOM Basic/Comprehensive SR (TID 1500), FHIR DiagnosticReport, hasta mektubu, rapor gövdesinin kurum cümle tablosuyla çevirisi ve süreli paylaşım bağlantısı üretir. Çeviri ekranı **makine çevirisi yapmaz**: tabloda olmayan cümle kaynak dilde kalır ve kısmi çeviri açıkça işaretlenir. SR kodları sırayla kurum eşleme dosyası, RSNA CDE paketi ve 99ATIKVIEWER özel şemasından gelir; CDE dosyası doğrulanır, geçersiz satır satır numarasıyla reddedilir. Görüntü paylaşımındaki JPEG pikselleri/metaverisi kimlik içerebilir; anonimlik doğrulanmaz. Rapor paylaşımı ayrıca hasta bilgileri içerebilir. «Kod eşleme kapsamı» standart kodları sayar ve **boş** şablon indirir.",
+      "PDF yazdırma, DICOM Basic/Comprehensive SR (TID 1500), FHIR DiagnosticReport, hasta mektubu, rapor gövdesinin kurum cümle tablosuyla çevirisi ve süreli paylaşım bağlantısı üretir. Çeviri ekranı **makine çevirisi yapmaz**: tabloda olmayan cümle kaynak dilde kalır ve kısmi çeviri işaretlenir. SR kodları sırayla kurum eşleme dosyası, RSNA CDE paketi ve 99ATIKVIEWER özel şemasından gelir; CDE dosyası doğrulanır, geçersiz satır satır numarasıyla reddedilir. Görüntü paylaşımındaki JPEG pikselleri/metaverisi kimlik içerebilir; anonimlik doğrulanmaz. «Kod eşleme kapsamı» standart kodları sayar, **boş** şablon indirir. TID 1500 grupları aynı kesitteki bulguya bağlı cümleleri de TEXT olarak taşır.",
     when: "Raporu HBYS'ye, PACS'e veya hastaya iletirken.",
     target: { section: "rapor", step: "Dışa aktar / paylaş", menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş" },
     source: "src/components/ExportMenu.tsx",

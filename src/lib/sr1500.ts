@@ -13,7 +13,8 @@
  *            ├─ Finding (121071, CODE)
  *            ├─ Finding Site (363698007, CODE)
  *            ├─ Numeric Value (NUM: değer + birim kodu)
- *            └─ Referenced Image (121191, IMAGE)
+ *            ├─ Referenced Image (121191, IMAGE)
+ *            └─ Rapor cümlesi (99ATIKVIEWER, TEXT) ← bağlı cümleler (r-link)
  *
  * Kodlama ilkesi: kod UYDURULMAZ. Standart kod yalnızca kesin bilinen yerlerde
  * (DICOM TID 1500/300 kodları) yazılır; bölge/bulgu kodları çağırandan gelir ve
@@ -81,6 +82,10 @@ export const SITES: Record<string, Code> = {
 };
 
 export interface Measurement {
+  /** Bu ölçümün ait olduğu rapor cümleleri (r-link); Measurement Group altında TEXT öğesi olarak yazılır. */
+  sentences?: string[];
+  /** 0 tabanlı kesit indeksi — DICOM'a yazılmaz; cümle–ölçüm birleştirme anahtarıdır. */
+  slice?: number;
   /** Kararlı izleme kimliği (ör. "NOD-1") */
   trackingId: string;
   /** İzleme UID'si; verilmezse üretilir */
@@ -92,6 +97,32 @@ export interface Measurement {
   finding: Code;
   site?: Code;
   image?: { seriesUid: string; sopClassUid: string; sopUid: string };
+}
+
+/**
+ * Rapor cümlesi öğesinin kavram adı. Standart bir "rapor cümlesi" kavram kodu
+ * bilinmediğinden **uydurma standart kod yazılmaz**: kurumlara açık özel şema
+ * (99ATIKVIEWER) kullanılır; özel kodu bilmeyen izleyiciler öğeyi atlar, sayısal
+ * ölçüm ağacı bozulmaz.
+ */
+export const REPORT_SENTENCE_CODE: Code = { value: "REPORT_SENTENCE", scheme: "99ATIKVIEWER", meaning: "Rapor cümlesi" };
+/** Ölçüm grubu başına yazılan cümle tavanı ve cümle uzunluk sınırı (UT güvenliği). */
+export const SR_SENTENCES_MAX = 8;
+export const SR_SENTENCE_MAX_CHARS = 512;
+
+/** Cümle listesini SR'ye yazılabilir biçime indirger: kırp, tekilleştir, tavanla. */
+export function sanitizeSrSentences(raw?: readonly string[] | null): string[] {
+  if (!raw) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const r of raw) {
+    if (out.length >= SR_SENTENCES_MAX) break;
+    const t = String(r ?? "").replace(/\s+/g, " ").trim().slice(0, SR_SENTENCE_MAX_CHARS);
+    if (!t || seen.has(t)) continue;
+    seen.add(t);
+    out.push(t);
+  }
+  return out;
 }
 
 export interface Sr1500Input {
@@ -233,6 +264,14 @@ export function measurementGroupItem(m: Measurement, codeTable?: CodeTable | nul
     children.push(contentItem([
       conceptName(CODES.referencedImage), S(0x0040, 0xa040, "CS", "IMAGE"),
       SQ(0x0008, 0x1199, [item(S(0x0008, 0x1150, "UI", m.image.sopClassUid), S(0x0008, 0x1155, "UI", m.image.sopUid))]),
+    ]));
+  }
+  // r-link: bu ölçüme bağlı rapor cümleleri (TEXT). Konteyner çocukları bu
+  // kurucuda CONTAINS ilişkisiyle yazılır (diğer öğeler gibi); kavram kodu
+  // özel şemadandır, standart kod uydurulmaz.
+  for (const sentence of sanitizeSrSentences(m.sentences)) {
+    children.push(contentItem([
+      conceptName(REPORT_SENTENCE_CODE), S(0x0040, 0xa040, "CS", "TEXT"), S(0x0040, 0xa160, "UT", sentence),
     ]));
   }
   // Ölçüm grubu: CONTAINER + içerik öğeleri. ConceptName **ilk** (contentItem).
