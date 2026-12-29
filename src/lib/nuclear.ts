@@ -131,6 +131,64 @@ export function metabolicTumorVolume(suvVoxels: number[], voxelMl: number, thres
   };
 }
 
+export interface MtvSliceRow {
+  /** Serideki kesit indeksi (0-tabanlı z). */
+  sliceIndex: number;
+  /** Eşik üstü örneklenen voksel sayısı. */
+  voxelCount: number;
+  /** Hacim katkısı: voxelCount × örnek hacmi (mL, 2 ondalık). */
+  volumeMl: number;
+  /** Kesitte örneklenen SUV maksimumu (değer yoksa 0). */
+  suvMax: number;
+  /** Eşik üstü örneklerin ortalaması; voksel yoksa null. */
+  suvMeanAbove: number | null;
+}
+
+export interface MtvPerSlice {
+  /** Yalnız eşik üstü voksel barındıran kesitler, artan z sırasında. */
+  rows: MtvSliceRow[];
+  /** Okunan (örneklenen) toplam kesit. */
+  sampledSlices: number;
+  positiveSlices: number;
+  /** Toplam MTV (mL) — `metabolicTumorVolume` ile aynı örneklem/eşikte aynı değer. */
+  totalMl: number;
+  totalVoxelCount: number;
+}
+
+/**
+ * Kesit başına MTV kırılımı (a-nm).
+ *
+ * Kesit indeksi serinin z sırasıdır, **anatomik konum değildir**; kesitler
+ * adım örneklemesiyle seçildiğinden özet de örnekleme tabanlı tahmindir.
+ * Toplam, bütün voksel listesiyle çalışan `metabolicTumorVolume` sonucuyla
+ * tutarlıdır (aynı eşik ve örnek hacmi verildiğinde).
+ */
+export function mtvPerSlice(bySlice: readonly SuvSliceSample[], voxelMl: number, threshold: number): MtvPerSlice {
+  const rows: MtvSliceRow[] = [];
+  let totalCount = 0;
+  for (const s of bySlice) {
+    const vals = s.values.filter((x) => Number.isFinite(x));
+    const count = vals.reduce((n, v) => n + (v >= threshold ? 1 : 0), 0);
+    if (count <= 0) continue;
+    totalCount += count;
+    rows.push({
+      sliceIndex: s.sliceIndex,
+      voxelCount: count,
+      volumeMl: Math.round(count * voxelMl * 100) / 100,
+      suvMax: vals.reduce((m, v) => (v > m ? v : m), 0),
+      suvMeanAbove: suvMeanAbove(vals, threshold),
+    });
+  }
+  rows.sort((a, b) => a.sliceIndex - b.sliceIndex);
+  return {
+    rows,
+    sampledSlices: bySlice.length,
+    positiveSlices: rows.length,
+    totalMl: Math.round(totalCount * voxelMl * 10) / 10,
+    totalVoxelCount: totalCount,
+  };
+}
+
 // ─────────────── Seriden SUV örnekleme ───────────────
 
 export interface SuvSampleOptions {
@@ -142,6 +200,13 @@ export interface SuvSampleOptions {
   maxSlices?: number;
 }
 
+export interface SuvSliceSample {
+  /** Serideki orijinal kesit indeksi (0-tabanlı z; görüntüde 1-tabanlı gösterilir). */
+  sliceIndex: number;
+  /** Bu kesitten örneklenen SUV değerleri (yalnız pozitif sonlu pikseller). */
+  values: number[];
+}
+
 export interface SuvSample {
   /** Örneklenen SUV değerleri (Bq/mL × factor). */
   values: number[];
@@ -150,6 +215,8 @@ export interface SuvSample {
   sampledVoxels: number;
   sliceStep: number;
   pixelStride: number;
+  /** Kesit başına örnekler (kesit başına MTV özeti için). */
+  bySlice: SuvSliceSample[];
 }
 
 /**
@@ -172,20 +239,24 @@ export function sampleSuvVoxels(
   const step = Math.max(1, Math.ceil(Math.max(1, sliceCount) / maxSlices));
   const factor = Number.isFinite(opts.factor) ? opts.factor : 0;
   const values: number[] = [];
+  const bySlice: SuvSliceSample[] = [];
   if (factor <= 0 || width <= 0 || height <= 0) {
-    return { values, voxelMl: (voxelMm3 * stride * stride * step) / 1000, sampledVoxels: 0, sliceStep: step, pixelStride: stride };
+    return { values, voxelMl: (voxelMm3 * stride * stride * step) / 1000, sampledVoxels: 0, sliceStep: step, pixelStride: stride, bySlice };
   }
   for (let z = 0; z < sliceCount; z += step) {
     const data = getSlice(z);
     if (!data || data.length < width * height) continue;
+    const sliceValues: number[] = [];
     for (let y = 0; y < height; y += stride) {
       const row = y * width;
       for (let x = 0; x < width; x += stride) {
         const p = data[row + x];
         if (!Number.isFinite(p) || p <= 0) continue;
-        values.push(p * factor);
+        sliceValues.push(p * factor);
       }
     }
+    values.push(...sliceValues);
+    bySlice.push({ sliceIndex: z, values: sliceValues });
   }
   return {
     values,
@@ -193,6 +264,7 @@ export function sampleSuvVoxels(
     sampledVoxels: values.length,
     sliceStep: step,
     pixelStride: stride,
+    bySlice,
   };
 }
 
