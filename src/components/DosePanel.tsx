@@ -51,6 +51,13 @@ const ALIAS_REASONS = [
   "Birleşen hasta kaydı",
 ] as const;
 
+/** Yazım-varyantı fark nedenlerinin kullanıcı etiketi (sunucu kodu → TR). */
+const VARIANT_REASON_LABEL: Record<string, string> = {
+  case: "harf farkı",
+  separators: "ayırıcı farkı",
+  "leading-zeros": "baştaki sıfırlar",
+};
+
 /** `/api/dose/quality` yanıtı — yalnız sayaçlar, hasta kimliği yok. */
 interface QualityPayload {
   windowDays: number;
@@ -214,6 +221,12 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
   const [aliasReason, setAliasReason] = useState<string>(ALIAS_REASONS[0]);
   const [aliasBusy, setAliasBusy] = useState(false);
   const [aliasMsg, setAliasMsg] = useState("");
+  /** Yazım-varyantı önerileri (r-dose): yalnız aday; onay ayrı işlemdir. */
+  const [suggestions, setSuggestions] = useState<{ forStudyUid: string; items: { patientId: string; reasons: string[] }[] }>({
+    forStudyUid: "",
+    items: [],
+  });
+  const [suggTick, setSuggTick] = useState(0);
   /** Kurum doz kalitesi (bölüm geneli DRL aşım oranı; hasta verisi yok). */
   const [quality, setQuality] = useState<QualityPayload | null>(null);
   const [qualityDays, setQualityDays] = useState(90);
@@ -514,30 +527,43 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
    * numarasına bağlanır. Kayıtlar değişmez; toplam yeniden hesaplanır.
    * Otomatik eşleştirme yok — hekimin açık işlemi ve gerekçesi gerekir.
    */
-  const linkAlias = useCallback(async () => {
-    const other = aliasInput.trim();
+  const saveAlias = useCallback(async (other: string, reason: string): Promise<boolean> => {
     const canonical = cum?.identity?.canonical || cum?.identity?.patientId || "";
-    if (!studyUid) return;
-    if (!other || !canonical) { setAliasMsg("Eşleştirilecek hasta numarası girin."); return; }
+    if (!studyUid || !canonical) return false;
     setAliasBusy(true); setAliasMsg("");
     try {
       const res = await apiFetch("/api/dose/patient-aliases", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ alias: other, canonical, reason: aliasReason }),
+        body: JSON.stringify({ alias: other, canonical, reason }),
       });
       const json = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) { setAliasMsg(`Eşleştirilemedi: ${json.error ?? `HTTP ${res.status}`}`); return; }
+      if (!res.ok) { setAliasMsg(`Eşleştirilemedi: ${json.error ?? `HTTP ${res.status}`}`); return false; }
       const fresh = await fetchCumulative(studyUid).catch(() => null);
       if (fresh) setCum(fresh);
-      setAliasInput("");
+      setSuggTick((t) => t + 1);
       setAliasMsg(`«${other}» numarası bu hastaya bağlandı; toplam yenilendi.`);
+      return true;
     } catch (e) {
       setAliasMsg(`Eşleştirilemedi: ${e instanceof Error ? e.message : "bilinmeyen hata"}`);
+      return false;
     } finally {
       setAliasBusy(false);
     }
-  }, [aliasInput, aliasReason, cum, studyUid, fetchCumulative]);
+  }, [cum, studyUid, fetchCumulative]);
+
+  const linkAlias = useCallback(async () => {
+    const other = aliasInput.trim();
+    const canonical = cum?.identity?.canonical || cum?.identity?.patientId || "";
+    if (!studyUid) return;
+    if (!other || !canonical) { setAliasMsg("Eşleştirilecek hasta numarası girin."); return; }
+    if (await saveAlias(other, aliasReason)) setAliasInput("");
+  }, [aliasInput, aliasReason, cum, studyUid, saveAlias]);
+
+  /** Öneriyi onaylar: gerekçe yazım farkıdır; birleştirme yine bu açık işlemle olur. */
+  const linkSuggestion = useCallback(async (other: string) => {
+    await saveAlias(other, ALIAS_REASONS[1]);
+  }, [saveAlias]);
 
   /** Eşleştirmeyi kaldırır: toplam yeniden ayrışır (kayıtlar hiç değişmedi). */
   const unlinkAlias = useCallback(async (alias: string) => {
@@ -549,6 +575,7 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
       if (!res.ok) { setAliasMsg(`Kaldırılamadı: ${json.error ?? `HTTP ${res.status}`}`); return; }
       const fresh = await fetchCumulative(studyUid).catch(() => null);
       if (fresh) setCum(fresh);
+      setSuggTick((t) => t + 1);
       setAliasMsg(`«${alias}» eşleştirmesi kaldırıldı.`);
     } catch (e) {
       setAliasMsg(`Kaldırılamadı: ${e instanceof Error ? e.message : "bilinmeyen hata"}`);
@@ -568,6 +595,25 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
     })();
     return () => { live = false; };
   }, [open, studyUid, fetchCumulative]);
+
+  // Yazım-varyantı önerileri: kimlik bölümü görünürken (radyolog/yönetici)
+  // aday listesini yükler. Salt okuma — hata/erişimsizlik sessizce boş liste.
+  const identityPatientId = cum?.identity?.patientId ?? "";
+  useEffect(() => {
+    if (!open || !studyUid || !canEditDrl || !identityPatientId) return;
+    let live = true;
+    void (async () => {
+      try {
+        const res = await apiFetch(`/api/dose/patient-aliases/suggestions?studyUid=${encodeURIComponent(studyUid)}`);
+        const body = (await res.json().catch(() => null)) as { suggestions?: { patientId: string; reasons: string[] }[] } | null;
+        if (!live) return;
+        setSuggestions({ forStudyUid: studyUid, items: res.ok && body?.suggestions ? body.suggestions : [] });
+      } catch {
+        if (live) setSuggestions({ forStudyUid: studyUid, items: [] });
+      }
+    })();
+    return () => { live = false; };
+  }, [open, studyUid, canEditDrl, identityPatientId, suggTick]);
 
   /**
    * Kurum DRL'sini kaydeder (radyolog/yönetici). Panelde görünen **taslak**
@@ -1534,7 +1580,8 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                     <p className="mt-1 text-[10px] leading-snug text-slate-500">
                       Aynı hasta farklı numaralarla girildiyse numaraları burada eşleştirin; kümülatif toplam birleşir.
                       Çalışma kayıtlarındaki numaralar <b className="text-slate-400">değişmez</b> ve eşleştirme her an kaldırılabilir.
-                      Otomatik eşleştirme yapılmaz.
+                      Otomatik eşleştirme yapılmaz. Yazımca benzer numaralar <b className="text-slate-400">önerilebilir</b>;
+                      öneri tek başına birleştirmez, onayınız gerekir.
                     </p>
                     {cum.identity.cycle && (
                       <p role="alert" className="mt-1 rounded border border-rose-400/40 bg-rose-500/10 p-1 text-[10px] text-rose-200">
@@ -1558,6 +1605,34 @@ export default function DosePanel({ open, onClose, studyUid }: { open: boolean; 
                           </li>
                         ))}
                       </ul>
+                    )}
+                    {!cum.identity.cycle && suggestions.forStudyUid === studyUid && suggestions.items.length > 0 && (
+                      <div className="mt-1.5">
+                        <p className="text-[10px] leading-snug text-slate-500">
+                          <b className="text-amber-200/90">Önerilen benzer numaralar</b> — kayıtlı dozları olan, yazım
+                          biçimi bu çalışmanınkine benzeyen numaralar. Aynı hasta oldukları kesin değildir;
+                          bağlamak için onaylayın (gerekçe: {ALIAS_REASONS[1]}).
+                        </p>
+                        <ul className="mt-1 flex flex-wrap gap-1">
+                          {suggestions.items.map((s) => (
+                            <li key={s.patientId} className="flex items-center gap-1 rounded border border-amber-400/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-200">
+                              <span className="font-mono">{s.patientId}</span>
+                              <span className="text-amber-300/70">
+                                {s.reasons.map((r) => VARIANT_REASON_LABEL[r] ?? r).join(", ")}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => void linkSuggestion(s.patientId)}
+                                disabled={aliasBusy}
+                                title="Bu numarayı yazım farkı gerekçesiyle bu hastaya bağlar (otomatik birleştirme yok; her an kaldırılabilir)"
+                                className="cursor-pointer font-bold text-amber-300/80 hover:text-amber-200 disabled:opacity-40"
+                              >
+                                Bağla
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
                     )}
                     <div className="mt-1.5 flex flex-wrap items-center gap-1">
                       <input

@@ -187,3 +187,85 @@ export function aliasSummary(id: string, aliases: readonly PatientAlias[]): Alia
   const aliasCount = Math.max(0, fam.members.filter((m) => m !== fam.root).length);
   return { root: fam.root, aliasCount, merged: !fam.cycle && aliasCount > 0, cycle: fam.cycle };
 }
+
+// ───────── Biçim-varyantı önerileri (r-dose) ─────────
+// Aşağıdakiler **eşleştirme yapmaz**: yalnız "bunlar aynı numaranın yazım
+// varyantı olabilir" adaylarını üretir. Kaydetme yine gerekçeli açık işlemle
+// (`parseAliasInput`) olur; öneri listede görünmesi toplamı değiştirmez.
+
+export type PatientIdVariantReason = "leading-zeros" | "separators" | "case";
+
+export interface PatientIdSuggestion {
+  patientId: string;
+  reasons: PatientIdVariantReason[];
+}
+
+const TR_FOLD: Record<string, string> = {
+  İ: "i", I: "ı", Ş: "ş", Ğ: "ğ", Ü: "ü", Ö: "ö", Ç: "ç",
+};
+
+function foldCase(s: string): string {
+  let out = "";
+  for (const ch of s) out += TR_FOLD[ch] ?? ch;
+  return out.toLowerCase();
+}
+
+const stripSeparators = (s: string): string => s.replace(/[-_.\s/]/g, "");
+const stripLeadingZeros = (s: string): string => s.replace(/(^|\D)0+(?=\d)/g, "$1");
+
+/**
+ * Yazım-varyant anahtarı: Türkçe harf katlama + **segment başındaki**
+ * sıfırları atma + ayırıcıları atma. Sıfır soyma ayırıcılar atılmadan önce
+ * yapılır: `P1-0012` → `P1-12`, ama `P10012` → `P10012` kalır (sayının
+ * ortasındaki sıfır anlamlı olabilir; `P102` ile `P12` aynı sayılmaz).
+ * Anahtar eşitliği **aynılık kanıtı değildir** — yalnız aday üretir.
+ */
+export function patientIdVariantKey(id: string): string {
+  return stripSeparators(stripLeadingZeros(foldCase(id.trim())));
+}
+
+/** Aday üretmek için en kısa anahtar; daha kısası yanlış eşleşmeye açıktır. */
+export const PATIENT_ID_SUGGEST_MIN_KEY = 3;
+/** Öneri listesi üst sınırı (panel gürültüsünü ve tarama maliyetini sınırlar). */
+export const PATIENT_ID_SUGGEST_MAX = 10;
+
+/**
+ * Bilinen numaralar içinden, verilen numaraya **biçim varyantı** olabilecek
+ * adayları önerir. Aynısı/yer tutucu/geçersiz adaylar dışarıda; `exclude`
+ * kümesi (örn. hastanın mevcut ailesi) ayrıca elenir. Otomatik birleştirme
+ * **yoktur** — dönen listeyi kaydetmek hekimin ayrı işlemidir.
+ */
+export function suggestPatientAliases(
+  patientId: string,
+  knownIds: readonly string[],
+  opts?: { exclude?: Iterable<string>; limit?: number },
+): PatientIdSuggestion[] {
+  const target = cleanPatientId(patientId);
+  if (!target || isPlaceholderPatientId(target)) return [];
+  const targetKey = patientIdVariantKey(target);
+  if (targetKey.length < PATIENT_ID_SUGGEST_MIN_KEY) return [];
+  const limit = Math.max(1, Math.min(100, Math.trunc(opts?.limit ?? PATIENT_ID_SUGGEST_MAX) || PATIENT_ID_SUGGEST_MAX));
+  const excluded = new Set<string>();
+  for (const e of opts?.exclude ?? []) {
+    const c = cleanPatientId(e);
+    if (c) excluded.add(c);
+  }
+  excluded.add(target);
+  const out: PatientIdSuggestion[] = [];
+  const seen = new Set<string>();
+  for (const raw of knownIds) {
+    const cand = cleanPatientId(raw);
+    if (!cand || excluded.has(cand) || seen.has(cand)) continue;
+    seen.add(cand);
+    if (isPlaceholderPatientId(cand)) continue;
+    if (patientIdVariantKey(cand) !== targetKey) continue;
+    const reasons: PatientIdVariantReason[] = [];
+    if (foldCase(cand) !== cand || foldCase(target) !== target) reasons.push("case");
+    if (stripSeparators(cand) !== cand || stripSeparators(target) !== target) reasons.push("separators");
+    if (stripLeadingZeros(cand) !== cand || stripLeadingZeros(target) !== target) reasons.push("leading-zeros");
+    if (reasons.length === 0) reasons.push("case");
+    out.push({ patientId: cand, reasons });
+  }
+  out.sort((a, b) => (a.patientId < b.patientId ? -1 : a.patientId > b.patientId ? 1 : 0));
+  return out.slice(0, limit);
+}
