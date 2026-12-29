@@ -11,11 +11,14 @@ import {
   ALIAS_REASON_MIN,
   PATIENT_ALIAS_MAX,
   PATIENT_ID_MAX,
+  PATIENT_ID_SUGGEST_MAX,
   aliasSummary,
   cleanPatientId,
   parseAliasInput,
   patientFamily,
+  patientIdVariantKey,
   resolveCanonical,
+  suggestPatientAliases,
   validateAliasChange,
   type PatientAlias,
 } from "../src/lib/patientIdentity";
@@ -117,5 +120,31 @@ ok(aliasSummary("P-2", cycle).cycle, "döngü özete taşınır");
 
 // Gerekçe sınırı sabiti tutarlı
 ok(ALIAS_REASON_MIN >= 3 && ALIAS_REASON_MAX > ALIAS_REASON_MIN, "gerekçe sınırları tutarlı");
+
+// ── Biçim-varyantı önerileri (r-dose) ────────────────────────────────────
+eq(patientIdVariantKey("TR-0012"), "tr12", "anahtar: harf katlama + ayırıcı + baştaki sıfır");
+eq(patientIdVariantKey(" tr 12 "), "tr12", "anahtar boşluk kırpar");
+eq(patientIdVariantKey("İST-01"), "ist1", "anahtar Türkçe İ'yi i yapar");
+eq(patientIdVariantKey("P1-0A"), "p10a", "ortadaki sıfır (rakam öncesi değil) korunur");
+
+const pool = ["P1-0012", "p1-0012", "P1_12", "P2-9999", "P1-0012 ", "-"];
+const sugg = suggestPatientAliases("P1-12", pool);
+eq(sugg.map((s) => s.patientId), ["P1-0012", "P1_12", "p1-0012"], "varyantlar önerilir (aynisı/farklı numara/yer tutucu yok)");
+ok(sugg.find((s) => s.patientId === "P1-0012")?.reasons.includes("leading-zeros"), "sıfır farkı nedeni");
+ok(sugg.find((s) => s.patientId === "P1_12")?.reasons.includes("separators"), "ayırıcı farkı nedeni");
+ok(sugg.find((s) => s.patientId === "p1-0012")?.reasons.includes("case"), "harf farkı nedeni (birleşik varyant)");
+eq(suggestPatientAliases("P1-12", ["P10012"]), [], "sayının ortasındaki sıfır varyant sayılmaz (P10012 ≠ P1-12)");
+ok(!sugg.some((s) => s.patientId === "P1-12"), "numaranın kendisi önerilmez");
+eq(suggestPatientAliases("P1-12", pool, { exclude: ["P1_12", "p1-0012"] }).map((s) => s.patientId), ["P1-0012"], "aile üyeleri elenir");
+eq(suggestPatientAliases("12", ["0012", "00012"]), [], "çok kısa anahtar öneri üretmez (yanlış eşleşme sınırı)");
+eq(suggestPatientAliases("", pool), [], "boş hedef öneri üretmez");
+eq(suggestPatientAliases("TR-000000", ["TR000000"]), [], "yer tutucu hedef öneri üretmez");
+eq(suggestPatientAliases("P1-12", ["ANONIM", "anon"]), [], "yer tutucu adaylar elenir");
+eq(suggestPatientAliases("P1-12", ["P1-0012", "P1-0012", " P1-0012 "]).length, 1, "yinelenen aday tek kez");
+const manyPool = Array.from({ length: 30 }, (_, i) => `P1-${String(i).padStart(4, "0")}`.replace("P1-00", "P1-0"));
+ok(suggestPatientAliases("P1-0", manyPool).length <= PATIENT_ID_SUGGEST_MAX, "öneri sayısı tavanlı");
+// Öneri **birleştirmez**: havuz dışında kayıt değişikliği yok — yalnız liste döner.
+ok(suggestPatientAliases("P1.İS", ["p1is"]).length === 1, "nokta ayırıcısı + harf birlikte varyant sayılır (İ→i katlaması)");
+eq(suggestPatientAliases("P1.IS", ["p1is"]), [], "I→ı katlanır: IS ile is aynı sayılmaz (Türkçe doğru)");
 
 console.log(`patient-identity: ${n} assert OK`);
