@@ -219,7 +219,7 @@ type Settings = {
   pacsMwl?: { mwlRoot: string; dimseUrl: string };
   compliance: string;
   /** Paylaşım kurum politikası (f-share). */
-  sharePolicy?: { requireCode: boolean; maxTtlHours: number };
+  sharePolicy?: { requireCode: boolean; maxTtlHours: number; maxViewsCap: number | null };
   env: { llm: boolean; his: boolean; pacsAuth: boolean; keySource: string };
 };
 /** Sunucu sır alanlarını boş döndürür; varlıkları bu bayraklarla bildirir. */
@@ -917,13 +917,13 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
     flash(r.ok ? "Kaydedildi" : r.data.error ?? "Hata");
     void loadSettings();
   };
-  // Paylaşım kurum politikası (f-share): kod zorunluluğu + TTL tavanı.
+  // Paylaşım kurum politikası (f-share): kod zorunluluğu + TTL tavanı + görüntüleme tavanı.
   // Düzenleme yoksa sunucudaki politika gösterilir (efektle eşitleme yok).
-  const [sharePolEdit, setSharePolEdit] = useState<{ requireCode: boolean; maxTtlHours: number } | null>(null);
+  const [sharePolEdit, setSharePolEdit] = useState<{ requireCode: boolean; maxTtlHours: number; maxViewsCap: number | null } | null>(null);
   const [sharePolBusy, setSharePolBusy] = useState(false);
-  const sharePol = sharePolEdit ?? settings?.sharePolicy ?? { requireCode: false, maxTtlHours: 720 };
-  const setSharePol = (fn: (p: { requireCode: boolean; maxTtlHours: number }) => { requireCode: boolean; maxTtlHours: number }) =>
-    setSharePolEdit((cur) => fn(cur ?? settings?.sharePolicy ?? { requireCode: false, maxTtlHours: 720 }));
+  const sharePol = sharePolEdit ?? settings?.sharePolicy ?? { requireCode: false, maxTtlHours: 720, maxViewsCap: null };
+  const setSharePol = (fn: (p: { requireCode: boolean; maxTtlHours: number; maxViewsCap: number | null }) => { requireCode: boolean; maxTtlHours: number; maxViewsCap: number | null }) =>
+    setSharePolEdit((cur) => fn(cur ?? settings?.sharePolicy ?? { requireCode: false, maxTtlHours: 720, maxViewsCap: null }));
   const saveSharePolicy = async () => {
     setSharePolBusy(true);
     await saveSettings({ sharePolicy: sharePol });
@@ -3138,7 +3138,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
             </div>
             <div className={`${card} space-y-2`} data-testid="share-policy">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <b className="text-xs text-[var(--sl200)]">Kurum politikası · erişim kodu ve süre</b>
+                <b className="text-xs text-[var(--sl200)]">Kurum politikası · erişim kodu, süre ve görüntüleme</b>
                 <span className="text-[10.5px] text-[var(--sl500)]">yalnız yeni bağlantılara uygulanır</span>
               </div>
               <div className="flex flex-wrap items-center gap-2 text-[11px]">
@@ -3156,10 +3156,22 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                     {[24, 72, 168, 720].map((h) => <option key={h} value={h}>{h} saat ({Math.round(h / 24)} gün)</option>)}
                   </select>
                 </label>
+                <label className="flex items-center gap-1">
+                  Görüntüleme tavanı
+                  <select
+                    className={input}
+                    value={sharePol.maxViewsCap ?? ""}
+                    onChange={(e) => setSharePol((p) => ({ ...p, maxViewsCap: e.target.value === "" ? null : Number(e.target.value) }))}
+                  >
+                    <option value="">tavan yok</option>
+                    {[1, 3, 5, 10, 25, 100].map((n) => <option key={n} value={n}>en fazla {n} görüntüleme</option>)}
+                  </select>
+                </label>
                 <button disabled={sharePolBusy} onClick={() => void saveSharePolicy()} className={`${btn} bg-cyan-400/15 text-[var(--ac-cyan200)] ring-1 ring-cyan-400/40 disabled:opacity-40`}>Politikayı kaydet</button>
               </div>
               <p className="text-[10px] leading-relaxed text-[var(--sl500)]">
-                Kod zorunluysa paylaşım oluşturma isteği kodsuz reddedilir (400 <code>kod-zorunlu</code>); süre tavanı aşılırsa 400 <code>sure-politika</code>.
+                Kod zorunluysa paylaşım oluşturma isteği kodsuz reddedilir (400 <code>kod-zorunlu</code>); süre tavanı aşılırsa 400 <code>sure-politika</code>;
+                görüntüleme tavanı varsa tavan üstü **ve sınırsız** bağlantı da reddedilir (400 <code>goruntuleme-politika</code>).
                 Politika değişikliği denetime <code>share.policy</code> olarak yazılır; mevcut bağlantılar geriye dönük kapatılmaz (gerekirse tek tek kapatın).
                 Kod 6 hanelidir ve tek faktördür — kimlik doğrulaması değildir.
               </p>
