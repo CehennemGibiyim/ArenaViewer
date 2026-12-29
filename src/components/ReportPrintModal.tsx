@@ -407,10 +407,12 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
   const [peerNote, setPeerNote] = useState("");
   const [peerMsg, setPeerMsg] = useState("");
   // süreli paylaşım bağlantısı
-  const [shares, setShares] = useState<{ token: string; reportId: number | null; expiresAt: string | Date; revokedAt: string | Date | null; accessCount: number; createdAt: string | Date; protected?: boolean }[]>([]);
+  const [shares, setShares] = useState<{ token: string; reportId: number | null; expiresAt: string | Date; revokedAt: string | Date | null; accessCount: number; maxAccessCount?: number | null; createdAt: string | Date; protected?: boolean }[]>([]);
   const [shareTtl, setShareTtl] = useState<number>(24);
   // Alıcı erişim kodu (f-share): boş bırakılırsa bağlantı eski davranışla açıktır.
   const [shareCode, setShareCode] = useState("");
+  // Azami görüntüleme sayısı (f-share): boş = sınırsız.
+  const [shareMaxViews, setShareMaxViews] = useState("");
   const [shareMsg, setShareMsg] = useState("");
   // Son oluşturulan bağlantının QR'ı (kod QR'a gömülmez; kart ayrı gösterir).
   const [shareQr, setShareQr] = useState<{ url: string; code: string } | null>(null);
@@ -798,10 +800,10 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
     if (!report.id) return;
     setBusy(true); setShareMsg(""); setError(""); setShareQr(null);
     try {
-      const r = await apiFetch("/api/shares", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "report", reportId: report.id, ttlHours: shareTtl, accessCode: shareCode.trim() || undefined }) });
-      const d = (await r.json().catch(() => ({}))) as { ok?: boolean; url?: string; error?: string; protected?: boolean };
+      const r = await apiFetch("/api/shares", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "report", reportId: report.id, ttlHours: shareTtl, accessCode: shareCode.trim() || undefined, maxViews: shareMaxViews ? Number(shareMaxViews) : undefined }) });
+      const d = (await r.json().catch(() => ({}))) as { ok?: boolean; url?: string; error?: string; protected?: boolean; maxViews?: number | null };
       if (!r.ok || !d.url) throw new Error(d.error ?? "Bağlantı oluşturulamadı");
-      const note = d.protected ? " Bağlantı kodla korunuyor; kodu alıcıya ayrı kanaldan iletin." : "";
+      const note = `${d.protected ? " Bağlantı kodla korunuyor; kodu alıcıya ayrı kanaldan iletin." : ""}${d.maxViews ? ` En fazla ${d.maxViews} kez açılabilir.` : ""}`;
       setShareQr({ url: d.url, code: d.protected ? shareCode.trim() : "" });
       try { await navigator.clipboard.writeText(`${window.location.origin}${d.url}`); setShareMsg(`Bağlantı kopyalandı.${note}`); }
       catch { setShareMsg(`Bağlantı: ${d.url}${note}`); }
@@ -1582,6 +1584,13 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                     {SHARE_TTL_HOURS.map((h) => <option key={h} value={h}>{h >= 24 ? `${h / 24} gün` : `${h} saat`}</option>)}
                   </select>
                   <label className="flex items-center gap-1.5 text-[11px] text-[var(--sl400)]">
+                    Görüntüleme
+                    <select aria-label="Azami görüntüleme sayısı" value={shareMaxViews} onChange={(e) => setShareMaxViews(e.target.value)} className="rounded border border-[var(--t34)] bg-[var(--t17)] px-2 py-1 text-xs text-[var(--sl200)]">
+                      <option value="">sınırsız</option>
+                      {[1, 3, 5, 10, 25, 100].map((n) => <option key={n} value={n}>{n} kez</option>)}
+                    </select>
+                  </label>
+                  <label className="flex items-center gap-1.5 text-[11px] text-[var(--sl400)]">
                     Erişim kodu
                     <input
                       aria-label="Alıcı erişim kodu (isteğe bağlı, 6 hane)"
@@ -1607,7 +1616,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                         <span className="font-mono text-[10.5px] text-[var(--ac-cyan300)]">…{sh.token.slice(-8)}</span>
                         <span className={`text-[10.5px] font-bold ${st === "aktif" ? "text-[var(--ac-emerald300)]" : st === "kapatildi" ? "text-[var(--ac-rose300)]" : "text-[var(--ac-amber300)]"}`}>{st === "aktif" ? "aktif" : st}</span>
                         {sh.protected && <span className="rounded bg-[var(--t25)] px-1 text-[9.5px] font-bold text-[var(--sl300)]" title="Alıcı erişim kodu gerekir">🔒 kodlu</span>}
-                        <span className="text-[10.5px] text-[var(--sl500)]">{new Date(sh.expiresAt).toLocaleString("tr-TR")} · {sh.accessCount} erişim</span>
+                        <span className="text-[10.5px] text-[var(--sl500)]">{new Date(sh.expiresAt).toLocaleString("tr-TR")} · {sh.accessCount} erişim{sh.maxAccessCount ? ` · en fazla ${sh.maxAccessCount} açılış` : ""}</span>
                         {st === "aktif" && <button onClick={() => void revokeShare(sh.token)} className="ml-auto cursor-pointer rounded border border-rose-400/40 px-2 py-0.5 text-[10.5px] font-bold text-[var(--ac-rose200)] hover:bg-rose-400/10">Kapat</button>}
                       </li>
                     );
