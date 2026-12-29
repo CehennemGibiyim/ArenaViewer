@@ -48,11 +48,13 @@ export async function POST(req: NextRequest) {
   const maxViews = parseMaxViews(b.maxViews);
   if (!maxViews.ok) return NextResponse.json({ error: maxViews.error, code: "gecersiz-goruntuleme" }, { status: 400 });
 
-  // Kurum politikası (f-share): kod zorunluluğu ve TTL tavanı **sunucuda**
-  // uygulanır; istemciye güvenilmez. Politika yalnız yeni bağlantıları kapsar.
+  // Kurum politikası (f-share): kod zorunluluğu, TTL tavanı ve görüntüleme
+  // tavanı **sunucuda** uygulanır; istemciye güvenilmez. Politika yalnız yeni
+  // bağlantıları kapsar (tavan varken sınırsız da reddedilir).
   const policyErr = sharePolicyError(await loadSharePolicy(), {
     accessCode,
     ttlHours: Number(b.ttlHours ?? 24),
+    maxViews: maxViews.value,
   });
   if (policyErr) return NextResponse.json({ error: policyErr.error, code: policyErr.code }, { status: 400 });
 

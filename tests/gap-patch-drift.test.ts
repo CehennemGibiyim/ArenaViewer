@@ -127,7 +127,7 @@ ok(liveText("m-calib").includes("suvVariants"), "m-calib satırı SUVlbm/SUVbsa 
 ok(liveText("w-worklist").includes("Sütunlar") && liveText("w-worklist").includes("43 doğrulama"), "w-worklist satırı sütun görünürlüğü tercihini anıyor");
 ok(liveText("a-uncert").includes("calibrationGroups"), "a-uncert satırı model/bulgu kırılımını anıyor");
 ok(liveText("f-share").includes("maxViews") && liveText("f-share").includes("max_access_count"), "f-share satırı görüntüleme limitini anıyor");
-ok(!liveText("f-share").includes("görüntüleme limiti bilinçli olarak yok") && liveText("f-share").includes("kurum tavanı bu sürümde yok"), "f-share aksiyonu tamamlanan limiti yeniden istemiyor");
+ok(!liveText("f-share").includes("görüntüleme limiti bilinçli olarak yok") && liveText("f-share").includes("goruntuleme-politika") && !liveText("f-share").includes("kurum tavanı bu sürümde yok"), "f-share aksiyonu tamamlanan limiti ve kurum tavanını anıyor, yeniden istemiyor");
 ok(!liveText("r-review").includes("panosunda (a-feedback) kategori bazlı gösterilmesi"), "r-review aksiyonu tamamlanan pano işini yeniden istemiyor");
 ok(!liveText("m-persist").includes("Ölçümleri veritabanına kaydet"), "m-persist satırı \"ölçümleri veritabanına kaydet\" (zaten yapılan) işini aksiyon olarak önermiyor");
 

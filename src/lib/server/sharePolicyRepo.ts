@@ -35,6 +35,7 @@ export async function saveSharePolicy(p: {
   await audit(p.actor, "share.policy", "setting", SHARE_POLICY_KEY, {
     requireCode: p.policy.requireCode,
     maxTtlHours: p.policy.maxTtlHours,
+    maxViewsCap: p.policy.maxViewsCap ?? null,
   });
   return true;
 }

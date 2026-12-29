@@ -11,6 +11,8 @@
  *  - Politika yalnız **yeni** bağlantılara uygulanır; mevcut bağlantılar geriye
  *    dönük kapatılmaz (gerekirse yönetici tek tek kapatır).
  *  - TTL tavanı yalnız izinli süre listesini daraltır (24/72/168/720 saat).
+ *  - Görüntüleme tavanı varken **sınırsız** bağlantı da açılmaz: tavan ayarı
+ *    yalnız sonlu limitleri sınırlasaydı boş bırakmak tavanı atlatırdı.
  */
 
 import { SHARE_TTL_HOURS } from "./share";
@@ -20,12 +22,21 @@ export interface SharePolicy {
   requireCode: boolean;
   /** İzin verilen en uzun geçerlilik (saat) — izinli listeden. */
   maxTtlHours: number;
+  /**
+   * Yeni bağlantılarda görüntüleme limitinin kurum tavanı (`null` = tavan yok,
+   * link başına 1–1000 ya da sınırsız seçilebilir). Tavan varken sınırsız
+   * bağlantı da reddedilir.
+   */
+  maxViewsCap: number | null;
 }
 
 export const SHARE_POLICY_KEY = "share.policy";
-export const SHARE_POLICY_DEFAULT: SharePolicy = { requireCode: false, maxTtlHours: 720 };
+export const SHARE_POLICY_DEFAULT: SharePolicy = { requireCode: false, maxTtlHours: 720, maxViewsCap: null };
 
 const TTL_OPTIONS = SHARE_TTL_HOURS as readonly number[];
+
+/** İzinli görüntüleme tavanları (link başına üst sınır 1000'dir; ötesi zaten tavandır). */
+export const SHARE_POLICY_VIEW_CAPS = [1, 3, 5, 10, 25, 100] as readonly number[];
 
 const asBool = (v: unknown): boolean => v === true || v === "true" || v === 1 || v === "1";
 
@@ -43,14 +54,16 @@ export function parseSharePolicy(raw: unknown): SharePolicy {
   if (!obj || typeof obj !== "object") return { ...SHARE_POLICY_DEFAULT };
   const o = obj as Record<string, unknown>;
   const ttl = Number(o.maxTtlHours);
+  const cap = o.maxViewsCap === null || o.maxViewsCap === undefined ? null : Number(o.maxViewsCap);
   return {
     requireCode: asBool(o.requireCode),
     maxTtlHours: TTL_OPTIONS.includes(ttl) ? ttl : SHARE_POLICY_DEFAULT.maxTtlHours,
+    maxViewsCap: cap !== null && SHARE_POLICY_VIEW_CAPS.includes(cap) ? cap : null,
   };
 }
 
 export function serializeSharePolicy(p: SharePolicy): string {
-  return JSON.stringify({ requireCode: p.requireCode, maxTtlHours: p.maxTtlHours });
+  return JSON.stringify({ requireCode: p.requireCode, maxTtlHours: p.maxTtlHours, maxViewsCap: p.maxViewsCap ?? null });
 }
 
 /** Ayar yazımı için doğrulama: geçersiz TTL **sessizce kırpılmaz**, reddedilir. */
@@ -70,13 +83,29 @@ export function validateSharePolicy(input: unknown): { ok: true; policy: SharePo
       code: "gecersiz-sure",
     };
   }
-  return { ok: true, policy: { requireCode: o.requireCode === true, maxTtlHours: ttl } };
+  // Görüntüleme tavanı: yok (undefined/null) ya da izinli listeden biri olmalı;
+  // liste dışı değer sessizce "tavan yok"a düşürülmez, reddedilir.
+  let maxViewsCap: number | null = null;
+  if (o.maxViewsCap !== undefined && o.maxViewsCap !== null) {
+    const cap = Number(o.maxViewsCap);
+    if (!SHARE_POLICY_VIEW_CAPS.includes(cap)) {
+      return {
+        ok: false,
+        error: `maxViewsCap şunlardan biri ya da null olmalı: ${SHARE_POLICY_VIEW_CAPS.join(", ")}`,
+        code: "gecersiz-tavan",
+      };
+    }
+    maxViewsCap = cap;
+  }
+  return { ok: true, policy: { requireCode: o.requireCode === true, maxTtlHours: ttl, maxViewsCap } };
 }
 
 export interface ShareCreateInput {
   /** Normalize edilmiş erişim kodu (yoksa null). */
   accessCode: string | null;
   ttlHours: number;
+  /** Çözümlenmiş link görüntüleme limiti (null/undefined = sınırsız). */
+  maxViews?: number | null;
 }
 
 /** Yeni bağlantı isteği politikaya uyuyor mu? Uymuyorsa Türkçe hata + kod. */
@@ -100,10 +129,27 @@ export function sharePolicyError(
       code: "kod-zorunlu",
     };
   }
+  const cap = policy.maxViewsCap ?? null;
+  if (cap !== null) {
+    const mv = input.maxViews ?? null;
+    if (mv === null) {
+      return {
+        error: `Kurum politikası en fazla ${cap} görüntülemeye izin veriyor; sınırsız bağlantı açılamaz, bir limit seçin.`,
+        code: "goruntuleme-politika",
+      };
+    }
+    if (mv > cap) {
+      return {
+        error: `Kurum politikası en fazla ${cap} görüntülemeye izin veriyor (istenen ${mv}).`,
+        code: "goruntuleme-politika",
+      };
+    }
+  }
   return null;
 }
 
 /** Arayüz/denetim için tek satır özet. */
 export function sharePolicySummary(p: SharePolicy): string {
-  return `Kod ${p.requireCode ? "zorunlu" : "isteğe bağlı"} · en fazla ${p.maxTtlHours} saat (${Math.round(p.maxTtlHours / 24)} gün)`;
+  const cap = p.maxViewsCap ?? null;
+  return `Kod ${p.requireCode ? "zorunlu" : "isteğe bağlı"} · en fazla ${p.maxTtlHours} saat (${Math.round(p.maxTtlHours / 24)} gün) · görüntüleme ${cap === null ? "tavansız" : `tavanı ${cap}`}`;
 }
