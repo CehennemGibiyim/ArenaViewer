@@ -95,7 +95,7 @@ export default function LungQuantPanel({ series, onClose, onAddToFindings }: Pro
           </div>
           <div className="flex items-center gap-2">
             {result && onAddToFindings && (
-              <button onClick={addLine} className="cursor-pointer rounded border border-cyan-400/50 px-2 py-0.5 text-[var(--ac-cyan200)] hover:bg-cyan-400/10">Rapora ekle</button>
+              <button data-help-id="akciger-rapora-ekle" onClick={addLine} className="cursor-pointer rounded border border-cyan-400/50 px-2 py-0.5 text-[var(--ac-cyan200)] hover:bg-cyan-400/10">Rapora ekle</button>
             )}
             <button onClick={onClose} aria-label="Kapat" className="cursor-pointer rounded border border-[var(--t39)] px-2 py-0.5 hover:bg-[var(--t26)]">✕</button>
           </div>

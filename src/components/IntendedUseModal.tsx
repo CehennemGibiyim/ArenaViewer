@@ -47,7 +47,7 @@ export default function IntendedUseModal({ onClose }: { onClose: () => void }) {
         <div className="mb-2 flex items-center justify-between">
           <h2 className="text-sm font-semibold">{INTENDED_USE.product} — Hakkında & amaçlanan kullanım</h2>
           <div className="flex items-center gap-2">
-            <button onClick={copy} className="cursor-pointer rounded border border-[var(--t39)] px-2 py-0.5 text-[11px] hover:bg-[var(--t26)]" title="Metni panoya kopyala">
+            <button data-help-id="hakkinda-kopyala" onClick={copy} className="cursor-pointer rounded border border-[var(--t39)] px-2 py-0.5 text-[11px] hover:bg-[var(--t26)]" title="Metni panoya kopyala">
               Kopyala
             </button>
             <button onClick={onClose} aria-label="Kapat" className="cursor-pointer rounded border border-[var(--t39)] px-2 py-0.5 text-[11px] hover:bg-[var(--t26)]">✕</button>

@@ -161,19 +161,19 @@ export default function HangingProtocolEditorModal({ open, onClose, onApplyProto
           <div className="flex flex-wrap items-center gap-2">
             {msg && <span role="status" className="text-xs font-bold text-[var(--ac-emerald400)] mr-2">{msg}</span>}
             <button type="button"
-              onClick={startCreate}
+              data-help-id="asma-yeni-protokol" onClick={startCreate}
               className="cursor-pointer rounded bg-cyan-500 px-3 py-1.5 text-xs font-bold text-[var(--sl950)] hover:bg-cyan-400"
             >
               ＋ Yeni Protokol Ekle
             </button>
             <button type="button"
-              onClick={() => setShowImport(!showImport)}
+              data-help-id="asma-ice-aktar-ac" onClick={() => setShowImport(!showImport)}
               className="cursor-pointer rounded border border-[var(--t39)] bg-[var(--t17)] px-2.5 py-1.5 text-xs font-semibold text-[var(--sl200)] hover:bg-[var(--t31)]"
             >
               İçe Aktar (JSON)
             </button>
             <button type="button"
-              onClick={handleExport}
+              data-help-id="asma-disa-aktar" onClick={handleExport}
               className="cursor-pointer rounded border border-[var(--t39)] bg-[var(--t17)] px-2.5 py-1.5 text-xs font-semibold text-[var(--sl200)] hover:bg-[var(--t31)]"
             >
               Dışa Aktar (JSON)
@@ -208,7 +208,7 @@ export default function HangingProtocolEditorModal({ open, onClose, onApplyProto
                 İptal
               </button>
               <button type="button"
-                onClick={handleImportSubmit}
+                data-help-id="asma-ice-tamamla" onClick={handleImportSubmit}
                 className="cursor-pointer rounded bg-emerald-500 px-3 py-1 font-bold text-black"
               >
                 İçe Aktarımı Tamamla
@@ -229,7 +229,7 @@ export default function HangingProtocolEditorModal({ open, onClose, onApplyProto
               .map((p) => (
                 <button type="button"
                   key={p.id}
-                  onClick={() => {
+                  data-help-id="asma-protokol-sec" onClick={() => {
                     setSelectedId(p.id);
                     setEditingRule(null);
                   }}
@@ -274,7 +274,7 @@ export default function HangingProtocolEditorModal({ open, onClose, onApplyProto
                       ? "border-violet-400/60 bg-violet-400/10 text-[var(--ac-violet200)]"
                       : "border-transparent bg-[var(--t46)] text-[var(--sl300)] hover:border-[var(--t30)]"
                   }`}
-                  onClick={() => {
+                  data-help-id="asma-ozel-protokol-sec" onClick={() => {
                     setSelectedId(p.id);
                     setEditingRule(null);
                   }}
@@ -290,7 +290,7 @@ export default function HangingProtocolEditorModal({ open, onClose, onApplyProto
                   </div>
 
                   <button type="button"
-                    onClick={(e) => {
+                    data-help-id="asma-protokol-sil" onClick={(e) => {
                       e.stopPropagation();
                       handleDelete(p.id);
                     }}
@@ -326,7 +326,7 @@ export default function HangingProtocolEditorModal({ open, onClose, onApplyProto
                     <div className="flex items-center gap-2">
                       {!isEditing && !activeRule.isSystem && (
                         <button type="button"
-                          onClick={() => startEdit(activeRule)}
+                          data-help-id="asma-kural-duzenle" onClick={() => startEdit(activeRule)}
                           className="cursor-pointer rounded bg-cyan-500/20 px-3 py-1 text-xs font-bold text-[var(--ac-cyan200)] border border-cyan-500/40 hover:bg-cyan-500/30"
                         >
                           ✎ Düzenle
@@ -334,7 +334,7 @@ export default function HangingProtocolEditorModal({ open, onClose, onApplyProto
                       )}
                       {!isEditing && (
                         <button type="button"
-                          onClick={() => {
+                          data-help-id="asma-uygula" onClick={() => {
                             onApplyProtocol(activeRule);
                             onClose();
                           }}
@@ -559,13 +559,13 @@ export default function HangingProtocolEditorModal({ open, onClose, onApplyProto
                 {isEditing && (
                   <div className="flex justify-end gap-2 pt-2">
                     <button type="button"
-                      onClick={() => setEditingRule(null)}
+                      data-help-id="asma-duzenleme-vazgec" onClick={() => setEditingRule(null)}
                       className="cursor-pointer rounded border border-[var(--t39)] px-4 py-2 text-xs font-bold text-[var(--sl300)] hover:bg-[var(--t31)]"
                     >
                       İptal
                     </button>
                     <button type="button"
-                      onClick={handleSave}
+                      data-help-id="asma-kaydet" onClick={handleSave}
                       className="cursor-pointer rounded bg-cyan-500 px-5 py-2 text-xs font-bold text-black hover:bg-cyan-400"
                     >
                       ✓ Değişiklikleri Kaydet

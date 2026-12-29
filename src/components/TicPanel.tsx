@@ -174,11 +174,11 @@ export default function TicPanel({ series, all, slice, annotations, onClose, onA
                 <p className="mt-1 text-[10px] leading-relaxed text-[var(--ac-amber200)]/80">{analysis.note}</p>
 
                 <div className="mt-3 flex flex-wrap gap-2">
-                  <button onClick={copySummary} className="cursor-pointer rounded border border-cyan-400/40 bg-cyan-400/10 px-2.5 py-1 text-[11px] font-semibold text-[var(--ac-cyan200)] hover:bg-cyan-400/20">
+                  <button data-help-id="tic-akisa-ekle" onClick={copySummary} className="cursor-pointer rounded border border-cyan-400/40 bg-cyan-400/10 px-2.5 py-1 text-[11px] font-semibold text-[var(--ac-cyan200)] hover:bg-cyan-400/20">
                     Özeti akışa ekle + kopyala
                   </button>
                   <button
-                    onClick={() => void navigator.clipboard?.writeText(analysis.csv).catch(() => {})}
+                    data-help-id="tic-csv-kopyala" onClick={() => void navigator.clipboard?.writeText(analysis.csv).catch(() => {})}
                     className="cursor-pointer rounded border border-[var(--t39)] px-2.5 py-1 text-[11px] text-[var(--sl300)] hover:bg-[var(--t24)]"
                   >
                     CSV kopyala

@@ -164,22 +164,22 @@ export default function RestoreWizardPanel({ flash, user = "" }: Props) {
             ref={fileRef} type="file" accept=".json,application/json" disabled={busy !== ""} className="hidden" data-restore-input="1"
             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; void pickFile(f); }}
           />
-          <button className={btn} disabled={busy !== ""} onClick={() => fileRef.current?.click()} title="Daha önce indirilmiş yedek manifestini seçer; biçim ve sürüm doğrulanır">
+          <button className={btn} disabled={busy !== ""} data-help-id="yedek-dosya-sec" onClick={() => fileRef.current?.click()} title="Daha önce indirilmiş yedek manifestini seçer; biçim ve sürüm doğrulanır">
             📂 Manifest seç…
           </button>
-          <button className={btn} disabled={!manifest || busy !== ""} onClick={() => void verify()} title="Sunucu depodaki dosyaları manifeste karşı doğrular; hiçbir şey yazmaz">
+          <button className={btn} disabled={!manifest || busy !== ""} data-help-id="yedek-dogrula" onClick={() => void verify()} title="Sunucu depodaki dosyaları manifeste karşı doğrular; hiçbir şey yazmaz">
             {busy === "verify" ? "Denetleniyor…" : "🔍 Bütünlüğü denetle"}
           </button>
-          <button className={btn} disabled={!manifest || busy !== ""} onClick={() => void makePlan()} title="Manifest girdilerini karşılaştırır; manifest dışı nesneleri taramaz ve yazma yapmaz">
+          <button className={btn} disabled={!manifest || busy !== ""} data-help-id="yedek-plan" onClick={() => void makePlan()} title="Manifest girdilerini karşılaştırır; manifest dışı nesneleri taramaz ve yazma yapmaz">
             {busy === "plan" ? "Planlanıyor…" : "🗂 Plan çıkar"}
           </button>
           <button
-            className={btn} disabled={!state.planned || !state.acknowledged || busy !== ""} onClick={makeReport}
+            className={btn} disabled={!state.planned || !state.acknowledged || busy !== ""} data-help-id="yedek-rapor-indir" onClick={makeReport}
             title="Planı ve denetim kanıtını içeren DR raporunu (metin) indirir; sunucuya yazmaz"
           >
             ⤓ DR raporunu indir
           </button>
-          {manifest && <button className={btn} onClick={() => setOpen(true)} title="Manifest içeriğini (dosya listesi, özetler) gösterir">Ayrıntı</button>}
+          {manifest && <button className={btn} data-help-id="yedek-manifest-ac" onClick={() => setOpen(true)} title="Manifest içeriğini (dosya listesi, özetler) gösterir">Ayrıntı</button>}
         </div>
       </div>
 

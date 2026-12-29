@@ -37,7 +37,7 @@ export default function ImportReportDialog({ report, onClose }: { report: Import
 
   return (
     <div role="presentation" className="fixed inset-0 z-[75] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <section ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="import-report-title" className="flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-[var(--t36)] bg-[var(--t06)] shadow-2xl">
+      <section data-help-id="rapor-ice-sonuc" ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="import-report-title" className="flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-[var(--t36)] bg-[var(--t06)] shadow-2xl">
         <header className={`flex items-start justify-between gap-3 border-b border-[var(--t30)] p-4 ${nothing ? "bg-rose-500/10" : "bg-emerald-500/5"}`}>
           <div>
             <h2 id="import-report-title" className={`text-sm font-bold ${nothing ? "text-[var(--ac-rose200)]" : "text-[var(--ac-emerald200)]"}`}>
@@ -97,7 +97,7 @@ export default function ImportReportDialog({ report, onClose }: { report: Import
           )}
         </div>
         <footer className="flex justify-end border-t border-[var(--t30)] p-3">
-          <button type="button" onClick={onClose} className="rounded-lg bg-cyan-500 px-4 py-2 text-xs font-bold text-[var(--sl950)] hover:bg-cyan-400">Tamam</button>
+          <button data-help-id="rapor-ice-tamam" type="button" onClick={onClose} className="rounded-lg bg-cyan-500 px-4 py-2 text-xs font-bold text-[var(--sl950)] hover:bg-cyan-400">Tamam</button>
         </footer>
       </section>
     </div>

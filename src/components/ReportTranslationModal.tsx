@@ -91,9 +91,9 @@ export default function ReportTranslationModal({ source, onClose }: Props) {
               aria-label="Cümle tablosu dosyası"
               onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; const selectedLang = langRef.current; void f.text().then((content) => { if (langRef.current === selectedLang) { setTableText(content); setTableOpen(true); } }); }}
             />
-            <button className={btn} onClick={() => fileRef.current?.click()} title="Cümle tablosu (onayı doğrulanmaz): satır başına 'kaynak cümle = karşılık'">📂 Tablo yükle…</button>
-            <button className={btn} onClick={() => setTableOpen((v) => !v)} title="Cümle tablosunu elle yaz/yapıştır">Tablo{localized.tableErrors.length ? ` (${localized.tableErrors.length} hata)` : ""}</button>
-            <button className={btn} onClick={() => void copy()}>Kopyala</button>
+            <button className={btn} data-help-id="ceviri-dosya-sec" onClick={() => fileRef.current?.click()} title="Cümle tablosu (onayı doğrulanmaz): satır başına 'kaynak cümle = karşılık'">📂 Tablo yükle…</button>
+            <button className={btn} data-help-id="ceviri-tablo" onClick={() => setTableOpen((v) => !v)} title="Cümle tablosunu elle yaz/yapıştır">Tablo{localized.tableErrors.length ? ` (${localized.tableErrors.length} hata)` : ""}</button>
+            <button className={btn} data-help-id="ceviri-kopyala" onClick={() => void copy()}>Kopyala</button>
             <button onClick={onClose} aria-label="Kapat" className={btn}>✕</button>
           </div>
         </div>

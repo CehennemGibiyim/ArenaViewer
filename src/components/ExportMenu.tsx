@@ -426,28 +426,28 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
       <button type="button" onClick={() => setOpen((o) => !o)} data-help-id="disa-aktar-menu" className="cursor-pointer rounded-md border border-[var(--t39)] bg-[var(--t15)] px-2 py-1 text-[11px] font-semibold text-[var(--sl300)] hover:bg-[var(--t26)]">Dışa aktar ▾</button>
       {open && (
         <div className="absolute left-0 top-full z-40 mt-1 w-64 rounded-lg border border-[var(--t39)] bg-[var(--t05)] py-1 text-[11px] text-[var(--sl200)] shadow-2xl">
-          <button className={item} onClick={() => openDlg("video")}>🎞 Cine video (MP4/WebM)…</button>
-          <button className={item} onClick={() => openDlg("zip")}>🖼 Kesitler → PNG (ZIP)…</button>
-          <button className={item} onClick={() => openDlg("anon")} title="DICOM yeniden yazılır; piksel ve serbest metin kimlik içerebilir, anonimlik doğrulanmaz">🧬 Anonim DICOM (ZIP)…</button>
-          <button className={item} disabled={cdBusy} onClick={() => void exportCd()} title="Sunucuda DICOMDIR + DICOM ağacı + INDEX.HTML içeren ZIP üretir. Kimlik verisi içerir; yalnız radyolog/yönetici, denetime yazılır. ISO kalıbı ve görüntüleyici yazılımı paketlenmez.">💿 Hasta CD&apos;si (DICOMDIR, ZIP){cdBusy ? "…" : ""}</button>
-          <button className={item} onClick={exportKo}>★ Anahtar kesitler → DICOM KO</button>
-          <button className={item} onClick={exportPr} title="Pencere, döndürme ve çevirme ayarlarını GSPS belgesi olarak kaydeder">🖼 Görünüm → DICOM PR (sunum durumu)</button>
+          <button className={item} data-help-id="dis-video" onClick={() => openDlg("video")}>🎞 Cine video (MP4/WebM)…</button>
+          <button className={item} data-help-id="dis-zip" onClick={() => openDlg("zip")}>🖼 Kesitler → PNG (ZIP)…</button>
+          <button className={item} data-help-id="dis-anon" onClick={() => openDlg("anon")} title="DICOM yeniden yazılır; piksel ve serbest metin kimlik içerebilir, anonimlik doğrulanmaz">🧬 Anonim DICOM (ZIP)…</button>
+          <button className={item} disabled={cdBusy} data-help-id="dis-cd" onClick={() => void exportCd()} title="Sunucuda DICOMDIR + DICOM ağacı + INDEX.HTML içeren ZIP üretir. Kimlik verisi içerir; yalnız radyolog/yönetici, denetime yazılır. ISO kalıbı ve görüntüleyici yazılımı paketlenmez.">💿 Hasta CD&apos;si (DICOMDIR, ZIP){cdBusy ? "…" : ""}</button>
+          <button className={item} data-help-id="dis-ko" onClick={exportKo}>★ Anahtar kesitler → DICOM KO</button>
+          <button className={item} data-help-id="dis-pr" onClick={exportPr} title="Pencere, döndürme ve çevirme ayarlarını GSPS belgesi olarak kaydeder">🖼 Görünüm → DICOM PR (sunum durumu)</button>
           <div className="my-1 border-t border-[var(--t30)]" />
           <button className={item} data-help-id="pacs-gonder" disabled={sending !== null} onClick={() => { setStowType("anon-all"); setStowFrom(1); setStowTo(n); setStowDlg(true); setOpen(false); }} title="Nesne türü (KO / PR / anonim seri) ve anonim gönderimde kesit aralığını seçerek gönderir">☁ PACS&apos;e gönder (STOW)…</button>
-          <button className={`${item} cursor-not-allowed opacity-40`} disabled title="Hasta geometrisi doğrulanmadı">☁ SEG → PACS&apos;e gönder (kapalı)</button>
-          <button className={`${item} cursor-not-allowed opacity-40`} disabled title="Hasta geometrisi doğrulanmadı">☁ RTSTRUCT → PACS&apos;e gönder (kapalı)</button>
-          <button className={item} onClick={() => { setOpen(false); setQueueOpen(true); void refreshQueue(); }} title="PACS'a yazılamayan SEG/RTSTRUCT nesnelerini listeler, yeniden dener veya kaldırır (A0.3)">⏳ Gönderim kuyruğu{queueCount !== null ? ` (${queueCount})` : ""}</button>
-          <button className={`${item} cursor-not-allowed opacity-40`} disabled title="Hasta geometrisi doğrulanmadı">🧩 Segmentasyon → DICOM SEG (kapalı)</button>
-          <button className={`${item} cursor-not-allowed opacity-40`} disabled title="Hasta geometrisi doğrulanmadı">🧩 Segmentasyon → RTSTRUCT (kapalı)</button>
+          <button data-help-id="seg-gonder-kapali" className={`${item} cursor-not-allowed opacity-40`} disabled title="Hasta geometrisi doğrulanmadı">☁ SEG → PACS&apos;e gönder (kapalı)</button>
+          <button data-help-id="rtstruct-gonder-kapali" className={`${item} cursor-not-allowed opacity-40`} disabled title="Hasta geometrisi doğrulanmadı">☁ RTSTRUCT → PACS&apos;e gönder (kapalı)</button>
+          <button className={item} data-help-id="pacs-kuyruk-ac" onClick={() => { setOpen(false); setQueueOpen(true); void refreshQueue(); }} title="PACS'a yazılamayan SEG/RTSTRUCT nesnelerini listeler, yeniden dener veya kaldırır (A0.3)">⏳ Gönderim kuyruğu{queueCount !== null ? ` (${queueCount})` : ""}</button>
+          <button data-help-id="seg-indir-kapali" className={`${item} cursor-not-allowed opacity-40`} disabled title="Hasta geometrisi doğrulanmadı">🧩 Segmentasyon → DICOM SEG (kapalı)</button>
+          <button data-help-id="rtstruct-indir-kapali" className={`${item} cursor-not-allowed opacity-40`} disabled title="Hasta geometrisi doğrulanmadı">🧩 Segmentasyon → RTSTRUCT (kapalı)</button>
           <p className="px-3 py-1 text-[10px] text-[var(--ac-amber200)]">Hasta geometrisi ve kaynak eşlemesi doğrulanana kadar bu menüden SEG/RTSTRUCT indirme ve PACS gönderimi kapalıdır.</p>
-          <button className={item} onClick={exportSr1500} title="Ölçümleri TID 1500 yapılandırılmış rapor (Comprehensive SR) olarak indirir">📐 Ölçümler → DICOM SR (TID 1500)</button>
-          <button className={item} disabled={!series} onClick={() => { setOpen(false); setShareOpen(true); }} title={t("share.title")}>🔗 {t("share.menu")}</button>
-          <button className={item} onClick={() => codeFileRef.current?.click()} title="Kurumun lisanslı RadLex/SNOMED CT eşleme dosyası (CSV/TSV/JSON) — yalnız özel 99ATIKVIEWER kodları değiştirilir">🔖 Kurum kod eşlemesi yükle…{codeMap ? ` (${codeMap.accepted})` : ""}</button>
-          {codeMap && <button className={item} onClick={clearCodeMap} title="Saklanan eşleme tablosunu siler">🗑 Kurum kod eşlemesini kaldır</button>}
+          <button className={item} data-help-id="dis-olcum-sr" onClick={exportSr1500} title="Ölçümleri TID 1500 yapılandırılmış rapor (Comprehensive SR) olarak indirir">📐 Ölçümler → DICOM SR (TID 1500)</button>
+          <button className={item} disabled={!series} data-help-id="paylas-ac" onClick={() => { setOpen(false); setShareOpen(true); }} title={t("share.title")}>🔗 {t("share.menu")}</button>
+          <button className={item} data-help-id="kod-dosya-yukle" onClick={() => codeFileRef.current?.click()} title="Kurumun lisanslı RadLex/SNOMED CT eşleme dosyası (CSV/TSV/JSON) — yalnız özel 99ATIKVIEWER kodları değiştirilir">🔖 Kurum kod eşlemesi yükle…{codeMap ? ` (${codeMap.accepted})` : ""}</button>
+          {codeMap && <button className={item} data-help-id="kod-kaldir" onClick={clearCodeMap} title="Saklanan eşleme tablosunu siler">🗑 Kurum kod eşlemesini kaldır</button>}
           <button className={item} data-help-id="kod-kapsam" onClick={() => { setOpen(false); setCoverageOpen(true); }} title="TID 1500 belgesinde hangi terimlerin standart kodla, hangilerinin 99ATIKVIEWER özel koduyla yazılacağını gösterir; eşlenmeyen terimler için boş şablon indirilir">📊 Kod eşleme kapsamı…{annotations.length ? "" : " (ölçüm yok)"}</button>
-          <button className={item} onClick={() => cdeFileRef.current?.click()} title="RSNA ortak veri öğeleri (CDE) paketi (JSON) — yalnız özel 99ATIKVIEWER kodlarını standart koda çevirir; kurum dosyası çekirdek paketi geçersiz kılar">🏷 RSNA CDE paketi yükle…{cdeFile ? ` (${cdeFile.entries.length})` : ""}</button>
-          {cdeFile && <button className={item} onClick={() => { setOpen(false); setCdeOpen(true); }} title="Yüklenen CDE paketindeki eşlemeleri ve reddedilen satırları gösterir">🏷 CDE paketi ayrıntısı…</button>}
-          {cdeFile && <button className={item} onClick={clearCde} title="Kurum CDE paketini bu oturumdan kaldırır (saklanmaz)">🗑 CDE paketini kaldır</button>}
+          <button className={item} data-help-id="cde-dosya-yukle" onClick={() => cdeFileRef.current?.click()} title="RSNA ortak veri öğeleri (CDE) paketi (JSON) — yalnız özel 99ATIKVIEWER kodlarını standart koda çevirir; kurum dosyası çekirdek paketi geçersiz kılar">🏷 RSNA CDE paketi yükle…{cdeFile ? ` (${cdeFile.entries.length})` : ""}</button>
+          {cdeFile && <button className={item} data-help-id="cde-ac" onClick={() => { setOpen(false); setCdeOpen(true); }} title="Yüklenen CDE paketindeki eşlemeleri ve reddedilen satırları gösterir">🏷 CDE paketi ayrıntısı…</button>}
+          {cdeFile && <button className={item} data-help-id="cde-kaldir" onClick={clearCde} title="Kurum CDE paketini bu oturumdan kaldırır (saklanmaz)">🗑 CDE paketini kaldır</button>}
           <div className="px-3 py-1 text-[10px] leading-relaxed text-[var(--sl500)]">Video/PNG görüntü verisini olduğu gibi aktarır; piksele gömülü kimlik bilgileri kalabilir. Anonimlik doğrulanmaz. <b>Hasta CD&apos;si</b> ise sunucudaki dosyaları kimlik bilgisiyle birlikte paketler.</div>
         </div>
       )}
@@ -478,7 +478,7 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
               <button
                 className={`${item} border border-emerald-400/40 text-[var(--ac-emerald300)]`}
                 disabled={!claimKind}
-                onClick={() => {
+                data-help-id="kod-claim" onClick={() => {
                   if (!claimKind) return;
                   const claim: LicenseClaim = { kind: claimKind, by: "oturum kullanıcısı", at: new Date().toISOString(), version: LICENSE_CLAIM_VERSION };
                   commitCodeMap(pendingCode.text, pendingCode.name, pendingCode.table, claimKind, claim);
@@ -535,8 +535,8 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
               )}
               <p className="mt-2 text-[10px] leading-snug text-[var(--sl500)]">{COVERAGE_NOTE}</p>
               <div className="mt-3 flex flex-wrap justify-end gap-2">
-                <button className="cursor-pointer rounded border border-[var(--t39)] px-2 py-1" disabled={rep.rows.length === 0} onClick={() => download(new Blob([coverageCsv(rep)], { type: "text/csv;charset=utf-8" }), `kod-kapsami-${rep.coverage}.csv`)}>⬇ Kapsam CSV</button>
-                <button className="cursor-pointer rounded border border-[var(--t39)] px-2 py-1" disabled={rep.missing.length === 0} title="Eşlenmeyen terimler için kurum eşleme şablonu — kod kolonu BOŞ bırakılır, kod tahmin edilmez" onClick={() => download(new Blob([coverageTemplate(rep)], { type: "text/csv;charset=utf-8" }), "kod-esleme-sablonu.csv")}>⬇ Eksikler için şablon</button>
+                <button className="cursor-pointer rounded border border-[var(--t39)] px-2 py-1" disabled={rep.rows.length === 0} data-help-id="kapsam-csv" onClick={() => download(new Blob([coverageCsv(rep)], { type: "text/csv;charset=utf-8" }), `kod-kapsami-${rep.coverage}.csv`)}>⬇ Kapsam CSV</button>
+                <button className="cursor-pointer rounded border border-[var(--t39)] px-2 py-1" disabled={rep.missing.length === 0} title="Eşlenmeyen terimler için kurum eşleme şablonu — kod kolonu BOŞ bırakılır, kod tahmin edilmez" data-help-id="kapsam-sablon" onClick={() => download(new Blob([coverageTemplate(rep)], { type: "text/csv;charset=utf-8" }), "kod-esleme-sablonu.csv")}>⬇ Eksikler için şablon</button>
                 <button className="cursor-pointer rounded bg-[var(--t17)] px-3 py-1 font-bold" onClick={() => setCoverageOpen(false)}>Kapat</button>
               </div>
             </div>
@@ -586,8 +586,8 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
               {prog && <div className="h-2 overflow-hidden rounded bg-[var(--t25)]"><div className="h-full bg-cyan-400" style={{ width: `${(prog.done / prog.total) * 100}%` }} /></div>}
             </div>
             <div className="mt-4 flex justify-end gap-2">
-              <button className="cursor-pointer rounded border border-[var(--t39)] px-3 py-1" onClick={() => { abort.current?.abort(); setDlg(null); }}>{prog ? "İptal" : "Kapat"}</button>
-              <button data-testid="export-run" disabled={!!prog} className="cursor-pointer rounded bg-cyan-500 px-3 py-1 font-bold text-black disabled:opacity-50" onClick={() => void run()}>{prog ? `${prog.done}/${prog.total}` : "Dışa aktar"}</button>
+              <button className="cursor-pointer rounded border border-[var(--t39)] px-3 py-1" data-help-id="dis-iptal" onClick={() => { abort.current?.abort(); setDlg(null); }}>{prog ? "İptal" : "Kapat"}</button>
+              <button data-testid="export-run" disabled={!!prog} className="cursor-pointer rounded bg-cyan-500 px-3 py-1 font-bold text-black disabled:opacity-50" data-help-id="dis-baslat" onClick={() => void run()}>{prog ? `${prog.done}/${prog.total}` : "Dışa aktar"}</button>
             </div>
           </div>
         </div>
@@ -623,7 +623,7 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
             </div>
             <div className="mt-3 flex justify-end gap-2">
               <button className="cursor-pointer rounded border border-[var(--t39)] px-3 py-1" onClick={() => setDlg(null)}>Kapat</button>
-              <button data-testid="export-anon" className="cursor-pointer rounded bg-cyan-500 px-3 py-1 font-bold text-black"
+              <button data-help-id="anon-uygula" data-testid="export-anon" className="cursor-pointer rounded bg-cyan-500 px-3 py-1 font-bold text-black"
                 onClick={() => {
                   try {
                     const clean = sanitizeDeidMetadata(anonMeta);
@@ -655,14 +655,14 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
                       <div className="truncate text-[10px] text-[var(--sl500)]">study {it.studyUid} · {new Date(it.createdAt).toLocaleString("tr-TR")}{it.owner ? ` · ${it.owner}` : ""} · deneme {it.attempts}</div>
                       {it.lastError && <div className="mt-0.5 line-clamp-2 text-[10px] text-[var(--ac-amber300)]/90">{it.lastError}</div>}
                     </div>
-                    <button className="shrink-0 cursor-pointer rounded border border-rose-400/40 px-2 py-1 text-[var(--ac-rose200)] hover:bg-rose-400/10" onClick={() => void discardQueued(it.id)}>Kaldır</button>
+                    <button className="shrink-0 cursor-pointer rounded border border-rose-400/40 px-2 py-1 text-[var(--ac-rose200)] hover:bg-rose-400/10" data-help-id="kuyruk-kaldir" onClick={() => void discardQueued(it.id)}>Kaldır</button>
                   </li>
                 ))}
               </ul>
             )}
             <div className="mt-3 flex justify-end gap-2">
               <button className="cursor-pointer rounded border border-[var(--t39)] px-3 py-1" onClick={() => setQueueOpen(false)}>Kapat</button>
-              <button disabled={queueBusy || queueItems.length === 0} className="cursor-pointer rounded bg-cyan-500 px-3 py-1 font-bold text-black disabled:opacity-50" onClick={() => void flushQueue()}>{queueBusy ? "Gönderiliyor…" : "Tümünü tekrar dene"}</button>
+              <button disabled={queueBusy || queueItems.length === 0} className="cursor-pointer rounded bg-cyan-500 px-3 py-1 font-bold text-black disabled:opacity-50" data-help-id="kuyruk-gonder" onClick={() => void flushQueue()}>{queueBusy ? "Gönderiliyor…" : "Tümünü tekrar dene"}</button>
             </div>
           </div>
         </div>
@@ -699,7 +699,7 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
             <p className="mt-2 text-[10px] leading-snug text-[var(--sl500)]">Rapor SR&apos;ı bu menüden gönderilmez — onaylı rapor ekranındaki «PACS&apos;e gönder» kullanılır. Her gönderim denetim kaydına yazılır. Anonim seri pikselleri taranmaz; anonimlik doğrulanmaz. Paylaşım öncesi yetkili inceleme gerekir.</p>
             <div className="mt-3 flex justify-end gap-2">
               <button className="cursor-pointer rounded border border-[var(--t39)] px-3 py-1" onClick={() => setStowDlg(false)}>Vazgeç</button>
-              <button disabled={sending !== null || n === 0 || (stowType === "anon-range" && rangeLength(stowFrom, stowTo, n) === 0)} className="cursor-pointer rounded bg-cyan-500 px-3 py-1 font-bold text-black disabled:opacity-50" onClick={() => void (stowType === "ko" ? sendToPacs("ko") : stowType === "pr" ? sendToPacs("pr") : stowType === "anon-all" ? sendAnonToPacs() : sendAnonToPacs({ from: stowFrom, to: stowTo }))}>{sending ? "Gönderiliyor…" : "Gönder"}</button>
+              <button disabled={sending !== null || n === 0 || (stowType === "anon-range" && rangeLength(stowFrom, stowTo, n) === 0)} className="cursor-pointer rounded bg-cyan-500 px-3 py-1 font-bold text-black disabled:opacity-50" data-help-id="pacs-stow-gonder" onClick={() => void (stowType === "ko" ? sendToPacs("ko") : stowType === "pr" ? sendToPacs("pr") : stowType === "anon-all" ? sendAnonToPacs() : sendAnonToPacs({ from: stowFrom, to: stowTo }))}>{sending ? "Gönderiliyor…" : "Gönder"}</button>
             </div>
           </div>
         </div>

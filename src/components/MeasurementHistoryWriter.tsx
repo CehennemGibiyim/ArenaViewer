@@ -188,7 +188,7 @@ export default function MeasurementHistoryWriter({
           <button type="button" onClick={onClose} className="cursor-pointer rounded border border-[var(--t39)] px-3 py-1 hover:bg-[var(--t26)]">Kapat</button>
           <button
             type="button"
-            onClick={() => void save()}
+            data-help-id="gecmis-kaydet" onClick={() => void save()}
             disabled={busy || selected.size === 0 || !hasPatient || !dateOk}
             className="cursor-pointer rounded bg-cyan-500 px-3 py-1 font-bold text-[var(--sl950)] hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-50"
           >
