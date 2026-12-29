@@ -11,7 +11,7 @@
 import { useMemo, useState, useRef } from "react";
 import type { SeriesData } from "@/lib/types";
 import {
-  metabolicTumorVolume, resolveSuvThreshold, sampleSuvVoxels, suvMeanAbove, ticCurve,
+  metabolicTumorVolume, mtvPerSlice, resolveSuvThreshold, sampleSuvVoxels, suvMeanAbove, ticCurve,
 } from "@/lib/nuclear";
 import { useEscapeKey } from "@/lib/useEscapeKey";
 import { suvVariants, type Sex } from "@/lib/suvVariants";
@@ -108,6 +108,11 @@ export default function NuclearPanel({ series, onClose, onAddToFindings }: Props
     [sample, threshold],
   );
   const meanAbove = useMemo(() => (sample ? suvMeanAbove(sample.values, threshold) : null), [sample, threshold]);
+  // Kesit başına MTV kırılımı: aynı örneklem/eşik; toplam yukarıdaki MTV ile aynıdır.
+  const mtvSlices = useMemo(
+    () => (sample ? mtvPerSlice(sample.bySlice, sample.voxelMl, threshold) : null),
+    [sample, threshold],
+  );
   // SUVpeak (1 cm³ küre, EANM yaklaşımı): tam çözünürlükte, aday merkezler
   // üzerinde. Panel eskiden SUVpeak diye **tek voksel maksimumunu** gösteriyordu.
   const sphere = useMemo(() => {
@@ -278,6 +283,27 @@ export default function NuclearPanel({ series, onClose, onAddToFindings }: Props
                 </div>
               )}
               <div className="mt-1 text-[10px] text-[var(--sl500)]">Örneklenen voksel: {sample.sampledVoxels.toLocaleString("tr-TR")} · örnek hacmi {sample.voxelMl.toFixed(4)} mL · toplam ölçek {noise.toFixed(0)} (ilk SUV değerleri)</div>
+              {mtvSlices && mtvSlices.positiveSlices > 0 && (
+                <div className="mt-1 rounded border border-[var(--t25)] p-2" data-testid="mtv-per-slice">
+                  <div className="text-[11px] font-bold text-[var(--sl200)]">Kesit başına MTV</div>
+                  <p className="mt-0.5 text-[10px] leading-relaxed text-[var(--sl500)]">
+                    {mtvSlices.sampledSlices} örneklenen kesitten {mtvSlices.positiveSlices} kesitte eşik üstü voksel var; toplam {mtvSlices.totalMl} mL
+                    yukarıdaki MTV ile aynıdır (aynı örneklem ve eşik). Kesit no serinin z sırasıdır, anatomik konum değildir.
+                  </p>
+                  <ul className="mt-1 space-y-0.5 text-[10.5px]">
+                    {mtvSlices.rows.slice(0, 12).map((r) => (
+                      <li key={r.sliceIndex} className="flex flex-wrap gap-x-3 gap-y-0.5">
+                        <span className="font-bold text-[var(--sl200)]">kesit {r.sliceIndex + 1}</span>
+                        <span className="text-[var(--sl400)]">{r.volumeMl.toFixed(2)} mL</span>
+                        <span className="text-[var(--sl500)]">{r.voxelCount.toLocaleString("tr-TR")} voksel</span>
+                        <span className="text-[var(--sl500)]">SUVmaks {r.suvMax.toFixed(1)}</span>
+                        {r.suvMeanAbove !== null && <span className="text-[var(--sl500)]">SUVmean {r.suvMeanAbove}</span>}
+                      </li>
+                    ))}
+                    {mtvSlices.rows.length > 12 && <li className="text-[var(--sl500)]">… ve {mtvSlices.rows.length - 12} kesit daha</li>}
+                  </ul>
+                </div>
+              )}
             </>
           )}
 
