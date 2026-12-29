@@ -291,6 +291,12 @@ jobs:
           SHARE_UNLOCK_INTEGRATION: "1"
         run: npm run test:share-unlock-integration
 
+      # f-share: link başına azami görüntüleme sayısı ve atomik tüketim.
+      - name: PostgreSQL paylaşım görüntüleme limiti testi
+        env:
+          SHARE_MAXVIEWS_INTEGRATION: "1"
+        run: npm run test:share-maxviews-integration
+
       # f-prefs: kurum kısayol kilidi, kişisel kaydın korunması ve çakışma.
       - name: PostgreSQL kurum kısayol politikası entegrasyon testi
         env:

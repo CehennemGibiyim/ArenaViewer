@@ -417,6 +417,8 @@ export const shareLinks = pgTable("share_links", {
   expiresAt: timestamp("expires_at").notNull(),
   revokedAt: timestamp("revoked_at"),
   accessCount: integer("access_count").notNull().default(0),
+  /** Görüntüleme üst sınırı; null → sınırsız (f-share). Eski satırlarda null. */
+  maxAccessCount: integer("max_access_count"),
   lastAccessAt: timestamp("last_access_at"),
   /** Alıcı erişim kodu özeti (scrypt); null → bağlantı kod istemez (f-share). */
   accessHash: text("access_hash"),

@@ -69,7 +69,7 @@ interface HealthOut {
 /** Paylaşım bağlantısı satırı (sunucu `ShareRow`). */
 interface ShareRowView {
   id: number; token: string; kind: string; reportId: number | null; createdByName: string;
-  expiresAt: string; revokedAt: string | null; accessCount: number; lastAccessAt: string | null; createdAt: string;
+  expiresAt: string; revokedAt: string | null; accessCount: number; maxAccessCount?: number | null; lastAccessAt: string | null; createdAt: string;
   /** Alıcı erişim kodu isteniyor mu? (özet/sayaç sunucuda kalır) */
   protected?: boolean;
 }
@@ -3204,7 +3204,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                         <td className="border-b border-[var(--t18)] px-2 py-1.5 text-[10px] text-[var(--sl500)]">{new Date(x.expiresAt).toLocaleString("tr-TR")}</td>
                         <td className={`border-b border-[var(--t18)] px-2 py-1.5 font-semibold ${x.revokedAt ? "text-[var(--sl500)]" : rem.hours === 0 ? "text-[var(--sl500)]" : "text-[var(--ac-emerald300)]"}`}>{rem.text}</td>
                         <td className="border-b border-[var(--t18)] px-2 py-1.5 font-mono text-[10px] text-[var(--sl400)]">
-                          {x.accessCount}{x.lastAccessAt ? <span className="ml-1 text-[var(--sl600)]">(son {new Date(x.lastAccessAt).toLocaleDateString("tr-TR")})</span> : null}
+                          {x.accessCount}{x.maxAccessCount != null && <span className="text-[var(--sl500)]">/{x.maxAccessCount}</span>}{x.lastAccessAt ? <span className="ml-1 text-[var(--sl600)]">(son {new Date(x.lastAccessAt).toLocaleDateString("tr-TR")})</span> : null}
                         </td>
                         <td className="border-b border-[var(--t18)] px-2 py-1.5 text-right">
                           {!x.revokedAt && new Date(x.expiresAt) > new Date() ? (
@@ -3221,7 +3221,8 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
             <p className="text-[10.5px] leading-relaxed text-[var(--sl500)]">
               Token tam olarak yalnız oluşturulduğu anda gösterilir; burada ilk 8 karakter görünür (denetim kaydıyla aynı).
               Bağlantı kapatıldığında süresi dolmamış olsa bile erişim anında reddedilir (410); görüntü paylaşımlarında
-              kapalı bağlantının anonim JPEG paketi nesne deposundan da silinir.
+              kapalı bağlantının anonim JPEG paketi nesne deposundan da silinir. Görüntüleme limiti konan
+              bağlantılarda limit dolunca yeni açılış 410 döner; o oturumun kareleri bir süre daha sunulur.
             </p>
           </div>
         )}

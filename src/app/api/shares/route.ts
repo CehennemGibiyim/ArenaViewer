@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { reports, shareLinks } from "@/db/schema";
 import { audit } from "@/lib/server/audit";
 import { authorize } from "@/lib/server/auth";
-import { SHARE_TTL_HOURS, isShareKind } from "@/lib/share";
+import { SHARE_TTL_HOURS, isShareKind, parseMaxViews } from "@/lib/share";
 import { accessCodeError, normalizeAccessCode } from "@/lib/shareAccess";
 import { hashAccessCode } from "@/lib/server/shareAccess";
 import { createShare, listShares, putShareImages } from "@/lib/server/shareRepo";
@@ -43,6 +43,11 @@ export async function POST(req: NextRequest) {
   const accessCode = normalizeAccessCode(b.accessCode);
   const accessHash = accessCode ? hashAccessCode(accessCode) : null;
 
+  // Link başına azami görüntüleme (f-share): boş → sınırsız; geçersiz değer
+  // sessizce sınırsıza düşürülmez, reddedilir.
+  const maxViews = parseMaxViews(b.maxViews);
+  if (!maxViews.ok) return NextResponse.json({ error: maxViews.error, code: "gecersiz-goruntuleme" }, { status: 400 });
+
   // Kurum politikası (f-share): kod zorunluluğu ve TTL tavanı **sunucuda**
   // uygulanır; istemciye güvenilmez. Politika yalnız yeni bağlantıları kapsar.
   const policyErr = sharePolicyError(await loadSharePolicy(), {
@@ -51,7 +56,7 @@ export async function POST(req: NextRequest) {
   });
   if (policyErr) return NextResponse.json({ error: policyErr.error, code: policyErr.code }, { status: 400 });
 
-  if (b.kind === "image") return createImageShare(req, a.user, b, accessHash);
+  if (b.kind === "image") return createImageShare(req, a.user, b, accessHash, maxViews.value);
 
   const reportId = Number(b.reportId);
   if (!Number.isInteger(reportId) || reportId <= 0) return NextResponse.json({ error: "Geçersiz rapor kimliği" }, { status: 400 });
@@ -75,14 +80,16 @@ export async function POST(req: NextRequest) {
     createdByName: `${a.user.title ? a.user.title + " " : ""}${a.user.fullName}`,
     ttlHours,
     accessHash,
+    maxAccessCount: maxViews.value,
   });
-  await audit(a.user, "share.create", "report", reportId, { tokenPrefix: link.token.slice(0, 8), ttlHours, expiresAt: link.expiresAt, protected: !!accessHash });
+  await audit(a.user, "share.create", "report", reportId, { tokenPrefix: link.token.slice(0, 8), ttlHours, expiresAt: link.expiresAt, protected: !!accessHash, maxViews: link.maxAccessCount ?? null });
   return NextResponse.json({
     ok: true,
     token: link.token,
     url: `/paylas/${link.token}`,
     expiresAt: link.expiresAt,
     protected: !!accessHash,
+    maxViews: link.maxAccessCount ?? null,
   }, { status: 201 });
 }
 
@@ -103,6 +110,7 @@ async function createImageShare(
   user: { id: number; username: string; role: string; fullName: string; title?: string },
   b: Record<string, unknown>,
   accessHash: string | null,
+  maxAccessCount: number | null,
 ) {
   if (Object.keys(b).some((k) => /^patient/i.test(k))) {
     return NextResponse.json({ error: "Görüntü paylaşımında hasta kimliği alanı kabul edilmez" }, { status: 400 });
@@ -134,6 +142,7 @@ async function createImageShare(
     createdByName: `${user.title ? user.title + " " : ""}${user.fullName}`,
     ttlHours,
     accessHash,
+    maxAccessCount,
   });
   try {
     await putShareImages(link.token, built.pkg);
@@ -145,7 +154,7 @@ async function createImageShare(
 
   const totalBytes = built.pkg.frames.reduce((n, f) => n + f.bytes, 0);
   await audit(user, "share.create", "share", link.token.slice(0, 8), {
-    kind: "image", ttlHours, expiresAt: link.expiresAt, frames: built.pkg.frames.length, bytes: totalBytes, protected: !!accessHash,
+    kind: "image", ttlHours, expiresAt: link.expiresAt, frames: built.pkg.frames.length, bytes: totalBytes, protected: !!accessHash, maxViews: link.maxAccessCount ?? null,
   });
   return NextResponse.json({
     ok: true,
@@ -155,5 +164,6 @@ async function createImageShare(
     frames: built.pkg.frames.length,
     totalLabel: formatBytes(totalBytes),
     protected: !!accessHash,
+    maxViews: link.maxAccessCount ?? null,
   }, { status: 201 });
 }

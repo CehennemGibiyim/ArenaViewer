@@ -674,7 +674,7 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
     if (method === "GET") {
       return json({
         shares: [
-          { id: 3, token: "d3m0" + "a".repeat(44), kind: "report", reportId: 1184, createdByName: "Demo Radyolog (örnek)", expiresAt: iso(-3 * DAY), revokedAt: null, accessCount: 7, lastAccessAt: iso(5 * HOUR), createdAt: iso(4 * DAY) },
+          { id: 3, token: "d3m0" + "a".repeat(44), kind: "report", reportId: 1184, createdByName: "Demo Radyolog (örnek)", expiresAt: iso(-3 * DAY), revokedAt: null, accessCount: 7, maxAccessCount: 10, lastAccessAt: iso(5 * HOUR), createdAt: iso(4 * DAY) },
           { id: 2, token: "d3m0" + "b".repeat(44), kind: "report", reportId: 1179, createdByName: "Ayşe Demir (örnek)", expiresAt: iso(-20 * DAY), revokedAt: null, accessCount: 2, lastAccessAt: iso(2 * DAY), createdAt: iso(3 * DAY) },
           { id: 1, token: "d3m0" + "c".repeat(44), kind: "report", reportId: 1172, createdByName: "Demo Radyolog (örnek)", expiresAt: iso(10 * DAY), revokedAt: iso(9 * DAY), accessCount: 19, lastAccessAt: iso(9 * DAY), createdAt: iso(12 * DAY) },
         ],

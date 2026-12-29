@@ -117,6 +117,7 @@
     "test:share": "tsx tests/share.test.ts",
     "test:share-access": "tsx tests/share-access.test.ts",
     "test:share-unlock-integration": "tsx tests/share-unlock-concurrency.integration.ts",
+    "test:share-maxviews-integration": "tsx tests/share-maxviews.integration.ts",
     "test:cxr": "tsx tests/cxr.test.ts",
     "test:cxr-model": "tsx tests/cxr-model.test.ts",
     "test:codecs": "tsx tests/codecs.test.ts",

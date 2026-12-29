@@ -39,7 +39,9 @@ export default function ShareImageDialog({
   const [ttl, setTtl] = useState<number>(24);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
-  const [result, setResult] = useState<{ url: string; expiresAt: string; frames: number; totalLabel: string; protected: boolean; code: string } | null>(null);
+  const [result, setResult] = useState<{ url: string; expiresAt: string; frames: number; totalLabel: string; protected: boolean; code: string; maxViews: number | null } | null>(null);
+  // Azami görüntüleme sayısı (f-share): boş = sınırsız.
+  const [maxViews, setMaxViews] = useState("");
   const [error, setError] = useState("");
   // Uyarının kabulü gizlilik doğrulaması değildir; seçim değişince sıfırlanır.
   const [acceptedRiskKey, setAcceptedRiskKey] = useState("");
@@ -84,14 +86,15 @@ export default function ShareImageDialog({
           // Serbest açıklama/tarih gönderilmez; pikseller ayrıca kimlik içerebilir.
           modality: series.modality,
           accessCode: cleaned || undefined,
+          maxViews: maxViews ? Number(maxViews) : undefined,
           frames,
         }),
       });
-      const d = (await r.json().catch(() => ({}))) as { ok?: boolean; url?: string; expiresAt?: string; frames?: number; totalLabel?: string; protected?: boolean; error?: string };
+      const d = (await r.json().catch(() => ({}))) as { ok?: boolean; url?: string; expiresAt?: string; frames?: number; totalLabel?: string; protected?: boolean; maxViews?: number | null; error?: string };
       if (!r.ok || !d.ok) throw new Error(d.error || `HTTP ${r.status}`);
       setResult({
         url: d.url!, expiresAt: d.expiresAt!, frames: d.frames ?? frames.length,
-        totalLabel: d.totalLabel ?? formatBytes(0), protected: !!d.protected, code: d.protected ? cleaned : "",
+        totalLabel: d.totalLabel ?? formatBytes(0), protected: !!d.protected, code: d.protected ? cleaned : "", maxViews: d.maxViews ?? null,
       });
       toast(t("share.created"), 5000);
     } catch (e) {
@@ -126,6 +129,7 @@ export default function ShareImageDialog({
             <ShareQrCard key={result.url} url={result.url} code={result.code} basePath={basePath} />
             <p className="text-[10.5px] text-[var(--sl500)]">
               {t("share.expiresAt")}: {new Date(result.expiresAt).toLocaleString()}
+              {result.maxViews ? <> · en fazla {result.maxViews} kez açılabilir</> : null}
             </p>
             <div className="flex justify-end gap-2">
               <button className="cursor-pointer rounded border border-[var(--t39)] px-3 py-1" onClick={() => void copy(result.url)}>{t("share.copy")}</button>
@@ -145,6 +149,12 @@ export default function ShareImageDialog({
               <label className="flex items-center justify-between">{t("share.ttl")}
                 <select aria-label={t("share.ttl")} value={ttl} onChange={(e) => setTtl(Number(e.target.value))} className="w-28 rounded border border-[var(--t30)] bg-[var(--t10)] px-1 py-0.5">
                   {TTLS.map((h) => <option key={h} value={h}>{ttlLabel(h)}</option>)}
+                </select>
+              </label>
+              <label className="flex items-center justify-between">Görüntüleme sınırı
+                <select aria-label="Azami görüntüleme sayısı" value={maxViews} onChange={(e) => setMaxViews(e.target.value)} className="w-28 rounded border border-[var(--t30)] bg-[var(--t10)] px-1 py-0.5">
+                  <option value="">sınırsız</option>
+                  {[1, 3, 5, 10, 25, 100].map((n) => <option key={n} value={n}>{n} kez</option>)}
                 </select>
               </label>
               <label className="flex items-center justify-between">Erişim kodu (isteğe bağlı)
