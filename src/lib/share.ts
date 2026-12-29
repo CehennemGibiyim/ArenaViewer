@@ -193,6 +193,8 @@ export interface SharedImagePayload {
   kind: "image";
   createdAt: Date | string;
   expiresAt: Date | string;
+  /** Bu açılıştan sonra kalan görüntüleme hakkı; sınırsızsa null/yok (f-share). */
+  viewsLeft?: number | null;
   /** Seri etiketi (hasta adı YOK) */
   label: string;
   modality: string;
@@ -209,6 +211,8 @@ export interface SharedPayload {
   kind: string;
   createdAt: Date | string;
   expiresAt: Date | string;
+  /** Bu açılıştan sonra kalan görüntüleme hakkı; sınırsızsa null/yok (f-share). */
+  viewsLeft?: number | null;
   patient: { name: string; id: string; sex: string; age: string };
   modality: string;
   studyDate: string;

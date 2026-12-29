@@ -20,8 +20,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ toke
   const { token, n } = await params;
   if (!/^[0-9a-f]{48}$/.test(token)) return NextResponse.json({ error: "Geçersiz bağlantı" }, { status: 400 });
 
-  // Kodlu bağlantıda kareler çerez olmadan sunulmaz (f-share).
-  const gate = await shareGate(token, req.cookies.get(shareAccessCookieName(token))?.value);
+  // Kodlu bağlantıda kareler çerez olmadan sunulmaz (f-share); görüntüleme
+  // limiti dolmuşsa yalnız son açılış oturumunun kareleri sunulur.
+  const gate = await shareGate(token, req.cookies.get(shareAccessCookieName(token))?.value, new Date(), "frame");
   if (!gate.ok) {
     return NextResponse.json({ error: gate.error, needsCode: gate.needsCode ?? false }, { status: gate.status });
   }

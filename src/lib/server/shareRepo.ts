@@ -3,7 +3,8 @@ import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { reports, shareLinks, studies } from "@/db/schema";
 import { mapReport } from "@/lib/server/studyRepo";
-import { isUsable, sharedKeyImages, ttlToExpiresAt, type ShareKind, type ShareRow, type SharedImagePayload, type SharedPayload } from "@/lib/share";
+import { isUsable, shareFrameAllowed, shareViewLimitReached, shareViewsLeft, sharedKeyImages, ttlToExpiresAt, type ShareKind, type ShareRow, type SharedImagePayload, type SharedPayload } from "@/lib/share";
+import { ensureShareColumns } from "@/lib/server/shareSchema";
 import { registerFailure, remainingAttempts, shareRequiresCode, unlockBlocked } from "@/lib/shareAccess";
 import { verifyAccessCode, verifyShareAccessCookie } from "@/lib/server/shareAccess";
 import { shareImageKey, type ShareImagePackage } from "@/lib/shareImage";
@@ -25,10 +26,13 @@ export interface CreateShareInput {
   ttlHours: number;
   /** scrypt özeti; verilirse bağlantı erişim kodu ister (f-share). */
   accessHash?: string | null;
+  /** Azami görüntüleme sayısı; null/yok → sınırsız (f-share). */
+  maxAccessCount?: number | null;
 }
 
 /** Yeni paylaşım bağlantısı oluşturur. */
 export async function createShare(input: CreateShareInput): Promise<ShareRow> {
+  await ensureShareColumns();
   const [row] = await db
     .insert(shareLinks)
     .values({
@@ -40,6 +44,7 @@ export async function createShare(input: CreateShareInput): Promise<ShareRow> {
       createdByName: input.createdByName,
       expiresAt: ttlToExpiresAt(input.ttlHours),
       accessHash: input.accessHash ?? null,
+      maxAccessCount: input.maxAccessCount ?? null,
     })
     .returning();
   return row as unknown as ShareRow;
@@ -62,6 +67,7 @@ function shareScopeCondition(scope: TenantScope): SQL | undefined {
  * arayüz yalnız `protected` bilgisini görür.
  */
 export async function listShares(owner: { userId: number } | { scope: TenantScope }): Promise<(ShareRow & { protected: boolean })[]> {
+  await ensureShareColumns();
   const q = db
     .select({
       id: shareLinks.id,
@@ -74,6 +80,7 @@ export async function listShares(owner: { userId: number } | { scope: TenantScop
       expiresAt: shareLinks.expiresAt,
       revokedAt: shareLinks.revokedAt,
       accessCount: shareLinks.accessCount,
+      maxAccessCount: shareLinks.maxAccessCount,
       lastAccessAt: shareLinks.lastAccessAt,
       accessHash: shareLinks.accessHash,
       createdAt: shareLinks.createdAt,
@@ -92,6 +99,7 @@ export type RevokeResult =
  * Yetkisi olmayana `ok: false` döner; "kapatıldı" yanıtı yalnız gerçekten kapalıysa verilir.
  */
 export async function revokeShare(token: string, user: { id: number; role: string }, scope: TenantScope): Promise<RevokeResult> {
+  await ensureShareColumns();
   const cur = (await db.select().from(shareLinks).where(eq(shareLinks.token, token)).limit(1))[0];
   if (!cur) return { ok: false, status: 404, error: "Bağlantı bulunamadı" };
   if (cur.createdBy !== user.id) {
@@ -108,6 +116,7 @@ export async function revokeShare(token: string, user: { id: number; role: strin
 
 /** Token ile bağlantı satırı (özet ve deneme sayaçları dâhil). */
 export async function getShareLink(token: string): Promise<ShareRow | null> {
+  await ensureShareColumns();
   if (!/^[0-9a-f]{48}$/.test(token)) return null;
   const row = (await db.select().from(shareLinks).where(eq(shareLinks.token, token)).limit(1))[0];
   return (row as unknown as ShareRow | undefined) ?? null;
@@ -132,6 +141,7 @@ export async function verifyShareCode(
   now?: Date,
 ): Promise<CodeCheck> {
   if (!/^[0-9a-f]{48}$/.test(token)) return { ok: false, status: 404, error: "Bağlantı bulunamadı." };
+  await ensureShareColumns();
   // Tek token üzerindeki tüm denemeler DB satır kilidiyle serileşir. Okuma,
   // doğrulama, sayaç ve kilit güncellemesi aynı transaction içindedir; ayrı
   // uygulama süreçleri de aynı kilidi paylaşır.
@@ -174,20 +184,32 @@ export type ShareGate =
   | { ok: true; link: ShareRow }
   | { ok: false; status: number; error: string; needsCode?: boolean };
 
+/** Kapının hangi yüzeye bakıldığı: yük açılışı (sayaç tüketen) ya da kare sunumu. */
+export type ShareGateSurface = "payload" | "frame";
+
 /**
  * Sayfa/API erişim kapısı: bağlantı geçerli mi ve (kodluysa) çerez geçerli mi?
  * Kodlu bağlantıda çerez yoksa `needsCode` döner — yük **üretilmez** ve erişim
  * sayacı artmaz.
+ *
+ * Görüntüleme limiti (f-share): `payload` yüzeyinde limit dolmuşsa **410**
+ * (kod sorulmadan — tükenmiş bağlantıda kodlamak anlamsız). `frame` yüzeyinde
+ * limit dolmuş olsa bile son açılış oturumundaki kareler sunulur
+ * (`shareFrameAllowed`); oturum bitince kare de kesilir.
  */
 export async function shareGate(
   token: string,
   cookieValue: string | null | undefined,
   now = new Date(),
+  surface: ShareGateSurface = "payload",
 ): Promise<ShareGate> {
   const link = await getShareLink(token);
   if (!link) return { ok: false, status: 404, error: "Bağlantı bulunamadı." };
   if (link.revokedAt) return { ok: false, status: 410, error: "Bu paylaşım bağlantısı kapatılmış." };
   if (!isUsable(link, now)) return { ok: false, status: 410, error: "Bu paylaşım bağlantısının süresi dolmuş." };
+  if (surface === "frame" ? !shareFrameAllowed(link, now) : shareViewLimitReached(link)) {
+    return { ok: false, status: 410, error: "Bu paylaşım bağlantısının görüntüleme limiti doldu." };
+  }
   if (!shareRequiresCode(link)) return { ok: true, link };
   if (verifyShareAccessCookie(cookieValue, token, link.expiresAt, now)) return { ok: true, link };
   return { ok: false, status: 401, error: "Bu bağlantı erişim koduyla korunuyor.", needsCode: true };
@@ -197,18 +219,54 @@ export type OpenResult =
   | { ok: true; payload: SharedPayload; state: string }
   | { ok: false; status: number; error: string };
 
+type ConsumeResult = "ok" | "missing" | "closed" | "expired" | "limit";
+
+/**
+ * Görüntülemeyi **atomik** tüketir: sayaç tek UPDATE ile artar ve limit
+ * koşulu aynı deyimdedir — eşzamanlı iki açılış son hakkı ikisi de alamaz
+ * (eski okuma-sonra-yazma biçimi yarışı kaybediyordu). Koşul tutmazsa satır
+ * yeniden okunup neden (kapatıldı/süre/limit) ayrıştırılır.
+ */
+async function consumeShareView(token: string, now: Date): Promise<ConsumeResult> {
+  const updated = await db
+    .update(shareLinks)
+    .set({ accessCount: sql`${shareLinks.accessCount} + 1`, lastAccessAt: now })
+    .where(and(
+      eq(shareLinks.token, token),
+      sql`${shareLinks.revokedAt} is null`,
+      sql`${shareLinks.expiresAt} > ${now}`,
+      sql`(${shareLinks.maxAccessCount} is null or ${shareLinks.accessCount} < ${shareLinks.maxAccessCount})`,
+    ))
+    .returning({ accessCount: shareLinks.accessCount });
+  if (updated[0]) return "ok";
+  const link = (await db.select().from(shareLinks).where(eq(shareLinks.token, token)).limit(1))[0] as ShareRow | undefined;
+  if (!link) return "missing";
+  if (link.revokedAt) return "closed";
+  if (!isUsable(link, now)) return "expired";
+  return "limit";
+}
+
+function consumeError(r: Exclude<ConsumeResult, "ok">): { status: number; error: string } {
+  if (r === "missing") return { status: 404, error: "Bağlantı bulunamadı." };
+  if (r === "closed") return { status: 410, error: "Bu paylaşım bağlantısı kapatılmış." };
+  if (r === "expired") return { status: 410, error: "Bu paylaşım bağlantısının süresi dolmuş." };
+  return { status: 410, error: "Bu paylaşım bağlantısının görüntüleme limiti doldu." };
+}
+
 /**
  * Token ile paylaşım yükünü üretir. Erişim sayacı ve son erişim zamanı yalnızca
  * geçerli (süresi dolmamış, kapatılmamış) bağlantılarda artar.
  */
 export async function openShare(token: string, now = new Date()): Promise<OpenResult> {
+  await ensureShareColumns();
   const link = (await db.select().from(shareLinks).where(eq(shareLinks.token, token)).limit(1))[0] as ShareRow | undefined;
   if (!link) return { ok: false, status: 404, error: "Bağlantı bulunamadı." };
   if (link.revokedAt) return { ok: false, status: 410, error: "Bu paylaşım bağlantısı kapatılmış." };
   if (!isUsable(link, now)) return { ok: false, status: 410, error: "Bu paylaşım bağlantısının süresi dolmuş." };
 
-  // Geçerli erişim: sayacı artır (okuma-yazma tutarlılığı tek satırda).
-  await db.update(shareLinks).set({ accessCount: link.accessCount + 1, lastAccessAt: now }).where(eq(shareLinks.token, token));
+  // Geçerli erişim: görüntülemeyi atomik tüket (limit yarışta da aşılmaz).
+  const consumed = await consumeShareView(token, now);
+  if (consumed !== "ok") return { ok: false, ...consumeError(consumed) };
 
   const reportId = link.reportId;
   if (!reportId) return { ok: false, status: 410, error: "Paylaşılan rapor artık mevcut değil." };
@@ -226,6 +284,7 @@ export async function openShare(token: string, now = new Date()): Promise<OpenRe
       kind: link.kind,
       createdAt: link.createdAt,
       expiresAt: link.expiresAt,
+      viewsLeft: shareViewsLeft({ accessCount: link.accessCount + 1, maxAccessCount: link.maxAccessCount ?? null }),
       patient: { name: rep.patientName, id: rep.patientId, sex: rep.patientSex, age: rep.patientAge },
       modality: rep.modality,
       studyDate: rep.studyDate,
@@ -264,6 +323,7 @@ export async function putShareImages(token: string, pkg: ShareImagePackage): Pro
  * süresi dolmuş paket bulunursa silinir (veri bekletilmez). Bozuk paket `null`.
  */
 export async function readShareImages(token: string, now = new Date()): Promise<ShareImagePackage | null> {
+  await ensureShareColumns();
   if (!/^[0-9a-f]{48}$/.test(token)) return null;
   const link = (await db.select().from(shareLinks).where(eq(shareLinks.token, token)).limit(1))[0] as ShareRow | undefined;
   if (!link) return null;
@@ -297,6 +357,7 @@ export async function openImageShare(
   token: string,
   now = new Date(),
 ): Promise<{ ok: true; payload: SharedImagePayload } | { ok: false; status: number; error: string }> {
+  await ensureShareColumns();
   const link = (await db.select().from(shareLinks).where(eq(shareLinks.token, token)).limit(1))[0] as ShareRow | undefined;
   if (!link) return { ok: false, status: 404, error: "Bağlantı bulunamadı." };
   if (link.revokedAt) return { ok: false, status: 410, error: "Bu paylaşım bağlantısı kapatılmış." };
@@ -307,13 +368,15 @@ export async function openImageShare(
   const pkg = await readShareImages(token, now);
   if (!pkg) return { ok: false, status: 410, error: "Paylaşılan görüntüler artık mevcut değil." };
 
-  await db.update(shareLinks).set({ accessCount: link.accessCount + 1, lastAccessAt: now }).where(eq(shareLinks.token, token));
+  const consumed = await consumeShareView(token, now);
+  if (consumed !== "ok") return { ok: false, ...consumeError(consumed) };
   return {
     ok: true,
     payload: {
       kind: "image",
       createdAt: link.createdAt,
       expiresAt: link.expiresAt,
+      viewsLeft: shareViewsLeft({ accessCount: link.accessCount + 1, maxAccessCount: link.maxAccessCount ?? null }),
       label: pkg.label,
       modality: pkg.modality,
       studyDate: pkg.studyDate,
