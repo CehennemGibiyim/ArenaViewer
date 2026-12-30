@@ -155,6 +155,7 @@ const demoFeedback = (() => {
     const groupQuality = calibrationQuality(groupEce);
     return {
       engine: g.engine, model: g.model, category: g.category, cases: g.cases,
+      suggestedThreshold: g.suggestedThreshold,
       calibration: {
         ...g.calibration, ece: groupEce, quality: groupQuality.level,
         qualityNote: groupQuality.note, cases: g.cases, minCases: CALIB_MIN_CASES,

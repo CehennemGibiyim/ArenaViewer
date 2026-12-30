@@ -296,6 +296,13 @@ export interface CalibrationGroup extends CalibGroupKey {
   /** Etiketli vaka sayısı (bu grubun `calibration.n` değeriyle aynı). */
   cases: number;
   calibration: Calibration;
+  /**
+   * Grubun **kendi** eşlemesiyle bulunan kesinlik hedefli eşik önerisi
+   * (havuz önerisinden ayrı, yalnız raporlama). Eşleme kurulamayan ya da
+   * yeterli kesinlikte aday olmayan grupta null. Eşiği kendiliğinden
+   * değiştirmez; klinik onay ister.
+   */
+  suggestedThreshold: ThresholdChoice | null;
 }
 
 const cleanGroupPart = (v: unknown, fallback: string): string => {
@@ -320,7 +327,9 @@ export function normalizeCalibGroup(input: {
 /**
  * Etiketli vakaları motor/model + kategori bazında gruplar ve her gruba ayrı
  * ısotonik eşleme kurar. Etiketsiz (null) vakalar dışarıda kalır. Yetersiz
- * grupta eşleme üretilmez; `fitIsotonic` nedeni aynen taşınır.
+ * grupta eşleme üretilmez; `fitIsotonic` nedeni aynen taşınır. Her grup için
+ * grubun kendi eşlemesiyle kesinlik hedefli eşik önerisi de hesaplanır —
+ * yalnız raporlamadır; havuz eşik/karar yolu değişmez.
  * Sıralama: vaka sayısı azalan, sonra motor/model/kategori (sabit sıra).
  */
 export function calibrationBreakdown(cases: readonly GroupedCalibCase[]): CalibrationGroup[] {
@@ -336,7 +345,12 @@ export function calibrationBreakdown(cases: readonly GroupedCalibCase[]): Calibr
   return [...groups.values()]
     .map((g) => {
       const calibration = fitIsotonic(g.cases);
-      return { ...g.key, cases: calibration.n, calibration };
+      return {
+        ...g.key,
+        cases: calibration.n,
+        calibration,
+        suggestedThreshold: calibration.ok ? chooseThreshold(g.cases, calibration) : null,
+      };
     })
     .sort((a, b) =>
       b.cases - a.cases
