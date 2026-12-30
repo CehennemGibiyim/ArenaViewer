@@ -229,10 +229,69 @@ export function deidWarnings(input: DeidMetadata | null | undefined): string[] {
   return out;
 }
 
+/** Kimlik değeri taraması için kaynak (orijinal seri künyesinin ilgili alanları). */
+export interface DeidIdentitySource {
+  patientName?: string;
+  patientId?: string;
+  tags?: readonly { tag: string; value: string }[];
+}
+
+/** Metni karşılaştırma biçimine indirger: Türkçe küçük harf, alfanümerik dışı boşluk. */
+function normalizeIdentityText(s: string): string {
+  return s
+    .toLocaleLowerCase("tr-TR")
+    .normalize("NFC")
+    .replace(/[^a-z0-9çğıöşü]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Hastaya ait bilinen kimlik değerlerini (kimlik no, ad parçaları, erişim
+ * numarası) kullanıcı serbest metinlerinde arar. Buluntu **değeri geri
+ * yazmaz** (uyarı ekranında kimlik görünmez); alan adı + genel gerekçe
+ * verir. Karar engelleme değildir — mevcut desen uyarılarıyla aynı
+ * felsefe: görünür kıl, kullanıcıyı atlatmaya zorlama.
+ *
+ * Ad parçaları tam sözcük eşlemesiyle aranır (çok kısa parçalar atlanır ki
+ * "AL" gibi parçalar sıradan sözcüklerin içinde yanlış alarm vermesin);
+ * numara/accession alt dizgi olarak aranır.
+ */
+export function deidIdentityWarnings(source: DeidIdentitySource, input: DeidMetadata | null | undefined): string[] {
+  const clean = sanitizeDeidMetadata(input);
+  const fields: [string, string | undefined][] = [
+    ["Çalışma açıklaması", clean.studyDescription],
+    ["Bölge", clean.bodyPart],
+    ["Protokol adı", clean.protocolName],
+  ];
+  const idNeedleRaw = (source.patientId ?? "").trim();
+  const idNeedle = idNeedleRaw.length >= 4 ? normalizeIdentityText(idNeedleRaw) : "";
+  const accessionRaw = (source.tags ?? []).find((t) => normalizeTag(t.tag) === "00080050")?.value ?? "";
+  const accessionNeedle = accessionRaw.trim().length >= 4 ? normalizeIdentityText(accessionRaw) : "";
+  const nameTokens = new Set(
+    normalizeIdentityText(source.patientName ?? "")
+      .split(" ")
+      .filter((t) => t.length >= 3),
+  );
+  if (!idNeedle && !accessionNeedle && nameTokens.size === 0) return [];
+  const out: string[] = [];
+  for (const [label, v] of fields) {
+    if (!v) continue;
+    const norm = normalizeIdentityText(v);
+    if (!norm) continue;
+    const hits: string[] = [];
+    if (idNeedle && norm.includes(idNeedle)) hits.push("kimlik numarası");
+    if (accessionNeedle && norm.includes(accessionNeedle)) hits.push("erişim numarası");
+    if (nameTokens.size > 0 && norm.split(" ").some((t) => nameTokens.has(t))) hits.push("hasta adı parçası");
+    if (hits.length) out.push(`${label}: hastaya ait değer metinde geçiyor olabilir (${hits.join(", ")})`);
+  }
+  return out;
+}
+
 export function deidSummary(metadata: DeidMetadata = {}): string {
   const parts = ["Belirli kimlik etiketleri yazılmadı", "UID'ler yeniden üretildi", "anonimlik doğrulanmadı"];
   if (metadata.studyDescription) parts.push("açıklama: kullanıcı girdisi");
   if (metadata.bodyPart) parts.push("bölge: kullanıcı girdisi");
-  parts.push("piksel içi yazı taranmaz");
+  parts.push("köşe yazısı üçlemesi var, piksel temizlenmez");
   return parts.join(" · ") + ".";
 }

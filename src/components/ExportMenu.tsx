@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Annotation, KeyImage, SeriesData } from "@/lib/types";
 import { exportPngZip, exportCineVideo } from "@/lib/exportMedia";
 import { cineVideoFileName } from "@/lib/videoCodec";
@@ -9,7 +9,8 @@ import { planKeyObject } from "@/lib/pacsSend";
 import { planAnonStow } from "@/lib/stowPayload";
 import { subSeriesForRange, rangeLength } from "@/lib/anonRange";
 import { buildAnonymizedDicom, zipAnonymized } from "@/lib/dicomWrite";
-import { deidSummary, deidWarnings, sanitizeDeidMetadata } from "@/lib/dicomDeid";
+import { deidIdentityWarnings, deidSummary, deidWarnings, sanitizeDeidMetadata } from "@/lib/dicomDeid";
+import { scanCornersForBurnedIn } from "@/lib/burnedIn";
 import { annotationsToMeasurements, exportCoverage, siteCode } from "@/lib/measurementExport";
 import { buildMeasurementReportSr } from "@/lib/sr1500";
 import { resolveReportLinks, type StoredReportLink } from "@/lib/reportLinks";
@@ -80,6 +81,11 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
   const [side, setSide] = useState(512);
   // Serbest açıklamalar kimlik içerebilir; otomatik uyarılar tam denetim değildir.
   const [anonMeta, setAnonMeta] = useState({ studyDescription: "", bodyPart: "", protocolName: "" });
+  // Köşe yazısı üçlemesi (w-deid): tespit değildir; şüphe varsa diyalogda uyarır.
+  const cornerScan = useMemo(
+    () => (series ? scanCornersForBurnedIn(series.slices, series.width, series.height) : null),
+    [series],
+  );
   const [prog, setProg] = useState<{ done: number; total: number } | null>(null);
   const [sending, setSending] = useState<"ko" | "pr" | "anon" | "seg" | "rtstruct" | null>(null);
   // Hasta CD'si (w-export): sunucu DICOMDIR + DICOM ağacını ZIP olarak üretir.
@@ -615,7 +621,7 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
             <div className="mb-2 text-sm font-bold text-[var(--ac-cyan300)]">Anonim DICOM (ZIP)</div>
             <p className="text-[10px] leading-snug text-[var(--sl500)]">
               Seri <b>sıfırdan</b> yazılır: hasta adı/doğum tarihi/accession/kurum ve orijinal UID&apos;ler taşınmaz,
-              UID&apos;ler yeniden üretilir. Piksele gömülü yazı <b>taranmaz veya temizlenmez</b>; serbest metin de kimlik içerebilir. Anonimlik doğrulanmaz; paylaşmadan önce yetkili inceleme gerekir.
+              UID&apos;ler yeniden üretilir. Piksele gömülü yazı <b>temizlenmez</b>; köşeler yazı benzeri işaretler için otomatik üçlenir (uyarı çıkar, <b>tespit değildir</b>). Serbest metinler desen ve bilinen kimlik değeri yönünden uyarılır. Anonimlik doğrulanmaz; paylaşmadan önce yetkili inceleme gerekir.
             </p>
             <div className="mt-2 space-y-2">
               <label className="block">Çalışma açıklaması (isteğe bağlı)
@@ -634,9 +640,12 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
                   placeholder="—" className="mt-0.5 w-full rounded border border-[var(--t30)] bg-[var(--t10)] px-1.5 py-1" />
               </label>
               <div className="text-[10px] text-[var(--sl500)]">Kimlik alanları düzenlenemez; serbest açıklamalara kimlik yazılabilir ve otomatik uyarılar tüm kimlikleri yakalayamaz.</div>
-              {deidWarnings(anonMeta).map((w) => (
+              {[...deidWarnings(anonMeta), ...deidIdentityWarnings(series ?? {}, anonMeta)].map((w) => (
                 <div key={w} className="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-1 text-[10px] text-amber-300">⚠ {w}</div>
               ))}
+              {cornerScan?.suspect && (
+                <div className="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-1 text-[10px] text-amber-300">⚠ {cornerScan.note}</div>
+              )}
             </div>
             <div className="mt-3 flex justify-end gap-2">
               <button className="cursor-pointer rounded border border-[var(--t39)] px-3 py-1" onClick={() => setDlg(null)}>Kapat</button>
@@ -645,7 +654,7 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
                   try {
                     const clean = sanitizeDeidMetadata(anonMeta);
                     download(new Blob([zipAnonymized(series, clean).slice().buffer as ArrayBuffer], { type: "application/zip" }), `anonim-${series.modality}-${series.slices.length}kesit.zip`);
-                    toast(`Anonim DICOM hazır: ${deidSummary(clean)}`, 7000);
+                    toast(`Anonim DICOM hazır: ${deidSummary(clean)}${cornerScan?.suspect ? " Köşe yazısı şüphesi var — kesitleri elle inceleyin." : ""}`, 7000);
                     setDlg(null);
                   } catch (e) { toast(`Anonim DICOM oluşturulamadı: ${e instanceof Error ? e.message : "hata"}`, 7000); }
                 }}>Dışa aktar</button>
