@@ -106,6 +106,37 @@ export interface Measurement {
  * ölçüm ağacı bozulmaz.
  */
 export const REPORT_SENTENCE_CODE: Code = { value: "REPORT_SENTENCE", scheme: "99ATIKVIEWER", meaning: "Rapor cümlesi" };
+
+/**
+ * Ölçümsüz bulgu grubu konteyneri kavramı (özel şema). Sayısal ölçümü olmayan
+ * bulgunun cümleleri Measurement Group (125007) içine **sokulmaz** — içinde
+ * NUM olmayan grup uydurulmaz; ayrı özel-şema konteynerde yazılır, bilmeyen
+ * izleyici bu bölümü atlar ve ölçüm ağacı bozulmaz.
+ */
+export const FINDING_GROUP_CODE: Code = { value: "FINDINGS_WITHOUT_MEASUREMENT", scheme: "99ATIKVIEWER", meaning: "Ölçümsüz bulgular" };
+
+/** Sayısal ölçümü olmayan bulgunun SR girdisi (r-link devamı). */
+export interface SrFindingGroup {
+  /** Bulgu kimliği (izleme kimliği olarak yazılır) */
+  findingId: string;
+  /** Bulgu etiketi (kavram adı buradan türetilir) */
+  label: string;
+  /** Bulguya bağlı rapor cümleleri */
+  sentences: string[];
+  /** Kesit biliniyorsa görüntü başvurusu (SOP) */
+  image?: { seriesUid: string; sopClassUid: string; sopUid: string };
+}
+
+/** Bulgu etiketinden kararlı kavram kodu türetir (özel şema; standart kod uydurulmaz). */
+export function findingCodeOf(label: string): Code {
+  const meaning = (label ?? "").trim().slice(0, 64) || "Bulgu";
+  const value = meaning
+    .toLocaleUpperCase("tr-TR")
+    .replace(/[^\p{L}\p{N}]+/gu, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 32) || "FINDING";
+  return { value, scheme: "99ATIKVIEWER", meaning };
+}
 /** Ölçüm grubu başına yazılan cümle tavanı ve cümle uzunluk sınırı (UT güvenliği). */
 export const SR_SENTENCES_MAX = 8;
 export const SR_SENTENCE_MAX_CHARS = 512;
@@ -130,6 +161,8 @@ export interface Sr1500Input {
   studyUid: string; studyDate: string; institution: string; studyModality?: string;
   title?: string;
   measurements: Measurement[];
+  /** Sayısal ölçümü olmayan ve cümlesi bağlı bulgular (r-link); verilmezse bölüm yazılmaz. */
+  findingGroups?: SrFindingGroup[];
   approvedBy?: string; doctorTitle?: string; approvedAt?: string | null;
   /**
    * Kurumun lisanslı RadLex/SNOMED CT eşleme tablosu (`src/lib/codeMapping.ts`).
@@ -284,6 +317,35 @@ export function measurementGroupItem(m: Measurement, codeTable?: CodeTable | nul
   ]);
 }
 
+/**
+ * Ölçümsüz bulgu grubu öğesi: kavram adı bulgunun kendi kodu, çocukları
+ * izleme kimliği + varsa görüntü başvurusu + bağlı cümleler. **NUM yoktur**
+ * (ölçüm uydurulmaz). Testler ve kök belge aynı üreticiyi kullanır.
+ */
+export function findingGroupItem(g: SrFindingGroup): Uint8Array[] {
+  const children: Uint8Array[][] = [
+    contentItem([conceptName(CODES.trackingIdentifier), S(0x0040, 0xa040, "CS", "TEXT"), S(0x0040, 0xa160, "UT", g.findingId.slice(0, 64))]),
+  ];
+  if (g.image) {
+    children.push(contentItem([
+      conceptName(CODES.referencedImage), S(0x0040, 0xa040, "CS", "IMAGE"),
+      SQ(0x0008, 0x1199, [item(S(0x0008, 0x1150, "UI", g.image.sopClassUid), S(0x0008, 0x1155, "UI", g.image.sopUid))]),
+    ]));
+  }
+  for (const sentence of sanitizeSrSentences(g.sentences)) {
+    children.push(contentItem([
+      conceptName(REPORT_SENTENCE_CODE), S(0x0040, 0xa040, "CS", "TEXT"), S(0x0040, 0xa160, "UT", sentence),
+    ]));
+  }
+  return contentItem([
+    conceptName(findingCodeOf(g.label)),
+    S(0x0040, 0xa040, "CS", "CONTAINER"),
+    S(0x0040, 0xa050, "CS", "SEPARATE"),
+    S(0x0040, 0xa491, "CS", "COMPLETE"),
+    SQ(0x0040, 0xa730, children),
+  ]);
+}
+
 function wrap(sopClass: string, sopUid: string, body: Uint8Array): Uint8Array {
   const meta = concat([
     el(0x0002, 0x0001, "OB", new Uint8Array([0, 1])),
@@ -303,6 +365,7 @@ export function buildMeasurementReportSr(input: Sr1500Input): Uint8Array {
   const sop = newUid();
   const now = new Date();
   const groups = input.measurements.map((m) => measurementGroupItem(m, input.codeTable, input.cdeBundle));
+  const findingGroups = (input.findingGroups ?? []).map((g) => findingGroupItem(g));
   const els: E[] = [
     S(0x0008, 0x0005, "CS", "ISO_IR 192"),
     S(0x0008, 0x0016, "UI", SOP_COMPREHENSIVE_SR), S(0x0008, 0x0018, "UI", sop),
@@ -331,6 +394,14 @@ export function buildMeasurementReportSr(input: Sr1500Input): Uint8Array {
         S(0x0040, 0xa491, "CS", "COMPLETE"),
         SQ(0x0040, 0xa730, groups),
       ]),
+      // Ölçümsüz bulgular (r-link): yalnız bulgu grubu varsa yazılır.
+      ...(findingGroups.length ? [contentItem([
+        conceptName(FINDING_GROUP_CODE),
+        S(0x0040, 0xa040, "CS", "CONTAINER"),
+        S(0x0040, 0xa050, "CS", "SEPARATE"),
+        S(0x0040, 0xa491, "CS", "COMPLETE"),
+        SQ(0x0040, 0xa730, findingGroups),
+      ])] : []),
     ]),
   ];
   if (input.approvedAt && input.approvedBy) {
