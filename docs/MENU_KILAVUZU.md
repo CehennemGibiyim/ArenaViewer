@@ -95,6 +95,7 @@ Sağ üstteki sayfa düğmeleri: **📦 Kurulum** (`/paketler`), **📊 Kıyasla
 | Düğme | İpucu |
 |---|---|
 | **MPR** | `Çok düzlemli yeniden kesit: aksiyel, koronal, sagittal ve MIP` |
+| **Kavisli MPR** (MPR sekmesi) | Aksiyel kesitte işaretlenen merkez hattı yay uzunluğuna göre düzleştirilir; canlı **yay/kiriş uzunluğu** (mm) gösterilir ve «Ölçüm olarak kaydet» kaydı çalışma bazında saklayıp raporun **ÖLÇÜMLER** bölümüne işler (bu cihazda kayıtlıdır; yay örneklenmiş spline'a göredir, hat hekimce doğrulanır) |
 | **3B Hacim** | `3B hacim görünümünü doğrudan aç (WebGL2 gerekir)` |
 | **PNG** | `Geçerli kesiti PNG kaydet` |
 | **Anonim DICOM** | `Anonimleştirilmiş DICOM (ZIP)` — bazı kimlik etiketlerini çıkararak yeniden yazar; piksel ve serbest metin kimlik içerebilir, anonimlik doğrulanmaz. [Gizlilik sınırları](DICOM_GIZLILIK_SINIRI.md). |
