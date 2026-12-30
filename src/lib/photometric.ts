@@ -316,6 +316,8 @@ export interface PaletteLutInfo {
    * sayılmaz; yalnız kuyruk (tanımlanmamış alan) boş sayılır.
    */
   empty: number;
+  /** Alfa kanalı giriş sayısı (f-pixel); alfa LUT yoksa undefined. */
+  alphaEntries?: number;
   /** En çok 16 örnek renk (indeks + 0–255 RGB). */
   swatches: { index: number; r: number; g: number; b: number }[];
   note: string;
@@ -333,12 +335,13 @@ export function paletteLutInfo(lut: PaletteColorLUT, maxSwatches = 16): PaletteL
   const parts = [`${lut.bits}-bit`, `${entries} giriş`, `ilk eşlenen ${lut.firstMapped}`];
   if (lut.segmented) parts.push(`segmentli (${lut.decodedSegments ?? "?"} segment)`);
   else if ((lut.segments ?? 1) > 1) parts.push(`${lut.segments} tanımlayıcı üçlüsü`);
+  if (lut.a && lut.a.length > 0) parts.push(`alfa kanalı (${lut.a.length} giriş)`);
   if (empty > 0) parts.push(`${empty} boş giriş`);
   if (lut.problem) parts.push(lut.problem);
   return {
     entries, firstMapped: lut.firstMapped, bits: lut.bits,
     segments: lut.segments ?? 1, segmented: !!lut.segmented, ...(lut.decodedSegments !== undefined ? { decodedSegments: lut.decodedSegments } : {}),
-    empty, swatches, note: parts.join(" · "),
+    empty, ...(lut.a && lut.a.length > 0 ? { alphaEntries: lut.a.length } : {}), swatches, note: parts.join(" · "),
   };
 }
 
@@ -450,17 +453,21 @@ export function colorToRgba(raw: ArrayLike<number>, pixels: number, opts: ColorO
   return rgba;
 }
 
-/** PALETTE COLOR: indeks → RGBA (firstMapped ofseti ve 8/16-bit LUT destekli). */
+/** PALETTE COLOR: indeks → RGBA (firstMapped ofseti ve 8/16-bit LUT destekli). Alfa LUT varsa opaklık alfa kanalından gelir (f-pixel); yoksa 255. */
 export function paletteToRgba(indices: ArrayLike<number>, lut: PaletteColorLUT): Uint32Array {
   const rgba = new Uint32Array(indices.length);
   const n = Math.max(1, lut.numEntries);
+  const aFirst = lut.alphaFirstMapped ?? lut.firstMapped;
+  const aLen = lut.a ? lut.a.length : 0;
   for (let i = 0; i < indices.length; i++) {
     const mapped = Math.max(0, Math.min(n - 1, (indices[i] | 0) - lut.firstMapped));
     const r = lut.r[mapped] ?? 0, g = lut.g[mapped] ?? 0, b = lut.b[mapped] ?? 0;
     const r8 = lut.bits === 16 ? Math.min(255, Math.round(r / 256)) : r;
     const g8 = lut.bits === 16 ? Math.min(255, Math.round(g / 256)) : g;
     const b8 = lut.bits === 16 ? Math.min(255, Math.round(b / 256)) : b;
-    rgba[i] = 0xff000000 | (b8 << 16) | (g8 << 8) | r8;
+    const aMapped = Math.max(0, Math.min(Math.max(0, aLen - 1), (indices[i] | 0) - aFirst));
+    const a8 = aLen > 0 ? (lut.a?.[aMapped] ?? 255) : 255;
+    rgba[i] = (a8 << 24) | (b8 << 16) | (g8 << 8) | r8;
   }
   return rgba;
 }

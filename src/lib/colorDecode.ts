@@ -52,6 +52,9 @@ export interface ColorPaletteLUT {
   r: ArrayLike<number>;
   g: ArrayLike<number>;
   b: ArrayLike<number>;
+  /** Alfa kanalı (f-pixel): giriş başına opaklık 0–255; yoksa tam opak. */
+  a?: ArrayLike<number>;
+  alphaFirstMapped?: number;
 }
 
 export interface ColorFrameResult {
@@ -151,7 +154,10 @@ function decodePaletteFrame(
     const r8 = lut.bits === 16 ? Math.min(255, Math.round(r / 256)) : r;
     const g8 = lut.bits === 16 ? Math.min(255, Math.round(g / 256)) : g;
     const b8 = lut.bits === 16 ? Math.min(255, Math.round(b / 256)) : b;
-    rgba[i] = (0xff000000 | (b8 << 16) | (g8 << 8) | r8) >>> 0;
+    const a8 = lut.a && lut.a.length > 0
+      ? (lut.a[Math.max(0, Math.min(lut.a.length - 1, (idx[i] | 0) - (lut.alphaFirstMapped ?? lut.firstMapped)))] ?? 255)
+      : 255;
+    rgba[i] = ((a8 << 24) | (b8 << 16) | (g8 << 8) | r8) >>> 0;
   }
   // `toPixels` palet yolunda bit maskesi/işaret yalnız 16-bit ve eksik bitte uygulanır.
   const gray = new Float32Array(pixels);

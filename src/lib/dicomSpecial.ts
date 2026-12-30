@@ -9,6 +9,7 @@ import type {
   EncapsulatedPDFDocument,
   GSPSGraphicObject,
   GSPSTextObject,
+  IccProfileInfo,
   PaletteColorLUT,
   SRNode,
 } from "./types";
@@ -428,6 +429,21 @@ function parseSegmentedPaletteColorLUT(ds: DicomDataSet): PaletteColorLUT | null
   }
   const entries = Math.max(1, declared > 0 ? declared : decodedMax);
   if (decodedMax < entries) problems.push(`LUT eksik: ${decodedMax}/${entries} giriş`);
+  // Alfa kanalı (segmentli): (0028,1224) opcode'lu akış, tanımlayıcı (0028,1104)
+  // daima 8 bit olduğundan değerler bayt birimleriyle çözülür.
+  let alpha: Uint8Array | undefined;
+  let alphaFirstMapped: number | undefined;
+  const aSegEl = ds.elements["x00281224"];
+  if (aSegEl && aSegEl.length > 0) {
+    const at = ds.byteArray.byteOffset + aSegEl.dataOffset;
+    const resA = decodeSegmentedLut(new Uint8Array(buf, at, aSegEl.length), 8);
+    if (resA.error) problems.push(resA.error);
+    const aDesc = readLutSegments(ds, "x00281104");
+    alphaFirstMapped = aDesc && aDesc.length > 0 ? aDesc[0].first : first;
+    const a = new Uint8Array(Math.max(1, resA.values.length));
+    for (let i = 0; i < a.length; i++) a[i] = (resA.values[i] ?? 0) & 0xff;
+    alpha = a;
+  }
   const arr = (ch: ArrayLike<number>) => {
     const out: Uint8Array | Uint16Array = bits === 16 ? new Uint16Array(entries) : new Uint8Array(entries);
     const n = Math.min(entries, ch.length);
@@ -439,6 +455,7 @@ function parseSegmentedPaletteColorLUT(ds: DicomDataSet): PaletteColorLUT | null
     firstMapped: first,
     bits,
     r: arr(channels[0]), g: arr(channels[1]), b: arr(channels[2]),
+    ...(alpha ? { a: alpha, alphaFirstMapped } : {}),
     segments: Math.max(1, segments),
     segmented: true,
     decodedSegments: segments,
@@ -501,6 +518,43 @@ export function parsePaletteColorLUT(ds: DicomDataSet): PaletteColorLUT | null {
   const g = expand(segsG, gData);
   const b = expand(segsB, bData);
 
+  // Alfa kanalı (f-pixel): tanımlayıcı (0028,1104) + veri (0028,1204), kendi
+  // ızgarasında genişletilir. Standart alfa tanımlayıcısını 8 bit ister;
+  // 16-bit sözcük gelirse üst bayta ölçeklenir (RGB genişletmesiyle aynı kural).
+  let a: Uint8Array | undefined;
+  let alphaFirstMapped: number | undefined;
+  const aDescSegs = readLutSegments(ds, "x00281104");
+  const aDataEl = ds.elements["x00281204"];
+  if (aDescSegs && aDataEl) {
+    const firstA = aDescSegs.reduce((m, x) => Math.min(m, x.first), Infinity);
+    const lastA = aDescSegs.reduce((m, x) => Math.max(m, x.first + x.entries), 0);
+    const nA = Math.max(1, lastA - firstA);
+    const out = new Uint8Array(nA);
+    const totalA = aDescSegs.reduce((sum, x) => sum + x.entries, 0);
+    const wideA = aDescSegs.some((x) => x.bits === 16) || aDataEl.length >= totalA * 2;
+    let cursorA = 0;
+    for (const seg of aDescSegs) {
+      const base = seg.first - firstA;
+      if (wideA) {
+        // OW kabında 8-bit değerler alt baytta sözcük olarak gelir (RGB
+        // genişletmesiyle aynı kural); yalnız 16-bit tanımlı segment /256.
+        const maxWords = Math.max(0, Math.floor((aDataEl.length - cursorA * 2) / 2));
+        const words = new Uint16Array(buf, offsetOf(aDataEl) + cursorA * 2, Math.min(seg.entries, maxWords));
+        for (let i = 0; i < words.length && base + i < nA; i++) {
+          out[base + i] = seg.bits === 16 ? Math.min(255, Math.round(words[i] / 256)) : words[i] & 0xff;
+        }
+        cursorA += Math.min(seg.entries, maxWords);
+      } else {
+        const maxBytes = Math.max(0, aDataEl.length - cursorA);
+        const bytes = new Uint8Array(buf, offsetOf(aDataEl) + cursorA, Math.min(seg.entries, maxBytes));
+        for (let i = 0; i < bytes.length && base + i < nA; i++) out[base + i] = bytes[i];
+        cursorA += Math.min(seg.entries, maxBytes);
+      }
+    }
+    a = out;
+    alphaFirstMapped = firstA;
+  }
+
   return {
     numEntries,
     firstMapped: first,
@@ -508,6 +562,39 @@ export function parsePaletteColorLUT(ds: DicomDataSet): PaletteColorLUT | null {
     r,
     g,
     b,
+    ...(a ? { a, alphaFirstMapped } : {}),
     segments: Math.max(segsR.length, segsG.length, segsB.length),
+  };
+}
+
+/**
+ * Gömülü ICC profili başlığı (0028,2000) — f-pixel.
+ *
+ * Yalnızca tanımlama yapar: profil boyutu/imzası, girdi uzayı (bayt 16–19),
+ * PCS (20–23) ve işleme amacı (64–67, büyük uçlu) okunur. ICC **dönüşümü**
+ * ayrı bir renk yönetimi motoru (CMM) gerektirir; burada uygulanmaz —
+ * renkler profilsiz yorumlanır ve arayüz bunu açıkça yazar.
+ */
+export function parseIccProfile(ds: DicomDataSet): IccProfileInfo | null {
+  const el = ds.elements["x00282000"];
+  if (!el || el.length < 128) return null;
+  const buf = ds.byteArray.buffer as ArrayBuffer;
+  const at = ds.byteArray.byteOffset + el.dataOffset;
+  const dv = new DataView(buf, at, Math.min(el.length, 128));
+  const ascii = (off: number) => {
+    let out = "";
+    for (let i = off; i < off + 4; i++) {
+      const c = dv.getUint8(i);
+      out += c >= 0x20 && c < 0x7f ? String.fromCharCode(c) : "·";
+    }
+    return out.trim();
+  };
+  return {
+    declaredSize: dv.getUint32(0, false),
+    byteLength: el.length,
+    signatureOk: ascii(36) === "acsp",
+    inputSpace: ascii(16),
+    pcs: ascii(20),
+    intent: dv.getUint32(64, false),
   };
 }

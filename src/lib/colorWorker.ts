@@ -100,7 +100,13 @@ function decodePalette(bytes, offset, p) {
     var r8 = lut.bits === 16 ? Math.min(255, Math.round(r / 256)) : r;
     var g8 = lut.bits === 16 ? Math.min(255, Math.round(g / 256)) : g;
     var b8 = lut.bits === 16 ? Math.min(255, Math.round(b / 256)) : b;
-    rgba[i] = (0xff000000 | (b8 << 16) | (g8 << 8) | r8) >>> 0;
+    var a8 = 255;
+    if (lut.a && lut.a.length > 0) {
+      var aFirst = lut.alphaFirstMapped === undefined ? lut.firstMapped : lut.alphaFirstMapped;
+      var aMapped = Math.max(0, Math.min(lut.a.length - 1, (idx[i] | 0) - aFirst));
+      a8 = lut.a[aMapped] === undefined ? 255 : lut.a[aMapped];
+    }
+    rgba[i] = ((a8 << 24) | (b8 << 16) | (g8 << 8) | r8) >>> 0;
   }
   var gray = new Float32Array(pixels);
   if (p.bitsAllocated === 16 && p.bitsStored < 16) {

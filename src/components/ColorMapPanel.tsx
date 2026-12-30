@@ -59,6 +59,16 @@ export default function ColorMapPanel({ series }: { series: SeriesData | null })
       <Row k="Pencere" v={windowText} />
       <Row k="Kare" v={`${frames} · ${series.width}×${series.height}`} mono />
 
+      {lutInfo?.alphaEntries && (
+        <Row k="Alfa kanalı" v={`${lutInfo.alphaEntries} giriş — opaklık alfa LUT'undan (0028,1204/1224)`} />
+      )}
+      {series.icc && (
+        <Row
+          k="ICC profili"
+          v={`${series.icc.byteLength} bayt · girdi ${series.icc.inputSpace} · PCS ${series.icc.pcs}${series.icc.signatureOk ? "" : " · İMZA GEÇERSİZ"} — uyarlanmaz, yalnızca tanımlanır`}
+          mono
+        />
+      )}
       {lutInfo && (
         <div className="mt-2">
           <div className="mb-1 flex items-center justify-between">
