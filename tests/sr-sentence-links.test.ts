@@ -4,17 +4,19 @@
  * Kapsam:
  *  1) birleştirme: SOP UID birebir eşleşmesi + kesit indeksi yedeği
  *  2) türev ölçümler (#cap/#vol): cümle yalnız ana ölçüm grubuna yazılır
- *  3) dürüst sayaçlar: bulgulu ama eşleşmeyen cümle "dropped" sayılır, bulgusuz cümle sayılmaz
+ *  3) dürüst sayaçlar: bulgusu bulunamayan cümle "dropped" sayılır, bulgusuz cümle sayılmaz
  *  4) SR belgesi: dicom-parser ile okunur; TEXT öğeleri özel şema kavramıyla yazılır,
  *     cümlesiz ölçümde öğe yoktur (geriye uyumluluk), tavanlar uygulanır
- *  5) kaynak sözleşmesi: ExportMenu bağlar, Workstation son kayıtlı raporu geçirir
+ *  5) ölçümsüz bulgu grupları: ölçümü olmayan bulgunun cümlesi bulgu grubuna yazılır
+ *     (uydurma ölçüm/komşu kesit iliştirmesi yok); groupsuz belge eskisiyle aynı
+ *  6) kaynak sözleşmesi: ExportMenu bağlar, Workstation son kayıtlı raporu geçirir
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { parseDicom } from "dicom-parser";
 import { annotationsToMeasurements } from "../src/lib/measurementExport";
 import {
-  buildMeasurementReportSr, REPORT_SENTENCE_CODE, sanitizeSrSentences,
+  buildMeasurementReportSr, FINDING_GROUP_CODE, findingCodeOf, REPORT_SENTENCE_CODE, sanitizeSrSentences,
   SR_SENTENCES_MAX, SR_SENTENCE_MAX_CHARS, QUANTITY, type Measurement,
 } from "../src/lib/sr1500";
 import { attachReportSentences } from "../src/lib/srSentenceLinks";
@@ -77,7 +79,8 @@ const link = (extra: Partial<LinkedSentence>): LinkedSentence => ({
     link({ index: 1, text: "Bağlanamayan serbest cümle.", findingId: null, sliceNumber: null, matchedBy: null }),
     link({ index: 2, text: "Olmayan bulguya bağ.", findingId: "yok-boyle", sliceNumber: null, matchedBy: "elle" }),
   ], findings);
-  ok(r.attachedSentences === 0 && r.droppedSentences === 2, "eşleşmeyen bulgulu cümleler dropped sayılır; bulgusuz cümle sayılmaz");
+  ok(r.attachedSentences === 0 && r.findingSentences === 1 && r.droppedSentences === 1, "ölçümsüz bulgunun cümlesi bulgu grubuna gider; olmayan bulgu dropped, bulgusuz sayılmaz");
+  ok(r.findingGroups.length === 1 && r.findingGroups[0].findingId === "f2" && r.findingGroups[0].label === "Konsolidasyon", "bulgu grubu bulgu kimliği ve etiketiyle kurulur");
   const dup = attachReportSentences([m({ trackingId: "OLCUM-1", slice: 1, sentences: ["Kesit 2'de 8 mm nodül izlendi."] })], [link({}), link({ index: 1 })], findings);
   ok(dup.measurements[0].sentences?.length === 1, "aynı cümle iki kez yazılmaz (tekilleştirme)");
 }
@@ -125,10 +128,48 @@ const baseInput = {
   ok(ms.length >= 2 && ms[0].slice === 3 && ms.some((x) => x.slice === 4), "köprü kesit indeksini ölçüme taşır");
 }
 
-// ── 5. kaynak sözleşmesi ──
+// ── 5. ölçümsüz bulgu grupları ──
+{
+  const allFindings: LinkTarget[] = [
+    ...findings,
+    { id: "f3", label: "Plevral sıvı", sliceIndex: 2, keySliceNumber: 3 },
+    { id: "f4", label: "Kardiyomegali" },
+  ];
+  const ms = [m({ trackingId: "OLCUM-1", slice: 1 })];
+  const r = attachReportSentences(ms, [
+    link({}),
+    link({ index: 1, text: "Kesit 3'te sıvı izlendi.", findingId: "f3", sliceNumber: 3, matchedBy: "kesit" }),
+    link({ index: 2, text: "Kalp büyümüş görünüyor.", findingId: "f4", sliceNumber: null, matchedBy: "etiket" }),
+    link({ index: 3, text: "Kesit 3'te sıvı izlendi.", findingId: "f3", sliceNumber: 3, matchedBy: "kesit" }),
+  ], allFindings, { sopUids: SOP, seriesUid: "1.2.3.S", sopClassUid: "1.2.840.10008.5.1.4.1.1.2" });
+  ok(r.attachedSentences === 1 && r.findingSentences === 3 && r.droppedSentences === 0, "ölçümlü cümle ölçüme, ölçümsüzler bulgu grubuna (yineleme link bazında sayılır)");
+  ok(r.findingGroups.length === 2 && r.findingGroups[0].findingId === "f3" && r.findingGroups[1].findingId === "f4", "gruplar kesit sıralı; kesitsiz bulgu sonda");
+  ok(r.findingGroups[0].sentences.length === 1, "aynı cümle grupta tek kez yazılır");
+  ok(r.findingGroups[0].image?.sopUid === SOP[2], "kesit bilinen grupta görüntü başvurusu (SOP) taşınır");
+  ok(!r.findingGroups[1].image, "kesitsiz bulguda görüntü başvurusu uydurulmaz");
+  ok(r.measurements[0].sentences?.length === 1, "ölçümlü cümle bulgu grubuna tekrar yazılmaz");
+  ok(findingCodeOf("Plevral sıvı").value === "PLEVRAL_SIVI" && findingCodeOf("Plevral sıvı").scheme === "99ATIKVIEWER", "bulgu kodu etiketten kararlı türetilir (özel şema)");
+
+  const withGroups = buildMeasurementReportSr({
+    ...baseInput,
+    measurements: [m({ trackingId: "OLCUM-1" })],
+    findingGroups: [
+      { findingId: "f9", label: "Plevral sıvı", sentences: ["Kesit 3'te sıvı izlendi."], image: { seriesUid: "1.2.3.S", sopClassUid: "1.2.840.10008.5.1.4.1.1.2", sopUid: SOP[2] } },
+    ],
+  });
+  const ds = parseDicom(u8(withGroups));
+  const all = latin(u8(withGroups));
+  ok(!!ds && all.includes(FINDING_GROUP_CODE.value), "ölçümsüz bulgu bölümü belgede özel kodla yazılır ve okunur");
+  ok(all.includes("PLEVRAL_SIVI"), "bulgu kavramı etiketten türetilen kodla yazılır");
+  const withoutGroups = buildMeasurementReportSr({ ...baseInput, measurements: [m({ trackingId: "OLCUM-1" })] });
+  ok(!latin(u8(withoutGroups)).includes(FINDING_GROUP_CODE.value), "bulgu grubu yoksa bölüm yazılmaz (geriye uyumlu)");
+}
+
+// ── 6. kaynak sözleşmesi ──
 const menu = read("src/components/ExportMenu.tsx");
 ok(menu.includes("attachReportSentences(") && menu.includes("resolveReportLinks("), "ExportMenu SR'den önce cümleleri bağlar");
 ok(menu.includes("rapor cümlesi ölçüm gruplarına bağlandı"), "bağlantı sonucu toast'ta açıkça söylenir (sessiz yok)");
+ok(menu.includes("findingGroups: srFindingGroups") && menu.includes("ölçümsüz bulgu grubuna yazıldı"), "ExportMenu bulgu gruplarını SR'a geçirir ve toast'ta söyler");
 const ws = read("src/components/Workstation.tsx");
 ok(ws.includes("linkText={activeReport") && ws.includes("storedLinks={activeReport"), "Workstation son kayıtlı rapor bağlarını geçirir");
 
