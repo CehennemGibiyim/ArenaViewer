@@ -379,6 +379,12 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
 
   // Zamanlanmış sonuç çekimi sunucu tarafı bir iştir (FHIR kimliği + cron):
   // statik demoda sessizce «başarılı» denmez, nedeni yazılır.
+  // v-hanging (statik demo): hesap sunucusu yok → açık 503; istemci yerel
+  // kopyayla (localStorage) aynen sürer, paylaşım düğmesi hiç görünmez.
+  if (p === "/api/hanging-protocols") {
+    return fail("Statik demoda hesap sunucusu yok: asma protokolleri bu cihazda saklanır", 503);
+  }
+
   if (p === "/api/his/results/sweep") {
     return fail("Statik demoda sonuç çekimi zamanlaması çalışmaz: sunucu + FHIR ortamı gerekir.", 503);
   }
