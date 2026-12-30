@@ -15,7 +15,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   DEFAULT_PULL_SCHEDULE, ORG_LABEL_MAX, PULL_ERROR_MAX, PULL_INTERVAL_MAX, PULL_INTERVAL_MIN,
-  PULL_LAST_RUN_KEY, PULL_SCHEDULE_KEY, cleanOrgLabel,
+  PULL_LAST_RUN_KEY, PULL_SCHEDULE_KEY, cleanOrgLabel, fhirEnvSuffix,
   isPullDue, missingPullEnv, nextDueAt, parseAt, parsePullSchedule, pullLastRunKey, pullStatus,
   pullScheduleKey, resolvePullSchedule,
   sanitizeRunRecord, serializePullSchedule, summarizeRun, type PullRunRecord,
@@ -98,6 +98,20 @@ ok(!/12345|hasta|HASTA/.test(sum), "özet hasta kimliği taşımaz");
 
 ok(missingPullEnv({}).length === 2, "URL ve kimlik eksikse iki ad");
 ok(missingPullEnv({ FHIR_URL: "https://x", FHIR_TOKEN: "t" }).length === 0, "token yeterli");
+
+// ── Kurum başına FHIR kimliği: ek eşlemesi + eksik adlar ──
+ok(fhirEnvSuffix("kars-devlet") === "KARS_DEVLET", "ek: tire → _");
+ok(fhirEnvSuffix("Kars Devlet") === "KARS_DEVLET", "ek: boşluk → _, büyük harf");
+ok(fhirEnvSuffix("İzmir") === "ZMIR", "ek: Türkçe İ [A-Z] dışı → düşer");
+ok(fhirEnvSuffix("") === "" && fhirEnvSuffix(null) === "" && fhirEnvSuffix(undefined) === "", "boş kod → kurulum geneli");
+ok(fhirEnvSuffix("---") === "", "yalnız ayraç → boş (kurulum geneli)");
+ok(missingPullEnv({ FHIR_URL_KARS_DEVLET: "https://kars/r4", FHIR_TOKEN_KARS_DEVLET: "t" }, "kars-devlet").length === 0, "kurum URL+token tanımlı");
+ok(missingPullEnv({ FHIR_URL_KARS_DEVLET: "https://kars/r4", FHIR_USER_KARS_DEVLET: "u" }, "kars-devlet").length === 0, "kurum URL+kullanıcı tanımlı");
+const missOrg = missingPullEnv({ FHIR_URL_KARS_DEVLET: "https://kars/r4", FHIR_TOKEN: "kurulum-tokeni" }, "kars-devlet");
+ok(missOrg.length === 1 && missOrg[0] === "FHIR_TOKEN_KARS_DEVLET veya FHIR_USER_KARS_DEVLET+FHIR_PASSWORD_KARS_DEVLET", "kurum kimliği eksikse kurulum tokenı sayılmaz, kurum adları döner");
+ok(missingPullEnv({ FHIR_URL: "https://x", FHIR_TOKEN: "t" }, "kars-devlet").length === 0, "kurum değişkeni yoksa kurulum geneli yeterli");
+const missInst = missingPullEnv({}, "kars-devlet");
+ok(missInst[0] === "FHIR_URL", "hiçbiri yoksa kurulum adları raporlanır");
 ok(missingPullEnv({ FHIR_URL: "https://x", FHIR_USER: "u", FHIR_PASSWORD: "p" }).length === 0, "kullanıcı/parola yeterli");
 ok(missingPullEnv({ FHIR_URL: "https://x" }).join(",").includes("FHIR_TOKEN"), "kimlik yoksa ad listelenir");
 
