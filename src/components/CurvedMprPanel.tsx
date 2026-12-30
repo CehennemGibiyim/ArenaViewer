@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { SeriesData } from "@/lib/types";
-import { curvedMpr, type CurvedImage, type CurvedMode } from "@/lib/curvedMpr";
+import { centerlineStats, curvedMpr, type CurvedImage, type CurvedMode } from "@/lib/curvedMpr";
+import { loadCenterlineEntries, removeCenterlineEntry, saveCenterlineEntry, type CenterlineEntry } from "@/lib/centerlineMeasure";
+import { calibrationKeyFor } from "@/lib/spatialCalibration";
 
 /**
  * Kavisli (curved) MPR — v-mpr "Kavisli MPR" maddesi.
@@ -10,8 +12,8 @@ import { curvedMpr, type CurvedImage, type CurvedMode } from "@/lib/curvedMpr";
  * Aksiyel kesit üzerinde merkez hattı noktaları işaretlenir (damar/omurga seyri);
  * "Düzleştir" hattı yay uzunluğuna göre eşit örnekleyip paralel taşıma çerçevesiyle
  * dik şeridi yeniden keser (src/lib/curvedMpr.ts). Farklı kesitlerde işaretlenen
- * noktalar tek merkez hattına eklenir. Görüntü yalnızca görselleştirmedir; ölçüm
- * için değildir.
+ * noktalar tek merkez hattına eklenir. Hat «Ölçüm olarak kaydet» ile yay/kiriş
+ * uzunluğuna dökülür ve raporun ÖLÇÜMLER bölümüne girer (centerlineMeasure.ts).
  */
 interface Props { series: SeriesData; wl: number; ww: number; invert: boolean }
 
@@ -25,6 +27,12 @@ export default function CurvedMprPanel({ series, wl, ww, invert }: Props) {
   const [mode, setMode] = useState<CurvedMode>("avg");
   const [result, setResult] = useState<CurvedImage | null>(null);
   const [err, setErr] = useState("");
+  const [entriesVersion, setEntriesVersion] = useState(0);
+  const [saveMsg, setSaveMsg] = useState<{ studyUid: string; text: string } | null>(null);
+  // entriesVersion salt geçersizleme tetikleyicisidir (kayıt/silme sonrası yeniden okuma).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const entries = useMemo(() => loadCenterlineEntries(series.studyUid), [series.studyUid, entriesVersion]);
+  const visibleMsg = saveMsg && saveMsg.studyUid === series.studyUid ? saveMsg.text : "";
   const srcCv = useRef<HTMLCanvasElement>(null);
   const outCv = useRef<HTMLCanvasElement>(null);
   const N = series.slices.length;
@@ -87,6 +95,27 @@ export default function CurvedMprPanel({ series, wl, ww, invert }: Props) {
     setPts((p) => [...p, [x, y, slice]]);
   };
 
+  const stats = useMemo(() => (pts.length >= 2 ? centerlineStats(series, pts) : null), [series, pts]);
+
+  const saveMeasurement = () => {
+    if (!stats) return;
+    const entry: CenterlineEntry = {
+      id: `cl-${Date.now()}-${Math.floor(Math.random() * 1e6)}`,
+      seriesId: calibrationKeyFor(series),
+      seriesLabel: (series.description ?? "").trim().slice(0, 120),
+      at: new Date().toISOString(),
+      pointCount: stats.pointCount, arcMm: stats.arcMm, chordMm: stats.chordMm,
+    };
+    const okSaved = saveCenterlineEntry(series.studyUid, entry);
+    setEntriesVersion((v) => v + 1);
+    setSaveMsg({
+      studyUid: series.studyUid,
+      text: okSaved
+        ? `Ölçüm kaydedildi: yay ${entry.arcMm.toFixed(1)} mm · kiriş ${entry.chordMm.toFixed(1)} mm.`
+        : "Ölçüm kaydedilemedi (tarayıcı depolaması kullanılamıyor).",
+    });
+  };
+
   const btn = (on = false) => `cursor-pointer rounded px-2 py-0.5 font-bold ${on ? "bg-cyan-400/20 text-[var(--ac-cyan200)] ring-1 ring-cyan-400/50" : "bg-[var(--t17)] text-[var(--sl300)] hover:bg-[var(--t31)]"}`;
   const ptOnSlice = pts.filter((p) => p[2] === slice).length;
 
@@ -108,13 +137,14 @@ export default function CurvedMprPanel({ series, wl, ww, invert }: Props) {
         </label>
         {slab > 0 && (["avg", "mip"] as const).map((k) => <button key={k} onClick={() => setMode(k)} className={btn(mode === k)}>{k === "avg" ? "Ort." : "MIP"}</button>)}
         <button data-testid="curved-flatten" className={btn(true)} onClick={flatten} disabled={pts.length < 2}>Düzleştir</button>
+        <button data-testid="curved-save-measurement" className={btn(false)} onClick={saveMeasurement} disabled={!stats} title="Yay/kiriş uzunluğunu bu çalışma için ölçüm olarak kaydeder; rapor ÖLÇÜMLER bölümüne girer">Ölçüm olarak kaydet</button>
         <button className={btn(false)} onClick={() => setPts((p) => p.slice(0, -1))} disabled={pts.length === 0}>Son noktayı sil</button>
         <button className={btn(false)} onClick={() => { setPts([]); setResult(null); setErr(""); }} disabled={pts.length === 0}>Temizle</button>
       </div>
       <div className="grid min-h-0 flex-1 grid-cols-2 gap-2 p-2">
         <div className="flex min-h-0 flex-col">
           <div className="mb-1 flex shrink-0 items-center justify-between text-[10px] text-[var(--sl400)]">
-            <span>Aksiyel — tıklayarak merkez hattını işaretleyin ({pts.length} nokta, bu kesitte {ptOnSlice})</span>
+            <span>Aksiyel — tıklayarak merkez hattını işaretleyin ({pts.length} nokta, bu kesitte {ptOnSlice}){stats ? ` · yay ${stats.arcMm.toFixed(1)} mm · kiriş ${stats.chordMm.toFixed(1)} mm` : ""}</span>
           </div>
           <div className="relative min-h-0 flex-1">
             <canvas
@@ -142,7 +172,19 @@ export default function CurvedMprPanel({ series, wl, ww, invert }: Props) {
             {!result && !err && <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4 text-center text-[var(--sl500)]">Merkez hattını işaretleyip «Düzleştir» düğmesine basın.</div>}
             {err && <div className="absolute inset-0 flex items-center justify-center p-4 text-center text-[var(--ac-amber300)]">{err}</div>}
           </div>
-          <div className="mt-1 shrink-0 text-[10px] text-[var(--sl500)]">Görüntü yalnızca görselleştirmedir — ölçüm için değildir. Hattın sürekliliği hekim sorumluluğundadır.</div>
+          {entries.length > 0 && (
+            <div className="mt-1 max-h-24 shrink-0 space-y-0.5 overflow-auto">
+              <div className="text-[10px] font-bold text-[var(--sl400)]">Kayıtlı merkez hattı ölçümleri (bu çalışma)</div>
+              {entries.map((e) => (
+                <div key={e.id} className="flex items-center justify-between gap-1 rounded border border-[var(--t25)] bg-[var(--t05)] px-1.5 py-0.5 font-mono text-[10px]">
+                  <span>{e.seriesLabel || e.seriesId}: yay {e.arcMm.toFixed(1)} mm · kiriş {e.chordMm.toFixed(1)} mm · {e.pointCount} nokta · {e.at.slice(0, 10)}</span>
+                  <button type="button" aria-label="Ölçümü sil" className="cursor-pointer text-[var(--sl500)] hover:text-[var(--ac-rose400)]" onClick={() => { removeCenterlineEntry(series.studyUid, e.id); setEntriesVersion((v) => v + 1); }}>✕</button>
+                </div>
+              ))}
+            </div>
+          )}
+          {visibleMsg && <div role="status" className="mt-1 shrink-0 text-[10px] text-[var(--ac-cyan300)]">{visibleMsg}</div>}
+          <div className="mt-1 shrink-0 text-[10px] text-[var(--sl500)]">Kaydedilen ölçümler raporun ÖLÇÜMLER bölümüne girer. Yay uzunluğu, örneklenmiş spline boyunca hesaplanır; hattın anatomik doğruluğu hekim sorumluluğundadır.</div>
         </div>
       </div>
     </div>

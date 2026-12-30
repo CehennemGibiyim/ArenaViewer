@@ -141,6 +141,38 @@ export function parallelTransport(frames: { p: V3; t: V3 }[]): { n: V3; b: V3 }[
   return out;
 }
 
+export interface CenterlineStats {
+  /** Örneklenmiş Catmull-Rom spline'ının yay uzunluğu (mm). */
+  arcMm: number;
+  /** İlk–son kontrol noktası arası düz uzaklık (mm). */
+  chordMm: number;
+  /** İşaretlenen toplam nokta. */
+  pointCount: number;
+  /** Ardışık tekrarlar ayıklanmış farklı nokta sayısı. */
+  distinctPoints: number;
+}
+
+/**
+ * Merkez hattı ölçüm istatistiği (v-mpr kalanı: ölçüm/rapor akışına aktarım).
+ * Yay uzunluğu, görüntünün düzleştirmede kullandığı örneklenmiş spline'a
+ * göredir; hekimin çizdiği hattın anatomik doğruluğu ayrıca doğrulanmaz.
+ * Dejenere girdide (2'den az farklı nokta) null.
+ */
+export function centerlineStats(s: SeriesData, points: [number, number, number][]): CenterlineStats | null {
+  const g = volGeo(s);
+  const frames = resampleCenterline(points, g.sx, g.sy, g.sz, Math.min(g.sx, g.sy, g.sz), 4096);
+  if (frames.length < 2) return null;
+  let arcMm = 0;
+  for (let i = 1; i < frames.length; i++) arcMm += len(sub(frames[i].p, frames[i - 1].p));
+  const mm = points.map(([x, y, z]) => [x * g.sx, y * g.sy, z * g.sz] as V3);
+  let distinctPoints = 0;
+  for (let i = 0; i < mm.length; i++) {
+    if (i === 0 || len(sub(mm[i], mm[i - 1])) > 1e-6) distinctPoints++;
+  }
+  if (distinctPoints < 2 || !Number.isFinite(arcMm) || arcMm <= 0) return null;
+  return { arcMm, chordMm: len(sub(mm[mm.length - 1], mm[0])), pointCount: points.length, distinctPoints };
+}
+
 /** Kavisli yeniden kesit görüntüsü üretir. Boş/dejenere girdide null. */
 export function curvedMpr(s: SeriesData, o: CurvedOpts): CurvedImage | null {
   const g = volGeo(s);
