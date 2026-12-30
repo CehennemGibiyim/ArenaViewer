@@ -191,7 +191,7 @@ ok(!writer.includes("Math.random"), "rastgele kimlik Math.random ile üretilmez"
 const menu = read("src/components/ExportMenu.tsx");
 ok(menu.includes("🧬 Anonim DICOM") && menu.includes("zipAnonymized"), "dışa aktarma menüsü anonim DICOM sunar");
 ok(menu.includes("sanitizeDeidMetadata") && menu.includes("serbest açıklamalara kimlik yazılabilir"), "etiket düzenleyici kimlik alanlarını açmaz");
-ok(deidSummary().includes("piksel içi yazı taranmaz"), "özet piksel sınırını yazar");
+ok(deidSummary().includes("köşe yazısı üçlemesi") && deidSummary().includes("piksel temizlenmez"), "özet piksel sınırını ve köşe üçlemesini yazar");
 ok(menu.includes("anonimlik doğrulanmaz") && menu.includes("serbest açıklamalara kimlik yazılabilir"), "menü piksel ve metin sınırını belirtir");
 ok(read("src/components/Workstation.tsx").includes("Piksellerde ve metinde kimlik kalabilir"), "hızlı indirme onayı piksel ve metin sınırını belirtir");
 const zip = zipAnonymized(series);

@@ -85,6 +85,13 @@ Panelde «Kalan kimlik» sütunu üç durumu ayırır:
 
 - Pikseller bu yazılım tarafından **temizlenmez**; görüntü üzerine gömülü
   ad/tarih/protokol yazısı ayrı bir de-identification adımı gerektirir.
+- Dışa aktarma diyaloğu iki otomatik **üçleme** uyarısı verir: (1) Köşe
+  taraması — ilk/orta/son kesitte köşe bloklarındaki tekdüze zeminde yazıya
+  benzeyen azınlık işaretleri işaretler; bu bir tespit değildir ve şüphe
+  yoksa bile elle inceleme gerekir. (2) Kimlik değeri taraması — serbest
+  metin alanlarında hastanın bilinen ad/kimlik/erişim (accession) değerinin geçip
+  geçmediğini bildirir (değerin kendisini yazmaz). İki uyarı da engellemez;
+  karar yetkili inceleyendedir.
 - Adım: ilgili serileri DICOM editöründe (veya PS3.15 Basic Profile uygulayan
   bir araçla) yeni UID'lerle yeniden üretmek, orijinali saklama politikasına göre
   arşivde tutmak, yeni seriyi PACS'e göndermek.
