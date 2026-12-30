@@ -58,10 +58,11 @@ function computeHash(prev: string, ts: Date, userId: number | null, username: st
   // SHA-256 burada parola saklamak/türetmek için değil, denetim zincirinin
   // bütünlüğü içindir (önceki özet + kayıt alanları); buraya parola değeri
   // girmez — CodeQL'nin "parola yetersiz özetle" bulgusu yanlış pozitiftir
-  // (kaynak olarak gösterdiği isQualifiedMethod bir e-imza yöntem denetimidir).
-  return createHash("sha256")
-    .update([prev, ts.toISOString(), userId ?? "", username, action, entityType, entityId, details].join("|")) // codeql[js/insufficient-password-hash]
-    .digest("hex");
+  // (kaynak olarak gösterdiği yollar e-imza yöntem denetimi ve ortam değişkeni
+  // ADLARIDIR; değerler denetim kaydına hiç girmez).
+  const input = [prev, ts.toISOString(), userId ?? "", username, action, entityType, entityId, details].join("|");
+  // codeql[js/insufficient-password-hash]
+  return createHash("sha256").update(input).digest("hex");
 }
 
 export interface Actor {
