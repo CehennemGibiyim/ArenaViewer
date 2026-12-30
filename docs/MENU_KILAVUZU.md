@@ -278,6 +278,12 @@ Eksik/kesik LUT sessizce «doğru» sayılmaz; kart `LUT eksik: n/m` uyarısın�
 amaçlıdır, piksel verisini değiştirmez. Palet serisini denemek için: Çalışma Listesi →
 **Güç Doppler (palet LUT)** örneği (256 renkli segmentli LUT).
 
+**Alfa paleti ve ICC (renkli serilerde):** dosyada alfa LUT'u varsa ((0028,1104) tanımlayıcı +
+(0028,1204) düz ya da (0028,1224) segmentli veri) kartta **Alfa kanalı** satırı görünür ve piksellerin
+opaklığı alfa kanalından alınır; alfa yoksa görüntü tam opak çizilir (eski davranış). Gömülü ICC
+profili ((0028,2000)) varsa kartta boyutu, girdi renk uzayı ve PCS yazar; imza geçersizse açıkça
+işaretlenir. ICC **uygulanmaz** — yalnızca tanımlanır; renkler ICC'siz yorumlanır ve kart bunu yazar.
+
 ### Geçmiş sekmesi
 
 - `Bu hastanın çalışmaları` listesi + **⟳ yenile**; karta **Karşılaştırma panelinde aç** (önceki tetkik, senkron referans).

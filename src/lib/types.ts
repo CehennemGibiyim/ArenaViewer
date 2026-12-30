@@ -324,6 +324,33 @@ export interface PaletteColorLUT {
   decodedSegments?: number;
   /** Çözümleme sırasında oluşan sorun (eksik/kesik veri); yoksa boş. */
   problem?: string;
+  /**
+   * Alfa kanalı (0028,1204 / segmentli 0028,1224): giriş başına harmanlama/opaklık
+   * değeri (0–255). Kendi ızgarasında saklanır; indeks `alphaFirstMapped` ile eşlenir.
+   * Standarta göre alfa tanımlayıcı daima 8 bittir. Yoksa alfa kanalı yoktur.
+   */
+  a?: Uint8Array;
+  /** Alfa ızgarasının ilk eşlenen değeri (0028,1104 ikinci değer). */
+  alphaFirstMapped?: number;
+}
+
+/**
+ * Gömülü ICC profili başlık bilgisi (0028,2000) — yalnız tanımlama amaçlıdır;
+ * renk dönüşümü ayrı bir CMM gerektirir ve burada **uygulanmaz**.
+ */
+export interface IccProfileInfo {
+  /** Başlıkta beyan edilen profil boyutu (bayt). */
+  declaredSize: number;
+  /** Elementin gerçek veri uzunluğu (bayt). */
+  byteLength: number;
+  /** 36. bayttaki 'acsp' imzası doğrulandı mı. */
+  signatureOk: boolean;
+  /** Girdi renk uzayı imzası (örn. "RGB"); yazdırılabilir değilse "". */
+  inputSpace: string;
+  /** Bağlantı uzayı (PCS) imzası (örn. "XYZ", "Lab"). */
+  pcs: string;
+  /** İşleme amacı (0=perceptual, 1=relative colorimetric, 2=saturation, 3=absolute). */
+  intent: number;
 }
 
 /** Mamografi (MG) serisine ait DICOM etiketleri. Etiket yoksa ilgili alan boş kalır (tahmin üretilmez). */
@@ -426,6 +453,8 @@ export interface SeriesData {
   isColor?: boolean;
   rgbaSlices?: Uint32Array[];
   paletteLut?: PaletteColorLUT;
+  /** Gömülü ICC profili başlığı (0028,2000); varsa. Dönüşüm uygulanmaz, yalnız raporlanır. */
+  icc?: IccProfileInfo;
   overlays?: DicomOverlayPlane[];
   gsps?: DicomGSPS[];
   specialType?: SpecialSeriesType;
