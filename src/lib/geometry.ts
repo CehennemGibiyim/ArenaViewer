@@ -42,6 +42,79 @@ export function polygonPerimeter(p: Pt[], closed = true): number {
   return s;
 }
 
+/** Kapalı serbest çizim mi? (kind + closed işareti; ≥3 nokta ister.) */
+export function isClosedFreehand(a: Pick<Annotation, "kind" | "closed" | "points">): boolean {
+  return a.kind === "freehand" && a.closed === true && (a.points?.length ?? 0) >= 3;
+}
+
+/**
+ * Anotasyonun ROI istatistiklerini verilen serinin **kendi kesitinden** hesaplar.
+ * Piksel dizisi beklenen boyutta değilse (lazy yüklenmemiş kesit vb.) null döner —
+ * uydurma istatistik üretilmez. Yalnız kapalı bölgeler (rect/ellipse/ellipsoid/
+ * polygon/kapalı freehand) için anlamlıdır; diğer türlerde null.
+ * PR içe aktarımı ve kesitler arası kopya bunu kullanır (m-persist kalanı).
+ */
+export function statsForAnnotation(series: SeriesData, a: Annotation): AnnotationStats | null {
+  const sl = series.slices[a.slice];
+  if (!sl || sl.length !== series.width * series.height) return null;
+  const pts = (a.points ?? []).filter((p) => Number.isFinite(p?.x) && Number.isFinite(p?.y));
+  if (a.kind === "rect" && pts.length >= 2) {
+    return regionStats(series, a.slice,
+      { x0: Math.min(pts[0].x, pts[1].x), y0: Math.min(pts[0].y, pts[1].y), x1: Math.max(pts[0].x, pts[1].x), y1: Math.max(pts[0].y, pts[1].y) },
+      () => true);
+  }
+  if ((a.kind === "ellipse" || a.kind === "ellipsoid") && pts.length >= 2) {
+    const cx = (pts[0].x + pts[1].x) / 2, cy = (pts[0].y + pts[1].y) / 2;
+    return regionStats(series, a.slice,
+      { x0: Math.min(pts[0].x, pts[1].x), y0: Math.min(pts[0].y, pts[1].y), x1: Math.max(pts[0].x, pts[1].x), y1: Math.max(pts[0].y, pts[1].y) },
+      ellipseTest(cx, cy, Math.abs(pts[1].x - pts[0].x) / 2, Math.abs(pts[1].y - pts[0].y) / 2));
+  }
+  if ((a.kind === "polygon" || isClosedFreehand(a)) && pts.length >= 3) {
+    const xs = pts.map((q) => q.x), ys = pts.map((q) => q.y);
+    return regionStats(series, a.slice,
+      { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) },
+      (x, y) => pointInPolygon(x, y, pts));
+  }
+  return null;
+}
+
+/** Kopya anahtarı: aynı tür+kesit+geometri (mergeGspsAnnotations ile aynı imza). */
+function annotationCopyKey(a: Pick<Annotation, "kind" | "slice" | "points">): string {
+  return `${a.kind}|${a.slice}|${(a.points ?? []).map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(";")}`;
+}
+
+/**
+ * Anotasyonu hedef kesitlere kopyalar (m-persist: kesitler arası taşıma).
+ * Aynı piksel konumlarıyla kopyalanır; kesitler arası anatomik kaydırma
+ * yapılmaz. `stats` kopyalanmaz (kesite özgüdür; çağıran `statsForAnnotation`
+ * ile yeniden hesaplayabilir). Zaten aynı ölçümün bulunduğu kesit atlanır.
+ */
+export function copyAnnotationToSlices(
+  a: Annotation,
+  targetSlices: readonly number[],
+  existing: readonly Pick<Annotation, "kind" | "slice" | "points">[],
+  makeId: () => string,
+): Annotation[] {
+  const seen = new Set(existing.map(annotationCopyKey));
+  const out: Annotation[] = [];
+  for (const s of targetSlices) {
+    if (s === a.slice) continue;
+    const clone: Annotation = {
+      id: makeId(),
+      kind: a.kind,
+      slice: s,
+      points: (a.points ?? []).map((p) => ({ x: p.x, y: p.y })),
+      ...(a.text ? { text: a.text } : {}),
+      ...(a.closed ? { closed: true } : {}),
+    };
+    const k = annotationCopyKey(clone);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(clone);
+  }
+  return out;
+}
+
 export function pointInPolygon(x: number, y: number, p: Pt[]): boolean {
   let inside = false;
   for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
@@ -196,6 +269,17 @@ export function annotationSummary(a: Annotation, pxMm: number, unit: string, suv
       const suv = suvVariantTail(st0, suvFactor, suvVariants);
       return `⌀ ${f1(d1)}×${f1(d2)}×${f1(d3)} mm · V ${vol < 10 ? vol.toFixed(2) : vol.toFixed(1)} mL${suv}`;
     }
+    case "freehand": {
+      if (isClosedFreehand(a)) {
+        const st = a.stats;
+        const suv = suvVariantTail(st, suvFactor, suvVariants);
+        const u = unit === "HU" ? " HU" : "";
+        return `A ${f1(polygonArea(p) * pxMm * pxMm)} mm² · ç ${f1(polygonPerimeter(p) * pxMm)} mm${st ? ` · ort ${st.mean.toFixed(0)}±${st.std.toFixed(0)}${u} · min/maks ${st.min.toFixed(0)}/${st.max.toFixed(0)}${suv}` : ""}`;
+      }
+      let len = 0;
+      for (let i = 0; i < p.length - 1; i++) len += dist(p[i], p[i + 1]);
+      return p.length >= 2 ? `Serbest yol ${f1(len * pxMm)} mm` : "";
+    }
     case "rect":
     case "ellipse":
     case "polygon": {
@@ -217,7 +301,7 @@ export function annotationSummary(a: Annotation, pxMm: number, unit: string, suv
 }
 
 export const KIND_LABEL: Record<Annotation["kind"], string> = {
-  length: "Uzunluk", angle: "Açı", cobb: "Cobb açısı", arrow: "Ok", rect: "Dikdörtgen ROI", ellipse: "Elips ROI", polygon: "Çokgen ROI", calib: "Kalibrasyon", ellipsoid: "Elipsoid hacim", deviation: "Sapma", msk: "MSK noktası",
+  length: "Uzunluk", angle: "Açı", cobb: "Cobb açısı", arrow: "Ok", rect: "Dikdörtgen ROI", ellipse: "Elips ROI", polygon: "Çokgen ROI", freehand: "Serbest çizim", calib: "Kalibrasyon", ellipsoid: "Elipsoid hacim", deviation: "Sapma", msk: "MSK noktası",
 };
 
 /**

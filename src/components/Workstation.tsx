@@ -56,7 +56,7 @@ import {
   CXR_CLASSES, cxrScan, cxrEligible, cxrResultsToFindings, decodeCxrHeat, type CxrResult,
 } from "@/lib/cxrModel";
 import { shadowModeEnabled, splitFindings, toShadowRecord } from "@/lib/shadowMode";
-import { KIND_LABEL, annotationSummary, suvVariantFactorsOf } from "@/lib/geometry";
+import { KIND_LABEL, annotationSummary, copyAnnotationToSlices, statsForAnnotation, suvVariantFactorsOf } from "@/lib/geometry";
 import { zipAnonymized } from "@/lib/dicomWrite";
 import { findMatchingHangingProtocol, resolveHangingCellSeries } from "@/lib/hangingProtocols";
 import {
@@ -106,7 +106,7 @@ const TOOLS: { id: ToolName; label: string; hint: string }[] = [
   { id: "zoom", label: "Zoom" }, { id: "length", label: "Uzunluk" },
   { id: "angle", label: "Açı" }, { id: "cobb", label: "Cobb" },
   { id: "rect", label: "Dikdörtgen" }, { id: "ellipse", label: "Elips" },
-  { id: "polygon", label: "Çokgen" }, { id: "arrow", label: "Ok" },
+  { id: "polygon", label: "Çokgen" }, { id: "freehand", label: "Serbest" }, { id: "arrow", label: "Ok" },
   { id: "calib", label: "Kalibre" },
   { id: "ellipsoid", label: "Elipsoid" },
   { id: "deviation", label: "Sapma" },
@@ -673,7 +673,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
       for (const a of annotations) {
         if (a.slice !== slice) continue;
         const P = a.points.map((p) => ({ x: p.x * scale, y: p.y * scale }));
-        const color = a.kind === "length" || a.kind === "calib" ? "#ffd60a" : a.kind === "angle" || a.kind === "cobb" ? "#ff66c4" : a.kind === "arrow" ? "#7dd3fc" : a.kind === "rect" || a.kind === "ellipse" || a.kind === "polygon" ? "#b388ff" : "#34d399";
+        const color = a.kind === "length" || a.kind === "calib" ? "#ffd60a" : a.kind === "angle" || a.kind === "cobb" ? "#ff66c4" : a.kind === "arrow" ? "#7dd3fc" : a.kind === "rect" || a.kind === "ellipse" || a.kind === "polygon" || a.kind === "freehand" ? "#b388ff" : "#34d399";
         ctx.strokeStyle = color;
         ctx.fillStyle = color;
         if (a.kind === "length" || a.kind === "calib" || a.kind === "arrow") {
@@ -1982,10 +1982,31 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
       return;
     }
     const res = gspsToAnnotations(doc, series.sopUids);
-    const { added, duplicates } = mergeGspsAnnotations(annotations, res.annotations);
+    // GSPS ROI istatistiği taşımaz: yüklü piksellerden yeniden hesapla (piksel yoksa boş kalır).
+    let statsComputed = 0;
+    const enriched = res.annotations.map((a) => {
+      const st = statsForAnnotation(series, a as Annotation);
+      if (!st) return a;
+      statsComputed++;
+      return { ...a, stats: st };
+    });
+    const { added, duplicates } = mergeGspsAnnotations(annotations, enriched);
     if (added.length > 0) setAnnotations((prev) => [...prev, ...added.map((a) => ({ ...a, id: uid() }))]);
-    setGspsDialog({ label: doc.label, added: added.length, duplicates, ...res });
+    const notes = statsComputed > 0
+      ? [...res.notes, `ROI istatistikleri ${statsComputed} ölçümde piksellerden yeniden hesaplandı.`]
+      : res.notes;
+    setGspsDialog({ label: doc.label, added: added.length, duplicates, ...res, notes });
     if (added.length > 0) toast(`${added.length} GSPS ölçümü çalışmaya alındı.`, 5000);
+  };
+
+  /** Anotasyonu aynı piksel konumlarıyla serinin tüm kesitlerine kopyalar (m-persist). */
+  const copyAnnotationToAllSlices = (a: Annotation) => {
+    if (!series || lazyGate("Anotasyon kopyalanamaz")) return;
+    const clones = copyAnnotationToSlices(a, series.slices.map((_, i) => i), annotations, uid)
+      .map((c) => { const st = statsForAnnotation(series, c); return st ? { ...c, stats: st } : c; });
+    if (clones.length === 0) { toast("Kopyalanacak başka kesit yok (aynı ölçüm zaten her kesitte var).", 4500); return; }
+    setAnnotations((prev) => [...prev, ...clones]);
+    toast(`Anotasyon ${clones.length} kesite kopyalandı.`, 4500);
   };
 
   /** Kalibrasyon deposunu günceller ve bu cihazda kalıcı yazar. */
@@ -2392,7 +2413,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
             overlayOpacity={overlayOpacity} setOverlayOpacity={setOverlayOpacity} hasMasks={!!masks && masks.size > 0}
             hasHeats={!!heats && heats.size > 0} heatOpacity={heatOpacity} setHeatOpacity={setHeatOpacity} cxr={cxr}
             shadowMode={shadowModeEnabled() && shadowHidden > 0} shadowCount={shadowHidden}
-            annotations={annotations} pxMm={pxMm} onDeleteAnnotation={(id) => setAnnotations((a) => a.filter((x) => x.id !== id))} onClearAnnotations={() => setAnnotations([])} onGotoSlice={setSlice}
+            annotations={annotations} pxMm={pxMm} onDeleteAnnotation={(id) => setAnnotations((a) => a.filter((x) => x.id !== id))} onClearAnnotations={() => setAnnotations([])} onCopyAnnotationToSlices={copyAnnotationToAllSlices} onGotoSlice={setSlice}
             keyImages={keyImages} onRemoveKeyImage={(id) => setKeyImages((k) => k.filter((x) => x.id !== id))}
             patientReports={patientReports} priorStudies={priorStudies} onOpenSaved={(id) => void openSaved(id)} onOpenPrior={(s) => void openPrior(s)} onRefreshReports={() => void refreshContext()} onTabChange={setRightTab}
             onOpenReportModal={openReport} currentReportStatus={reportStatus}

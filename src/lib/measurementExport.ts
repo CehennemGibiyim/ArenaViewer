@@ -8,7 +8,7 @@
  * Kodlama ilkesi: bulgu/bölge kodları UYDURULMAZ; bilinmeyenler 99ATIKVIEWER
  * özel şemasına yazılır. Standart uzunluk/hacim/ortalama kodları DICOM'dandır.
  */
-import { dist, ellipsoidD3 } from "./geometry";
+import { dist, ellipsoidD3, isClosedFreehand } from "./geometry";
 import { mapTerm, type CodeTable } from "./codeMapping";
 import type { Annotation } from "./types";
 import { atikCode, QUANTITY, SITES, type Code, type Measurement } from "./sr1500";
@@ -81,6 +81,18 @@ export function annotationToMeasurements(a: Annotation, o: MeasureExportOptions,
       area = Math.abs(area) / 2 * o.pxMm * o.pxMm;
       return [{ ...base, value: f2(area), unit: "mm2", quantity: atikCode("AREA", "Alan") }];
     }
+    case "freehand": {
+      // Yalnız kapalı serbest çizim alan olarak yazılır (çokgenle aynı);
+      // açık yol sayısal ölçüm sayılmaz, GSPS'te geometri olarak taşınır.
+      if (!isClosedFreehand(a)) return [];
+      let area = 0;
+      for (let i = 0; i < p.length; i++) {
+        const q = p[(i + 1) % p.length];
+        area += p[i].x * q.y - q.x * p[i].y;
+      }
+      area = Math.abs(area) / 2 * o.pxMm * o.pxMm;
+      return [{ ...base, value: f2(area), unit: "mm2", quantity: atikCode("AREA", "Alan") }];
+    }
     default:
       // açı/Cobb/sapma/ok: sayısal izleme ölçümü değil (TID 1500'e yazılmaz)
       return [];
@@ -102,9 +114,9 @@ export function annotationsToMeasurements(list: Annotation[], o: MeasureExportOp
 export function exportCoverage(list: Annotation[]): { used: number; skipped: string[] } {
   const skipped = new Set<string>();
   let used = 0;
-  const label: Record<string, string> = { angle: "açı", cobb: "Cobb", deviation: "sapma", arrow: "ok" };
+  const label: Record<string, string> = { angle: "açı", cobb: "Cobb", deviation: "sapma", arrow: "ok", freehand: "serbest çizim" };
   for (const a of list) {
-    if (["length", "ellipsoid", "rect", "ellipse", "polygon"].includes(a.kind)) used++;
+    if (["length", "ellipsoid", "rect", "ellipse", "polygon"].includes(a.kind) || isClosedFreehand(a)) used++;
     else skipped.add(label[a.kind] ?? a.kind);
   }
   return { used, skipped: [...skipped] };

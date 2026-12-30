@@ -13,6 +13,7 @@
  *    eski istatistik geçersizdir, bu yüzden `stats` düşürülür (uydurma değer bırakılmaz).
  */
 import type { Annotation } from "./types";
+import { isClosedFreehand } from "./geometry";
 
 export interface Pt {
   x: number;
@@ -40,7 +41,7 @@ export function segmentDistance(p: Pt, a: Pt, b: Pt): number {
 function polylineSegments(a: Annotation): [Pt, Pt][] {
   const p = a.points ?? [];
   const segs: [Pt, Pt][] = [];
-  const closed = a.kind === "polygon" || a.kind === "rect";
+  const closed = a.kind === "polygon" || a.kind === "rect" || isClosedFreehand(a);
   for (let i = 0; i + 1 < p.length; i++) segs.push([p[i], p[i + 1]]);
   if (closed && p.length >= 3) segs.push([p[p.length - 1], p[0]]);
   if (a.kind === "rect" && p.length === 2) {

@@ -279,12 +279,12 @@ const zone8Rows = [...zone8.matchAll(/^\| \*\*([^*]+)\*\* \| `([^`]+)` \|/gm)].m
 ok(zone8Rows.length >= 15, `kılavuzda ${zone8Rows.length} araç satırı var`);
 const rowIds: Record<string, string> = {
   "W/L": "wl", "Kaydır": "pan", "Zoom": "zoom", "Uzunluk": "length", "Açı": "angle", "Cobb": "cobb",
-  "Dikdörtgen": "rect", "Elips": "ellipse", "Çokgen": "polygon", "Ok": "arrow", "Kalibre": "calib",
+  "Dikdörtgen": "rect", "Elips": "ellipse", "Çokgen": "polygon", "Serbest": "freehand", "Ok": "arrow", "Kalibre": "calib",
   "Elipsoid": "ellipsoid", "Sapma": "deviation", "İmleç": "xref", "Düzenle": "edit",
 };
 const unmatched = zone8Rows.filter((r) => !rowIds[r.label] || TOOL_HINTS[rowIds[r.label]] !== r.hint);
 ok(unmatched.length === 0, `kılavuz Bölge 8 satırları kayıtlarla birebir${unmatched.length ? `: ${unmatched.map((u) => u.label).join(", ")}` : ""}`);
-ok(Object.keys(rowIds).length === Object.keys(TOOL_HINTS).length, "araç listesi kılavuzdaki 15 satırla aynı uzunlukta");
+ok(Object.keys(rowIds).length === Object.keys(TOOL_HINTS).length, "araç listesi kılavuzdaki 16 satırla aynı uzunlukta");
 
 // Seçili öğe eşlemesi: kayıt varsa doğru, yoksa uydurma bağ kurulmaz.
 ok(toolSelection("cobb").entryId === "olcum-cobb" && toolSelection("cobb").label === "Cobb", "seçili araç kendi kaydına bağlanır");

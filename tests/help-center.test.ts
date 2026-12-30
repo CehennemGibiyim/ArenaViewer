@@ -116,7 +116,7 @@ ok(ws.includes("const [helpOpen, setHelpOpen] = useState(false)"), "panel varsay
 ok(/hint=\{TOOL_HINTS\[tool\]/.test(ws), "açık araç ölçüm ipucu panelin eşleştirmesine aktarılır");
 
 // ── 6. Menü ipuçları tek kaynakta ──
-ok(Object.keys(TOOL_HINTS).length === 15, `ölçüm araç ipucu sayısı 15 (${Object.keys(TOOL_HINTS).length})`);
+ok(Object.keys(TOOL_HINTS).length === 16, `ölçüm araç ipucu sayısı 16 (${Object.keys(TOOL_HINTS).length})`);
 for (const [id, hint] of Object.entries(TOOL_HINTS)) {
   ok(menu.includes(hint), `TOOL_HINTS.${id} menü kılavuzunda birebir geçiyor`);
 }

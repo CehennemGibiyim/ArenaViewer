@@ -16,7 +16,7 @@
  *    kullanılan değerlerdir, kurum protokolüne göre değişir.
  */
 import type { Annotation, SeriesData } from "./types";
-import { ellipseTest, pointInPolygon, regionStats, mapSliceByPosition, type Pt } from "./geometry";
+import { ellipseTest, isClosedFreehand, pointInPolygon, regionStats, mapSliceByPosition, type Pt } from "./geometry";
 import { parallelSeries } from "./planes";
 import { ticCurve, type TicResult } from "./nuclear";
 
@@ -44,7 +44,7 @@ export function roiGeometry(ann: Annotation): { box: { x0: number; y0: number; x
     const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
     return { box, inside: ellipseTest(cx, cy, Math.abs(b.x - a.x) / 2, Math.abs(b.y - a.y) / 2) };
   }
-  if (ann.kind === "polygon" && ann.points.length >= 3) {
+  if ((ann.kind === "polygon" || isClosedFreehand(ann)) && ann.points.length >= 3) {
     const pts: Pt[] = ann.points;
     return { box, inside: (x, y) => pointInPolygon(x, y, pts) };
   }

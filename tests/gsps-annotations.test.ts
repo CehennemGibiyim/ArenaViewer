@@ -88,5 +88,15 @@ const plain = dicomParser.parseDicom(buildPresentationState({
 }));
 ok(plain.elements.x00700001 === undefined && plain.elements.x00700060 === undefined, "anotasyon yoksa GSPS grafik dizileri yazılmaz");
 
+// ── Serbest çizim (freehand) ──
+const fhOpen = annotationToGraphic(ann({ kind: "freehand", points: [{ x: 1, y: 2 }, { x: 5, y: 6 }, { x: 9, y: 3 }] }))!;
+ok(fhOpen.type === "POLYLINE" && fhOpen.data.join(",") === "1,2,5,6,9,3", "açık serbest çizim → açık POLYLINE (olduğu gibi)");
+const fhClosed = annotationToGraphic(ann({ kind: "freehand", closed: true, points: [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 4 }] }))!;
+ok(fhClosed.type === "POLYLINE" && fhClosed.data.length === 8 && fhClosed.data[6] === 0 && fhClosed.data[7] === 0, "kapalı serbest çizim → kapalı POLYLINE (ilk nokta tekrar)");
+ok(annotationToGraphic(ann({ kind: "freehand", points: [{ x: 1, y: 1 }] })) === null, "tek noktalı serbest çizim çizilmez (null)");
+ok(annotationToGraphic(ann({ kind: "freehand", closed: true, points: [{ x: 0, y: 0 }, { x: 1, y: 1 }] })) === null, "kapalı serbest çizim <3 noktayla çizilmez (null)");
+const fhItems = annotationsToGsps([ann({ id: "fh", kind: "freehand", closed: true, points: [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 4 }] })]);
+ok(fhItems.length === 1 && fhItems[0].layer === "FREEHAND" && fhItems[0].kind === "freehand", "serbest çizim FREEHAND katmanına yazılır");
+
 if (failed) { console.error(`${failed} GSPS anotasyon testi başarısız`); process.exit(1); }
 console.log("GSPS anotasyon testleri geçti.");

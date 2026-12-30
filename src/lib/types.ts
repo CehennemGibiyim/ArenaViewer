@@ -34,6 +34,8 @@ export type ToolName =
   | "rect"
   | "ellipse"
   | "polygon"
+  /** Serbest çizim: basılı tutarak çok noktalı yol; başlangıca dönülürse kapalı ROI. */
+  | "freehand"
   | "arrow"
   | "calib"
   | "ellipsoid"
@@ -477,7 +479,7 @@ export interface HangingProtocolRule {
 
 // ───────────── Annotations, Key Images, Reports & State ─────────────
 
-export type AnnotationKind = "length" | "angle" | "cobb" | "arrow" | "rect" | "ellipse" | "polygon" | "calib" | "ellipsoid" | "deviation" | "msk";
+export type AnnotationKind = "length" | "angle" | "cobb" | "arrow" | "rect" | "ellipse" | "polygon" | "freehand" | "calib" | "ellipsoid" | "deviation" | "msk";
 
 export interface AnnotationStats {
   mean: number;
@@ -494,6 +496,12 @@ export interface Annotation {
   points: { x: number; y: number }[];
   text?: string;
   stats?: AnnotationStats;
+  /**
+   * Kapalı serbest çizim (kind: "freehand") — yol başlangıç noktasına döndüyse
+   * true; noktalar ilk nokta tekrar edilmeden saklanır (çokgen gibi kapanış
+   * çizgiyle kurulur). Diğer türlerde kullanılmaz.
+   */
+  closed?: boolean;
 }
 
 export interface KeyImage {

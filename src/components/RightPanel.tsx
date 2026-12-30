@@ -81,6 +81,8 @@ interface Props {
   pxMm: number;
   onDeleteAnnotation: (id: string) => void;
   onClearAnnotations: () => void;
+  /** Anotasyonu serinin tüm kesitlerine kopyalar (m-persist). */
+  onCopyAnnotationToSlices?: (a: Annotation) => void;
   onGotoSlice: (i: number) => void;
   keyImages: KeyImage[];
   onRemoveKeyImage: (id: string) => void;
@@ -468,6 +470,7 @@ export default function RightPanel(p: Props) {
               <div key={a.id} className="flex items-start gap-2 rounded-lg border border-[var(--t30)] bg-[var(--t10)] p-2 text-[11px]">
                 <button onClick={() => p.onGotoSlice(a.slice)} className="cursor-pointer rounded border border-cyan-500/40 bg-cyan-950 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[var(--ac-cyan300)]">K{a.slice + 1}</button>
                 <div className="min-w-0 flex-1"><div className="font-semibold text-[var(--sl200)]">{KIND_LABEL[a.kind]}</div><div className="font-mono text-[10.5px] text-[var(--sl400)]">{annotationSummary(a, p.pxMm, unit, series?.suv?.factor, suvVariantFactorsOf(series?.suv))}</div></div>
+                {p.onCopyAnnotationToSlices && <button onClick={() => p.onCopyAnnotationToSlices?.(a)} className="cursor-pointer text-[var(--sl500)] hover:text-[var(--ac-cyan300)]" title="Tüm kesitlere kopyala">⧉</button>}
                 <button onClick={() => p.onDeleteAnnotation(a.id)} className="cursor-pointer text-[var(--sl500)] hover:text-[var(--ac-rose400)]" title="Sil">✕</button>
               </div>
             ))}
