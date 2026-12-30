@@ -14,7 +14,8 @@ import { buildPresentationState } from "../src/lib/dicomSr";
 import { parsePresentationState } from "../src/lib/dicomSpecial";
 import { graphicToPoints, gspsToAnnotations, mergeGspsAnnotations, pickPresentationState, sopUidIndex } from "../src/lib/gspsImport";
 import { loadMedicalFiles } from "../src/lib/dicom";
-import type { Annotation, GSPSGraphicObject, SeriesData } from "../src/lib/types";
+import type { Annotation, DicomGSPS, GSPSGraphicObject, SeriesData } from "../src/lib/types";
+import { copyAnnotationToSlices, statsForAnnotation } from "../src/lib/geometry";
 import { concat, el, str, uidEl, us } from "../src/lib/dicomWrite";
 
 let failed = 0;
@@ -160,6 +161,49 @@ ok(pickPresentationState([], "x") === null && pickPresentationState([{ ...docs[0
   const e2e = gspsToAnnotations(s0!.gsps![0], s0!.sopUids);
   ok(e2e.annotations.length === 1 && e2e.annotations[0].slice === 1, "yüklenen PR'dan ölçüm çıkar (kesit 1)");
   ok(e2e.annotations[0].text === "12 mm", "ölçüm etiketi korunur");
+
+  // ── Serbest çizim içe aktarma (FREEHAND katmanı) ──
+  const fhDoc: DicomGSPS = {
+    id: "fh1", label: "serbest", description: "",
+    graphics: [
+      { type: "POLYLINE", data: [0, 0, 10, 0, 10, 10, 0, 0] },
+      { type: "POLYLINE", data: [1, 1, 5, 5] },
+      { type: "POLYLINE", data: [0, 0, 5, 0, 0, 0] },
+    ],
+    layers: ["FREEHAND", "FREEHAND", "FREEHAND"],
+    referenceSopUids: ["9.9.9", "9.9.9", "9.9.9"],
+    texts: [],
+  };
+  const fhRes = gspsToAnnotations(fhDoc, ["9.9.9"]);
+  ok(fhRes.annotations.length === 2, `serbest çizimler alınır (kapalı 2 noktalı atlanır): ${fhRes.annotations.length}`);
+  ok(fhRes.annotations[0]?.kind === "freehand" && fhRes.annotations[0]?.closed === true && fhRes.annotations[0]?.points.length === 3, "kapalı serbest çizim: tür + closed işareti korunur (kapanış tekrarı atıldı)");
+  ok(fhRes.annotations[1]?.kind === "freehand" && !fhRes.annotations[1]?.closed, "açık serbest çizim: closed işareti yok");
+
+  // ── Kesitler arası kopya + istatistik yeniden hesaplama ──
+  {
+    let seq = 0;
+    const src: Annotation = { id: "src", kind: "freehand", slice: 1, closed: true, points: [{ x: 0, y: 0 }, { x: 2, y: 0 }, { x: 2, y: 2 }, { x: 0, y: 2 }], text: "serbest", stats: { mean: 1, std: 0, min: 1, max: 1, pixelCount: 1 } };
+    const clones = copyAnnotationToSlices(src, [0, 1, 2], [src], () => `c${++seq}`);
+    ok(clones.length === 2 && clones[0].slice === 0 && clones[1].slice === 2, "kopya: kendi kesiti atlanır, diğer kesitlere gider");
+    ok(clones.every((c) => c.stats === undefined && c.closed === true && c.text === "serbest"), "kopya: stats taşınmaz (kesite özgü), closed/metin korunur");
+    clones[0].points[0].x = 99;
+    ok(src.points[0].x === 0, "kopya: noktalar derin kopya (kaynak bozulmaz)");
+    const dupExisting: Annotation = { ...src, id: "x", slice: 0, points: src.points.map((p) => ({ ...p })) };
+    const clones2 = copyAnnotationToSlices(src, [0, 1, 2], [src, dupExisting], () => `d${++seq}`);
+    ok(clones2.length === 1 && clones2[0].slice === 2, "kopya: aynı ölçümün olduğu kesit atlanır");
+  }
+  {
+    const px = new Float32Array(16).map((_, i) => i);
+    const series = { width: 4, height: 4, slices: [px] } as unknown as SeriesData;
+    const rectSt = statsForAnnotation(series, { id: "r", kind: "rect", slice: 0, points: [{ x: 0, y: 0 }, { x: 1, y: 1 }] });
+    ok(rectSt !== null && rectSt.pixelCount === 4 && rectSt.mean === 2.5, `rect istatistiği piksellerden (${rectSt?.mean})`);
+    const fhSt = statsForAnnotation(series, { id: "f", kind: "freehand", slice: 0, closed: true, points: [{ x: 0, y: 0 }, { x: 2, y: 0 }, { x: 2, y: 2 }, { x: 0, y: 2 }] });
+    ok(fhSt !== null && fhSt.pixelCount === 4 && fhSt.mean === 2.5, "kapalı serbest çizim istatistiği (çokgen gibi)");
+    ok(statsForAnnotation(series, { id: "o", kind: "freehand", slice: 0, points: [{ x: 0, y: 0 }, { x: 2, y: 2 }] }) === null, "açık serbest çizimde istatistik yok");
+    ok(statsForAnnotation(series, { id: "l", kind: "length", slice: 0, points: [{ x: 0, y: 0 }, { x: 2, y: 2 }] }) === null, "uzunlukta istatistik yok");
+    const lazy = { width: 4, height: 4, slices: [new Float32Array(3)] } as unknown as SeriesData;
+    ok(statsForAnnotation(lazy, { id: "r2", kind: "rect", slice: 0, points: [{ x: 0, y: 0 }, { x: 1, y: 1 }] }) === null, "pikseli eksik kesitte istatistik uydurulmaz");
+  }
 
   if (failed) { console.error(`${failed} GSPS içe aktarma testi başarısız`); process.exit(1); }
   console.log("GSPS içe aktarma testleri geçti.");
