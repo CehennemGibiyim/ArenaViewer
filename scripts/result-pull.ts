@@ -17,7 +17,7 @@
  * Çıkış kodu: 0 = başarılı çekim, 2 = yapılandırma hatası, 3 = çekim hatası.
  */
 import { fetchFhirRaw, fhirQueryUrl, type FhirConfig } from "../src/lib/server/fhirRepo";
-import { bundleToResults, diagnosticReportToResult, resolveResultPullConfig, validateResultConfig, type ResultPullConfig, type ResultRecordInput } from "../src/lib/resultPull";
+import { bundleToResults, resolveResultPullConfig, validateResultConfig, type ResultPullConfig, type ResultRecordInput } from "../src/lib/resultPull";
 
 /** Uç adresi + anahtar: her çekimde env'den okunur (testler env'i değiştirebilir). */
 const baseUrl = () => (process.env.HIS_BASE_URL || "http://127.0.0.1:3000").replace(/\/$/, "");

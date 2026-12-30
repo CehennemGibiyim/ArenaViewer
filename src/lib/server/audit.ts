@@ -55,8 +55,12 @@ async function ensureTrigger() {
 }
 
 function computeHash(prev: string, ts: Date, userId: number | null, username: string, action: string, entityType: string, entityId: string, details: string) {
+  // SHA-256 burada parola saklamak/türetmek için değil, denetim zincirinin
+  // bütünlüğü içindir (önceki özet + kayıt alanları); buraya parola değeri
+  // girmez — CodeQL'nin "parola yetersiz özetle" bulgusu yanlış pozitiftir
+  // (kaynak olarak gösterdiği isQualifiedMethod bir e-imza yöntem denetimidir).
   return createHash("sha256")
-    .update([prev, ts.toISOString(), userId ?? "", username, action, entityType, entityId, details].join("|"))
+    .update([prev, ts.toISOString(), userId ?? "", username, action, entityType, entityId, details].join("|")) // codeql[js/insufficient-password-hash]
     .digest("hex");
 }
 
