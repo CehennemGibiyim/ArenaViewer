@@ -3,11 +3,12 @@
  *
  * Kullanım amacı: büyük çalışmalarda sunucudan tek seferde tüm instance
  * indirmek yerine, kaydırıcı hareket ettikçe YALNIZ görünen kareleri istemek
- * (kademeli getirme). Önbellek sınırlıdır (LRU benzeri) ve istekler
- * `AbortController` ile iptal edilebilir.
+ * (kademeli getirme). Önbellek **bayt bütçelidir** (128 MiB + adet tavanı,
+ * `ByteLruCache`) ve istekler `AbortController` ile iptal edilebilir.
  */
 
 import { decodeInlineBinary, extractPixelSource } from "./bulkdata";
+import { ByteLruCache } from "./byteLru";
 
 export interface FrameKey {
   studyUid: string;
@@ -22,41 +23,39 @@ export interface FrameRequest extends FrameKey {
 
 /** Önbellekte tutulacak azami kare sayısı (bellek koruması). */
 export const FRAME_CACHE_MAX = 240;
+/** Önbelleğin azami toplam baytı (128 MiB): büyük karelerde adet tavanından önce bu işler. */
+export const FRAME_CACHE_MAX_BYTES = 128 * 1024 * 1024;
 
 const keyOf = (k: FrameKey, frame: number) => `${k.studyUid}|${k.seriesUid}|${k.sopUid}|${frame}`;
 
-/** Basit LRU kare önbelleği. */
+/** Bayt bütçeli LRU kare önbelleği (adet tavanı geriye uyumlu ilk argüman). */
 export class FrameCache {
-  private map = new Map<string, Uint8Array>();
-  constructor(private max = FRAME_CACHE_MAX) {}
+  private cache: ByteLruCache<Uint8Array>;
+  constructor(max = FRAME_CACHE_MAX, maxBytes = FRAME_CACHE_MAX_BYTES) {
+    this.cache = new ByteLruCache<Uint8Array>({ maxEntries: max, maxBytes, sizeOf: (v) => v.byteLength });
+  }
   get size() {
-    return this.map.size;
+    return this.cache.size;
+  }
+  /** Önbellekteki toplam bayt (bütçe muhasebesi). */
+  get bytes() {
+    return this.cache.bytes;
+  }
+  /** Çarpma/ıskalama/düşürme sayaçları (gözlem için). */
+  stats() {
+    return this.cache.stats();
   }
   has(k: FrameKey, frame: number) {
-    return this.map.has(keyOf(k, frame));
+    return this.cache.has(keyOf(k, frame));
   }
   get(k: FrameKey, frame: number): Uint8Array | undefined {
-    const key = keyOf(k, frame);
-    const v = this.map.get(key);
-    if (v) {
-      // Dokunma sırasını güncelle (en son kullanılan sona)
-      this.map.delete(key);
-      this.map.set(key, v);
-    }
-    return v;
+    return this.cache.get(keyOf(k, frame));
   }
   set(k: FrameKey, frame: number, data: Uint8Array) {
-    const key = keyOf(k, frame);
-    this.map.delete(key);
-    this.map.set(key, data);
-    while (this.map.size > this.max) {
-      const oldest = this.map.keys().next().value;
-      if (oldest === undefined) break;
-      this.map.delete(oldest);
-    }
+    this.cache.set(keyOf(k, frame), data);
   }
   clear() {
-    this.map.clear();
+    this.cache.clear();
   }
 }
 
