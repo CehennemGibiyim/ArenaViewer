@@ -77,7 +77,7 @@ check("kayıtlı sınıf 'hekim' kaynaklıdır, yoksa öneri", () => {
 
 // ── reasonDigest: kayıtlı seçim sınıflandırıcıyı ezer ──
 const src: DisagreementSource = {
-  findings: findings.map((f) => ({ ...f, category: "BT", source: "ai" })) as Finding[],
+  findings: findings.map((f) => ({ ...f, category: "BT", source: "ai" })) as unknown as Finding[],
   approvals, reasons, reasonClasses: { a: "yanlis-pozitif" }, engine: "motor",
 };
 check("özet kayıtlı sınıfı taşır; seçimsizde öneri", () => {
