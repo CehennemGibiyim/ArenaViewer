@@ -159,7 +159,7 @@ curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" -H "Content-Type: appl
 | Kural | Değer | Neden |
 |---|---|---|
 | Varsayılan | **kapalı**, 15 dk | kurulum kendi HBYS'sini bağlamadan dış çağrı yapılmaz |
-| FHIR yapılandırması | `FHIR_URL`, `FHIR_TOKEN` ya da `FHIR_USER`+`FHIR_PASSWORD` | kimlik **veritabanına yazılmaz**; eksikse tur 503 + eksik adlar |
+| FHIR yapılandırması | `FHIR_URL`, `FHIR_TOKEN` ya da `FHIR_USER`+`FHIR_PASSWORD`; kurum başına `FHIR_URL_<KOD>` ailesi | kimlik **veritabanına yazılmaz**; kurum değişkeni tanımlıysa yalnız o kullanılır (kurulum kimliği kurum adresine sızmaz); eksikse tur 503 + eksik adlar |
 | Başarısız tur | kaydedilir, sonraki deneme **aralık kadar** sonra | aynı hatayı saniyede bir tekrarlamamak için |
 | Önizleme (`dryRun`) | kuyruğa yazmaz, görev kapatmaz, **son turu ilerletmez** | önizleme gerçek turu bastırmasın |
 | Tur kaydı | yalnız sayaç (`accepted/matched/unmatched/duration`) | sonuç metni ve hasta kimliği kayda girmez |
