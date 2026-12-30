@@ -254,6 +254,15 @@ LLM kullanılmaz.
 - Yazdırmada elle düzeltme varsa tek satırlık **bağ özeti** (kaç cümle bağlı, kaçı elle) basılır;
   cümle listesi ekranda kalır, kâğıda dökülmez.
 
+**AI taslak izleniminde kesit alıntıları (ROI'li):** taslak üretilince, taslakta gerçekten
+geçen doğrulanmış bulgular **Kesit alıntıları** çipleri olarak görünür (kapsam `X/Y bulgu`
+olarak yazılır; eşleşmeyen bulgu alıntılanmaz, uydurma kesit üretilmez). Bulguda görüntü
+kutusu (ROI) varsa çipte **· ROI** yazar ve tıklamak kesite gitmenin yanında bulguyu
+etkinleştirip kutuyu görüntüde **vurgular** (bulgu o anki görüntüde değilse yalnız kesite
+gidilir). Taslak metnine de `Kesit alıntıları: …` satırı eklenir; ROI'li alıntıda `(ROI)`
+görünür. Alıntı **tıbbi doğrulama değildir** — yalnız hangi metnin hangi kayıtlı bulguya
+denk düştüğünü gösterir; ROI varlığı da bulgunun doğruluğunu kanıtlamaz.
+
 ### Ölçüm sekmesi
 
 - **MSK ölçüm protokolü** kartı: adlandırılmış anatomik noktalar, parametreler ve aralık yorumu
