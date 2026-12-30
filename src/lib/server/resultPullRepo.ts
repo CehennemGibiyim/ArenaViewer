@@ -17,7 +17,7 @@ import { audit, type Actor } from "./audit";
 import { deleteSetting, getSetting, listSettingKeys, setSetting } from "./settings";
 import {
   PULL_ERROR_MAX, PULL_SCHEDULE_KEY,
-  cleanOrgLabel, fhirEnvName, missingPullEnv, nextDueAt, parsePullSchedule, pullLastRunKey, pullScheduleKey,
+  cleanOrgLabel, missingPullEnv, nextDueAt, parsePullSchedule, pullLastRunKey, pullScheduleKey,
   pullStatus, resolvePullSchedule, sanitizeRunRecord, serializePullSchedule, summarizeRun,
   type PullRunRecord, type PullSchedule, type PullStatus, type ScheduleSource,
 } from "@/lib/resultPullSchedule";
@@ -233,7 +233,7 @@ export async function runResultPull(opts: RunPullOptions = {}): Promise<RunPullR
   const rawCfgError = target.ok ? (opts.fetchBundle ? "" : validateResultConfig(cfg) ?? "") : target.error;
   // Kurum kimliği bekleniyorsa hata, gerçek değişken önekleriyle söylenir.
   const cfgError = rawCfgError && target.ok && resolved.source === "org"
-    ? `${rawCfgError} (kurum değişkenleri: ${fhirEnvName("URL", resolved.suffix)} + ${fhirEnvName("TOKEN", resolved.suffix)} ya da ${fhirEnvName("USER", resolved.suffix)}/${fhirEnvName("PASSWORD", resolved.suffix)})`
+    ? `${rawCfgError} (kurum değişkenleri: FHIR_URL_${resolved.suffix} + FHIR_TOKEN_${resolved.suffix} ya da FHIR_USER_${resolved.suffix}/FHIR_PASSWORD_${resolved.suffix})`
     : rawCfgError;
   if (!target.ok || cfgError) {
     const missing = target.ok ? missingPullEnv(process.env, org) : ["INGEST_ORG"];

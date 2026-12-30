@@ -20,7 +20,7 @@ import type { FollowupTask, ReturnedResult } from "@/lib/followupQueue";
 import { closeWithOutcome, matchReturnedResult } from "@/lib/followupQueue";
 import type { FhirResource } from "@/lib/fhirIn";
 import { guessModalityText, modalityFromFhir } from "@/lib/fhirIn";
-import { fhirEnvName, fhirEnvSuffix } from "@/lib/resultPullSchedule";
+import { fhirEnvSuffix } from "@/lib/resultPullSchedule";
 
 const asObj = (v: unknown): FhirResource => (v && typeof v === "object" ? (v as FhirResource) : {});
 const asArr = (v: unknown): FhirResource[] => (Array.isArray(v) ? (v as FhirResource[]) : []);
@@ -232,7 +232,7 @@ export function resultPullConfigFromEnv(env: NodeJS.ProcessEnv = process.env): R
 export interface ResolvedResultPullConfig {
   cfg: ResultPullConfig;
   source: "org" | "install";
-  /** Kurum eki (`""` = kurulum geneli); değişken adları `fhirEnvName` ile kurulur. */
+  /** Kurum eki (`""` = kurulum geneli); kurum değişkenleri `FHIR_<ALAN>_<EK>` adlarıyla okunur. */
   suffix: string;
   /** Aile etiketi: `"FHIR"` ya da `"FHIR_<EK>"` (gösterim içindir, değer taşımaz). */
   prefix: string;
@@ -256,7 +256,7 @@ export function resolveResultPullConfig(
   const install = resultPullConfigFromEnv(env);
   const suffix = fhirEnvSuffix(org);
   if (!suffix) return { cfg: install, source: "install", suffix: "", prefix: "FHIR" };
-  const url = (env[fhirEnvName("URL", suffix)] ?? "").trim();
+  const url = (env[`FHIR_URL_${suffix}`] ?? "").trim();
   if (!url) return { cfg: install, source: "install", suffix: "", prefix: "FHIR" };
   return {
     source: "org",
@@ -264,11 +264,11 @@ export function resolveResultPullConfig(
     prefix: `FHIR_${suffix}`,
     cfg: {
       baseUrl: url.replace(/\/+$/, ""),
-      token: (env[fhirEnvName("TOKEN", suffix)] ?? "").trim(),
-      username: (env[fhirEnvName("USER", suffix)] ?? "").trim(),
-      password: env[fhirEnvName("PASSWORD", suffix)] ?? "",
-      timeoutMs: Number(env[fhirEnvName("TIMEOUT_MS", suffix)] || env.FHIR_TIMEOUT_MS || 15000) || 15000,
-      defaultModality: (env[fhirEnvName("DEFAULT_MODALITY", suffix)] ?? env.FHIR_DEFAULT_MODALITY ?? "").trim(),
+      token: (env[`FHIR_TOKEN_${suffix}`] ?? "").trim(),
+      username: (env[`FHIR_USER_${suffix}`] ?? "").trim(),
+      password: env[`FHIR_PASSWORD_${suffix}`] ?? "",
+      timeoutMs: Number(env[`FHIR_TIMEOUT_MS_${suffix}`] || env.FHIR_TIMEOUT_MS || 15000) || 15000,
+      defaultModality: (env[`FHIR_DEFAULT_MODALITY_${suffix}`] ?? env.FHIR_DEFAULT_MODALITY ?? "").trim(),
     },
   };
 }
