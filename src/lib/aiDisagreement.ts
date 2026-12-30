@@ -9,13 +9,15 @@
  * Sınır: "uyuşmazlık" = hekimin reddettiği veya düzenlediği bulgu; klinik
  * doğruluk (duyarlılık/özgüllük) ÖLÇMEZ. Gerekçeler serbest metindir.
  */
-import { needsReviewReason, normalizeReviewReason } from "./findingReview";
-import type { Finding, FindingApprovalStatus } from "./types";
+import { classifyReason, isReasonClass, needsReviewReason, normalizeReviewReason } from "./findingReview";
+import type { Finding, FindingApprovalStatus, ReasonClass } from "./types";
 
 export interface DisagreementSource {
   findings: Finding[];
   approvals: Record<string, FindingApprovalStatus>;
   reasons?: Record<string, string> | null;
+  /** Hekimin onayladığı gerekçe sınıfları (bulgu id → sınıf); yoksa öneri hesaplanır. */
+  reasonClasses?: Record<string, ReasonClass> | null;
   engine?: string | null;
 }
 
@@ -37,6 +39,10 @@ export interface ReasonDigestEntry {
   label: string;
   status: "reddedildi" | "duzenlendi";
   reason: string;
+  /** Çözümlenmiş sınıf: kayıtlı hekim seçimi varsa o, yoksa kural önerisi. */
+  cls?: ReasonClass;
+  /** Sınıfın kaynağı: "hekim" kayıtlı seçim, "oneri" kural önerisi. */
+  clsSource?: "hekim" | "oneri";
 }
 
 /** Sistem/ROI satırları ile hekimin elle eklediği bulgular uyuşmazlık hesabına girmez. */
@@ -86,7 +92,12 @@ export function reasonDigest(sources: DisagreementSource[], limit = 20): ReasonD
       if (!needsReviewReason(status)) continue;
       const reason = normalizeReviewReason(src.reasons?.[f.id]);
       if (!reason) continue;
-      out.push({ engine, category: f.category, label: f.label, status: status as "reddedildi" | "duzenlendi", reason });
+      const stored = src.reasonClasses?.[f.id];
+      const hekim = isReasonClass(stored);
+      out.push({
+        engine, category: f.category, label: f.label, status: status as "reddedildi" | "duzenlendi", reason,
+        cls: hekim ? stored : classifyReason(reason), clsSource: hekim ? "hekim" : "oneri",
+      });
     }
   }
   return out;

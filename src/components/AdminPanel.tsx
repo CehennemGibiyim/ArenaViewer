@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { UserInfo } from "@/lib/types";
 import { AUTH_LABELS, PACS_PRESETS, type PacsAuthType, type PacsConfig } from "@/lib/pacsPresets";
 import { logoutWithSso } from "@/lib/logoutClient";
+import { REASON_CLASS_LABEL, isReasonClass } from "@/lib/findingReview";
 import RetrievalQueuePanel from "@/components/RetrievalQueuePanel";
 import OrgShortcutPolicyPanel from "@/components/OrgShortcutPolicyPanel";
 import OrgDisplayPolicyPanel from "@/components/OrgDisplayPolicyPanel";
@@ -76,7 +77,7 @@ interface ShareRowView {
 interface ShadowRowView { engine: string; model: string; count: number; findings: number; firstAt: string | null; lastAt: string | null }
 
 interface DisagreementCategory { engine: string; category: string; decided: number; approved: number; rejected: number; edited: number; disagreementRate: number | null }
-interface DisagreementReason { engine: string; category: string; label: string; status: "reddedildi" | "duzenlendi"; reason: string }
+interface DisagreementReason { engine: string; category: string; label: string; status: "reddedildi" | "duzenlendi"; reason: string; cls?: string; clsSource?: "hekim" | "oneri" }
 interface ReasonClassDigest { cls: string; label: string; count: number }
 interface DisagreementAlertInfo { total: number; sent: number; threshold: number; minDecided: number; reasonClasses: ReasonClassDigest[] }
 /** Hekim geri bildirim döngüsü (a-feedback) — `GET /api/ai/feedback` yanıtı. */
@@ -93,7 +94,7 @@ interface FeedbackCategoryRow {
 interface FeedbackReport {
   engines: FeedbackEngineRow[];
   rows: FeedbackCategoryRow[];
-  falsePositives: { engine: string; category: string; label: string; reason: string; slice: number | null; studyRef: string | null; at: string | null; score: number | null }[];
+  falsePositives: { engine: string; category: string; label: string; reason: string; reasonClass?: string; reasonClassSource?: "hekim" | "oneri"; slice: number | null; studyRef: string | null; at: string | null; score: number | null }[];
   missed: { engine: string; category: string; label: string; slice: number | null; studyRef: string | null; at: string | null }[];
   totals: { aiShown: number; decided: number; approved: number; rejected: number; edited: number; missed: number; cleanStudies: number; sensitivity: number | null; specificity: number | null; ppv: number | null };
   thresholdCurve: { threshold: number; recall: number | null; precision: number | null; kept: number; dropped: number }[];
@@ -1698,7 +1699,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                                   <div className="font-semibold text-[var(--sl200)]">{f.label}</div>
                                   <div className="text-[9.5px] text-[var(--sl500)]">{f.engine} · {f.category}{f.slice !== null ? ` · kesit ${f.slice}` : ""}{f.score !== null ? ` · skor ${f.score.toFixed(2)}` : ""}</div>
                                 </td>
-                                <td className="border-b border-[var(--t18)] px-2 py-1 align-top text-[var(--sl400)]">{f.reason}</td>
+                                <td className="border-b border-[var(--t18)] px-2 py-1 align-top text-[var(--sl400)]">{f.reason}{f.reasonClass && isReasonClass(f.reasonClass) ? <span className="text-[var(--sl500)]"> · {REASON_CLASS_LABEL[f.reasonClass]}{f.reasonClassSource === "oneri" ? " (öneri)" : ""}</span> : null}</td>
                               </tr>
                             ))}
                           </tbody>
@@ -1920,7 +1921,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
               </div>
               {(perf?.disagreement?.alert?.reasonClasses?.length ?? 0) > 0 && (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10.5px] text-[var(--sl400)]">
-                  <span className="font-semibold text-[var(--sl300)]">Gerekçe sınıfları (model geri besleme özeti):</span>
+                  <span className="font-semibold text-[var(--sl300)]">Gerekçe sınıfları (model geri besleme özeti; hekim seçimi öncelikli, yoksa kural önerisi):</span>
                   {perf!.disagreement!.alert!.reasonClasses.map((d) => <span key={d.cls}>{d.label}: <b className="text-[var(--sl200)]">{d.count}</b></span>)}
                 </div>
               )}
@@ -1933,6 +1934,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                         <span className="font-mono text-[var(--sl500)]">{x.engine}</span> · <span className="text-[var(--sl300)]">{x.category}</span> ·{" "}
                         <span className={x.status === "reddedildi" ? "text-[var(--ac-rose300)]" : "text-[var(--ac-amber300)]"}>{x.status === "reddedildi" ? "ret" : "düzenleme"}</span>{" "}
                         — <b className="text-[var(--sl300)]">{x.label}</b>: {x.reason}
+                        {x.cls && isReasonClass(x.cls) ? <span className="text-[var(--sl500)]"> · {REASON_CLASS_LABEL[x.cls]}{x.clsSource === "oneri" ? " (öneri)" : ""}</span> : null}
                       </li>
                     ))}
                   </ul>

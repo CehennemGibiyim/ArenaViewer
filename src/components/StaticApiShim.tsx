@@ -13,7 +13,7 @@
  * Yalnızca scripts/prepare-pages.sh tarafından Pages derlemesine eklenir.
  */
 import type { AnalyzeBody } from "@/lib/analyze";
-import { missingReviewReasons, sanitizeReviewReasons } from "@/lib/findingReview";
+import { missingReviewReasons, sanitizeReviewReasons, sanitizeReviewReasonClasses } from "@/lib/findingReview";
 import type { Finding, FindingApprovalStatus, SavedReport } from "@/lib/types";
 import { sanitizeReportLinks } from "@/lib/reportLinks";
 import { parseReportSnapshot } from "@/lib/reportDiff";
@@ -70,6 +70,7 @@ interface SaveBody {
     mode: string; clinicalInfo: string; technique: string; findingsText: string; impression: string; recommendation: string;
     findingsJson: Finding[]; findingsApproval: Record<string, FindingApprovalStatus>;
     findingsReason?: Record<string, string>;
+    findingsReasonClass?: Record<string, unknown>;
     /** Cümle → bulgu bağları (r-link); demo da sunucu gibi doğrular. */
     findingLinks?: unknown;
     triageLevel: string; triageScore: number; aiModel: string; engine: string; modelCard: string; keyImageDataUrl: string; institution?: string;
@@ -84,6 +85,7 @@ async function handleReportSave(body: SaveBody): Promise<Response> {
   const findings = Array.isArray(r.findingsJson) ? r.findingsJson : [];
   const approvals = r.findingsApproval ?? {};
   const reasons = sanitizeReviewReasons(r.findingsReason, approvals);
+  const reasonClasses = sanitizeReviewReasonClasses(r.findingsReasonClass, approvals, reasons);
   const findingLinks = sanitizeReportLinks(r.findingLinks, { findingIds: new Set(findings.map((f) => f.id)) });
   const approve = body.action === "approve";
   const all = load<SavedReport[]>(K_REPORTS, []);
@@ -116,7 +118,7 @@ async function handleReportSave(body: SaveBody): Promise<Response> {
   const row: SavedReport = {
     id, studyId: id, status: approve ? "onaylandi" : "taslak", version, mode: r.mode,
     clinicalInfo: r.clinicalInfo ?? "", technique: r.technique, findingsText: r.findingsText, impression: r.impression, recommendation: r.recommendation,
-    findingsJson: findings, findingsApproval: approvals, findingsReason: reasons, findingLinks, triageLevel: r.triageLevel, triageScore: r.triageScore, aiModel: r.aiModel, engine: r.engine, modelCard: r.modelCard,
+    findingsJson: findings, findingsApproval: approvals, findingsReason: reasons, findingsReasonClass: reasonClasses, findingLinks, triageLevel: r.triageLevel, triageScore: r.triageScore, aiModel: r.aiModel, engine: r.engine, modelCard: r.modelCard,
     approvedBy: approve ? OPERATOR.fullName : "", doctorTitle: approve ? OPERATOR.title : "", doctorRegNo: approve ? OPERATOR.regNo : "",
     institution: r.institution ?? body.study.institution ?? "", approvedAt, contentHash, signatureMeta,
     keyImageDataUrl: r.keyImageDataUrl ?? "", createdAt: current?.createdAt ?? now, updatedAt: now,

@@ -10,6 +10,7 @@ import type { Finding, FindingApprovalStatus } from "@/lib/types";
 import { reportsScopeCondition } from "@/lib/server/adminMaintenance";
 import { scopeForUser } from "@/lib/server/tenantRepo";
 import { enterTenantScope } from "@/lib/server/tenantContext";
+import { ensureReportReasonClassColumn } from "@/lib/server/reportReasonClassRepo";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +35,7 @@ interface Row {
 export async function GET(req: NextRequest) {
   const a = await authorize(req, ["radyolog", "yonetici"]);
   if ("error" in a) return a.error;
+  await ensureReportReasonClassColumn();
   // Kurum kapsamı: performans istatistiği yalnız erişilebilir kurumun raporlarından.
   const scope = scopeForUser(a.user);
   enterTenantScope(scope);
@@ -49,6 +51,7 @@ export async function GET(req: NextRequest) {
     f: reports.findingsJson,
     ap: reports.findingsApproval,
     rs: reports.findingsReason,
+    rc: reports.findingsReasonClass,
     e: reports.engine,
     model: reports.aiModel,
     card: reports.modelCard,
@@ -106,6 +109,7 @@ export async function GET(req: NextRequest) {
     findings: (r.f as Finding[]) ?? [],
     approvals: (r.ap as Record<string, FindingApprovalStatus>) ?? {},
     reasons: (r.rs as Record<string, string>) ?? {},
+    reasonClasses: (r.rc as Record<string, never>) ?? {},
     engine: r.model || r.e,
   }));
   const disagreements = disagreementByCategory(sources);
