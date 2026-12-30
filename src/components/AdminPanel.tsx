@@ -484,6 +484,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
   const [perf, setPerf] = useState<{ rows: PerfRow[]; note: string; studies?: number; draftReports?: number; disagreement?: DisagreementStats } | null>(null);
   const [fb, setFb] = useState<FeedbackReport | null>(null);
   const [fbError, setFbError] = useState("");
+  const [fbPkgMsg, setFbPkgMsg] = useState("");
   // Sistem sağlığı (g-metrics + ortam denetimi) — Yönetim → Sağlık
   // Denetim arşivi (g-audit-export): saklama politikası + doğrulama
   const [arch, setArch] = useState<{ days: number; batch: number; dir: string; archives: { key: string; size: number }[]; storage: string; worm?: { enabled: boolean; required: boolean; mode: string; days: number; bucketHost: string; issues: { severity: string; code: string; message: string }[]; summary: string } } | null>(null);
@@ -516,6 +517,33 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
     setThrBusy(false);
     if (!r.ok) { setThrMsg(r.data?.error ?? "Sürüm izleme okunamadı."); return; }
     setThresholds(r.data);
+  };
+  // t-automation: model sahibine teslim paketi — üretim sunucuda denetime yazılır (sayaçlarla).
+  const loadFeedbackPackage = async () => {
+    setFbPkgMsg("Paket üretiliyor…");
+    const r = await api<{ ok: boolean; package: { totals: { reasons: number; reasonsBySource: { hekim: number; oneri: number } } }; text: string; error?: string }>("/api/ai/feedback-package");
+    if (!r.ok) { setFbPkgMsg(r.data?.error ?? "Paket üretilemedi."); return null; }
+    return r.data;
+  };
+  const downloadFeedbackPackage = async () => {
+    const d = await loadFeedbackPackage();
+    if (!d) return;
+    const el = document.createElement("a");
+    el.href = URL.createObjectURL(new Blob([JSON.stringify(d.package, null, 2)], { type: "application/json" }));
+    el.download = `model-geri-bildirim-paketi-${new Date().toISOString().slice(0, 10)}.json`;
+    el.click();
+    URL.revokeObjectURL(el.href);
+    setFbPkgMsg(`Paket indirildi: ${d.package.totals.reasons} gerekçe (${d.package.totals.reasonsBySource.hekim} hekim seçimi, ${d.package.totals.reasonsBySource.oneri} öneri). Üretim denetime yazıldı.`);
+  };
+  const copyFeedbackSummary = async () => {
+    const d = await loadFeedbackPackage();
+    if (!d) return;
+    try {
+      await navigator.clipboard.writeText(d.text);
+      setFbPkgMsg("Özet panoya kopyalandı. Üretim denetime yazıldı.");
+    } catch {
+      setFbPkgMsg("Pano kullanılamadı; JSON paketini indirin.");
+    }
   };
   type LastDrill = { at: string; summary: string; semanticsVersion?: number };
   const [drill, setDrill] = useState<{ last: LastDrill | null; readiness: { level: CheckLevel; text: string }; store: string } | null>(null);
@@ -1940,6 +1968,16 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                   </ul>
                 </div>
               )}
+              <div className="flex flex-wrap items-center gap-2 border-t border-[var(--t25)] pt-2">
+                <button type="button" onClick={() => void downloadFeedbackPackage()} className="cursor-pointer rounded border border-cyan-400/40 px-2 py-1 text-[10.5px] font-bold text-[var(--ac-cyan300)] hover:bg-cyan-400/10">
+                  ⬇ Model sahibi paketi (JSON)
+                </button>
+                <button type="button" onClick={() => void copyFeedbackSummary()} className="cursor-pointer rounded border border-[var(--t30)] px-2 py-1 text-[10.5px] font-bold text-[var(--sl300)] hover:bg-[var(--t10)]">
+                  Özeti kopyala
+                </button>
+                <span className="text-[10px] text-[var(--sl500)]">sınıflı gerekçe özeti + kalibrasyon; üretim denetime yazılır</span>
+                {fbPkgMsg && <span role="status" className="text-[10.5px] text-[var(--ac-cyan300)]">{fbPkgMsg}</span>}
+              </div>
             </div>
           </div>
         )}
