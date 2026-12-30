@@ -6,6 +6,7 @@ import {
   appendCitations,
   citationLine,
   citedSlices,
+  findingHasRoi,
   matchCitations,
   type CiteFinding,
 } from "../src/lib/draftCitations";
@@ -91,5 +92,37 @@ const r3 = appendCitations("Kesit 42 nodül.", findings);
 assert("kesit alıntısı varsa tekrar yazılmaz", r3.text === "Kesit 42 nodül.");
 assert("kural dışı bulgu sayılmaz", appendCitations("x", [{ label: "A", slice: 0 }]).total === 0);
 assert("alıntı yoksa metin değişmez", appendCitations("İlgisiz.", findings).text === "İlgisiz.");
+
+// --- ROI bağlama (r-style-cite devamı): id/roi taşınır, satır eki dürüst ---
+const roiFindings: CiteFinding[] = [
+  { label: "Posterobazal nodül", slice: 42, id: "f-42", roi: true },
+  { label: "Plevral efüzyon", slice: 18, id: "f-18", roi: false },
+  { label: "Mediastinal lenfadenopati", slice: 27 },
+];
+const g = matchCitations("Kesit 42 ve Kesit 18 ve Kesit 27 bulguları.", roiFindings);
+assert("roi/id alıntıya taşınır", g.length === 3 && g[0].id === "f-42" && g[0].roi === true && g[1].id === "f-18" && g[1].roi === false);
+assert("id yoksa null, roi yoksa false", g[2].id === null && g[2].roi === false);
+assert("ROI satır eki", citationLine([g[0]]) === "Kesit alıntıları: Kesit 42 — Posterobazal nodül (ROI)");
+assert("ROI'siz satır biçimi değişmez", citationLine([g[1]]) === "Kesit alıntıları: Kesit 18 — Plevral efüzyon");
+const gr = appendCitations("Kesit 42 nodül, Kesit 18 efüzyon.", roiFindings);
+assert("withRoi sayılır", gr.withRoi === 1 && gr.cited === 2);
+const badIds = matchCitations("Kesit 5 ve Kesit 6 lezyon.", [
+  { label: "Küçük lezyon", slice: 5, id: "  " },
+  { label: "Başka lezyon", slice: 6, id: "a b" },
+]);
+assert("boş/boşluklu id null olur", badIds.length === 2 && badIds.every((c) => c.id === null));
+const padded = matchCitations("Kesit 9 lezyon.", [{ label: "Dolgu lezyon", slice: 9, id: "  f-9  " }]);
+assert("id kırpılır", padded.length === 1 && padded[0].id === "f-9");
+const roi1 = appendCitations("Posterobazal nodül izlendi.", roiFindings);
+assert("ROI satırı eklenir", roi1.text.includes("(ROI)"));
+assert("ROI satırı ikinci kez eklenmez", appendCitations(roi1.text, roiFindings).text === roi1.text);
+
+// --- findingHasRoi matrisi ---
+const box = { x: 0.1, y: 0.2, w: 0.3, h: 0.4 };
+assert("roi: genel kutu varsa true", findingHasRoi({ bbox: box, sliceIndex: 3 }) === true);
+assert("roi: kesit kutusu anahtar kesitte true", findingHasRoi({ bbox: null, sliceIndex: 3, sliceBoxes: { 3: box } }) === true);
+assert("roi: kesit kutusu başka kesitte false", findingHasRoi({ bbox: null, sliceIndex: 3, sliceBoxes: { 4: box } }) === false);
+assert("roi: kutu yoksa false", findingHasRoi({ bbox: null, sliceIndex: 3 }) === false);
+assert("roi: bulgu yoksa false", findingHasRoi(null) === false && findingHasRoi(undefined) === false);
 
 console.log(`style-cite: ${ok} assert OK`);
