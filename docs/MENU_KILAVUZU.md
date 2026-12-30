@@ -383,6 +383,15 @@ doldurulamadığı yazılır. Seri iskeleti bellek tavanını aştığında (ço
 tavanı daha hızlı doldurur) o seri **gerekçesiyle** atlanır ve bildirilir. Tüm
 kesitler inene kadar analiz/dışa aktarım kilitli kalır.
 
+**Sıkıştırılmış çok kareli örnekler** (JPEG / JPEG 2000 / JPEG-LS / RLE aktarımı):
+aktarım türü ve piksel bilgileri QIDO'dan gelirse örnek, tam dosya indirilmeden
+**kare düzeyinde** çözülür — her kare ayrı istenir ve codec ile açılır; kare sayısı
+tutmazsa ya da bir kare çözülemezse o kareler boş kalır (diğerleri dolar) ve hiçbiri
+çözülemezse otomatik olarak tam indirme yoluna dönülür. Bu yol yalnız **monokrom**
+çok kareli örneklerde kullanılır; renkli çok kareli ve tek kareli örnekler her
+zaman tam indirme + codec yolundan geçer. QIDO bu alanları döndürmezse (sıkı
+PACS) davranış değişmez.
+
 ### Şablon endikasyonları (yönetici)
 
 **Yönetim → Şablon endikasyonları** sekmesi, kurumun kendi endikasyon etiketlerini yönetir

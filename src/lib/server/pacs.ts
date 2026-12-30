@@ -52,6 +52,17 @@ export interface PacsInstance {
    * döndürmezse boş kalır ve çağıran katman "bilinmiyor" davranışını seçer.
    */
   sopClassUid?: string;
+  /**
+   * Transfer Syntax UID (0002,0010) — `includefield` ile istenir (e-wado-frame).
+   * Sıkıştırılmış çok kareli örneklerde kare düzeyinde codec çözümünün
+   * planı için gerekir; gelmezse çağıran tam indirme yolunda kalır.
+   */
+  transferSyntaxUid?: string;
+  /** SamplesPerPixel (0028,0002), BitsAllocated (0028,0100), BitsStored (0028,0101), PixelRepresentation (0028,0103) — kare planı için. */
+  samplesPerPixel?: number;
+  bitsAllocated?: number;
+  bitsStored?: number;
+  pixelRep?: number;
 }
 
 type DJson = Record<string, { Value?: unknown[] } | undefined>;
@@ -100,6 +111,11 @@ export function parseQidoInstances(arr: DJson[]): PacsInstance[] {
       pixelSpacing: dsFirst(o, "00280030"),
       numberOfFrames: numVal(o, "00280008"),
       sopClassUid: val(o, "00080016") || undefined,
+      transferSyntaxUid: val(o, "00020010") || undefined,
+      samplesPerPixel: numVal(o, "00280002"),
+      bitsAllocated: numVal(o, "00280100"),
+      bitsStored: numVal(o, "00280101"),
+      pixelRep: numVal(o, "00280103"),
     });
   }
   return out;
@@ -322,7 +338,7 @@ export async function qidoInstances(
   if (cfg.includefield) {
     // includefield yoksa (strict PACS) eski iki alanla yetinilir; iskelet tahsisi için
     // rows/cols gerekir — eksikse istemci metadata yoluna düşer.
-    for (const f of ["0020000E", "00080018", "00080016", "00200013", "00200032", "00201041", "00180050", "00280010", "00280011", "00280030", "00280008"]) {
+    for (const f of ["0020000E", "00080018", "00080016", "00200013", "00200032", "00201041", "00180050", "00280010", "00280011", "00280030", "00280008", "00020010", "00280002", "00280100", "00280101", "00280103"]) {
       params.append("includefield", f);
     }
   }

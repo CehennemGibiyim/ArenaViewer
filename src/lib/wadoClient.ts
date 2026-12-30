@@ -8,6 +8,7 @@
  */
 
 import { decodeInlineBinary, extractPixelSource } from "./bulkdata";
+import { codecName, decodeSingleFrame, isCodecSupported, type FrameInfo, type RawFrame } from "./codecs";
 import { ByteLruCache } from "./byteLru";
 
 export interface FrameKey {
@@ -124,6 +125,64 @@ export async function fetchFrames(
     }
   }
   return { loaded, failed };
+}
+
+/**
+ * Sıkıştırılmış çok kareli örneği **kare düzeyinde** getirip codec ile çözer
+ * (e-wado-frame). Önbelleğe yazmaz; çözülmüş kareleri döndürür.
+ *
+ * Parçalar `/api/pacs/frames` üzerinden (base64) gelir; sayı tutuşmazsa
+ * (`assignFrameParts`) grup **tümden başarısız** sayılır — sıra kayması
+ * yanlış kare yazar. Tek karenin codec'i bozuksa yalnız o kare başarısızdır;
+ * diğerleri döndürülür (kısmi dolum çağıranda görünür sayaçtadır).
+ * Desteklenmeyen aktarımda erken hata fırlatılır (plan denetimi çağırandadır).
+ */
+export interface DecodedFramesResult {
+  /** 1 tabanlı kare no → çözülmüş piksel dizisi. */
+  frames: Map<number, RawFrame>;
+  /** Çözülemeyen kare numaraları. */
+  failed: number[];
+}
+
+export async function fetchFramesDecoded(
+  req: FrameRequest,
+  opts: { ts: string; info: FrameInfo; signal?: AbortSignal; baseUrl?: string },
+): Promise<DecodedFramesResult> {
+  if (!isCodecSupported(opts.ts)) throw new Error(`${codecName(opts.ts)} desteklenmiyor`);
+  const frames = new Map<number, RawFrame>();
+  const failed: number[] = [];
+  for (const group of chunkFrames(req.frames)) {
+    const q = new URLSearchParams({ seriesUid: req.seriesUid, sopUid: req.sopUid, frames: group.join(",") });
+    const base = opts.baseUrl ?? "";
+    let res: Response;
+    try {
+      res = await fetch(`${base}/api/pacs/frames?studyUid=${encodeURIComponent(req.studyUid)}&${q}`, { signal: opts.signal });
+    } catch {
+      failed.push(...group);
+      continue;
+    }
+    if (!res.ok) {
+      failed.push(...group);
+      continue;
+    }
+    const body = (await res.json().catch(() => null)) as { frames?: { data?: string }[] } | null;
+    const mapped = assignFrameParts(group, body?.frames ?? []);
+    if (!mapped) {
+      failed.push(...group);
+      continue;
+    }
+    for (const { frame, data } of mapped) {
+      if (!data) { failed.push(frame); continue; }
+      try {
+        const bin = typeof atob === "function" ? atob(data) : Buffer.from(data, "base64").toString("binary");
+        const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+        frames.set(frame, await decodeSingleFrame(bytes, opts.ts, opts.info));
+      } catch {
+        failed.push(frame);
+      }
+    }
+  }
+  return { frames, failed };
 }
 
 export interface PixelDataResult {

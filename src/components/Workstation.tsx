@@ -13,8 +13,10 @@ import NotificationsBell from "./NotificationsBell";
 import VolumeView from "./VolumeView";
 import HelpCenter from "./HelpCenter";
 import HelpQuerySync from "./HelpQuerySync";
-import { planLazySkeletons, skeletonToSeriesData, type LazyPacsInstance } from "@/lib/lazySeries";
-import { fillSkeletonFrames } from "@/lib/lazyFill";
+import { frameCountOf, frameDecodePlan, planLazySkeletons, skeletonToSeriesData, type LazyPacsInstance } from "@/lib/lazySeries";
+import { fillSkeletonFrames, fillSkeletonSlice } from "@/lib/lazyFill";
+import { fetchFramesDecoded } from "@/lib/wadoClient";
+import type { RawFrame } from "@/lib/codecs";
 import ExportMenu from "./ExportMenu";
 import NoduleTracker from "./NoduleTracker";
 import PriorCompareSummary from "./PriorCompareSummary";
@@ -1173,6 +1175,8 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
       );
       const filled = new Set<number>();
       let bad = 0;
+      // Kare düzeyinde çözülmüş çok kareli örnekler: indeks → (kare no → piksel).
+      const decodedStash = new Map<number, Map<number, RawFrame>>();
       const res = await loadInWaves<File>({
         total: akis.length,
         concurrency: 4,
@@ -1182,6 +1186,24 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
         signal,
         fetchOne: async (i) => {
           const x = akis[i];
+          // Sıkıştırılmış çok kareli örnek (e-wado-frame): instance'ın tamamı
+          // yerine kareler `/frames/` ile çekilir ve codec ile çözülür.
+          // Plan yoksa (TS/bit bilgisi QIDO'da yok) ya da hiç kare
+          // çözülemezse aşağıdaki tam indirme yolu aynen kullanılır.
+          const plan = frameDecodePlan(x.inst);
+          if (plan) {
+            try {
+              const n = frameCountOf(x.inst);
+              const r = await fetchFramesDecoded(
+                { studyUid: s.studyUid, seriesUid: x.inst.seriesUid, sopUid: x.inst.sopUid, frames: Array.from({ length: n }, (_, k) => k + 1) },
+                { ts: plan.ts, info: plan.info, signal },
+              );
+              if (r.frames.size > 0) {
+                decodedStash.set(i, r.frames);
+                return new File([], "kare-cozuldu");
+              }
+            } catch { /* tam indirme yoluna düş */ }
+          }
           const r = await withImportTimeout(apiFetch(`/api/pacs/instance?${new URLSearchParams({ studyUid: s.studyUid, seriesUid: x.inst.seriesUid, sopUid: x.inst.sopUid })}`, { signal }), signal, 60000);
           if (!r.ok) throw new Error("Görüntü alınamadı");
           return new File([await r.blob()], `${x.inst.sopUid}.dcm`);
@@ -1195,6 +1217,29 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
             if (!f || filled.has(i)) continue;
             filled.add(i);
             try {
+              const decoded = decodedStash.get(i);
+              if (decoded) {
+                // Kare düzeyinde çözülmüş örnek: dosyayı parse etmeden
+                // kareleri doğrudan aralıklarına yaz (boyut planla aynı
+                // QIDO satır/ sütundan; uyuşmazlıkta slot değişmez).
+                const hedef = sopTargets.get(akis[i].inst.sopUid);
+                const x = hedef ? made[hedef.m] : undefined;
+                if (!hedef || !x) { bad++; continue; }
+                let got = 0;
+                for (const [frameNo, raw] of decoded) {
+                  // 8-bit kareler `loadMedicalFiles` yolundaki gibi Int16'ya
+                  // genişletilir (packPixels sözleşmesi: kesit tipleri
+                  // Float32/Int16/Uint16); değerler birebir aynıdır.
+                  const px = raw instanceof Uint8Array ? Int16Array.from(raw) : raw;
+                  if (fillSkeletonSlice(x.sd.slices, hedef.start + frameNo - 1, px) === "filled") got++;
+                  else bad++;
+                }
+                if (got === 0) { bad++; continue; }
+                x.pending -= got;
+                x.filledFrames += got;
+                changed.add(hedef.m);
+                continue;
+              }
               const parsed = await loadMedicalFiles([f], undefined, undefined, { signal, timeoutMs: 30000 });
               const ps = parsed[0];
               if (!ps) { bad++; continue; }
