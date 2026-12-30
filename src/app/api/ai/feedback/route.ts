@@ -183,7 +183,8 @@ export async function GET(req: NextRequest) {
   const thresholdChoice = calibration.ok ? chooseThreshold(calibLabeled, calibration) : null;
   // Kırılım (a-uncert): aynı etiketler motor/beyan edilen model + kategori bazında
   // gruplanır. Göster/incele/gizle kararı havuz eşlemeyi kullanmaya devam eder;
-  // kırılım yalnız raporlamadır, yeni eşik üretmez. Yetersiz grupta ECE de yok.
+  // kırılım ve grup eşik önerileri yalnız raporlamadır, karar yolunu değiştirmez.
+  // Yetersiz grupta ECE de yok.
   const calibrationGroups = calibrationBreakdown(calibLabeled).map((g) => {
     const groupCases = calibLabeled.filter((c) => {
       const k = normalizeCalibGroup(c);
@@ -196,6 +197,7 @@ export async function GET(req: NextRequest) {
     const groupQuality = calibrationQuality(groupEce);
     return {
       engine: g.engine, model: g.model, category: g.category, cases: g.cases,
+      suggestedThreshold: g.suggestedThreshold,
       calibration: {
         ...g.calibration, ece: groupEce, quality: groupQuality.level,
         qualityNote: groupQuality.note, cases: g.cases, minCases: CALIB_MIN_CASES,

@@ -172,11 +172,15 @@ async function main() {
   ok(groups[0].engine === "cxr" && groups[0].model === "cxr@1" && groups[0].category === "Akciger" && groups[0].cases === 41, "boşluklu aynı grup tek sayılır, etiketsizler dışarıda, en büyük grup başta");
   ok(groups[0].calibration.n === 41 && groups[0].calibration.ok, "yeterli grupta ayrı eşleme kurulur");
   ok(groups[1].cases === 12 && !groups[1].calibration.ok && /en az 30/.test(groups[1].calibration.reason), "yetersiz grupta eşleme üretilmez, nedeni taşınır");
+  ok(groups[0].suggestedThreshold !== null && groups[0].suggestedThreshold.threshold === 0.5, "yeterli grupta kendi eşlemesiyle eşik önerisi (0,50) üretilir");
+  ok(groups[1].suggestedThreshold === null, "yetersiz grupta eşik önerisi uydurulmaz (null)");
   ok(/calibrationBreakdown/.test(route) && /calibrationGroups/.test(route), "uç kırılımı hesaplar ve yanıta yazar");
   ok(/reports\.aiModel/.test(route), "kırılım raporun beyan ettiği modeli kullanır (ayrı sürüm alanı uydurulmaz)");
   ok(/calibrationGroupsOk/.test(route), "denetim kırılım sayısını da yazar");
   ok(/Model \/ bulgu kırılımı/.test(panel) && /calibrationGroups/.test(panel), "panoda model/bulgu kırılımı bölümü var");
   ok(/calibrationBreakdown/.test(shim), "statik demo aynı kırılım hesabını kullanır");
+  ok(/suggestedThreshold: g\.suggestedThreshold/.test(route) && /suggestedThreshold: g\.suggestedThreshold/.test(shim), "uç ve demo grup eşik önerisini yanıta yazar");
+  ok(/Eşik önerisi/.test(panel) && /suggestedThreshold/.test(panel), "pano grup tablosunda eşik önerisi sütunu var");
 
   console.log(`\ncalibration: ${fail === 0 ? "PASS" : "FAIL"} (${pass} geçti, ${fail} kaldı)`);
   process.exit(fail === 0 ? 0 : 1);

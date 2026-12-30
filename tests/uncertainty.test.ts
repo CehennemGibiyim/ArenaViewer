@@ -20,7 +20,10 @@ ok(uncertaintyBand(t + 0.04, t) === "sinirda", "eşik+0,04 → sınırda");
 ok(uncertaintyBand(t + BAND_MARGIN + 0.01, t) === "orta", "biraz üstte → orta");
 ok(uncertaintyBand(t + 0.2 + 0.01, t) === "guclu", "çok üstte → güçlü");
 ok(uncertaintyBand(0.99, 0.2) === "guclu", "fazla uzak → güçlü");
-ok(uncertaintyBand(0.05, 0.5) === "orta", "uzak alt taraf da orta (eşiğin çok altı)");
+ok(uncertaintyBand(0.05, 0.5) === "gucluNegatif", "eşiğin çok altı → güçlü negatif (aday değil)");
+ok(uncertaintyBand(t - 0.2, t) === "gucluNegatif", "tam −BAND_STRONG sınırında güçlü negatif");
+ok(uncertaintyBand(t - 0.2 + 0.01, t) === "orta", "sınırın hemen içinde orta");
+ok(uncertaintyBand(0, 0.99) === "gucluNegatif", "sıfır skor → güçlü negatif");
 ok(uncertaintyBand(Number.NaN, 0.5) === "sinirda", "NaN skor → en temkinli bant");
 ok(uncertaintyBand(0.5, Number.NaN) === "sinirda", "NaN eşik → sınırda");
 
@@ -32,7 +35,9 @@ console.log("not-orta:", nOrta);
 ok(nOrta.includes("60%") && nOrta.includes("eşik 50%"), "orta notu yüzdeyi ve eşiği taşıyor");
 const nGuclu = uncertaintyNote("guclu", 0.85, 0.3);
 ok(nGuclu.includes("güçlü") || nGuclu.toLocaleLowerCase("tr-TR").includes("güçlü"), "güçlü notu vurgulu");
-ok(BAND_LABEL.sinirda === "SINIRDA" && BAND_LABEL.guclu === "GÜÇLÜ", "etiketler Türkçe");
+ok(BAND_LABEL.sinirda === "SINIRDA" && BAND_LABEL.guclu === "GÜÇLÜ" && BAND_LABEL.gucluNegatif === "GÜÇLÜ NEGATİF", "etiketler Türkçe");
+const nNeg = uncertaintyNote("gucluNegatif", 0.05, 0.5);
+ok(nNeg.includes("5%") && nNeg.includes("oldukça altında") && nNeg.includes("aday değil"), "güçlü negatif notu yönü ve anlamı söylüyor");
 
 // ── CXR bulgusu taşıyor mu ──
 function chest(): SeriesData {

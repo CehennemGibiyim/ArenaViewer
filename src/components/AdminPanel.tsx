@@ -127,6 +127,7 @@ interface LowConfRow {
 interface CalibrationGroupView {
   engine: string; model: string; category: string; cases: number;
   calibration: CalibrationView;
+  suggestedThreshold: { threshold: number; precision: number; recall: number; kept: number } | null;
 }
 
 interface DisagreementStats {
@@ -1808,7 +1809,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                       <div className="max-h-56 overflow-auto rounded border border-[var(--t25)]">
                         <table className="w-full text-[10.5px]">
                           <thead className="text-left text-[var(--sl500)]">
-                            <tr>{["Motor / model", "Kategori", "Etiketli n", "ECE", "Kalite", "Eşleme"].map((h) => <th key={h} className="border-b border-[var(--t25)] px-2 py-1 font-semibold">{h}</th>)}</tr>
+                            <tr>{["Motor / model", "Kategori", "Etiketli n", "ECE", "Kalite", "Eşleme", "Eşik önerisi"].map((h) => <th key={h} className="border-b border-[var(--t25)] px-2 py-1 font-semibold">{h}</th>)}</tr>
                           </thead>
                           <tbody>
                             {fb.calibrationGroups!.map((g, i) => (
@@ -1826,6 +1827,11 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                                     ? `${g.calibration.blocks.length} blok`
                                     : <span title={g.calibration.reason}>eşleme yok</span>}
                                 </td>
+                                <td className="border-b border-[var(--t18)] px-2 py-1 font-mono text-[var(--sl300)]">
+                                  {g.suggestedThreshold
+                                    ? <span title={`kesinlik %${Math.round(g.suggestedThreshold.precision * 100)} · duyarlılık %${Math.round(g.suggestedThreshold.recall * 100)} · grup önerisi, raporlama amaçlı`}>{g.suggestedThreshold.threshold.toFixed(2)}</span>
+                                    : "—"}
+                                </td>
                               </tr>
                             ))}
                           </tbody>
@@ -1833,7 +1839,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                       </div>
                     )}
                     <p className="mt-1 text-[9.5px] leading-snug text-[var(--sl500)]">
-                      30 etiketten az grupta eşleme ve ECE gösterilmez; gerekçe «Eşleme» hücresine işaretlenince görünür. Kırılım örneklem-içidir.
+                      30 etiketten az grupta eşleme ve ECE gösterilmez; gerekçe «Eşleme» hücresine işaretlenince görünür. Kırılım örneklem-içidir; grup eşik önerisi yalnız raporlamadır, havuz eşiği/kararı değiştirmez.
                     </p>
                   </div>
                   <div>
