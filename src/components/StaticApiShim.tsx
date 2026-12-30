@@ -189,12 +189,12 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
     return b ? handleReportSave(b) : fail("Geçersiz istek");
   }
   if (p === "/api/reports/draft-impression" && method === "POST") {
-    const b = await body<{ findings?: { label: string; slice: number; category: string; status: string }[] }>();
+    const b = await body<{ findings?: { label: string; slice: number; category: string; status: string; id?: string; roi?: boolean }[] }>();
     const verified = (b?.findings ?? []).filter((f) => (f.status === "onaylandi" || f.status === "duzenlendi") && f.category !== "Sistem" && f.category !== "ROI");
     if (verified.length === 0) return fail("Önce en az bir bulguyu 'Onayla/Düzenlendi' olarak işaretleyin");
     const { appendCitations } = await import("@/lib/draftCitations");
     const text = `${verified.map((f, i) => `${i + 1}) ${f.label} (Kesit ${f.slice})`).join("; ")}. Klinik korelasyon önerilir.`;
-    const cite = appendCitations(text, verified.map((f) => ({ label: f.label, slice: f.slice })));
+    const cite = appendCitations(text, verified.map((f) => ({ label: f.label, slice: f.slice, id: f.id, roi: f.roi })));
     return json({ text: cite.text, source: "kural", citations: cite.citations, cited: cite.cited, citeTotal: cite.total });
   }
   const fh = /^\/api\/reports\/(\d+)\/fhir$/.exec(p);

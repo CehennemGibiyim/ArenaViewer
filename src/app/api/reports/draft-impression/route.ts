@@ -14,7 +14,7 @@ interface DraftBody {
   bodyPart: string;
   /** Hekimin geçmiş (kimliksiz) rapor metninden alınmış üslup örneği. */
   styleSample?: string;
-  findings: { label: string; detail: string; slice: number; category: string; severity: string; status: string }[];
+  findings: { label: string; detail: string; slice: number; category: string; severity: string; status: string; id?: string; roi?: boolean }[];
   /**
    * İsteğe bağlı klinik soru (a-vlm). Yalnız `includeClinicalQuestion === true`
    * ise ve ekranlamadan geçerse LLM istemine eklenir; metin denetime YAZILMAZ.
@@ -84,7 +84,7 @@ export async function POST(req: NextRequest) {
   const styleMatch = styleSample ? evaluateStyleMatch(text, styleSample) : null;
   // Kesit alıntıları (r-style-cite): yalnız doğrulanmış bulguların etiketi/kesidi
   // taslakta gerçekten geçiyorsa alıntılanır; uydurma kesit yazılmaz.
-  const cite = appendCitations(text, verified.map((f) => ({ label: f.label, slice: f.slice })));
+  const cite = appendCitations(text, verified.map((f) => ({ label: f.label, slice: f.slice, id: f.id, roi: f.roi })));
   // r-genai — skorun kaliteyle ilişkisinin ölçülmesi: skorun **kendisi** değişmez;
   // bilinen bozulmalara (olumsuzlama, uydurma, eksik, biçim) duyarlılığı sınanır.
   // Duyarsızsa arayüz bunu söyler ki yüksek skor "iyi rapor" sanılmasın.
@@ -93,7 +93,7 @@ export async function POST(req: NextRequest) {
     source, findings: verified.length, clinicalQuestion: clinicalQuestionIncluded,
     ...(styleMatch ? { style: styleMatchAudit(styleMatch) } : {}),
     ...(styleValidation ? { styleValidation: validationAudit(styleValidation) } : {}),
-    cite: { cited: cite.cited, total: cite.total },
+    cite: { cited: cite.cited, total: cite.total, withRoi: cite.withRoi },
   });
   return NextResponse.json({
     text: cite.text,
