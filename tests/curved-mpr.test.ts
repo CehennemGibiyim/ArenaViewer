@@ -117,4 +117,31 @@ const corners = [outside!.data[0], outside!.data[outside!.width - 1]];
 assert.ok(corners.every((v) => v <= -3e38 || Number.isFinite(v)), "köşeler tanımlı (BG veya örnek)");
 console.log("PASS hacim dışı kenarlar güvenli");
 
+// 7) merkez hattı istatistiği (v-mpr ölçüm aktarımı)
+import { centerlineStats } from "../src/lib/curvedMpr";
+{
+  // doğrusal hat: yay ≈ kiriş (x ekseninde 10 voksel × 2 mm)
+  const straight = centerlineStats(series, [[4, 24, 4], [14, 24, 4]]);
+  assert.ok(straight, "doğrusal hat istatistiği");
+  assert.ok(Math.abs(straight.arcMm - 20) < 0.5, `doğrusal yay ≈ 20 mm (gelen ${straight.arcMm.toFixed(2)})`);
+  assert.ok(Math.abs(straight.chordMm - 20) < 1e-9, "kiriş 20 mm");
+  assert.equal(straight.distinctPoints, 2);
+  // çeyrek çember (R=16 mm): yay ≈ 25,1 mm > kiriş ≈ 22,6 mm
+  const arc = centerlineStats(series, [arcPt(0), arcPt(45), arcPt(90)]);
+  assert.ok(arc, "yay istatistiği");
+  const expectArc = (Math.PI / 2) * R_MM;
+  assert.ok(Math.abs(arc.arcMm - expectArc) < 1.5, `yay ≈ ${expectArc.toFixed(1)} mm (gelen ${arc.arcMm.toFixed(2)})`);
+  assert.ok(arc.chordMm > 20 && arc.chordMm < 24, `kiriş ≈ 22,6 mm (gelen ${arc.chordMm.toFixed(2)})`);
+  assert.ok(arc.arcMm > arc.chordMm, "yay kirişten uzun");
+  assert.equal(arc.pointCount, 3);
+  // aralıklı (anizotropik) ölçek: yalnız z yönünde 5 kesit × 2 mm = 10 mm kiriş
+  const zOnly = centerlineStats(series, [[10, 10, 2], [10, 10, 7]]);
+  assert.ok(zOnly && Math.abs(zOnly.chordMm - 10) < 1e-9, "z aralığı mm'ye çevrilir");
+  // dejenere: aynı nokta / tek nokta / boş
+  assert.equal(centerlineStats(series, [[5, 5, 5], [5, 5, 5]]), null);
+  assert.equal(centerlineStats(series, [[5, 5, 5]]), null);
+  assert.equal(centerlineStats(series, []), null);
+  console.log("PASS merkez hattı istatistiği (yay/kiriş/aralık/dejenere)");
+}
+
 console.log("Tüm curved-mpr testleri geçti.");
