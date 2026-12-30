@@ -144,7 +144,7 @@ Araç seçildikten sonra görüntü üzerinde sürükleme ile çizilir; seçim v
 | **Elips** | `ROI istatistiği` | Aynı, eliptik ROI. |
 | **Çokgen** | `Noktalar, çift tık: bitir` | Enter de çokgeni bitirir; Esc iptal eder. |
 | **Ok** | `İşaret oku + not` | Not balonuyla işaret. |
-| **Kalibre** | `Bilinen uzunluğu çiz, mm gir` | Piksel→mm dönüşümü; sonrasında `kalibre` rozeti çıkar. |
+| **Kalibre** | `Bilinen uzunluğu çiz, mm gir` | Piksel→mm dönüşümü; sonrasında `kalibre` rozeti çıkar. Ölçek bu cihazda seri bazında saklanır (aynı seri yeniden açılınca korunur); rozete tıklamak kalibrasyonu kaldırır (`Kalibrasyonu kaldır (PixelSpacing'e dön)`). |
 | **Elipsoid** | `Elips çiz, 3. çapı gir → hacim (mL) = π/6·d1·d2·d3` | 3B hacim tahmini. |
 | **Sapma** | `2 nokta referans doğrusu + 1 nokta: dik uzaklık (mm)` | Sarkık/sag çizgi ölçümü. |
 | **İmleç** | `3B imleç: tıklanan noktada aynı çerçevedeki diğer panellerin kesidi güncellenir` | Tıkla → tüm paneller o konuma atlar. |

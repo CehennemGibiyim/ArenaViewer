@@ -125,7 +125,7 @@ const TOOL_ROWS: ToolRow[] = [
   { id: "ellipse", label: "Elips (ROI)", what: "Eliptik ROI istatistiği; dikdörtgenle aynı çıktıyı verir, sınırı yumuşatır.", when: "Yuvarlak anatomik yapılarda (nodül, kist)." },
   { id: "polygon", label: "Çokgen", what: "Nokta nokta çokgen çizer; çift tık veya Enter bitirir, Esc iptal eder.", when: "Düzensiz sınırlı alanın (organ, sıvı) istatistiğinde." },
   { id: "arrow", label: "Ok", what: "İşaret oku + not balonu ekler; ölçüm değeri üretmez.", when: "Rapora taşınacak bir bulguyu işaretlerken." },
-  { id: "calib", label: "Kalibre", what: "Bilinen uzunluğu çizip mm girerek piksel→mm ölçeğini kurar; sonrasında `kalibre` rozeti çıkar.", when: "Ölçek etiketi (PixelSpacing) olmayan görüntülerde." },
+  { id: "calib", label: "Kalibre", what: "Bilinen uzunluğu çizip mm girerek piksel→mm ölçeğini kurar; ölçek bu cihazda seri bazında saklanır, `kalibre` rozetine tıklanarak kaldırılır.", when: "Ölçek etiketi (PixelSpacing) olmayan görüntülerde." },
   { id: "ellipsoid", label: "Elipsoid", what: "Üç çap girerek hacim tahmini (mL) = π/6·d1·d2·d3 üretir.", when: "Nodül/organ hacmini hızlı tahmin ederken." },
   { id: "deviation", label: "Sapma", what: "İki noktayla referans doğrusu, üçüncü noktayla dik uzaklık (mm) ölçer.", when: "Sarkma/eğrilik (sag) değerlendirmesinde." },
   { id: "xref", label: "İmleç", what: "3B imleç: tıklanan noktada aynı çerçevedeki diğer panellerin kesiti güncellenir.", when: "Aynı lezyonu aksiyel/koronal/sagittal birlikte izlerken." },

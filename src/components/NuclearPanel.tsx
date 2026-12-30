@@ -181,8 +181,13 @@ export default function NuclearPanel({ series, onClose, onAddToFindings }: Props
   const addLine = () => {
     if (!mtv || !onAddToFindings) return;
     const ticPart = ticResult.pattern === "yetersiz" ? "" : ` TIC: ${patternLabel[ticResult.pattern]} (zirve ${ticResult.peakValue.toFixed(1)} @ ${ticResult.peakTimeSec} sn).`;
+    // SUVlbm/SUVbsa varyantları: küre SUVmaks'ı (effFactor ile ölçekli) varyant çarpanına oranla.
+    const rawMax = sphere?.peak && effFactor > 0 ? sphere.peak.suvMax / effFactor : null;
+    const variantPart = rawMax !== null && suvVariantsInfo
+      ? `${suvVariantsInfo.lbm.factor ? ` SUVlbm maks ${(rawMax * suvVariantsInfo.lbm.factor).toFixed(1)}` : ""}${suvVariantsInfo.bsa.factor ? ` SUVbsa maks ${(rawMax * suvVariantsInfo.bsa.factor).toFixed(1)}` : ""}`
+      : "";
     onAddToFindings(
-      `Nükleer tıp: SUV ≥${threshold} eşiğinde MTV ${mtv.mtvMl} mL${sphere?.peak ? `, SUVpeak ${sphere.peak.suvPeak.toFixed(1)} (1 cm³ küre, SUVmaks ${sphere.peak.suvMax.toFixed(1)})` : `, SUVmaks ${mtv.suvPeak.toFixed(1)}`}${meanAbove !== null ? `, SUVmean ${meanAbove}` : ""}.${ticPart} Eşik tabanlı ölçümdür; protokol ve kalibrasyon hekim denetimindedir.`,
+      `Nükleer tıp: SUV ≥${threshold} eşiğinde MTV ${mtv.mtvMl} mL${sphere?.peak ? `, SUVpeak ${sphere.peak.suvPeak.toFixed(1)} (1 cm³ küre, SUVmaks ${sphere.peak.suvMax.toFixed(1)})` : `, SUVmaks ${mtv.suvPeak.toFixed(1)}`}${meanAbove !== null ? `, SUVmean ${meanAbove}` : ""}.${variantPart}${ticPart} Eşik tabanlı ölçümdür; protokol ve kalibrasyon hekim denetimindedir.`,
     );
   };
 

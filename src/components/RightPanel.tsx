@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fmtConf } from "@/lib/format";
-import { KIND_LABEL, annotationSummary } from "@/lib/geometry";
+import { KIND_LABEL, annotationSummary, suvVariantFactorsOf } from "@/lib/geometry";
 import { formatMemoryBytes, seriesSliceBytes } from "@/lib/byteLru";
 import ReviewMetrics from "./ReviewMetrics";
 import ColorMapPanel from "./ColorMapPanel";
@@ -467,7 +467,7 @@ export default function RightPanel(p: Props) {
             {[...p.annotations].sort((a, b) => a.slice - b.slice).map((a) => (
               <div key={a.id} className="flex items-start gap-2 rounded-lg border border-[var(--t30)] bg-[var(--t10)] p-2 text-[11px]">
                 <button onClick={() => p.onGotoSlice(a.slice)} className="cursor-pointer rounded border border-cyan-500/40 bg-cyan-950 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[var(--ac-cyan300)]">K{a.slice + 1}</button>
-                <div className="min-w-0 flex-1"><div className="font-semibold text-[var(--sl200)]">{KIND_LABEL[a.kind]}</div><div className="font-mono text-[10.5px] text-[var(--sl400)]">{annotationSummary(a, p.pxMm, unit, series?.suv?.factor)}</div></div>
+                <div className="min-w-0 flex-1"><div className="font-semibold text-[var(--sl200)]">{KIND_LABEL[a.kind]}</div><div className="font-mono text-[10.5px] text-[var(--sl400)]">{annotationSummary(a, p.pxMm, unit, series?.suv?.factor, suvVariantFactorsOf(series?.suv))}</div></div>
                 <button onClick={() => p.onDeleteAnnotation(a.id)} className="cursor-pointer text-[var(--sl500)] hover:text-[var(--ac-rose400)]" title="Sil">✕</button>
               </div>
             ))}
