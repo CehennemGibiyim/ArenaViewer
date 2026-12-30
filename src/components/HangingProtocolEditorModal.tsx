@@ -1,14 +1,14 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
-import type { HangingProtocolCellConfig, HangingProtocolRule, Layout } from "@/lib/types";
+import { useEffect, useState, useRef, useCallback } from "react";
+import type { HangingProtocolCellConfig, HangingProtocolRule, HangingProtocolShare, Layout } from "@/lib/types";
 import { useFocusTrap } from "@/lib/useFocusTrap";
 import {
   exportProtocolsJson,
-  getAllProtocols,
   importProtocolsJson,
   isHangingProtocol,
   loadUserProtocols,
+  resolveProtocolList,
   saveUserProtocols,
   SYSTEM_HANGING_PROTOCOLS,
 } from "@/lib/hangingProtocols";
@@ -17,6 +17,12 @@ interface Props {
   open: boolean;
   onClose: () => void;
   onApplyProtocol: (protocol: HangingProtocolRule) => void;
+  /** Kurumla paylaşılan protokoller (sunucu modu); yoksa yalnız yerel liste. */
+  sharedProtocols?: HangingProtocolShare[];
+  /** Kendi listesi her kaydedildiğinde üst bileşene bildirilir (sunucuya yazma + eşleştirme tazeleme). */
+  onMineSaved?: (mine: HangingProtocolRule[]) => void;
+  /** Paylaşım aç/kapat; verilmezse paylaşım düğmesi gösterilmez (yerel/demo mod). */
+  onShareToggle?: (protocol: HangingProtocolRule, currentlyShared: boolean) => void;
 }
 
 const LAYOUTS: Layout[] = ["1x1", "1x2", "2x1", "2x2", "1x3", "3x1", "2x3", "3x2"];
@@ -28,11 +34,22 @@ const DEFAULT_CELL: HangingProtocolCellConfig = {
   syncSlice: true,
 };
 
-export default function HangingProtocolEditorModal({ open, onClose, onApplyProtocol }: Props) {
+export default function HangingProtocolEditorModal({ open, onClose, onApplyProtocol, sharedProtocols, onMineSaved, onShareToggle }: Props) {
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(dialogRef);
 
-  const [protocols, setProtocols] = useState<HangingProtocolRule[]>(() => getAllProtocols());
+  // Görünüm listesi: kendi protokollerin > paylaşılanlar > sistem (kimlikte ilk kazanır).
+  const refreshList = useCallback(
+    () => resolveProtocolList(loadUserProtocols(), (sharedProtocols ?? []).map((s) => s.protocol)),
+    [sharedProtocols],
+  );
+  const persistMine = (list: HangingProtocolRule[]): boolean => {
+    const ok = saveUserProtocols(list);
+    onMineSaved?.(loadUserProtocols());
+    return ok;
+  };
+
+  const [protocols, setProtocols] = useState<HangingProtocolRule[]>(() => refreshList());
   const [selectedId, setSelectedId] = useState<string>(protocols[0]?.id || "sys-ct-head");
   const [editingRule, setEditingRule] = useState<HangingProtocolRule | null>(null);
   const [importJson, setImportJson] = useState("");
@@ -42,20 +59,22 @@ export default function HangingProtocolEditorModal({ open, onClose, onApplyProto
   useEffect(() => {
     if (!open) return;
     void (async () => {
-      const all = getAllProtocols();
+      const all = refreshList();
       setProtocols(all);
       setSelectedId((id) => all.some((r) => r.id === id) ? id : all[0]?.id ?? "");
     })();
     const escape = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
-  }, [open, onClose]);
+  }, [open, onClose, refreshList]);
 
   if (!open) return null;
 
   const currentRule = protocols.find((p) => p.id === selectedId) || protocols[0];
   const isEditing = editingRule !== null;
   const activeRule = editingRule || currentRule;
+  const mineIds = new Set(loadUserProtocols().map((r) => r.id));
+  const shareById = new Map((sharedProtocols ?? []).map((s) => [s.protocol.id, s]));
 
   const startCreate = () => {
     const newId = `custom-${Date.now()}`;
@@ -99,8 +118,8 @@ export default function HangingProtocolEditorModal({ open, onClose, onApplyProto
       updated = [...userRules, { ...editingRule, isSystem: false }];
     }
 
-    const persistent = saveUserProtocols(updated);
-    const refreshed = getAllProtocols();
+    const persistent = persistMine(updated);
+    const refreshed = refreshList();
     setProtocols(refreshed);
     setSelectedId(editingRule.id);
     setEditingRule(null);
@@ -111,8 +130,8 @@ export default function HangingProtocolEditorModal({ open, onClose, onApplyProto
   const handleDelete = (id: string) => {
     if (!window.confirm("Bu özel protokolü silmek istediğinize emin misiniz?")) return;
     const userRules = loadUserProtocols().filter((r) => r.id !== id);
-    saveUserProtocols(userRules);
-    const refreshed = getAllProtocols();
+    persistMine(userRules);
+    const refreshed = refreshList();
     setProtocols(refreshed);
     setSelectedId(refreshed[0]?.id || "");
     if (editingRule?.id === id) setEditingRule(null);
@@ -134,8 +153,8 @@ export default function HangingProtocolEditorModal({ open, onClose, onApplyProto
       const imported = importProtocolsJson(importJson);
       const current = loadUserProtocols();
       const merged = Array.from(new Map([...current, ...imported].map((rule) => [rule.id, rule])).values());
-      saveUserProtocols(merged);
-      const refreshed = getAllProtocols();
+      persistMine(merged);
+      const refreshed = refreshList();
       setProtocols(refreshed);
       setShowImport(false);
       setImportJson("");
@@ -250,7 +269,7 @@ export default function HangingProtocolEditorModal({ open, onClose, onApplyProto
               ))}
 
             <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--sl500)] px-2 py-1 mt-3">
-              Özel Protokoller ({protocols.filter((p) => !p.isSystem).length})
+              Özel ve Paylaşılan Protokoller ({protocols.filter((p) => !p.isSystem).length})
             </div>
             {protocols.filter((p) => !p.isSystem).length === 0 && (
               <div className="px-2 py-2 text-[11px] text-[var(--sl500)] italic">Henüz özel protokol eklenmedi.</div>
@@ -287,18 +306,25 @@ export default function HangingProtocolEditorModal({ open, onClose, onApplyProto
                       </span>
                     </div>
                     <div className="text-[10px] text-[var(--sl400)] truncate mt-0.5">{p.description}</div>
+                    {shareById.has(p.id) && (
+                      <div className="text-[9px] text-[var(--ac-violet300)] truncate mt-0.5">
+                        {mineIds.has(p.id) ? "Kurumla paylaşıldı" : `Paylaşılan · ${shareById.get(p.id)?.ownerName ?? ""}`}
+                      </div>
+                    )}
                   </div>
 
-                  <button type="button"
-                    data-help-id="asma-protokol-sil" onClick={(e) => {
-                      e.stopPropagation();
-                      handleDelete(p.id);
-                    }}
-                    className="ml-2 text-[var(--sl500)] hover:text-[var(--ac-rose400)] p-1"
-                    title="Sil"
-                  >
-                    ✕
-                  </button>
+                  {mineIds.has(p.id) && (
+                    <button type="button"
+                      data-help-id="asma-protokol-sil" onClick={(e) => {
+                        e.stopPropagation();
+                        handleDelete(p.id);
+                      }}
+                      className="ml-2 text-[var(--sl500)] hover:text-[var(--ac-rose400)] p-1"
+                      title="Sil"
+                    >
+                      ✕
+                    </button>
+                  )}
                 </div>
               ))}
           </div>
@@ -319,17 +345,25 @@ export default function HangingProtocolEditorModal({ open, onClose, onApplyProto
                             : "bg-violet-500/20 text-[var(--ac-violet300)] border border-violet-500/40"
                         }`}
                       >
-                        {activeRule.isSystem ? "Sistem Protokolü" : "Özel Protokol"}
+                        {activeRule.isSystem ? "Sistem Protokolü" : mineIds.has(activeRule.id) ? (shareById.has(activeRule.id) ? "Özel · Kurumla paylaşıldı" : "Özel Protokol") : `Paylaşılan · ${shareById.get(activeRule.id)?.ownerName ?? "kurum"}`}
                       </span>
                     </div>
 
                     <div className="flex items-center gap-2">
-                      {!isEditing && !activeRule.isSystem && (
+                      {!isEditing && !activeRule.isSystem && mineIds.has(activeRule.id) && (
                         <button type="button"
                           data-help-id="asma-kural-duzenle" onClick={() => startEdit(activeRule)}
                           className="cursor-pointer rounded bg-cyan-500/20 px-3 py-1 text-xs font-bold text-[var(--ac-cyan200)] border border-cyan-500/40 hover:bg-cyan-500/30"
                         >
                           ✎ Düzenle
+                        </button>
+                      )}
+                      {!isEditing && mineIds.has(activeRule.id) && onShareToggle && (
+                        <button type="button"
+                          onClick={() => onShareToggle(activeRule, shareById.has(activeRule.id))}
+                          className="cursor-pointer rounded bg-violet-500/20 px-3 py-1 text-xs font-bold text-[var(--ac-violet200)] border border-violet-500/40 hover:bg-violet-500/30"
+                        >
+                          {shareById.has(activeRule.id) ? "Paylaşımı kaldır" : "Kurumla paylaş"}
                         </button>
                       )}
                       {!isEditing && (

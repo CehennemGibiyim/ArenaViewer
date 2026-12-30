@@ -1,4 +1,4 @@
-import type { HangingProtocolRule, Layout, SeriesData } from "./types";
+import type { HangingProtocolRule, HangingProtocolShare, Layout, SeriesData } from "./types";
 import { isRecord, readPreference, writePreference } from "./browserPreferences";
 
 export const SYSTEM_HANGING_PROTOCOLS: HangingProtocolRule[] = [
@@ -236,6 +236,81 @@ export function getAllProtocols(): HangingProtocolRule[] {
   return [...loadUserProtocols(), ...SYSTEM_HANGING_PROTOCOLS];
 }
 
+// ───────────── Sunucu depolama + kurum paylaşımı (v-hanging kalanı) ─────────────
+
+export const HANGING_MINE_MAX = 100;
+export const HANGING_SHARED_MAX = 100;
+
+/**
+ * Eşleştirme sırası: kullanıcının kendi protokolleri > kurumla paylaşılanlar >
+ * sistem. Aynı kimlikte ilk liste kazanır (kendi protokolün paylaşılan kopyayı ezer).
+ */
+export function resolveProtocolList(mine: HangingProtocolRule[], shared: HangingProtocolRule[]): HangingProtocolRule[] {
+  const seen = new Set<string>();
+  const out: HangingProtocolRule[] = [];
+  for (const r of [...mine, ...shared, ...SYSTEM_HANGING_PROTOCOLS]) {
+    if (!isHangingProtocol(r) || seen.has(r.id)) continue;
+    seen.add(r.id);
+    out.push(r);
+  }
+  return out;
+}
+
+/**
+ * Sunucuya yazılacak kullanıcı listesini doğrular/normalleştirir (istemci + sunucu ortak).
+ * Geçersizse null (uydurma düzeltme yapılmaz). Sistem kimlikleri (`sys-…`) reddedilir:
+ * kullanıcının sistem protokolünü gölgelemesi engellenir. `isSystem` zorla false yapılır.
+ */
+export function sanitizeMineForSave(raw: unknown): HangingProtocolRule[] | null {
+  if (!Array.isArray(raw) || raw.length > HANGING_MINE_MAX) return null;
+  const seen = new Set<string>();
+  const out: HangingProtocolRule[] = [];
+  for (const item of raw) {
+    if (!isHangingProtocol(item) || item.id.startsWith("sys-")) return null;
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    out.push({ ...item, isSystem: false });
+  }
+  return out;
+}
+
+/** Saklı paylaşım listesini ayrıştırır; bozuk kayıt liste dışı bırakılır (sessizce düşürülmez — çağıran sayacı görebilir). */
+export function parseSharedList(raw: unknown): { shares: HangingProtocolShare[]; dropped: number } {
+  if (!Array.isArray(raw)) return { shares: [], dropped: 0 };
+  const shares: HangingProtocolShare[] = [];
+  let dropped = 0;
+  for (const item of raw) {
+    const rec = isRecord(item) ? item : null;
+    const proto = rec?.protocol;
+    if (!rec || !isHangingProtocol(proto) || proto.id.startsWith("sys-")
+      || typeof rec.ownerId !== "number" || !Number.isInteger(rec.ownerId) || rec.ownerId <= 0
+      || typeof rec.ownerName !== "string" || !rec.ownerName.trim() || rec.ownerName.length > 120
+      || typeof rec.sharedAt !== "string" || rec.sharedAt.length > 40) {
+      dropped++;
+      continue;
+    }
+    shares.push({ protocol: { ...proto, isSystem: false }, ownerId: rec.ownerId, ownerName: rec.ownerName, sharedAt: rec.sharedAt });
+  }
+  return { shares: shares.slice(0, HANGING_SHARED_MAX), dropped };
+}
+
+/** Paylaşım kaydını listeye işler (aynı id + aynı sahip güncellenir); doluysa null. */
+export function sharedUpsert(list: HangingProtocolShare[], entry: HangingProtocolShare): HangingProtocolShare[] | null {
+  const idx = list.findIndex((s) => s.protocol.id === entry.protocol.id && s.ownerId === entry.ownerId);
+  if (idx >= 0) {
+    const next = [...list];
+    next[idx] = entry;
+    return next;
+  }
+  if (list.length >= HANGING_SHARED_MAX) return null;
+  return [...list, entry];
+}
+
+/** Sahibin kendi paylaşım kaydını kaldırır; başkasının kaydı dokunulmaz. */
+export function sharedRemove(list: HangingProtocolShare[], protocolId: string, ownerId: number): HangingProtocolShare[] {
+  return list.filter((s) => !(s.protocol.id === protocolId && s.ownerId === ownerId));
+}
+
 const imageSeries = (s: SeriesData) => !s.specialType || s.specialType === "image";
 const protocolName = (s: SeriesData) => s.tags.find((t) => t.name === "Protocol Name")?.value ?? "";
 
@@ -244,14 +319,14 @@ function matches(pattern: string | undefined, text: string): boolean {
   try { return new RegExp(pattern, "i").test(text); } catch { return false; }
 }
 
-export function findMatchingHangingProtocol(series: SeriesData, allSeries: SeriesData[]): HangingProtocolRule | null {
+export function findMatchingHangingProtocol(series: SeriesData, allSeries: SeriesData[], protocols: HangingProtocolRule[] = getAllProtocols()): HangingProtocolRule | null {
   if (!imageSeries(series)) return null;
   const modality = series.modality.toUpperCase().trim();
   const description = series.description;
   const body = `${series.bodyPart} ${description}`.toUpperCase();
   const sameStudy = new Set(allSeries.filter((s) => s.studyUid === series.studyUid && imageSeries(s)).map((s) => s.id));
   sameStudy.add(series.id);
-  for (const rule of getAllProtocols()) {
+  for (const rule of protocols) {
     const m = rule.match;
     if (m.modalities?.length && !m.modalities.some((x) => x.toUpperCase() === modality)) continue;
     if (m.bodyParts?.length && !m.bodyParts.some((bp) => body.includes(bp.toUpperCase()))) continue;
