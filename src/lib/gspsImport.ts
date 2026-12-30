@@ -131,14 +131,21 @@ export function gspsToAnnotations(gsps: DicomGSPS, sopUids: (string | undefined)
     if (kind === "polygon" && pts.length < 3) { result.skipped++; return; }
     if (kind === "length" && pts.length !== 2) { result.skipped++; return; }
     if ((kind === "angle" || kind === "cobb") && pts.length < 3) { result.skipped++; return; }
+    // Serbest çizimde kapalılık ham POLYLINE'dan okunur (ilk/son çift aynıysa;
+    // graphicToPoints kapanış tekrarını atar, closed işaretiyle geri kurulur).
+    const rawClosed = g.type === "POLYLINE" && (() => {
+      const d = (g.data ?? []).filter((v) => Number.isFinite(v));
+      return d.length >= 6 && Math.abs(d[0] - d[d.length - 2]) < 0.01 && Math.abs(d[1] - d[d.length - 1]) < 0.01;
+    })();
+    if (kind === "freehand" && pts.length < (rawClosed ? 3 : 2)) { result.skipped++; return; }
     const label = gsps.texts?.find((t) => t.referenceSopUid && t.referenceSopUid === uid && t.anchorPoint)?.text?.trim();
-    result.annotations.push({ kind, slice, points: pts, ...(label ? { text: label.slice(0, 200) } : {}) });
+    result.annotations.push({ kind, slice, points: pts, ...(label ? { text: label.slice(0, 200) } : {}), ...(kind === "freehand" && rawClosed ? { closed: true } : {}) });
   });
 
   if (noRef > 0) result.notes.push(`${noRef} grafik nesnesinde görüntü referansı (0008,1140) yok — kesit bilinmediği için atlandı.`);
   if (result.skipped > 0) result.notes.push(`${result.skipped} grafik nesnesi ölçüme çevrilemedi (desteklenmeyen tür ya da eşleşmeyen kesit).`);
   if (result.texts > 0) result.notes.push(`${result.texts} metin nesnesi ölçüme çevrilmez (yalnız grafikler alınır).`);
-  if (result.annotations.length > 0) result.notes.push("GSPS'te ROI istatistikleri (ort/SS/min/maks) taşınmaz; içe aktarılan ölçümlerde bu değerler boştur.");
+  if (result.annotations.length > 0) result.notes.push("GSPS'te ROI istatistikleri (ort/SS/min/maks) taşınmaz; değerler uygulanırken yüklü piksellerden yeniden hesaplanır (pikseli olmayan kesitte boş kalır).");
   return result;
 }
 

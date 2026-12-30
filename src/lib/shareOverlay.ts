@@ -18,7 +18,7 @@
  *  - SUV çarpanı paylaşım bağlamında yoktur; etiketler mm/HU özetleriyle kalır.
  */
 import type { Annotation } from "./types";
-import { annotationSummary, perpendicular, type Pt } from "./geometry";
+import { annotationSummary, isClosedFreehand, perpendicular, type Pt } from "./geometry";
 
 /** Ölçüm türüne göre çizim rengi — `Viewport.drawAnn` ile aynı palet. */
 export function overlayColor(kind: Annotation["kind"]): string {
@@ -71,7 +71,7 @@ export interface SliceOverlayView {
 /** Tür başına çizilebilir en az nokta sayısı (bozuk/eksik anotasyon sessizce atlanır; uydurma geometri yok). */
 const MIN_POINTS: Record<Annotation["kind"], number> = {
   length: 2, calib: 2, arrow: 2, angle: 3, deviation: 3, cobb: 4,
-  rect: 2, ellipse: 2, ellipsoid: 2, polygon: 2, msk: 1,
+  rect: 2, ellipse: 2, ellipsoid: 2, polygon: 2, freehand: 2, msk: 1,
 };
 
 const ELLIPSE_STEPS = 48;
@@ -128,9 +128,11 @@ export function planSliceOverlay(
       }
     } else if (a.kind === "polygon") {
       plan.polylines.push({ points: P, closed: true, dashed: false, color });
+    } else if (a.kind === "freehand") {
+      plan.polylines.push({ points: P, closed: isClosedFreehand(a), dashed: false, color });
     }
 
-    if (a.kind !== "rect" && a.kind !== "ellipse" && a.kind !== "ellipsoid") {
+    if (a.kind !== "rect" && a.kind !== "ellipse" && a.kind !== "ellipsoid" && a.kind !== "freehand") {
       for (const q of P) plan.dots.push({ x: q.x, y: q.y, color });
     }
     if (a.kind === "arrow" && P[1] && P[0]) {

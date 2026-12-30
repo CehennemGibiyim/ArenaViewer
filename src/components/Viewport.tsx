@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { snapPoint } from "@/lib/msk";
 import type { Annotation, Finding, SeriesData, ToolName } from "@/lib/types";
-import { annotationSummary, dist, ellipseTest, pointInPolygon, perpendicular, regionStats, suvVariantFactorsOf, type Pt } from "@/lib/geometry";
+import { annotationSummary, dist, ellipseTest, isClosedFreehand, pointInPolygon, perpendicular, regionStats, suvVariantFactorsOf, type Pt } from "@/lib/geometry";
 import { suggestEllipsoidD3 } from "@/lib/ellipsoid3d";
 import { clampTranslate, hitAnnotation, movePoint, translateAnnotation } from "@/lib/annotationEdit";
 import { buildFusionLayer, type FusionParams } from "@/lib/fusion";
@@ -46,7 +46,7 @@ export interface OverlayData {
 
 /** Isı haritası renklaması (mavi → camgöbeği → yeşil → sarı → kırmızı), alfa eşikli. */
 type Rot = 0 | 90 | 180 | 270;
-type Draft = { mode: "drag"; tool: ToolName; a: Pt; b: Pt } | { mode: "multi"; tool: ToolName; pts: Pt[]; cursor: Pt } | null;
+type Draft = { mode: "drag"; tool: ToolName; a: Pt; b: Pt } | { mode: "multi"; tool: ToolName; pts: Pt[]; cursor: Pt } | { mode: "freehand"; pts: Pt[]; cursor: Pt } | null;
 const DRAG_TOOLS: ToolName[] = ["length", "rect", "ellipse", "ellipsoid", "arrow", "calib"];
 const MULTI_NEED: Partial<Record<ToolName, number>> = { angle: 3, cobb: 4, deviation: 3 };
 
@@ -653,7 +653,7 @@ export default function Viewport(props: ViewportProps) {
       ctx.fillText(s, p.x + 8, p.y - 3);
     };
 
-    const drawAnn = (a: { kind: Annotation["kind"]; points: Pt[]; text?: string; stats?: Annotation["stats"] }, temp: boolean) => {
+    const drawAnn = (a: { kind: Annotation["kind"]; points: Pt[]; text?: string; stats?: Annotation["stats"]; closed?: boolean }, temp: boolean) => {
       const P = a.points.map(toC);
       const color = (a.kind as string) === "msk" ? "#a78bfa" : a.kind === "length" || a.kind === "calib" ? "#ffd60a" : a.kind === "angle" || a.kind === "cobb" ? "#ff66c4" : a.kind === "arrow" ? "#7dd3fc" : a.kind === "deviation" ? "#fb923c" : a.kind === "ellipsoid" ? "#34d399" : "#b388ff";
       ctx.strokeStyle = color; ctx.fillStyle = color;
@@ -689,10 +689,14 @@ export default function Viewport(props: ViewportProps) {
       } else if (a.kind === "polygon") {
         P.forEach((s, i) => (i === 0 ? ctx.moveTo(s.x, s.y) : ctx.lineTo(s.x, s.y)));
         if (!temp) ctx.closePath();
+      } else if (a.kind === "freehand") {
+        P.forEach((s, i) => (i === 0 ? ctx.moveTo(s.x, s.y) : ctx.lineTo(s.x, s.y)));
+        const nearStart = P.length >= 4 && Math.hypot(P[P.length - 1].x - P[0].x, P[P.length - 1].y - P[0].y) < 9;
+        if (a.closed || (temp && nearStart)) ctx.closePath();
       }
       ctx.stroke();
       ctx.setLineDash([]);
-      if (a.kind !== "rect" && a.kind !== "ellipse" && a.kind !== "ellipsoid") P.forEach(dot);
+      if (a.kind !== "rect" && a.kind !== "ellipse" && a.kind !== "ellipsoid" && a.kind !== "freehand") P.forEach(dot);
       if (a.kind === "arrow" && P[1]) {
         const ang = Math.atan2(P[1].y - P[0].y, P[1].x - P[0].x);
         ctx.beginPath(); ctx.moveTo(P[1].x, P[1].y);
@@ -711,6 +715,7 @@ export default function Viewport(props: ViewportProps) {
     for (const a of annotations) if (a.slice === slice) drawAnn(a, false);
     if (draft?.mode === "drag") drawAnn({ kind: draft.tool as Annotation["kind"], points: [draft.a, draft.b] }, true);
     if (draft?.mode === "multi") drawAnn({ kind: draft.tool as Annotation["kind"], points: [...draft.pts, draft.cursor] }, true);
+    if (draft?.mode === "freehand") drawAnn({ kind: "freehand", points: [...draft.pts, draft.cursor] }, true);
     ctx.restore();
 
     // 6b. Çapraz referans çizgileri (diğer panellerin kesit düzlemleri)
@@ -802,7 +807,7 @@ export default function Viewport(props: ViewportProps) {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     return { cx: e.clientX - r.left, cy: e.clientY - r.top };
   };
-  const annTool = !readOnly && (DRAG_TOOLS.includes(tool) || tool === "angle" || tool === "cobb" || tool === "deviation" || tool === "polygon" || tool === "msk");
+  const annTool = !readOnly && (DRAG_TOOLS.includes(tool) || tool === "angle" || tool === "cobb" || tool === "deviation" || tool === "polygon" || tool === "msk" || tool === "freehand");
 
   const onDown = (e: React.PointerEvent) => {
     if (!series) return;
@@ -855,6 +860,9 @@ export default function Viewport(props: ViewportProps) {
           setDraft(null);
         } else setDraft({ mode: "multi", tool, pts, cursor: np });
       }
+      else if (tool === "freehand") {
+        setDraft({ mode: "freehand", pts: [p], cursor: p });
+      }
       else {
         const need = MULTI_NEED[tool];
         const prev = draft?.mode === "multi" && draft.tool === tool ? draft.pts : [];
@@ -876,6 +884,25 @@ export default function Viewport(props: ViewportProps) {
     const d = imgToDisp(p);
     return { x: ox + d.x * scale, y: oy + d.y * scale };
   };
+
+  // Serbest çizim bitti: başlangıca dönüldüyse kapalı ROI, değilse açık yol.
+  function finishFreehand(pts: Pt[], cursor: Pt) {
+    if (!series) { setDraft(null); return; }
+    const nearStart = (q: Pt) => dist(toScreen(q), toScreen(pts[0])) < 9;
+    const closedTry = pts.length >= 3 && (nearStart(pts[pts.length - 1]) || nearStart(cursor));
+    if (closedTry) {
+      const clean = [...pts];
+      while (clean.length > 3 && dist(clean[clean.length - 1], clean[0]) < 1) clean.pop();
+      if (clean.length >= 3) {
+        const xs = clean.map((p) => p.x), ys = clean.map((p) => p.y);
+        const st = regionStats(series, slice, { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) }, (x, y) => pointInPolygon(x, y, clean));
+        onAddAnnotation?.({ kind: "freehand", slice, points: clean, closed: true, ...(st ? { stats: st } : {}) });
+      }
+    } else if (pts.length >= 2) {
+      onAddAnnotation?.({ kind: "freehand", slice, points: pts });
+    }
+    setDraft(null);
+  }
 
   const onMove = (e: React.PointerEvent) => {
     if (!series) return;
@@ -906,6 +933,11 @@ export default function Viewport(props: ViewportProps) {
     }
     if (draft?.mode === "multi") setDraft({ ...draft, cursor: p });
     else if (draft?.mode === "drag") setDraft({ ...draft, b: p });
+    else if (draft?.mode === "freehand") {
+      const last = draft.pts[draft.pts.length - 1];
+      if (last && dist(last, p) >= 1) setDraft({ mode: "freehand", pts: [...draft.pts, p], cursor: p });
+      else setDraft({ ...draft, cursor: p });
+    }
     const d = dragRef.current;
     if (!d) return;
     const dx = cx - d.sx, dy = cy - d.sy;
@@ -922,11 +954,11 @@ export default function Viewport(props: ViewportProps) {
     // (taşınan/hareket eden ROI'nin ort/SS/min/maks değerleri eski kalmasın).
     if (ed && e && onUpdateAnnotation && series) {
       const cur = annotations.find((a) => a.id === ed.id);
-      if (cur && (cur.kind === "rect" || cur.kind === "ellipse" || cur.kind === "ellipsoid" || cur.kind === "polygon")) {
+      if (cur && (cur.kind === "rect" || cur.kind === "ellipse" || cur.kind === "ellipsoid" || cur.kind === "polygon" || (cur.kind === "freehand" && isClosedFreehand(cur)))) {
         const P = cur.points;
         const xs = P.map((q) => q.x), ys = P.map((q) => q.y);
         const box = { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
-        const test = cur.kind === "polygon"
+        const test = cur.kind === "polygon" || cur.kind === "freehand"
           ? (x: number, y: number) => pointInPolygon(x, y, P)
           : cur.kind === "rect"
             ? () => true
@@ -941,6 +973,7 @@ export default function Viewport(props: ViewportProps) {
       if (touchesRef.current.size > 0) { dragRef.current = null; return; }
     }
     dragRef.current = null;
+    if (draft?.mode === "freehand") { const d = draft; setDraft(null); finishFreehand(d.pts, d.cursor); return; }
     if (!series || draft?.mode !== "drag") return;
     const { a, b, tool: t } = draft;
     setDraft(null);
@@ -1010,6 +1043,11 @@ export default function Viewport(props: ViewportProps) {
       {draft?.mode === "multi" && (
         <div className="pointer-events-none absolute bottom-8 left-1/2 -translate-x-1/2 rounded bg-black/70 px-3 py-1 text-[11px] text-[var(--sl200)]">
           {draft.tool === "polygon" ? "Çokgen: noktalara tıklayın · çift tık/Enter: bitir · Esc: iptal" : draft.tool === "deviation" ? `Sapma: ${["1. referans noktası", "2. referans noktası", "ölçülecek nokta"][draft.pts.length] ?? ""} · Esc: iptal` : `${draft.pts.length}/${MULTI_NEED[draft.tool]} nokta · Esc: iptal`}
+        </div>
+      )}
+      {draft?.mode === "freehand" && (
+        <div className="pointer-events-none absolute bottom-8 left-1/2 -translate-x-1/2 rounded bg-black/70 px-3 py-1 text-[11px] text-[var(--sl200)]">
+          Serbest çizim: basılı tutarak çizin · başlangıca dönerseniz kapanır · Esc: iptal
         </div>
       )}
     </div>

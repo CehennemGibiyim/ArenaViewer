@@ -53,7 +53,7 @@ export interface GspsAnnotationItem {
  */
 export const KIND_LAYER: Record<Annotation["kind"], string> = {
   length: "LENGTH", angle: "ANGLE", cobb: "COBB", arrow: "ARROW", rect: "RECT",
-  ellipse: "ELLIPSE", polygon: "POLY", calib: "CALIB", ellipsoid: "ELLIPSOID",
+  ellipse: "ELLIPSE", polygon: "POLY", freehand: "FREEHAND", calib: "CALIB", ellipsoid: "ELLIPSOID",
   deviation: "DEVIATION", msk: "MSK",
 };
 
@@ -100,6 +100,18 @@ export function annotationToGraphic(a: Annotation): GspsGraphic | null {
     const d = pts.flatMap((p) => [p.x, p.y]);
     d.push(pts[0].x, pts[0].y);
     return { type: "POLYLINE", data: d.map(round2) };
+  }
+  if (a.kind === "freehand") {
+    // Kapalı serbest çizim çokgen gibi kapanır; açık yol olduğu gibi yazılır.
+    // Bozuk kapalı işaret (<3 nokta) açık yola yorumlanmaz — çizilmez.
+    if (a.closed === true) {
+      if (pts.length < 3) return null;
+      const d = pts.flatMap((p) => [p.x, p.y]);
+      d.push(pts[0].x, pts[0].y);
+      return { type: "POLYLINE", data: d.map(round2) };
+    }
+    if (pts.length < 2) return null;
+    return { type: "POLYLINE", data: pts.flatMap((p) => [p.x, p.y]).map(round2) };
   }
   // Uzunluk, açı, Cobb, ok, kalibrasyon, sapma, MSK: açık POLYLINE.
   if (pts.length < 2) return { type: "POINT", data: [round2(pts[0].x), round2(pts[0].y)] };
