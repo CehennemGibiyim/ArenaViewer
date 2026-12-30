@@ -143,6 +143,7 @@ Araç seçildikten sonra görüntü üzerinde sürükleme ile çizilir; seçim v
 | **Dikdörtgen** | `ROI istatistiği` | Ortalama/SS/min/max HU. |
 | **Elips** | `ROI istatistiği` | Aynı, eliptik ROI. |
 | **Çokgen** | `Noktalar, çift tık: bitir` | Enter de çokgeni bitirir; Esc iptal eder. |
+| **Serbest** | `Basılı tutarak çiz, başa dönünce kapanır` | Başlangıç noktasına dönülürse kapalı ROI (alan + istatistik); açık kalırsa yol uzunluğu. Esc iptal eder. |
 | **Ok** | `İşaret oku + not` | Not balonuyla işaret. |
 | **Kalibre** | `Bilinen uzunluğu çiz, mm gir` | Piksel→mm dönüşümü; sonrasında `kalibre` rozeti çıkar. Ölçek bu cihazda seri bazında saklanır (aynı seri yeniden açılınca korunur); rozete tıklamak kalibrasyonu kaldırır (`Kalibrasyonu kaldır (PixelSpacing'e dön)`). |
 | **Elipsoid** | `Elips çiz, 3. çapı gir → hacim (mL) = π/6·d1·d2·d3` | 3B hacim tahmini. |
@@ -164,6 +165,8 @@ Bu satırın sağındaki bağlama göre görünen düğmeler:
 | ℹ️ **Hakkında** | her zaman | `Hakkında: amaçlanan kullanım, amaçlanmayan kullanımlar, sınırlar ve sürüm bilgisi` |
 
 Görünüm düğmeleri: **◐ Kontrast** (`Yüksek kontrast teması (ikincil metinleri AA eşiğine çıkarır)`) · **Ters** (negatif mod) · **⟳ Döndür** (90°; kısayol `R`) · **⇆** (`H`, yatay çevir) · **⇅** (`V`, dikey çevir) · **Sıfırla** (görünüm/WL/°yi başa döner) · **Katman (60xx)** (`DICOM Katmanlarını (6000-601e) Göster/Gizle`; yalnız seri overlay içeriyorsa) · **▶ Cine** + **fps** kaydırıcısı (2–30 fps; oynatırken düğme `■ Durdur` olur).
+
+Ölçüm listesindeki **Tüm kesitlere kopyala** düğmesi (⧉) anotasyonu aynı piksel konumlarıyla serinin tüm kesitlerine kopyalar; ROI istatistikleri her kesitte piksellerden yeniden hesaplanır (pikseli yüklü olmayan kesitte boş kalır), aynı ölçümün zaten olduğu kesit atlanır.
 
 ## Bölge 9 — Ön ayar · Füzyon · Ref.çizgi · Anahtar kesit
 
@@ -771,7 +774,7 @@ Arama Türkçe küçük/büyük harf ve aksan bağımsızdır; alan süzgeci: Do
 
 **Öncelik:** aynı anda hem ölçüm aracı hem açık sekme seçiliyse panel **aracı** gösterir (kullanıcı o an onunla çalışıyor); araç seçili değilse sekme gösterilir (sıra tek yerde: `primarySelection`).
 
-**Araç başına kayıt:** ölçüm çubuğundaki **15 aracın her biri** kendi kaydını (`olcum-<araç>`) ve kendi çapasını (`data-help-id="olcum-<araç>"`) taşır; böylece "Ekranda göster" yalnız o düğmeyi vurgular. Şemsiye kayıt (`olcum-araclari`) grubu temsil eder ve çubuktaki **tüm** araçları işaretler. Araç kayıtlarının metni bu tablodaki (Bölge 8) satırlardan türetilir; ikisi ayrışırsa `tests/help-highlight.test.ts` kırmızı olur.
+**Araç başına kayıt:** ölçüm çubuğundaki **16 aracın her biri** kendi kaydını (`olcum-<araç>`) ve kendi çapasını (`data-help-id="olcum-<araç>"`) taşır; böylece "Ekranda göster" yalnız o düğmeyi vurgular. Şemsiye kayıt (`olcum-araclari`) grubu temsil eder ve çubuktaki **tüm** araçları işaretler. Araç kayıtlarının metni bu tablodaki (Bölge 8) satırlardan türetilir; ikisi ayrışırsa `tests/help-highlight.test.ts` kırmızı olur.
 
 **Ekranda göster:** kaydın `anchors` çapaları varsa kartta **◎ Ekranda göster** düğmesi çıkar. Düğme, o kayda karşılık gelen arayüz öğesini (`data-help-id`) sayfada arar, ~1,1 sn'lik bir çerçeveyle vurgular ve görünür alana kaydırır; vurgu 6 sn sonra ya da panel kapanınca kalkar (kalıcı iz yok). Öğe **o an ekranda değilse** panel bunu açıkça yazar ("şu an ekranda yok — ilgili seri/panel açılmamış olabilir") ve kılavuz bağlantısı geçerli kalır; uydurma bir öğe işaretlenmez. Vurgu yalnız `outline` çizer — odağı çalmaz, tıklamayı engellemez, `prefers-reduced-motion` açıkken animasyon yapmaz. Çapaların arayüzde gerçekten bulunduğunu `tests/help-highlight.test.ts` depo taramasıyla denetler.
 
