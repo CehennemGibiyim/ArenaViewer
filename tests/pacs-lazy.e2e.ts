@@ -4,9 +4,9 @@
  * Senaryo: minimal 2 kesitlik çalışma üretilir → **STOW sırası bilinçli olarak ters**
  * (önce z=+5, sonra z=-5) → QIDO-RS includefield ile listele → `qidoInstances`
  * (Adım 1 parse doğrulaması: rows/cols/instanceNumber/sliceLocation/pixelSpacing/thickness)
- * → `orderInstances` (z sırası) → `buildSeriesSkeleton` (sıfır Int16Array, sopUids hizası)
+ * → `orderInstances` (z sırası) → `buildSeriesSkeleton` (seyrek: paylaşılan sıfır dizi, sopUids hizası)
  * → her kesit için WADO-RS `wadoInstance` → baytlar `decodeUint16Samples` ile çözüm →
- * `fillSkeletonSlice` ile yerinde doldurma. Ayrıca **çok kareli** bir örnek (3 kare)
+ * `fillSkeletonSlice` ile slot değiştirerek doldurma. Ayrıca **çok kareli** bir örnek (3 kare)
  * STOW edilip QIDO NumberOfFrames → iskelet kare genişletmesi → tek indirme →
  * `fillSkeletonFrames` ile N kesit doldurma doğrulanır.
  *
@@ -98,7 +98,7 @@ async function main() {
     ok(sk.slices.length === 2 && sk.sopUids.join(",") === [sopB, sopA].join(","), "İskelet: dilimler ve sopUids z sırasıyla hizalı");
     ok(sk.slices.every((s) => s instanceof Int16Array && s.length === 16 && s.every((v) => v === 0)), "İskelet: sıfır Int16Array tahsisli");
     ok(sk.slicePositions.join(",") === "-5,5" && sk.sliceThickness === 1.5, "İskelet: slicePositions [-5,5], kalınlık 1.5");
-    ok(sk.allocatedBytes === 2 * 16 * 2, "İskelet: bayt muhasebesi (2 dilim × 32 px × 2 bayt)");
+    ok(sk.allocatedBytes === 16 * 2 && sk.potentialBytes === 2 * 16 * 2, "İskelet: bayt muhasebesi (seyrek: önden tek dizi, potansiyel 2 dilim × 32 px × 2 bayt)");
     const sd = skeletonToSeriesData(sk, { patientName: "Lazy^E2E" });
     ok(sd.lazyPending === 2 && sd.unit === "HU" && sd.width === 4 && sd.height === 4, "SeriesData: lazyPending=2, CT→HU, 4×4");
 
@@ -110,23 +110,23 @@ async function main() {
       ok(samples.length === 16 && samples[0] === seed && samples[15] === seed + 15, `WADO: ${sopUid.slice(-4)} pikselleri beklenen desende (seed ${seed})`);
       const idx = sk.sopUids.indexOf(sopUid);
       const r = fillSkeletonSlice(sk.slices, idx, samples);
-      ok(r === "replaced", `Doldurma: Uint16 kaynak slot değiştirildi (${r})`);
+      ok(r === "filled", `Doldurma: Uint16 kaynak slot değiştirildi (${r})`);
       const filled = sk.slices[idx];
       ok(filled[0] === seed && filled[15] === seed + 15, `Doldurma: dilim ${idx} değerleri WADO ile birebir`);
     }
 
-    // 4b) Int16 yerinde-doldurma yolu: taze iskelet, Int16Array kaynaklar
+    // 4b) Int16 slot-değiştirme yolu: taze iskelet, Int16Array kaynaklar
     const sk2 = buildSeriesSkeleton({
       instances: ordered, studyUid, modality: "CT", description: "lazy-e2e-int16", pixelSpacing: 0.75,
     });
-    const idBefore = sk2.slices.map((s) => s);
+    const emptyShared = sk2.slices[0];
     for (const [sopUid, seed] of wanted) {
       const bytes = await wadoInstance(cfg, studyUid, seriesUid, sopUid);
       const samples = new Int16Array(decodeUint16Samples(bytes));
       const idx = sk2.sopUids.indexOf(sopUid);
       const r = fillSkeletonSlice(sk2.slices, idx, samples);
-      ok(r === "int16", `Int16 yolu: yerinde .set() (${r})`);
-      ok(sk2.slices[idx] === idBefore[idx], `Int16 yolu: dilim ${idx} dizi kimliği korundu`);
+      ok(r === "filled", `Int16 yolu: slot değiştirerek dolum (${r})`);
+      ok(sk2.slices[idx] !== emptyShared && emptyShared.every((v) => v === 0), `Int16 yolu: dilim ${idx} kendi kopyasına geçti, paylaşılan boş dizi sıfır kaldı`);
       ok(sk2.slices[idx][0] === seed, `Int16 yolu: dilim ${idx} değerleri doğru`);
     }
 

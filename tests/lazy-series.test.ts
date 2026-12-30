@@ -73,9 +73,9 @@ const sk = buildSeriesSkeleton({
 });
 ok(sk.slices.length === 2 && sk.sopUids.join() === "1.2.S.1,1.2.S.2", "dilimler z sırasıyla, sopUids hizalı");
 ok(sk.slices[0] instanceof Int16Array && sk.slices[0].length === 16, "sıfır Int16Array tahsisli");
-ok(sk.slices.every((s) => s.every((v) => v === 0)), "tüm pikseller sıfır (yerinde doldurulacak)");
+ok(sk.slices.every((s) => s.every((v) => v === 0)), "tüm pikseller sıfır (dolmamış slotlar paylaşılan boş diziyi gösterir)");
 ok(sk.slicePositions.join() === "0,10" && sk.sliceThickness === 1.5, "kesit konumları ve kalınlık");
-ok(sk.width === 4 && sk.height === 4 && sk.allocatedBytes === 2 * 16 * 2, "boyut ve bayt muhasebesi");
+ok(sk.width === 4 && sk.height === 4 && sk.allocatedBytes === 16 * 2 && sk.potentialBytes === 2 * 16 * 2, "boyut ve bayt muhasebesi (seyrek: önden tek dizi, tavan potansiyelde)");
 ok(sk.modality === "CT" && sk.defaultWL === 40 && sk.pixelSpacing === 0.75, "künye alanları");
 
 // bir kesitte z eksikse positions boş kalır (kısmi dizi yazılmaz)
@@ -100,7 +100,7 @@ ok(plan2.entries.length === 2 && plan2.fallback === false, "iki seri için iki i
 ok(plan2.entries[0].skeleton.seriesUid === "A" && plan2.entries[0].primary, "en büyük seri birincil");
 ok(plan2.entries[1].skeleton.seriesUid === "B" && !plan2.entries[1].primary, "küçük seri de iskelet alır");
 ok(plan2.totalInstances === 6 && plan2.seriesCount === 2, "toplam örnek ve seri sayısı");
-ok(plan2.allocatedBytes === (4 + 2) * 16 * 2 && plan2.skipped.length === 0, "bellek muhasebesi toplam üzerinden");
+ok(plan2.allocatedBytes === 2 * 16 * 2 && plan2.potentialBytes === (4 + 2) * 16 * 2 && plan2.skipped.length === 0, "bellek muhasebesi: önden seri başına tek dizi, tavan potansiyel toplam üzerinden");
 
 const planMissing = planLazySkeletons({ instances: [
   { seriesUid: "X", sopUid: "x1" }, { seriesUid: "X", sopUid: "x2" },

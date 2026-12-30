@@ -42,16 +42,20 @@ const id1 = skeletonToSeriesData(sk, {}).id;
 const id2 = skeletonToSeriesData(sk, {}).id;
 ok(id1 !== id2, "her açılışta taze kimlik");
 
-// ── fillSkeletonSlice: yerinde doldurma ──
+// ── fillSkeletonSlice: slot değiştirerek doldurma (seyrek iskelet) ──
 const dst: (Int16Array | Uint16Array | Float32Array)[] = [new Int16Array(4), new Int16Array(4)];
-const r1 = fillSkeletonSlice(dst as never, 0, new Int16Array([1, -2, 300, -400]));
-ok(r1 === "int16" && dst[0] instanceof Int16Array && dst[0][0] === 1 && dst[0][3] === -400, "int16 → yerinde .set()");
-ok(dst[0] === dst[0], "dizi kimliği korunur (yerinde)");
+const srcI16 = new Int16Array([1, -2, 300, -400]);
+const r1 = fillSkeletonSlice(dst as never, 0, srcI16);
+ok(r1 === "filled" && dst[0] instanceof Int16Array && dst[0][0] === 1 && dst[0][3] === -400, "int16 → slot doldurulur (değerler doğru)");
+ok(dst[0] !== srcI16, "slot kaynak kopyasıdır (kaynak sahipliği çağıranda)");
+// Kopya bağımsızlığı: kaynak sonradan değişse de dilim etkilenmez
+srcI16[0] = 999;
+ok(dst[0][0] === 1, "dolum kopyası kaynaktan bağımsızdır");
 
 const r2 = fillSkeletonSlice(dst as never, 1, new Uint16Array([7, 8, 9, 10]));
-ok(r2 === "replaced" && dst[1] instanceof Uint16Array && dst[1][0] === 7, "uint16 → slot değiştirilir (kesim yok)");
+ok(r2 === "filled" && dst[1] instanceof Uint16Array && dst[1][0] === 7, "uint16 → slot değiştirilir (kesim yok)");
 const r2b = fillSkeletonSlice(dst as never, 0, new Float32Array([1.5, 2.5, 3.5, 4.5]));
-ok(r2b === "replaced" && dst[0] instanceof Float32Array, "float32 → slot değiştirilir");
+ok(r2b === "filled" && dst[0] instanceof Float32Array, "float32 → slot değiştirilir");
 
 const before = dst[0];
 const r3 = fillSkeletonSlice(dst as never, 0, new Int16Array(8));
@@ -59,11 +63,12 @@ ok(r3 === "incompatible" && dst[0] === before, "boyut uyuşmazlığında dokunul
 const r4 = fillSkeletonSlice(dst as never, 99, new Int16Array(4));
 ok(r4 === "incompatible", "aralık dışı index güvenli");
 
-// replaced dönüşünde kopya alınır (kaynak sonradan değişse de dilim etkilenmez)
-const srcU16 = new Uint16Array([42, 43, 44, 45]);
-fillSkeletonSlice(dst as never, 1, srcU16);
-srcU16[0] = 999;
-ok(dst[1][0] === 42, "replaced kopyası kaynaktan bağımsızdır");
+// Paylaşılan boş diziye asla yazılmaz: iki slot aynı diziyi gösterirken
+// biri doldurulursa diğeri sıfır kalır
+const shared = new Int16Array(4);
+const sparseDst: (Int16Array | Uint16Array | Float32Array)[] = [shared, shared];
+fillSkeletonSlice(sparseDst as never, 0, new Int16Array([5, 6, 7, 8]));
+ok(sparseDst[0][0] === 5 && sparseDst[1][0] === 0 && shared[0] === 0, "paylaşılan boş dizi bozulmaz (komşu slot sıfır kalır)");
 
 if (failed) { console.error(`${failed} lazy-fill testi başarısız`); process.exit(1); }
 console.log("Tüm lazy-fill (Adım 2 bağlama) testleri geçti.");
