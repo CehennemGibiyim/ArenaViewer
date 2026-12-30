@@ -194,8 +194,8 @@ export const BASE_ITEMS: GapItem[] = [
     id: "v-perf", category: "viewing", title: "Büyük çalışmalarda performans (GPU, kademeli yükleme, Web Worker)",
     status: "kismi", priority: "P1", effort: "M",
     market: ["RadiAnt", "OHIF", "Weasis"],
-    ours: "CPU canvas ile LUT; her kesit Float32 olarak bellekte (512×512 → ~1 MB/kesit). 1000+ kesitlik BT'de bellek ve akıcılık sorunu beklenir.",
-    action: "Kalan: doku atlasının ve codec worker'ının gerçek GPU/tarayıcıda ölçülmesi (sandbox'ta WebGL/tarayıcı yok — sözleşme birim test düzeyinde); renkli PACS örnekleriyle (JPEG Extended 12-bit) doğrulama."
+    ours: "**Bellek modeli:** `dicom.ts::packPixels` tam sayılı kesitleri Int16/Uint16'ya paketler (512² kesit ~512 KB); kesikli değerli seri (renk lüminansı, kesirli slope) Float32 kalır — eski 'her kesit Float32' notu bayattı. Pencereleme LUT yolu `test:perf-budget` ile eski döngüye karşı kilitli. WADO kare önbelleği artık **bayt bütçeli**dir (`src/lib/byteLru.ts` + `FrameCache`: 128 MiB bayt ve 240 kare tavanından küçük olan işler; `test:byte-lru`). Lazy PACS iskeleti toplam 2 GiB tavanıyla kurulur (`lazySeries.ts`). DICOM sekmesi seri kesit belleğini yaklaşık değerle gösterir (`seriesSliceBytes`).",
+    action: "Kalan: lazy iskeletin sıfır dizileri önden ayırması (seyrek temsil `Pixels[]` sözleşmesi değişmeden yapılamaz) ve ana seri kesitlerinin bellekte yerleşik kalması; doku atlası/codec worker'ının gerçek GPU/tarayıcıda ölçülmesi (sandbox'ta WebGL/tarayıcı yok — sözleşme birim test düzeyinde); renkli PACS örnekleriyle (JPEG Extended 12-bit) doğrulama."
   },
   {
     id: "v-multimon", category: "viewing", title: "Tam ekran, çoklu monitör, dokunmatik jestler",

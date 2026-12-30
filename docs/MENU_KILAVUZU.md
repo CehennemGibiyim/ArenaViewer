@@ -260,6 +260,7 @@ LLM kullanılmaz.
 ### DICOM sekmesi
 
 Açık serinin etiket tablosu: `Tag · Ad · Değer` (ör. `(0008,1030) · StudyDescription · …`). Salt okunurdur.
+Tablonun üstünde `Kesit belleği: ~X MB · N kesit` satırı açık serinin bellek karşılığını gösterir; Kesit dizilerinin toplam bellek karşılığı (yalnız tipik dizi baytları; tarayıcı üst yükü hariç) yaklaşık bir değerdir.
 
 **Renk haritası denetimi (renkli serilerde):** tablonun üstünde bir kart açılır. Hangi fotometrinin
 hangi yolla çözüldüğünü (BT.601 YBR, RCT/ICT, RGB doğrudan, palet LUT), dar aralıklı (partial) olup

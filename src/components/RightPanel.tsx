@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fmtConf } from "@/lib/format";
 import { KIND_LABEL, annotationSummary } from "@/lib/geometry";
+import { formatMemoryBytes, seriesSliceBytes } from "@/lib/byteLru";
 import ReviewMetrics from "./ReviewMetrics";
 import ColorMapPanel from "./ColorMapPanel";
 import MammoComparePanel from "./MammoComparePanel";
@@ -542,6 +543,7 @@ export default function RightPanel(p: Props) {
           !series ? <p className="mt-6 text-center text-xs text-[var(--sl500)]">Önce bir görüntü açın.</p> : (
             <>
               <ColorMapPanel series={series} />
+              <div className="px-1 pb-2 font-mono text-[10.5px] text-[var(--sl400)]" title="Kesit dizilerinin toplam bellek karşılığı (yalnız tipik dizi baytları; tarayıcı üst yükü hariç)">Kesit belleği: ~{formatMemoryBytes(seriesSliceBytes(series.slices, series.rgbaSlices))} · {series.slices.length} kesit</div>
               <table className="w-full border-collapse font-mono text-[10.5px]">
               <thead><tr className="text-left text-[var(--sl400)]"><th className="border-b border-[var(--t30)] py-1.5 pr-2">Tag</th><th className="border-b border-[var(--t30)] py-1.5 pr-2">Ad</th><th className="border-b border-[var(--t30)] py-1.5">Değer</th></tr></thead>
               <tbody>
