@@ -459,6 +459,8 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
   }
   // Hekim geri bildirim döngüsü (a-feedback) — üretimle AYNI saf hesap, kurgusal girdiyle.
   if (p === "/api/ai/feedback" && method === "GET") return json(demoFeedback);
+  // t-automation teslim paketi: demoda gerçek karar kaydı yok → açık 503 (sahte paket yok).
+  if (p === "/api/ai/feedback-package" && method === "GET") return fail("Statik demoda geri bildirim paketi üretilemez (sunucu gerekir)", 503);
   // Kanarya değerlendirmesi (a-modelops) — üretimle AYNI saf hesap.
   if (p === "/api/ai/registry/canary" && method === "POST") {
     const { evaluateCanary } = await import("@/lib/modelRollback");
