@@ -12,7 +12,7 @@ import { buildAnonymizedDicom, zipAnonymized } from "@/lib/dicomWrite";
 import { deidIdentityWarnings, deidSummary, deidWarnings, sanitizeDeidMetadata } from "@/lib/dicomDeid";
 import { scanCornersForBurnedIn } from "@/lib/burnedIn";
 import { annotationsToMeasurements, exportCoverage, siteCode } from "@/lib/measurementExport";
-import { buildMeasurementReportSr } from "@/lib/sr1500";
+import { buildMeasurementReportSr, type SrFindingGroup } from "@/lib/sr1500";
 import { resolveReportLinks, type StoredReportLink } from "@/lib/reportLinks";
 import { attachReportSentences } from "@/lib/srSentenceLinks";
 import type { LinkTarget } from "@/lib/sentenceLinks";
@@ -366,18 +366,27 @@ export default function ExportMenu({ series, wl, ww, invert, slice, rotation = 0
     // r-link: aynı kesitteki bulguya bağlı rapor cümlelerini ölçüm gruplarına ekle.
     // Eşleştirme birebir (SOP/kesit); eşleşmeyen cümle toast'ta açıkça söylenir.
     let srMeasurements = measurements;
+    let srFindingGroups: SrFindingGroup[] = [];
     let srSentenceNote = "";
     if (linkTargets.length && linkText) {
       const resolved = resolveReportLinks(linkText, linkTargets, storedLinks);
-      const att = attachReportSentences(measurements, resolved.links, linkTargets, { sopUids: series.sopUids });
+      const att = attachReportSentences(measurements, resolved.links, linkTargets, {
+        sopUids: series.sopUids, seriesUid: series.seriesUid, sopClassUid: series.sopClassUid,
+      });
       srMeasurements = att.measurements;
-      if (att.attachedSentences) srSentenceNote = ` · ${att.attachedSentences} rapor cümlesi ölçüm gruplarına bağlandı${att.droppedSentences ? `, ${att.droppedSentences} bulgulu cümle ölçümle eşleşmedi` : ""}`;
+      srFindingGroups = att.findingGroups;
+      const bits: string[] = [];
+      if (att.attachedSentences) bits.push(`${att.attachedSentences} rapor cümlesi ölçüm gruplarına bağlandı`);
+      if (att.findingSentences) bits.push(`${att.findingSentences} cümle ölçümsüz bulgu grubuna yazıldı`);
+      if (att.droppedSentences) bits.push(`${att.droppedSentences} bulgulu cümle eşleşmedi`);
+      if (bits.length) srSentenceNote = ` · ${bits.join(", ")}`;
     }
     const bytes = buildMeasurementReportSr({
       patientName: series.patientName, patientId: series.patientId, patientSex: series.patientSex,
       studyUid: series.studyUid, studyDate: series.studyDate, institution: series.institution,
       title: `${series.modality} ${bodyPart || series.description} ölçümleri`,
       measurements: srMeasurements,
+      findingGroups: srFindingGroups,
       codeTable: table,
       cdeBundle: cdeFile ? buildCdeBundle(cdeFile) : null,
     });
