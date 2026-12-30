@@ -298,17 +298,30 @@ export async function decodeEncapsulatedFrames(
 ): Promise<RawFrame[]> {
   if (!isCodecSupported(ts)) throw new Error(`${codecName(ts)} desteklenmiyor`);
   const out: RawFrame[] = [];
-  const need = info.rows * info.cols * info.samples;
   for (let f = 0; f < info.frames; f++) {
     const bytes = frameBytes(ds, el, f, info.frames);
-    let raw: RawFrame;
-    if (ts === TS_RLE) raw = decodeRLE(bytes, info);
-    else if (JPEG_BASELINE.has(ts)) raw = decodeJpegBaseline(bytes, info);
-    else if (JPEG_LOSSLESS.has(ts)) raw = decodeJpegLossless(bytes, info);
-    else if (J2K.has(ts)) raw = await decodeJ2K(bytes, info);
-    else raw = await decodeJLS(bytes, info);
-    if (raw.length < need) throw new Error(`${codecName(ts)}: beklenenden az piksel (${raw.length}/${need})`);
-    out.push(raw);
+    out.push(await decodeSingleFrame(bytes, ts, info));
   }
   return out;
+}
+
+/**
+ * Tek kapsüllenmiş kareyi (codec baytları) piksele çözer — e-wado-frame.
+ *
+ * WADO-RS `/frames/` yanıtı sıkıştırılmış aktarımda her parçayı instance'ın
+ * codec'ine göre **kapsüllenmiş kare** olarak verir; kare düzeyinde getirme
+ * yolunun çözücüsü budur. Uzunluk koruması `decodeEncapsulatedFrames` ile
+ * aynıdır: eksik piksel **hata**dır, sessizce kısa dizi dönmez.
+ */
+export async function decodeSingleFrame(bytes: Uint8Array, ts: string, info: FrameInfo): Promise<RawFrame> {
+  if (!isCodecSupported(ts)) throw new Error(`${codecName(ts)} desteklenmiyor`);
+  let raw: RawFrame;
+  if (ts === TS_RLE) raw = decodeRLE(bytes, info);
+  else if (JPEG_BASELINE.has(ts)) raw = decodeJpegBaseline(bytes, info);
+  else if (JPEG_LOSSLESS.has(ts)) raw = decodeJpegLossless(bytes, info);
+  else if (J2K.has(ts)) raw = await decodeJ2K(bytes, info);
+  else raw = await decodeJLS(bytes, info);
+  const need = info.rows * info.cols * info.samples;
+  if (raw.length < need) throw new Error(`${codecName(ts)}: beklenenden az piksel (${raw.length}/${need})`);
+  return raw;
 }

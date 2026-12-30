@@ -25,6 +25,12 @@ export interface LazyPacsInstance {
   pixelSpacing?: number;
   /** Number of Frames (0028,0008) — >1 ise örnek bu kadar kesit kaplar (çok kareli). */
   numberOfFrames?: number;
+  /** Transfer Syntax UID (0002,0010) + piksel öznitelikleri — kare planı için (bkz. frameDecodePlan). */
+  transferSyntaxUid?: string;
+  samplesPerPixel?: number;
+  bitsAllocated?: number;
+  bitsStored?: number;
+  pixelRep?: number;
 }
 
 /** Seriye göre gruplar; grup ve grup-içi sıra QIDO sırasını izler (kararlı). */
@@ -37,6 +43,51 @@ export function groupInstancesBySeries<T extends LazyPacsInstance>(list: T[]): M
     else out.set(it.seriesUid, [it]);
   }
   return out;
+}
+
+/**
+ * Kare düzeyinde codec çözüm planı (e-wado-frame) — saf işlev.
+ *
+ * Yalnız **sıkıştırılmış, çok kareli, monokrom** örnekler için plan üretir:
+ * `/frames/` parçaları kapsüllenmiş karelerdir ve `decodeSingleFrame` ile
+ * çözülür. Şartlardan biri eksikse (TS/bit öznitelikleri QIDO'da yok,
+ * codec desteklenmiyor, tek kare, renkli) `null` döner — çağıran tam
+ * indirme + `loadMedicalFiles` yolunda kalır (mevcut davranış). Renkli
+ * çok kareli bilinçli dışarıda: tam yol gri (parlaklık) değerini de
+ * üretiyor; kare yolu bunu çoğaltmaz.
+ *
+ * `pixelRep`/`samplesPerPixel` yoksa DICOM varsayılanları (0 / 1) alınır;
+ * `bitsStored` yoksa `bitsAllocated` (yaygın eşdeğerlik) — ama ikisi de
+ * yoksa ya da TS yoksa plan kurulamaz.
+ */
+export interface FrameDecodePlan {
+  ts: string;
+  info: FrameInfo;
+}
+
+export function frameDecodePlan(inst: LazyPacsInstance): FrameDecodePlan | null {
+  const frames = frameCountOf(inst);
+  if (frames <= 1) return null;
+  const ts = inst.transferSyntaxUid?.trim() ?? "";
+  if (!ts || !isCodecSupported(ts)) return null;
+  const samples = inst.samplesPerPixel ?? 1;
+  if (samples !== 1) return null; // renkli çok kareli: tam indirme yolu
+  const rows = inst.rows ?? 0;
+  const cols = inst.cols ?? 0;
+  const bitsAllocated = inst.bitsAllocated ?? 0;
+  if (!(rows > 0) || !(cols > 0) || !(bitsAllocated > 0)) return null;
+  return {
+    ts,
+    info: {
+      rows: rows | 0,
+      cols: cols | 0,
+      bitsAllocated: bitsAllocated | 0,
+      bitsStored: (inst.bitsStored ?? bitsAllocated) | 0,
+      pixelRep: inst.pixelRep ?? 0,
+      samples: 1,
+      frames,
+    },
+  };
 }
 
 /** Tek serinin dilimlerini kesit sırasına dizer (z → InstanceNumber → ham sıra). */
@@ -206,6 +257,7 @@ export function buildSeriesSkeleton(input: SkeletonInput): SeriesSkeleton {
 }
 
 import type { SeriesData } from "./types";
+import { isCodecSupported, type FrameInfo } from "./codecs";
 
 export interface LazySkeletonPlanEntry {
   skeleton: SeriesSkeleton;
