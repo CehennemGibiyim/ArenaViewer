@@ -98,7 +98,7 @@ console.log("PASS referans paneli: görünüm kilidi ile SSR render edilir.");
 const curved = renderToStaticMarkup(
   <CurvedMprPanel series={series as unknown as SeriesData} wl={40} ww={80} invert={false} />
 );
-for (const marker of ["Kavisli MPR", "Düzleştir", "Son noktayı sil", "Yarım genişlik", "Kalın kesit", "görselleştirmedir"]) {
+for (const marker of ["Kavisli MPR", "Düzleştir", "Son noktayı sil", "Yarım genişlik", "Kalın kesit", "Ölçüm olarak kaydet", "ÖLÇÜMLER", "hekim sorumluluğundadır"]) {
   assert.ok(curved.includes(marker), `kavisli MPR panelinde "${marker}" bulunmalı`);
 }
 assert.ok(curved.includes('data-testid="curved-src"') && curved.includes('data-testid="curved-out"'), "kaynak ve sonuç kanvasları işaretli render edilir");
