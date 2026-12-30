@@ -67,7 +67,7 @@ ok(frameCountOf({ numberOfFrames: Number.NaN }) === 1, "NaN → 1");
   ok(sk.sopUids.join() === "A,A,A,B", "sopUids her kare için tekrarlanır (kesit → örnek eşlemesi)");
   ok(sk.instanceCount === 2 && sk.multiFrameInstances === 1, "örnek sayısı ve çok kareli sayısı ayrı raporlanır");
   ok(sk.frameRanges.map((x) => x.start).join() === "0,3", "iskelet kare aralıklarını taşır");
-  ok(sk.allocatedBytes === 4 * 4 * 2, "bellek kare üzerinden hesaplanır");
+  ok(sk.allocatedBytes === 4 * 2 && sk.potentialBytes === 4 * 4 * 2, "bellek kare üzerinden hesaplanır (seyrek: önden tek dizi, potansiyel kare toplamı)");
   ok(sk.slicePositions.join() === "0,0,0,5", "kareler örneğin z'sini paylaşır");
   ok(buildSeriesSkeleton({
     instances: [{ seriesUid: "S", sopUid: "A", rows: 2, cols: 2, numberOfFrames: 2 }], studyUid: "ST",
@@ -111,7 +111,7 @@ ok(frameCountOf({ numberOfFrames: Number.NaN }) === 1, "NaN → 1");
   const r = fillSkeletonFrames(dst as never, 1, frames);
   ok(r.filled === 3 && r.incompatible === 0 && r.complete, "3 kare 1..3 aralığına yazılır");
   ok(dst[0][0] === 0 && dst[1][0] === 1 && dst[3][0] === 3 && dst[4][0] === 0, "yalnız hedef aralık dolar");
-  ok(dst[1] instanceof Int16Array, "Int16 kare yerinde yazılır (dizi kimliği korunur)");
+  ok(dst[1] instanceof Int16Array && dst[1] !== frames[0], "Int16 kare slot değiştirerek yazılır (kopya; kaynak kimliği korunmaz)");
 
   // Aralık taşarsa yalnız sığan kısım yazılır
   const dst2 = Array.from({ length: 2 }, () => new Int16Array(4));

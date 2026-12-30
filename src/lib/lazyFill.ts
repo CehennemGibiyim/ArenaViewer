@@ -1,15 +1,19 @@
 /**
- * Yerinde piksel doldurma (lazy-pixel Adım 2): decode edilmiş tek kesiti
- * iskeletin sıfır Int16Array'ine kopyalar. Boyut uyuşmazlığında dizi
- * DEĞİŞTİRİLMEZ; çağıran «uyumsuz» sayacını artırır.
+ * Dolum (lazy-pixel Adım 2): decode edilmiş tek kesiti iskelete yazar.
  *
- * Not: decode çıktısı Pixels birleşimidir; Float32/Uint16 diziler
- * Int16Array'e zorlanmaz — iskelet slotuna kendi dizisi yazılır
- * (dilim türü bağımsız kalır, render yolları üçünü de destekler).
+ * **Seyrek iskelet sözleşmesi:** Dolmamış slotlar tek PAYLAŞILAN sıfır
+ * Int16Array'i gösterir; bu yüzden dolum slotun İÇERİĞİNE asla yazmaz
+ * (`.set()` paylaşılan diziyi bozar) — her tipte slot, kaynağın kopyasıyla
+ * DEĞİŞTİRİLİR. Boyut uyuşmazlığında slot değiştirilmez; çağıran
+ * «uyumsuz» sayacını artırır.
+ *
+ * Kopya bilinçlidir: kaynak dizinin sahipliği çağıranda kalır (decode
+ * arabelleği yeniden kullanılabilir); iskelet kendi kopyasını tutar.
+ * Geçici kopya dolum sonrası serbest kalır.
  */
 import type { Pixels } from "./types";
 
-export type FillResult = "int16" | "replaced" | "incompatible";
+export type FillResult = "filled" | "incompatible";
 
 /** Çok kareli (N kare) bir indirmenin iskelete yazılmasının sonucu. */
 export interface FramesFillResult {
@@ -21,18 +25,13 @@ export interface FramesFillResult {
   complete: boolean;
 }
 
-/** Hedef Int16Array slota kaynak dizisini mümkün olduğunca yerinde kopyalar. */
+/** Hedef slotu kaynak dizisinin kopyasıyla değiştirir (içeriğe dokunmaz). */
 export function fillSkeletonSlice(dst: Pixels[], index: number, src: Pixels): FillResult {
   const target = dst[index];
   if (!target || !src) return "incompatible";
   if (src.length !== target.length) return "incompatible";
-  if (target instanceof Int16Array && src instanceof Int16Array) {
-    target.set(src);
-    return "int16";
-  }
-  // Uint16/Float32: yerinde kopya anlamsız (yanlış kesim/arpı); slotu değiştir
   dst[index] = src.slice() as Pixels;
-  return "replaced";
+  return "filled";
 }
 
 /**
@@ -40,7 +39,7 @@ export function fillSkeletonSlice(dst: Pixels[], index: number, src: Pixels): Fi
  *
  * Kare sayısı aralığa sığmazsa yalnız sığan kısım yazılır ve kalan
  * `incompatible` olarak döner — sessizce «doldu» sayılmaz. Kesit boyutu
- * uyuşmazlığında `fillSkeletonSlice` gereği diziye dokunulmaz.
+ * uyuşmazlığında `fillSkeletonSlice` gereği slota dokunulmaz.
  */
 export function fillSkeletonFrames(dst: Pixels[], start: number, frames: Pixels[]): FramesFillResult {
   if (!Number.isInteger(start) || start < 0 || !frames?.length) {
