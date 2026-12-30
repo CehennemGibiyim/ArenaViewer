@@ -223,6 +223,7 @@
     "test:share-overlay": "tsx tests/share-overlay.test.ts",
     "test:feedback": "tsx tests/feedback-loop.test.ts",
     "test:calibration": "tsx tests/calibration.test.ts",
+    "test:hanging": "tsx tests/hanging-protocols.test.ts",
     "test:calibration-integrity": "tsx tests/calibration-integrity.test.ts",
     "test:pet-windows": "tsx tests/pet-windows.test.ts",
     "test:intended-use": "tsx tests/intended-use.test.ts",
