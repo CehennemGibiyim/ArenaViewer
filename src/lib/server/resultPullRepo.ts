@@ -21,7 +21,7 @@ import {
   pullStatus, resolvePullSchedule, sanitizeRunRecord, serializePullSchedule, summarizeRun,
   type PullRunRecord, type PullSchedule, type PullStatus, type ScheduleSource,
 } from "@/lib/resultPullSchedule";
-import { bundleToResults, resultPullConfigFromEnv, validateResultConfig } from "@/lib/resultPull";
+import { bundleToResults, resolveResultPullConfig, validateResultConfig } from "@/lib/resultPull";
 import { tenantConfig, tenantScope } from "@/lib/tenant";
 import { machineTenantScope } from "./machineScope";
 
@@ -48,6 +48,10 @@ export interface PullState {
   configured: boolean;
   /** Kurum kaydı var mı (yoksa değer kurulum/varsayılan katmanından geliyor). */
   orgOverride: boolean;
+  /** FHIR yapılandırmasının kaynağı: "org" (kurum değişkenleri) ya da "install". */
+  fhirSource: "org" | "install";
+  /** Kullanılan değişken öneki (`FHIR` ya da `FHIR_<EK>`; değer taşımaz). */
+  fhirPrefix: string;
   /** Kurum yaması olan kurumlar (kurulum geneli görünümde dolu). */
   scheduledOrgs?: string[];
 }
@@ -120,7 +124,8 @@ export async function listScheduledOrgs(): Promise<string[]> {
 export async function pullState(org: PullScope = "", now = new Date()): Promise<PullState> {
   const loaded = await loadPullSchedule(org);
   const last = await loadLastRun(org);
-  const missingEnv = missingPullEnv(process.env);
+  const missingEnv = missingPullEnv(process.env, org);
+  const fhir = resolveResultPullConfig(process.env, org);
   const state: PullState = {
     scheduleSource: loaded.source,
     schedule: loaded.schedule,
@@ -134,6 +139,8 @@ export async function pullState(org: PullScope = "", now = new Date()): Promise<
     missingEnv,
     configured: missingEnv.length === 0,
     orgOverride: loaded.orgOverride,
+    fhirSource: fhir.source,
+    fhirPrefix: fhir.prefix,
   };
   // Kurulum geneli görünümde, yaması olan kurumlar da listelenir (cron icin).
   if (!org) state.scheduledOrgs = await listScheduledOrgs();
@@ -221,10 +228,15 @@ export async function runResultPull(opts: RunPullOptions = {}): Promise<RunPullR
   // Çekilen sonuç yalnız bu kurumun takip görevini kapatır. Kurulum geneli turda
   // kurum, makine isteklerindeki gibi INGEST_ORG'dan gelir.
   const target = org ? { ok: true as const, scope: tenantScope({ org }, tenantConfig()) } : machineTenantScope();
-  const cfg = resultPullConfigFromEnv();
-  const cfgError = target.ok ? (opts.fetchBundle ? "" : validateResultConfig(cfg) ?? "") : target.error;
+  const resolved = resolveResultPullConfig(process.env, org);
+  const cfg = resolved.cfg;
+  const rawCfgError = target.ok ? (opts.fetchBundle ? "" : validateResultConfig(cfg) ?? "") : target.error;
+  // Kurum kimliği bekleniyorsa hata, gerçek değişken önekleriyle söylenir.
+  const cfgError = rawCfgError && target.ok && resolved.source === "org"
+    ? `${rawCfgError} (kurum değişkenleri: FHIR_URL_${resolved.suffix} + FHIR_TOKEN_${resolved.suffix} ya da FHIR_USER_${resolved.suffix}/FHIR_PASSWORD_${resolved.suffix})`
+    : rawCfgError;
   if (!target.ok || cfgError) {
-    const missing = target.ok ? missingPullEnv(process.env) : ["INGEST_ORG"];
+    const missing = target.ok ? missingPullEnv(process.env, org) : ["INGEST_ORG"];
     if (!dryRun) {
       await recordRun({
         at: now.toISOString(), ok: false, dryRun: false, accepted: 0, skipped: 0, matched: 0,

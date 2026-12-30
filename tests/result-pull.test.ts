@@ -1,5 +1,6 @@
 /** d-followup: HBYS/RIS sonuç çekimi — HL7 ORU^R01 + FHIR DiagnosticReport sözleşmesi. */
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 process.env.DATA_ENCRYPTION_KEYS ??= randomBytes(32).toString("base64");
 process.env.DATABASE_URL ??= "postgresql://postgres:postgres@127.0.0.1:5432/app_db";
 
@@ -10,6 +11,7 @@ import {
   planResultMatches,
   planResultQueue,
   resultFromHl7,
+  resolveResultPullConfig,
   resultPullSummary,
   resultTextSummary,
   toReturnedResult,
@@ -364,6 +366,60 @@ async function main(): Promise<void> {
     ok(!Number.isNaN(Date.parse(closedBad.completedAt ?? "")), "geçersiz damga kapanışı düşürmez");
     const closedGood = closeWithOutcome(task, { reportId: null, studyUid: "9.9.9", modality: "CT", bodyRegion: "Göğüs", text: "Stabil", at: "2026-11-01T08:30:00Z" });
     ok(closedGood.completedAt === "2026-11-01T08:30:00Z", "geçerli sonuç zamanı korunur");
+  }
+
+  // ── Kurum başına FHIR kimliği: hepsi-ya-da-hiçbiri çözüm ────────────────────
+  {
+    const env = {
+      FHIR_URL: "https://install.example/r4/",
+      FHIR_TOKEN: "install-token",
+      FHIR_URL_KARS_DEVLET: "https://kars.example/r4/",
+      FHIR_USER_KARS_DEVLET: "kars-user",
+      FHIR_PASSWORD_KARS_DEVLET: "kars-pass",
+      FHIR_TIMEOUT_MS_KARS_DEVLET: "5000",
+      FHIR_DEFAULT_MODALITY: "OT",
+    } as unknown as NodeJS.ProcessEnv;
+
+    const org = resolveResultPullConfig(env, "kars-devlet");
+    eq(org.source, "org", "kurum URL tanımlıysa kaynak kurum");
+    eq(org.prefix, "FHIR_KARS_DEVLET", "kurum öneki");
+    eq(org.cfg.baseUrl, "https://kars.example/r4", "kurum adresi, son / kırpılır");
+    eq(org.cfg.token, "", "kurum tokenı yoksa kurulum tokenı kurum adresine SIZMAZ");
+    eq(org.cfg.username, "kars-user", "kurum kullanıcısı");
+    eq(org.cfg.password, "kars-pass", "kurum parolası");
+    eq(org.cfg.timeoutMs, 5000, "kurum zaman aşımı kurulumu ezer");
+    eq(org.cfg.defaultModality, "OT", "modalite yoksa kurulum değeri (sır taşımaz)");
+    eq(validateResultConfig(org.cfg), null, "kurum kimliği geçerli");
+
+    const other = resolveResultPullConfig(env, "baska-kurum");
+    eq(other.source, "install", "tanımsız kurum → kurulum geneli");
+    eq(other.cfg.token, "install-token", "kurulum tokenı");
+    eq(resolveResultPullConfig(env, "").source, "install", "boş kapsam → kurulum geneli");
+    eq(resolveResultPullConfig(env, null).source, "install", "null kapsam → kurulum geneli");
+    eq(resolveResultPullConfig(env, "KARS_DEVLET").source, "org", "kod biçimi (alt çizgi) eşlemeyi bozmaz");
+
+    // Köprü paritesi: FHIR_ORG yokken kurulum, varken kurum ailesi.
+    const prevOrg = process.env.FHIR_ORG;
+    const prevUrl = process.env.FHIR_URL_BRIDGE_TEST;
+    const prevInstall = process.env.FHIR_URL;
+    try {
+      delete process.env.FHIR_ORG;
+      process.env.FHIR_URL = "https://install.example/r4/";
+      eq(cfgFromEnv().baseUrl, "https://install.example/r4", "köprü FHIR_ORG yokken kurulum adresi");
+      process.env.FHIR_ORG = "bridge-test";
+      process.env.FHIR_URL_BRIDGE_TEST = "https://bridge.example/r4";
+      eq(cfgFromEnv().baseUrl, "https://bridge.example/r4", "köprü FHIR_ORG ile kurum adresi");
+    } finally {
+      if (prevOrg === undefined) delete process.env.FHIR_ORG; else process.env.FHIR_ORG = prevOrg;
+      if (prevUrl === undefined) delete process.env.FHIR_URL_BRIDGE_TEST; else process.env.FHIR_URL_BRIDGE_TEST = prevUrl;
+      if (prevInstall === undefined) delete process.env.FHIR_URL; else process.env.FHIR_URL = prevInstall;
+    }
+
+    // Kaynak sözleşmeleri: sweep çözer, kart kaynağı gösterir.
+    const repoSrc = readFileSync(new URL("../src/lib/server/resultPullRepo.ts", import.meta.url), "utf8");
+    ok(repoSrc.includes("resolveResultPullConfig(process.env, org)"), "sweep kurum yapılandırmasını çözer");
+    const panelSrc = readFileSync(new URL("../src/components/ResultPullSchedulePanel.tsx", import.meta.url), "utf8");
+    ok(panelSrc.includes("fhirSource"), "yönetim kartı yapılandırma kaynağını gösterir");
   }
 
   console.log(`\n${passed} geçti, ${failed} başarısız`);

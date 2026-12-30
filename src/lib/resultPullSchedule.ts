@@ -11,7 +11,8 @@
  *  - Zamanlama **kurum kapsamlıdır** (`his.resultPullSchedule.<org>`) ve
  *    kurulum kaydına (`his.resultPullSchedule`) düşer: kurum kaydı yoksa
  *    kurulum değeri, o da yoksa varsayılan (kapalı/15 dk). FHIR **adresi ve
- *    anahtarı** hâlâ ortam değişkenlerindedir (sır veritabanına yazılmaz).
+ *    anahtarı** hâlâ ortam değişkenlerindedir (sır veritabanına yazılmaz);
+ *    kurum başına `FHIR_URL_<EK>` ailesi tanımlanabilir (bkz. `fhirEnvSuffix`).
  *  - `dryRun` turu **son çalışma zamanını ilerletmez** (önizleme gerçek turu
  *    bastırmaz) ve kuyruğa yazmaz.
  *  - Bozuk kayıt sessizce «açık» sayılmaz: ayrıştırma hatası döner, çağıran
@@ -58,6 +59,25 @@ export function cleanOrgLabel(org: unknown): string {
   // Anahtarın kendisiyle karışacak ayırıcılar ve kontrol karakterleri yasak.
   if (/[\u0000-\u001f\u007f]/.test(o)) return "";
   return o;
+}
+
+/**
+ * Kurum kodunu FHIR ortam değişkeni eki yapar (`FHIR_URL_<EK>` ailesi):
+ * büyük harf; `[A-Z0-9]` dışı her karakter dizisi tek `_`; kenar `_` kırpılır,
+ * uzunluk 48 ile sınırlıdır. Boş kod → `""` (kurulum geneli).
+ *
+ * **Çakışma uyarısı:** iki farklı kod aynı eke indirgenebilir
+ * (`kars-devlet` ≡ `kars_devlet`) — o kurumlar aynı FHIR yapılandırmasını
+ * paylaşır. Kurum kodları bu indirgemeye göre çakışmayacak seçilir.
+ */
+export function fhirEnvSuffix(org: string | null | undefined): string {
+  const raw = String(org ?? "").trim();
+  if (!raw) return "";
+  return raw
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 48);
 }
 
 /** Zamanlamanın hangi katmandan geldiği. */
@@ -240,11 +260,31 @@ export function summarizeRun(r: PullRunRecord | null): string {
 }
 
 /** /api/his/results/sweep için sağlık ipucu: eksik ortam değişken **adları**. */
-export function missingPullEnv(env: Record<string, string | undefined>): string[] {
+/**
+ * Eksik FHIR ortam değişken **adları** (değerler asla dönmez). Kurum verilir ve
+ * `FHIR_URL_<EK>` tanımlıysa kurum kimliği denetlenir; kurum değişkeni yoksa
+ * kurulum geneli (`FHIR_URL` …) geçerlidir — kurulumda da yoksa kurulum adları
+ * raporlanır (kullanılacak olanlar onlardır).
+ */
+export function missingPullEnv(
+  env: Record<string, string | undefined>,
+  org?: string | null,
+): string[] {
+  const suffix = fhirEnvSuffix(org);
+  const effective = suffix && (env[`FHIR_URL_${suffix}`] ?? "").trim() ? suffix : "";
   const missing: string[] = [];
-  if (!(env.FHIR_URL ?? "").trim()) missing.push("FHIR_URL");
-  if (!(env.FHIR_TOKEN ?? "").trim() && !(env.FHIR_USER ?? "").trim()) {
-    missing.push("FHIR_TOKEN veya FHIR_USER+FHIR_PASSWORD");
+  // Adlar dolaysız kurulur (yardımcı çağrısı üzerinden değil): bu liste denetim
+  // kaydına da girer; CodeQL çağrı dönüşlerini parola kaynağı sayabiliyor.
+  if (effective) {
+    if (!(env[`FHIR_URL_${effective}`] ?? "").trim()) missing.push(`FHIR_URL_${effective}`);
+    if (!(env[`FHIR_TOKEN_${effective}`] ?? "").trim() && !(env[`FHIR_USER_${effective}`] ?? "").trim()) {
+      missing.push(`FHIR_TOKEN_${effective} veya FHIR_USER_${effective}+FHIR_PASSWORD_${effective}`);
+    }
+  } else {
+    if (!(env.FHIR_URL ?? "").trim()) missing.push("FHIR_URL");
+    if (!(env.FHIR_TOKEN ?? "").trim() && !(env.FHIR_USER ?? "").trim()) {
+      missing.push("FHIR_TOKEN veya FHIR_USER+FHIR_PASSWORD");
+    }
   }
   return missing;
 }

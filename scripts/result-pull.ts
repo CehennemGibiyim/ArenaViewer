@@ -10,27 +10,23 @@
  * Kullanım:
  *   FHIR_URL=https://fhir.kurum/fhir/r4 FHIR_TOKEN=xxx npm run result:pull
  *   FHIR_URL=... FHIR_USER=admin FHIR_PASSWORD=xxx npm run result:pull
+ *   FHIR_ORG=kars-devlet npm run result:pull   # kurum kimliği (FHIR_URL_<KOD> ailesi)
  *   RESULT_INTERVAL=300 npm run result:pull   # 300s'de bir çek
  *   HIS_BASE_URL=http://... HIS_API_KEY=... (varsayılan: 127.0.0.1:3000)
  *
  * Çıkış kodu: 0 = başarılı çekim, 2 = yapılandırma hatası, 3 = çekim hatası.
  */
 import { fetchFhirRaw, fhirQueryUrl, type FhirConfig } from "../src/lib/server/fhirRepo";
-import { bundleToResults, diagnosticReportToResult, validateResultConfig, type ResultPullConfig, type ResultRecordInput } from "../src/lib/resultPull";
+import { bundleToResults, resolveResultPullConfig, validateResultConfig, type ResultPullConfig, type ResultRecordInput } from "../src/lib/resultPull";
 
 /** Uç adresi + anahtar: her çekimde env'den okunur (testler env'i değiştirebilir). */
 const baseUrl = () => (process.env.HIS_BASE_URL || "http://127.0.0.1:3000").replace(/\/$/, "");
 const apiKey = () => process.env.HIS_API_KEY || "";
 
 export function cfgFromEnv(): ResultPullConfig {
-  return {
-    baseUrl: (process.env.FHIR_URL || "").trim().replace(/\/+$/, ""),
-    token: process.env.FHIR_TOKEN?.trim() || "",
-    username: process.env.FHIR_USER?.trim() || "",
-    password: process.env.FHIR_PASSWORD || "",
-    timeoutMs: Number(process.env.FHIR_TIMEOUT_MS || 15000) || 15000,
-    defaultModality: process.env.FHIR_DEFAULT_MODALITY?.trim() || "",
-  };
+  // Sunucu zamanlayıcısıyla aynı çözüm: FHIR_ORG verilir ve FHIR_URL_<KOD>
+  // tanımlıysa kurum kimliği, yoksa kurulum geneli FHIR_* kullanılır.
+  return resolveResultPullConfig(process.env, process.env.FHIR_ORG).cfg;
 }
 
 /** FHIRConfig → ResultPullConfig (köprü başvuru tipi). */

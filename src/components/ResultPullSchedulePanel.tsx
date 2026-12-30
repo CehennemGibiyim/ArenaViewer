@@ -41,6 +41,10 @@ interface State {
   status?: { enabled: boolean; due: boolean; nextDueAt: string | null; blocked: string | null };
   missingEnv?: string[];
   configured?: boolean;
+  /** FHIR yapılandırma kaynağı: "org" (kurum değişkenleri) ya da "install". */
+  fhirSource?: string;
+  /** Kullanılan değişken öneki (`FHIR` ya da `FHIR_<EK>`; değer taşımaz). */
+  fhirPrefix?: string;
   cronConfigured?: boolean;
   cleared?: boolean;
   error?: string;
@@ -197,6 +201,7 @@ export default function ResultPullSchedulePanel() {
             <b className={s.configured ? "text-[var(--ac-emerald300)]" : "text-[var(--ac-amber200)]"}>
               {s.configured ? "tanımlı" : `eksik → ${(s.missingEnv ?? []).join(", ") || "bilinmiyor"}`}
             </b>
+            {s.fhirSource === "org" && (<>{" · "}kaynak: <b>kurum ({s.fhirPrefix})</b></>)}
             {" · "}CRON_SECRET: <b>{s.cronConfigured ? "tanımlı" : "tanımlı değil (yalnız oturum yolu)"}</b>
           </span>
           <span>Son tur: <b>{s.lastSummary ?? (last ? "" : "Henüz çalışmadı.")}</b></span>

@@ -526,6 +526,8 @@ zamanlar: **açık/kapalı** ve **aralık (5–1440 dk)** kaydedilir, son turun 
 beklemeden çalıştırır. Zamanlayıcı sunucuda `POST /api/his/results/sweep` çağırır
 (Bearer `CRON_SECRET` ya da radyolog/yönetici oturumu); FHIR adresi ve anahtarı
 **sunucu ortamında** tanımlanır (`FHIR_URL`, `FHIR_TOKEN` ya da `FHIR_USER`+`FHIR_PASSWORD`).
+Kurum başına `FHIR_URL_<KOD>` ailesi tanımlanırsa o kurum yalnız kendi değişkenlerini
+kullanır; kart yapılandırma kaynağını (**kurum**) yazar.
 FHIR yapılandırılmamışsa tur **503** döner ve eksik değişkenlerin **adlarını** yazar;
 başarısız tur kaydedilir ve bir sonraki deneme aralık kadar bekler. Sonuç metni ve
 hasta kimliği bu kartta/tur kaydında tutulmaz.
