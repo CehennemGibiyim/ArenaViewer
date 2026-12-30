@@ -3,9 +3,11 @@
  *
  * Amaç: PACS'ten açılan serinin künye/geometrisini (QIDO includefield ile gelen
  * InstanceNumber, ImagePositionPatient z, Slice Thickness, Rows/Columns) tek
- * sorgudan alıp, piksel baytı henüz indirilmemiş TAHSİSLİ sıfır Int16Array
- * dizisi kurmak. Adım 2'de iskelet açılır, pikseller dalgalar hâlinde yerinde
- * doldurulur; bu adımda hiçbir çalışma zamanı davranışı değişmez.
+ * sorgudan alıp, piksel baytı henüz indirilmemiş SEYREK iskelet kurmak:
+ * dolmamış her kesit slotu **tek bir paylaşılan sıfır Int16Array**'i gösterir
+ * (önden kesit başına dizi tahsis edilmez). Adım 2'de iskelet açılır,
+ * pikseller dalgalar hâlinde slot değiştirerek doldurulur; paylaşılan boş
+ * dizi asla yazılmaz (bkz. lazyFill.ts).
  *
  * Seri sırası: z (IPP[2] / SliceLocation) küçükten büyüğe; z yoksa InstanceNumber;
  * ikisi de yoksa QIDO sırası korunur (kararlı sıralama). z'i eksik ögeler z'li
@@ -113,7 +115,11 @@ export interface SeriesSkeleton {
   seriesUid: string;
   modality: string;
   description: string;
-  /** Kesit sıralı TAHSİSLİ sıfır piksel dizileri (yerinde doldurulur) */
+  /**
+   * Kesit sıralı piksel slotları. Dolmamış slotlar **tek paylaşılan sıfır
+   * Int16Array**'i gösterir (seyrek iskelet); dolum slotu gerçek diziyle
+   * değiştirir, paylaşılan diziye asla yazılmaz (lazyFill sözleşmesi).
+   */
   slices: Int16Array[];
   /** Kesit sıralı SOP Instance UID'leri (indirme/çerçeve eşlemesi) */
   sopUids: string[];
@@ -132,16 +138,19 @@ export interface SeriesSkeleton {
   pixelSpacing: number;
   defaultWL: number;
   defaultWW: number;
-  /** Toplam tahsis edilen bayt (kullanıcıya bilgi) */
+  /** Önden gerçekten tahsis edilen bayt: paylaşılan tek sıfır dizi (px × 2) */
   allocatedBytes: number;
+  /** Tüm kesitler dolduğunda oluşacak toplam bayt (tavan denetimi bunu kullanır) */
+  potentialBytes: number;
 }
 
 export const SKELETON_MAX_BYTES = 2 * 1024 * 1024 * 1024; // 2 GiB
 
 /**
- * Seri iskeletini kurar: künye + sıfır Int16Array slices + z konumları.
- * Boyut bilinmiyorsa ya da bellek tavanı aşılırsa açık hata fırlatır
- * (sessizce eksik tahsis yapılmaz).
+ * Seri iskeletini kurar: künye + paylaşılan sıfır dizi slotları + z konumları.
+ * Boyut bilinmiyorsa ya da **potansiyel** boyut (tam dolumda) bellek tavanını
+ * aşarsa açık hata fırlatır (sessizce eksik tahsis yapılmaz). Önden yalnız
+ * bir Int16Array ayrılır; bellek kesitler geldikçe büyür.
  */
 export function buildSeriesSkeleton(input: SkeletonInput): SeriesSkeleton {
   const ordered = orderInstances(input.instances);
@@ -155,12 +164,17 @@ export function buildSeriesSkeleton(input: SkeletonInput): SeriesSkeleton {
   // Çok kareli örnek N kesit kaplar: bellek ve kesit sayısı **kare** üzerinden hesaplanır.
   const ranges = frameRanges(ordered);
   const sliceCount = ranges.reduce((a, r) => a + r.count, 0);
-  const allocatedBytes = sliceCount * px * 2;
+  // Seyrek iskelet: önden yalnız BİR paylaşılan sıfır dizi ayrılır. Tavan,
+  // tam dolumdaki potansiyel boyuta uygulanır (dizi doldukça bellek büyür —
+  // potansiyeli tavanı aşan seri önden reddedilir, yarıda tükenme olmaz).
+  const allocatedBytes = px * 2;
+  const potentialBytes = sliceCount * px * 2;
   const cap = input.maxBytes ?? SKELETON_MAX_BYTES;
-  if (allocatedBytes > cap) {
-    throw new Error(`Seri çok büyük (${(allocatedBytes / 1024 / 1024 / 1024).toFixed(1)} GiB); parçalı indirme gerekli — iskelet tahsis edilmedi.`);
+  if (potentialBytes > cap) {
+    throw new Error(`Seri çok büyük (${(potentialBytes / 1024 / 1024 / 1024).toFixed(1)} GiB); parçalı indirme gerekli — iskelet tahsis edilmedi.`);
   }
-  const slices = Array.from({ length: sliceCount }, () => new Int16Array(px));
+  const emptySlice = new Int16Array(px);
+  const slices = Array.from({ length: sliceCount }, () => emptySlice);
   const sopUids: string[] = [];
   for (const r of ranges) for (let k = 0; k < r.count; k++) sopUids.push(r.sopUid);
   // Kareler örneğin z'sini paylaşır; konum dizisi kesit sırasıyla hizalanır.
@@ -187,6 +201,7 @@ export function buildSeriesSkeleton(input: SkeletonInput): SeriesSkeleton {
     defaultWL: input.defaultWL ?? 40,
     defaultWW: input.defaultWW ?? 400,
     allocatedBytes,
+    potentialBytes,
   };
 }
 
@@ -212,15 +227,20 @@ export interface LazySkeletonPlan {
   /** Çalışmadaki toplam örnek (tüm seriler) */
   totalInstances: number;
   seriesCount: number;
+  /** Önden tahsis edilen toplam bayt (seriler başına paylaşılan tek dizi) */
   allocatedBytes: number;
+  /** Tam dolumdaki toplam potansiyel bayt (tavan denetimi bunu kullanır) */
+  potentialBytes: number;
   /** Hiç iskelet kurulamadıysa eski kademeli yola düşülmeli */
   fallback: boolean;
 }
 
 /**
  * Çok serili çalışma için iskelet planı (e-wado-frame: "tüm seriler için lazy
- * iskelet"). Seriler büyükten küçüğe denenir; **bellek tavanı toplam üzerinden**
- * uygulanır (tek seri tavanı yetmez: üç seri × 1 GiB sessizce 3 GiB olurdu).
+ * iskelet"). Seriler büyükten küçüğe denenir; **bellek tavanı potansiyel
+ * toplam üzerinden** uygulanır (tek seri tavanı yetmez: üç seri × 1 GiB
+ * potansiyel sessizce 3 GiB olurdu; önden ayrılan ise paylaşılan dizilerle
+ * küçük kalır).
  *
  * Kurulamayan seri planı düşürmez, `skipped` içinde **gerekçesiyle** görünür —
  * çağıran bunu kullanıcıya bildirmelidir. Hiçbiri kurulamazsa `fallback: true`.
@@ -238,7 +258,8 @@ export function planLazySkeletons(input: {
     .map(([seriesUid, list], index) => ({ seriesUid, list, index }))
     .sort((a, b) => b.list.length - a.list.length || a.index - b.index);
   const cap = input.maxBytes ?? SKELETON_MAX_BYTES;
-  let used = 0;
+  let usedPotential = 0;
+  let usedAllocated = 0;
   const entries: LazySkeletonPlanEntry[] = [];
   const skipped: LazySkeletonSkip[] = [];
   for (const { seriesUid, list } of orderedGroups) {
@@ -248,12 +269,12 @@ export function planLazySkeletons(input: {
     if (w > 0 && h > 0) {
       // Çok kareli örnekler kesit sayısını büyütür: tavan kare üzerinden uygulanır.
       const need = totalFrameCount(ordered) * w * h * 2;
-      if (used + need > cap) {
+      if (usedPotential + need > cap) {
         const frames = totalFrameCount(ordered);
         skipped.push({
           seriesUid,
           instanceCount: list.length,
-          reason: `bellek tavanı (${(need / 1024 / 1024 / 1024).toFixed(1)} GiB gerekli, kalan ${((cap - used) / 1024 / 1024 / 1024).toFixed(1)} GiB)${frames !== list.length ? ` — ${list.length} örnek / ${frames} kare` : ""}`,
+          reason: `bellek tavanı (${(need / 1024 / 1024 / 1024).toFixed(1)} GiB gerekli, kalan ${((cap - usedPotential) / 1024 / 1024 / 1024).toFixed(1)} GiB)${frames !== list.length ? ` — ${list.length} örnek / ${frames} kare` : ""}`,
         });
         continue;
       }
@@ -270,9 +291,10 @@ export function planLazySkeletons(input: {
           ordered.find((i) => Number.isFinite(i.pixelSpacing as number))?.pixelSpacing ?? input.pixelSpacing,
         rows: ilk?.rows,
         cols: ilk?.cols,
-        maxBytes: Math.max(0, cap - used),
+        maxBytes: Math.max(0, cap - usedPotential),
       });
-      used += skeleton.allocatedBytes;
+      usedPotential += skeleton.potentialBytes;
+      usedAllocated += skeleton.allocatedBytes;
       entries.push({ skeleton, instances: ordered, primary: false });
     } catch (e) {
       skipped.push({
@@ -288,7 +310,8 @@ export function planLazySkeletons(input: {
     skipped,
     totalInstances: input.instances.length,
     seriesCount: groups.size,
-    allocatedBytes: used,
+    allocatedBytes: usedAllocated,
+    potentialBytes: usedPotential,
     fallback: entries.length === 0,
   };
 }
@@ -302,7 +325,8 @@ export interface SkeletonSeriesMeta {
 
 /**
  * İskeleti `SeriesData`'ya dönüştürür (görüntüleyiciye bağlama Adım 2).
- * Slices ZERO-filled sıfır dizilerdir; `lazyPending = slices.length`.
+ * Dolmamış slotlar tek paylaşılan sıfır diziyi gösterir (seyrek iskelet —
+ * siyah görünür, okuyucular için ayırt edilemez); `lazyPending = slices.length`.
  * Kimlikler tazedir (iskelet her açılışta yeniden kurulur).
  */
 export function skeletonToSeriesData(sk: SeriesSkeleton, meta: SkeletonSeriesMeta = {}): SeriesData {

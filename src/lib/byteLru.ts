@@ -119,14 +119,22 @@ export function arrayBytes(a: { byteLength: number } | null | undefined): number
 /**
  * Serinin kesit bellek toplamı (bayt): gri kesitler + varsa renk (RGBA) kopyaları.
  * Yalnız `byteLength` okur; dizi içeriğine dokunmaz (ucuz muhasebe).
+ * Aynı dizi nesnesi birden çok slotta paylaşılıyorsa (seyrek lazy iskelet:
+ * dolmamış slotlar tek sıfır diziyi gösterir) yalnız BİR kez sayılır.
  */
 export function seriesSliceBytes(
   slices: readonly (Pixels | null | undefined)[],
   rgbaSlices?: readonly (Uint32Array | null | undefined)[] | null,
 ): number {
+  const seen = new Set<unknown>();
   let total = 0;
-  for (const s of slices) total += arrayBytes(s);
-  if (rgbaSlices) for (const s of rgbaSlices) total += arrayBytes(s);
+  const add = (s: { byteLength: number } | null | undefined) => {
+    if (!s || seen.has(s)) return;
+    seen.add(s);
+    total += s.byteLength;
+  };
+  for (const s of slices) add(s);
+  if (rgbaSlices) for (const s of rgbaSlices) add(s);
   return total;
 }
 

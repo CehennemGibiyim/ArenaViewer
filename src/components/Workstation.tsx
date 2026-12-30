@@ -1083,8 +1083,9 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
 
   /**
    * PACS açılışı (metadata-first iskelet yolu, lazy-pixel Adım 2):
-   * QIDO listesi + sıfır Int16Array iskeletiyle görüntü ANINDA açılır,
-   * pikseller dalgalar hâlinde yerinde doldurulur. **Tüm seriler** için iskelet
+   * QIDO listesi + seyrek iskeletiyle (dolmamış slotlar tek paylaşılan sıfır
+   * diziyi gösterir) görüntü ANINDA açılır, pikseller dalgalar hâlinde slot
+   * değiştirerek doldurulur. **Tüm seriler** için iskelet
    * kurulur (çok serili çalışma artık eski yola düşmez); yalnız iskelet
    * kurulamayan seriler gerekçesiyle atlanır ve bildirilir.
    */

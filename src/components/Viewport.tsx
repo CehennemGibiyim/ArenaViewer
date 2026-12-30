@@ -187,7 +187,7 @@ async function buildBaseCanvasAsync(
  */
 function ensureGpu(ref: { current: GpuWindower | null }, series: SeriesData | null): GpuWindower | null {
   if (!series || typeof document === "undefined") return null;
-  // lazy-pixel: pikseller yerinde dolduruluyor; doku önbelleği bayat kalır.
+  // lazy-pixel: kesitler indikçe slotlar doluyor; doku önbelleği bayat kalır.
   // İndirme bitene kadar CPU LUT yolu kullanılır (indirme sonrası GPU kaldığı yerden sürer).
   if (series.lazyPending) return null;
   if (ref.current) return ref.current;
