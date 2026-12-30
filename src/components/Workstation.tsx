@@ -58,7 +58,7 @@ import {
 import { shadowModeEnabled, splitFindings, toShadowRecord } from "@/lib/shadowMode";
 import { KIND_LABEL, annotationSummary, copyAnnotationToSlices, statsForAnnotation, suvVariantFactorsOf } from "@/lib/geometry";
 import { zipAnonymized } from "@/lib/dicomWrite";
-import { findMatchingHangingProtocol, resolveHangingCellSeries } from "@/lib/hangingProtocols";
+import { findMatchingHangingProtocol, loadUserProtocols, resolveHangingCellSeries, resolveProtocolList, saveUserProtocols } from "@/lib/hangingProtocols";
 import {
   DEFAULT_SHORTCUTS, loadShortcuts, resolveAction, sanitizeShortcuts, type ShortcutAction,
 } from "@/lib/shortcuts";
@@ -72,7 +72,7 @@ import LanguageMenu from "@/components/LanguageMenu";
 import { useI18n } from "@/lib/i18n";
 import type {
   AiMode, AiProtocol, AnalysisResult, Annotation, EngineKind, Finding, FindingApprovalStatus,
-  HangingProtocolRule, ImageReview, KeyImage, Layout, Lesion, SavedReport, SeriesData, StudyRow, ToolName, UserInfo, WindowPreset,
+  HangingProtocolRule, HangingProtocolShare, ImageReview, KeyImage, Layout, Lesion, SavedReport, SeriesData, StudyRow, ToolName, UserInfo, WindowPreset,
 } from "@/lib/types";
 import { LAYOUTS, WINDOW_PRESETS, type LayoutPref, type UserPrefs } from "@/lib/prefs";
 import LayoutPicker from "@/components/LayoutPicker";
@@ -279,6 +279,12 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
   const [mprInitialTab, setMprInitialTab] = useState<"not" | "3b">("not");
   const [showOverlays, setShowOverlays] = useState(true);
   const [hangingModalOpen, setHangingModalOpen] = useState(false);
+  // v-hanging: sunucuda saklanan özel protokoller (hesap) + kurum paylaşımları; sunucuya ulaşılamazsa yerel kopya sürer.
+  const [serverMine, setServerMine] = useState<HangingProtocolRule[] | null>(null);
+  const [sharedProtocols, setSharedProtocols] = useState<HangingProtocolShare[]>([]);
+  const [hangingServerMode, setHangingServerMode] = useState(false);
+  const [hangingOrgLabel, setHangingOrgLabel] = useState("");
+  const resolveAllProtocols = useCallback(() => resolveProtocolList(serverMine ?? loadUserProtocols(), sharedProtocols.map((s) => s.protocol)), [serverMine, sharedProtocols]);
   const [showSeriesPanel, setShowSeriesPanel] = useState(true);
   const [showRightPanel, setShowRightPanel] = useState(true);
   const [pngImage, setPngImage] = useState<ImageExport | null>(null);
@@ -475,7 +481,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
   }, [toast, presets]);
 
   const applyAutoLayout = useCallback((s: SeriesData, available: SeriesData[]) => {
-    const matchedRule = findMatchingHangingProtocol(s, available);
+    const matchedRule = findMatchingHangingProtocol(s, available, resolveAllProtocols());
     if (matchedRule) applyHangingProtocolRule(matchedRule, s, available);
     else {
       setLayout("1x1");
@@ -485,7 +491,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
         ? "Belge ve EKG nesneleri kendi görüntüleyicisinde açılır; otomatik ızgara yalnızca görüntü serilerine uygulanır."
         : "Bu incelemeye eşleşen protokol yok; tek panel kullanılıyor. Protokoller menüsünden özel düzen seçebilirsiniz.");
     }
-  }, [applyHangingProtocolRule, toast]);
+  }, [applyHangingProtocolRule, resolveAllProtocols, toast]);
 
   const toggleAutoLayout = () => {
     const enabled = !autoLayout;
@@ -733,6 +739,23 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
   // f-prefs: **kurum politikası ve kilidi canlı uygulanır**. Cihaz kopyası anında
   // yüklenir; sunucudan etkin harita (kişisel > kurum > varsayılan, kilitli
   // eylemler kurumdan) gelirse o kazanır. Sunucu yoksa cihaz kopyası kalır —
+  // v-hanging sunucu senkronu: hesap modunda kendi listesini indirir (yerel kopya üzerine yazar), paylaşımları alır.
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      const r = await apiFetch("/api/hanging-protocols").catch(() => null);
+      if (!live || !r || !r.ok) return;
+      const body = (await r.json().catch(() => null)) as { mine?: HangingProtocolRule[]; shared?: HangingProtocolShare[]; org?: string } | null;
+      if (!body || !Array.isArray(body.mine)) return;
+      setHangingServerMode(true);
+      setHangingOrgLabel(typeof body.org === "string" ? body.org : "");
+      setServerMine(body.mine);
+      setSharedProtocols(Array.isArray(body.shared) ? body.shared : []);
+      saveUserProtocols(body.mine);
+    })();
+    return () => { live = false; };
+  }, []);
+
   // çevrimdışı görüntüleme tuşsuz kalmaz.
   useEffect(() => {
     let live = true;
@@ -2534,9 +2557,27 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
       {pngImage && <ExportImageDialog image={pngImage} onClose={closePng} />}
       {importReport && <ImportReportDialog report={importReport} onClose={closeImportReport} />}
       {hangingModalOpen && <HangingProtocolEditorModal
+        key={series?.studyUid ?? ""}
         open={hangingModalOpen}
         onClose={() => setHangingModalOpen(false)}
         onApplyProtocol={(rule) => { if (series) applyHangingProtocolRule(rule, series, all); else toast("Düzen uygulamak için önce bir seri seçin."); }}
+        sharedProtocols={sharedProtocols}
+        onMineSaved={async (mine) => {
+          setServerMine(mine);
+          if (!hangingServerMode) return;
+          const r = await apiFetch("/api/hanging-protocols", { method: "PUT", body: JSON.stringify({ protocols: mine }) }).catch(() => null);
+          if (r && !r.ok) toast("Protokoller yalnızca bu cihazda saklandı; sunucuya yazılamadı.", 5000);
+        }}
+        onShareToggle={hangingServerMode ? async (protocol, currentlyShared) => {
+          const r = await apiFetch("/api/hanging-protocols", { method: "POST", body: JSON.stringify({ action: currentlyShared ? "unshare" : "share", protocolId: protocol.id }) }).catch(() => null);
+          if (!r || !r.ok) {
+            toast(currentlyShared ? "Paylaşım kaldırılamadı; sunucu yanıt vermedi." : "Protokol paylaşılamadı; sunucu yanıt vermedi.", 5000);
+            return;
+          }
+          const body = (await r.json().catch(() => null)) as { shared?: HangingProtocolShare[] } | null;
+          if (Array.isArray(body?.shared)) setSharedProtocols(body.shared);
+          toast(currentlyShared ? "Paylaşım kaldırıldı." : "Protokol kurumla paylaşıldı.", 4000);
+        } : undefined}
       />}
     </div>
   );

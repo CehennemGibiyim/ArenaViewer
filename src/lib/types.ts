@@ -477,6 +477,14 @@ export interface HangingProtocolRule {
   cells: HangingProtocolCellConfig[];
 }
 
+/** Kurumla paylaşılan özel asma protokolü kaydı (sahibiyle birlikte saklanır). */
+export interface HangingProtocolShare {
+  protocol: HangingProtocolRule;
+  ownerId: number;
+  ownerName: string;
+  sharedAt: string;
+}
+
 // ───────────── Annotations, Key Images, Reports & State ─────────────
 
 export type AnnotationKind = "length" | "angle" | "cobb" | "arrow" | "rect" | "ellipse" | "polygon" | "freehand" | "calib" | "ellipsoid" | "deviation" | "msk";

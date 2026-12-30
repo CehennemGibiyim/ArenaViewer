@@ -86,6 +86,7 @@ Sağ üstteki sayfa düğmeleri: **📦 Kurulum** (`/paketler`), **📊 Kıyasla
 
 | Düğme | İpucu |
 |---|---|
+| ⚙ **Protokoller** | `Özel Asma Protokolü Kuralları Editörü` — modalite/bölge/seri açıklamasına göre otomatik düzen kuralları tanımlanır (oluşturma, düzenleme, silme, JSON içe/dışa aktarma, tek tıkla uygulama). Oturum açıkken kurallar **kullanıcı hesabında (sunucu)** saklanır ve her cihazda aynı liste gelir; hesap yoksa (demo) ya da sunucuya ulaşılamazsa bu cihazda yinelenen yerel kopya sürer ve sunucuya yazılamazsa uyarı gösterilir. Kendi kuralınız **Kurumla paylaş** ile etkin kurumla paylaşılabilir; ekip arkadaşları paylaşılan kuralı uygulayabilir ama düzenleyemez/silemez. Eşleştirme sırası: sizin kurallarınız > kurumla paylaşılanlar > sistem kuralları. |
 | **Senkron** | `Paneller arası kesit senkronu (anatomik konuma göre)` — referans panelinin kesiti, aynı vücut konumundaki diğer panellere eşlenir. |
 | **Görünüm** | `Görünüm kilidi (zoom + kaydır): ana panel ve önceki tetkik paneli aynı görünümü paylaşır; iki tarafta da değiştirilebilir` |
 
