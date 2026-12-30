@@ -44,32 +44,12 @@ export function findDisagreementAlerts(
     .sort((a, b) => b.disagreementRate - a.disagreementRate || b.decided - a.decided || a.category.localeCompare(b.category, "tr"));
 }
 
-export type ReasonClass = "artefakt" | "kalibrasyon" | "yanlis-pozitif" | "anatomi-varyant" | "teknik" | "diger";
-
-export const REASON_CLASS_LABEL: Record<ReasonClass, string> = {
-  "artefakt": "Artefakt/hareket",
-  "kalibrasyon": "Kalibrasyon/HU/SUV",
-  "yanlis-pozitif": "Yanlış pozitif",
-  "anatomi-varyant": "Anatomik varyant",
-  "teknik": "Teknik/protokol",
-  "diger": "Diğer",
-};
-
-const RULES: Array<[ReasonClass, RegExp]> = [
-  ["artefakt", /artefakt|artifact|hareket|motion|metal|implant|gürültü|noise|çizgi|streak|beam.?harden|seviye kayd/i],
-  ["kalibrasyon", /kalibr|calibrat|\bhu\b|dansite|yoğunluk|suv\b|window|pencere|ölçek|scale|standardiz/i],
-  ["yanlis-pozitif", /yanlış pozitif|yanlis pozitif|false positive|normal|fizyolojik|patolojik değil|temiz|bulgu yok|hastalık yok/i],
-  ["anatomi-varyant", /varyant|varyasyon|anatomik|anatomic|aksesuar|anomal|konjenital|variant/i],
-  ["teknik", /teknik|protocol|protokol|kesit|çekim|kontrast|enjeksiyon|pozisyon|doz|mAs|kVp|kalite|blur/i],
-];
-
-/** Serbest metni kaba sınıfa ayırır (LLM yok; eşleşmezse "diger"). */
-export function classifyReason(reason: string): ReasonClass {
-  const t = (reason ?? "").trim();
-  if (!t) return "diger";
-  for (const [cls, re] of RULES) if (re.test(t)) return cls;
-  return "diger";
-}
+// Taksonomi + sınıflandırıcı tek kaynaktan gelir (findingReview); burada
+// yeniden dışa aktarılır (mevcut içe aktarımlar bozulmaz).
+export { classifyReason, REASON_CLASS_LABEL } from "./findingReview";
+export type { ReasonClass } from "./types";
+import { classifyReason, REASON_CLASS_LABEL } from "./findingReview";
+import type { ReasonClass } from "./types";
 
 export interface ReasonClassDigestEntry {
   cls: ReasonClass;
@@ -77,11 +57,12 @@ export interface ReasonClassDigestEntry {
   count: number;
 }
 
-/** Gerekçe sınıflarının sayımı (çoktan aza). `limit` en çok kaç sınıf dönsün. */
+/** Gerekçe sınıflarının sayımı (çoktan aza). `limit` en çok kaç sınıf dönsün.
+ *  Kayıtlı hekim seçimi (entry.cls) varsa o kullanılır; yoksa kural önerisi. */
 export function summarizeReasonClasses(reasons: ReasonDigestEntry[], limit = 6): ReasonClassDigestEntry[] {
   const counts = new Map<ReasonClass, number>();
   for (const r of reasons ?? []) {
-    const cls = classifyReason(r.reason);
+    const cls = r.cls ?? classifyReason(r.reason);
     counts.set(cls, (counts.get(cls) ?? 0) + 1);
   }
   return [...counts.entries()]

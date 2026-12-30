@@ -61,6 +61,7 @@ export interface ReportSnapshotLike {
   recommendation?: string;
   approvals?: unknown;
   reasons?: unknown;
+  reasonClasses?: unknown;
   engine?: string;
   /** Tam bulgu dizisi (yalnız yeni anlık görüntülerde). */
   findingsJson?: unknown;

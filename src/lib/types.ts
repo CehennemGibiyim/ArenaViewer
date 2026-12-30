@@ -55,6 +55,9 @@ export type AiProtocol = "auto" | "review" | "ct-head" | "ct-chest" | "none";
 
 export type FindingApprovalStatus = "onaylandi" | "reddedildi" | "duzenlendi" | "bekliyor";
 
+/** Hekim gerekçesinin kaba sınıfı (r-review); kural tabanlı öneri hekimce onaylanır/değiştirilir. */
+export type ReasonClass = "artefakt" | "kalibrasyon" | "yanlis-pozitif" | "anatomi-varyant" | "teknik" | "diger";
+
 export interface BBox {
   x: number;
   y: number;
@@ -557,6 +560,8 @@ export interface SavedReport {
   findingsApproval: Record<string, FindingApprovalStatus>;
   /** Reddedilen/düzenlenen bulgu için hekimin yazdığı gerekçe (bulgu id → metin). Eski kayıtlarda yoktur. */
   findingsReason?: Record<string, string>;
+  /** Gerekçe sınıfları (bulgu id → sınıf); hekimin onayladığı/değiştirdiği seçim. Eski kayıtlarda yoktur. */
+  findingsReasonClass?: Record<string, ReasonClass>;
   /** Cümle → bulgu bağları anlık görüntüsü (r-link). Eski kayıtlarda yoktur. */
   findingLinks?: import("./reportLinks").StoredReportLink[];
   triageLevel: string;

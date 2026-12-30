@@ -10,6 +10,8 @@ import type { Finding, FindingApprovalStatus } from "@/lib/types";
 import { scopeForUser } from "@/lib/server/tenantRepo";
 import { enterTenantScope } from "@/lib/server/tenantContext";
 import { ensureReportLinksColumn } from "@/lib/server/reportLinksRepo";
+import { ensureReportReasonClassColumn } from "@/lib/server/reportReasonClassRepo";
+import { sanitizeReviewReasonClasses } from "@/lib/findingReview";
 import { sanitizeReportLinks } from "@/lib/reportLinks";
 
 export const dynamic = "force-dynamic";
@@ -36,6 +38,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   // Satır düzeyi erişim matrisi (f-kimlik-rbac): raporu göremeyen kullanıcı 404 alır.
   await ensureReportLinksColumn();
+  await ensureReportReasonClassColumn();
   enterTenantScope(scopeForUser(a.user)); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
   const acc = await reportAccessFor(a.user, id);
   if (!acc.ok) return NextResponse.json({ error: "Rapor bulunamadı" }, { status: 404 });
@@ -65,6 +68,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const reasons = (snap.reasons && typeof snap.reasons === "object" && !Array.isArray(snap.reasons)
     ? snap.reasons
     : current.findingsReason) as Record<string, string>;
+  const reasonClasses = sanitizeReviewReasonClasses(
+    (snap.reasonClasses && typeof snap.reasonClasses === "object" && !Array.isArray(snap.reasonClasses)
+      ? snap.reasonClasses
+      : current.findingsReasonClass) as Record<string, unknown> | null,
+    approvals, reasons,
+  );
   // r-link: sürümdeki bağlar geri gelir; bulgu kümesi değiştiyse geçersiz hedefler düşer.
   const findingLinks = Array.isArray(snap.findingLinks)
     ? sanitizeReportLinks(snap.findingLinks, { findingIds: new Set(findingsJson.map((f) => f.id)) })
@@ -78,7 +87,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     findingsText: String(snap.findingsText ?? ""),
     impression: String(snap.impression ?? ""),
     recommendation: String(snap.recommendation ?? ""),
-    findingsJson, findingsApproval: approvals, findingsReason: reasons, findingLinks,
+    findingsJson, findingsApproval: approvals, findingsReason: reasons, findingsReasonClass: reasonClasses, findingLinks,
     engine: String(snap.engine ?? current.engine),
     contentHash: "", signatureMeta: "", approvedBy: "", doctorTitle: "", doctorRegNo: "", approvedAt: null,
     updatedAt: new Date(),
@@ -91,7 +100,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       technique: String(snap.technique ?? ""), findingsText: String(snap.findingsText ?? ""),
       impression: String(snap.impression ?? ""), recommendation: String(snap.recommendation ?? ""),
       findings: findingsJson.map((f) => ({ id: f.id, label: f.label, slice: f.keySliceNumber, severity: f.severity })),
-      approvals, reasons, engine: String(snap.engine ?? current.engine),
+      approvals, reasons, reasonClasses, engine: String(snap.engine ?? current.engine),
       keyImageSha: sha256(""),
       findingsJson, findingLinks,
       // r-version: ölçüm / SR hash'leri snapshot'tan yeni sürüme taşınır (kayıp olmaz).
@@ -106,7 +115,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     ok: true, version, restoredFrom: versionNo,
     technique: String(snap.technique ?? ""), findingsText: String(snap.findingsText ?? ""),
     impression: String(snap.impression ?? ""), recommendation: String(snap.recommendation ?? ""),
-    findingsJson, findingsApproval: approvals, findingsReason: reasons, findingLinks, engine: String(snap.engine ?? current.engine),
+    findingsJson, findingsApproval: approvals, findingsReason: reasons, findingsReasonClass: reasonClasses, findingLinks, engine: String(snap.engine ?? current.engine),
     measurementHash: snap.measurementHash ?? "",
     srHash: snap.srHash ?? "",
     findingsPreserved: !hasFindings,

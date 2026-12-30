@@ -32,7 +32,9 @@ import {
   normalizeCalibGroup, reviewDecision, type GroupedCalibCase,
 } from "@/lib/calibration";
 import { calibrationBins, expectedCalibrationError } from "@/lib/modelOps";
-import type { Finding, FindingApprovalStatus } from "@/lib/types";
+import type { Finding, FindingApprovalStatus, ReasonClass } from "@/lib/types";
+import { classifyReason, isReasonClass, needsReviewReason } from "@/lib/findingReview";
+import { ensureReportReasonClassColumn } from "@/lib/server/reportReasonClassRepo";
 import { reportsScopeCondition } from "@/lib/server/adminMaintenance";
 import { scopeForUser } from "@/lib/server/tenantRepo";
 import { enterTenantScope } from "@/lib/server/tenantContext";
@@ -48,6 +50,7 @@ export function rowsToFeedback(rows: {
   findings: unknown;
   approval: unknown;
   reasons: unknown;
+  reasonClasses?: unknown;
   engine: string | null;
   /** Raporun beyan ettiği model metni (örn. `ad@sürüm`); ayrı sürüm alanı yoktur. */
   aiModel?: string | null;
@@ -62,6 +65,7 @@ export function rowsToFeedback(rows: {
     const list = (Array.isArray(r.findings) ? r.findings : []) as Finding[];
     const ap = (r.approval as Record<string, FindingApprovalStatus> | null) ?? {};
     const rs = (r.reasons as Record<string, string> | null) ?? {};
+    const rcs = (r.reasonClasses as Record<string, ReasonClass> | null) ?? {};
     const engine = (r.engine || "?").trim() || "?";
     const model = (typeof r.aiModel === "string" && r.aiModel.trim()) ? r.aiModel.trim() : engine;
     const studyRef = `#${r.id}`;
@@ -104,6 +108,13 @@ export function rowsToFeedback(rows: {
           category: (f.category || "?").trim() || "?",
         });
       }
+      const reasonText = rs[f.id] ?? undefined;
+      const storedCls = rcs[f.id];
+      const clsFields = needsReviewReason(decision) && reasonText
+        ? (isReasonClass(storedCls)
+            ? { reasonClass: storedCls, reasonClassSource: "hekim" as const }
+            : { reasonClass: classifyReason(reasonText), reasonClassSource: "oneri" as const })
+        : {};
       findings.push({
         id: String(f.id ?? ""),
         engine,
@@ -112,7 +123,8 @@ export function rowsToFeedback(rows: {
         manual: false,
         score: f.confidenceKind === "none" || !Number.isFinite(f.confidence) ? null : f.confidence,
         decision,
-        reason: rs[f.id] ?? undefined,
+        reason: reasonText,
+        ...clsFields,
         slice: Number.isFinite(f.keySliceNumber) ? f.keySliceNumber : undefined,
         studyRef,
         at,
@@ -128,6 +140,7 @@ export function rowsToFeedback(rows: {
 export async function GET(req: NextRequest) {
   const a = await authorize(req, ["radyolog", "yonetici"]);
   if ("error" in a) return a.error;
+  await ensureReportReasonClassColumn();
 
   // Kurum kapsamı: başka kurumun raporları AI geri bildirim istatistiğine girmez.
   const scope = scopeForUser(a.user);
@@ -142,6 +155,7 @@ export async function GET(req: NextRequest) {
       findings: reports.findingsJson,
       approval: reports.findingsApproval,
       reasons: reports.findingsReason,
+      reasonClasses: reports.findingsReasonClass,
       engine: reports.engine,
       aiModel: reports.aiModel,
       studyId: reports.studyId,
@@ -160,6 +174,7 @@ export async function GET(req: NextRequest) {
       findings: r.findings,
       approval: r.approval,
       reasons: r.reasons,
+      reasonClasses: r.reasonClasses,
       engine: r.engine,
       aiModel: r.aiModel,
       studyId: r.studyId,

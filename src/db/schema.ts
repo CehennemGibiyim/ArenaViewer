@@ -304,6 +304,8 @@ export const reports = pgTable("reports", {
   findingsApproval: jsonb("findings_approval").notNull().default({}),
   /** Reddedilen/düzenlenen bulgu gerekçeleri (bulgu id → metin). */
   findingsReason: jsonb("findings_reason").notNull().default({}),
+  /** Gerekçe sınıfları (bulgu id → sınıf; r-review). Hekimin onayladığı/değiştirdiği seçim. */
+  findingsReasonClass: jsonb("findings_reason_class").notNull().default({}),
   /**
    * Cümle → bulgu bağları (r-link): kaydedilen anlık görüntü + hekimin elle
    * düzeltmeleri. Otomatik bağlar açılışta yeniden hesaplanır; elle olanlar

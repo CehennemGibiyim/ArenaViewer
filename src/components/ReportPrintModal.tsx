@@ -22,7 +22,7 @@ import { filterTemplates, groupByIndication, indicationPicks, indicationSummary 
 import type { InstitutionIndication } from "@/lib/indicationCatalog";
 import { cumNoteAutoMessage, decideCumNoteAuto, type CumNoteAutoMode } from "@/lib/doseNoteAuto";
 import { pickStyleSample } from "@/lib/styleProfile";
-import { REVIEW_REASON_MAX, missingReviewReasons, needsReviewReason, normalizeReviewReason, reviewReasonLines } from "@/lib/findingReview";
+import { REASON_CLASSES, REASON_CLASS_LABEL, REVIEW_REASON_MAX, classifyReason, isReasonClass, missingReviewReasons, needsReviewReason, normalizeReviewReason, reviewReasonLines } from "@/lib/findingReview";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFocusTrap } from "@/lib/useFocusTrap";
 import { fmtConf } from "@/lib/format";
@@ -37,7 +37,7 @@ import { SHARE_TTL_HOURS, shareState } from "@/lib/share";
 import ShareQrCard from "./ShareQrCard";
 import { MACRO_GROUPS, macroById, macrosByGroup, type MacroGroup } from "@/lib/macros";
 import type {
-  Finding, FindingApprovalStatus, KeyImage, ModelCard, ReportAddendum, ReportVersion, SavedReport, TemplateRow, UserInfo,
+  Finding, FindingApprovalStatus, KeyImage, ModelCard, ReasonClass, ReportAddendum, ReportVersion, SavedReport, TemplateRow, UserInfo,
 } from "@/lib/types";
 import type { ScoreEntry } from "@/lib/scoreHistory";
 
@@ -76,6 +76,8 @@ export interface ReportData {
   findingsApproval: Record<string, FindingApprovalStatus>;
   /** Reddedilen/düzenlenen bulgu gerekçeleri (bulgu id → metin); onay için zorunlu. */
   findingsReason: Record<string, string>;
+  /** Onaylanan gerekçe sınıfları (bulgu id → sınıf); seçim yoksa kural önerisi gösterilir. */
+  findingsReasonClass?: Record<string, ReasonClass>;
   /** Cümle → bulgu bağları (r-link): kayıtlı anlık görüntü + elle düzeltmeler. */
   findingLinks?: StoredReportLink[];
   engine: string;
@@ -617,10 +619,12 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
   const canWrite = true;
   const pending = report.findings.filter((f) => (report.findingsApproval[f.id] ?? "bekliyor") === "bekliyor").length;
   const missingReasons = missingReviewReasons(report.findings, report.findingsApproval, report.findingsReason);
-  const reasonLines = reviewReasonLines(report.findings, report.findingsApproval, report.findingsReason);
+  const reasonLines = reviewReasonLines(report.findings, report.findingsApproval, report.findingsReason, report.findingsReasonClass);
   // Yazarken ham metin tutulur (boşluk silinmesin); kırpma/sadeleştirme kayıt ve çıktı anında yapılır.
   const setReason = (id: string, text: string) =>
     set("findingsReason", { ...report.findingsReason, [id]: text.slice(0, REVIEW_REASON_MAX) });
+  const setReasonClass = (id: string, cls: ReasonClass) =>
+    set("findingsReasonClass", { ...(report.findingsReasonClass ?? {}), [id]: cls });
   const set = <K extends keyof ReportData>(k: K, v: ReportData[K]) => setReport((r) => ({ ...r, [k]: v }));
   const append = (k: "technique" | "findingsText" | "impression" | "recommendation") => (t: string) => setReport((r) => ({ ...r, [k]: (r[k] + (r[k] && !r[k].endsWith(" ") && !r[k].endsWith("\n") ? " " : "") + t).trimStart() }));
 
@@ -927,7 +931,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
       const d = (await r.json().catch(() => ({}))) as {
         error?: string; version?: number; restoredFrom?: number; technique?: string; findingsText?: string;
         impression?: string; recommendation?: string; findingsJson?: Finding[]; findingsApproval?: Record<string, FindingApprovalStatus>;
-        findingsReason?: Record<string, string>; findingLinks?: StoredReportLink[]; engine?: string; findingsPreserved?: boolean;
+        findingsReason?: Record<string, string>; findingsReasonClass?: Record<string, ReasonClass>; findingLinks?: StoredReportLink[]; engine?: string; findingsPreserved?: boolean;
       };
       if (!r.ok) { setRestoreMsg(d.error ?? "Geri yükleme başarısız"); return; }
       const patch: Partial<ReportData> = {
@@ -936,6 +940,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
         ...(Array.isArray(d.findingsJson) ? { findings: d.findingsJson } : {}),
         ...(d.findingsApproval ? { findingsApproval: d.findingsApproval } : {}),
         ...(d.findingsReason ? { findingsReason: d.findingsReason } : {}),
+        ...(d.findingsReasonClass ? { findingsReasonClass: d.findingsReasonClass } : {}),
         ...(Array.isArray(d.findingLinks) ? { findingLinks: d.findingLinks } : {}),
         ...(d.engine ? { engine: d.engine } : {}),
         contentHash: "", approvedAt: null, approvedBy: "", doctorTitle: "", doctorRegNo: "", measurementsText: "",
@@ -1411,6 +1416,8 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                       {report.findings.length === 0 && <tr><td colSpan={4} className="py-2 italic text-[var(--sl500)]">Bulgu kaydı yok.</td></tr>}
                       {report.findings.filter((f) => report.engine !== "image-review" || (f.category !== "Görüntü ölçümü" && f.category !== "Sistem")).map((f, i) => {
                         const st = report.findingsApproval[f.id] ?? (approved ? "onaylandi" : "bekliyor");
+                        const storedCls = report.findingsReasonClass?.[f.id];
+                        const shownCls: ReasonClass = isReasonClass(storedCls) ? storedCls : classifyReason(report.findingsReason[f.id] ?? "");
                         return (
                           <tr key={f.id} className="border-b border-[var(--sl200)] align-top">
                             <td className="py-2.5 pr-2 font-bold"><div>{i + 1}. {f.label}</div><div className="mt-0.5 text-[9.5px] font-normal text-[var(--sl500)]">{f.anatomicalLocation}</div></td>
@@ -1431,6 +1438,21 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                                     aria-label={`${f.label} için gözden geçirme gerekçesi`}
                                     className={`w-40 max-w-full resize-y rounded border px-1.5 py-1 text-left text-[10px] font-normal ${normalizeReviewReason(report.findingsReason[f.id]) ? "border-[var(--sl300)] text-[var(--sl700)]" : "border-amber-400 bg-amber-50 text-amber-900"}`}
                                   />
+                                  <div className="mt-1">
+                                    <select
+                                      value={shownCls}
+                                      onChange={(e) => setReasonClass(f.id, e.target.value as ReasonClass)}
+                                      aria-label={`${f.label} için gerekçe sınıfı`}
+                                      className="w-40 max-w-full rounded border border-[var(--sl300)] bg-white px-1.5 py-1 text-left text-[10px] font-normal text-[var(--sl700)]"
+                                    >
+                                      {REASON_CLASSES.map((c) => (
+                                        <option key={c} value={c}>{REASON_CLASS_LABEL[c]}</option>
+                                      ))}
+                                    </select>
+                                    {!isReasonClass(storedCls) && normalizeReviewReason(report.findingsReason[f.id]) && (
+                                      <div className="mt-0.5 text-[9px] text-[var(--sl500)]">Önerilen sınıf — değiştirebilirsiniz; seçim kaydedilir.</div>
+                                    )}
+                                  </div>
                                 </div>
                               )}
                             </td>
@@ -1444,7 +1466,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                       <div className="font-bold uppercase text-[var(--sl700)]">Hekim gözden geçirme gerekçeleri</div>
                       <ul className="mt-0.5 list-disc pl-4">
                         {reasonLines.map((r) => (
-                          <li key={r.id}><b>{r.label}</b> — {r.status === "reddedildi" ? "reddedildi" : "düzenlendi"}: {r.reason}</li>
+                          <li key={r.id}><b>{r.label}</b> — {r.status === "reddedildi" ? "reddedildi" : "düzenlendi"}: {r.reason} <span className="text-[var(--sl500)]">[{r.clsLabel}{r.clsSource === "oneri" ? " · öneri" : ""}]</span></li>
                         ))}
                       </ul>
                     </div>

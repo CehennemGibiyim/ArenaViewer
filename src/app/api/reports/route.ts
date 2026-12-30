@@ -8,13 +8,14 @@ import { createFollowupFromReport } from "@/lib/server/closeLoop";
 import { authRequired } from "@/lib/server/auth";
 import { reportAccessFor, visibleReportsFor } from "@/lib/server/privacyRepo";
 import { encryptionRefusal, encryptText } from "@/lib/server/crypto";
-import { missingReviewReasons, sanitizeReviewReasons } from "@/lib/findingReview";
+import { missingReviewReasons, sanitizeReviewReasons, sanitizeReviewReasonClasses } from "@/lib/findingReview";
 import { mapReport, StudyUidTakenError, upsertStudy, type StudyMeta } from "@/lib/server/studyRepo";
 import { reportHistoryQueryLimit, selectReportHistory } from "@/lib/reportHistory";
 import { measurementHash, srHashOf, type ReportHashInput } from "@/lib/reportHash";
 import { evidenceAuditDetails, sanitizeEvidence } from "@/lib/dictationEvidence";
 import { sanitizeReportLinks } from "@/lib/reportLinks";
 import { ensureReportLinksColumn } from "@/lib/server/reportLinksRepo";
+import { ensureReportReasonClassColumn } from "@/lib/server/reportReasonClassRepo";
 import type { Finding, FindingApprovalStatus } from "@/lib/types";
 import { log } from "@/lib/server/log";
 import { scopeForUser, studyOrgLookupByUid } from "@/lib/server/tenantRepo";
@@ -28,6 +29,7 @@ export async function GET(req: NextRequest) {
   const a = await authorize(req);
   if ("error" in a) return a.error;
   await ensureReportLinksColumn();
+  await ensureReportReasonClassColumn();
   enterTenantScope(scopeForUser(a.user)); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
   const sp = req.nextUrl.searchParams;
   const pid = sp.get("patientId");
@@ -51,6 +53,8 @@ interface SaveBody {
     mode: string; clinicalInfo: string; technique: string; findingsText: string; impression: string; recommendation: string;
     findingsJson: Finding[]; findingsApproval: Record<string, FindingApprovalStatus>;
     findingsReason?: Record<string, string>;
+    /** Gerekçe sınıfları (bulgu id → sınıf); sunucu doğrular (r-review). */
+    findingsReasonClass?: Record<string, unknown>;
     triageLevel: string; triageScore: number; aiModel: string; engine: string; modelCard: string;
     keyImageDataUrl: string; institution?: string;
     /** Cümle → bulgu bağları (r-link); sunucu doğrular ve raporda saklar. */
@@ -70,6 +74,7 @@ export async function POST(req: NextRequest) {
   const a = await authorize(req, ["radyolog", "yonetici"]);
   if ("error" in a) return a.error;
   await ensureReportLinksColumn();
+  await ensureReportReasonClassColumn();
   enterTenantScope(scopeForUser(a.user)); // istek boyunca kapsam bağlantıya bildirilir (RLS hazırlığı)
   const { user } = a;
   const body = (await req.json().catch(() => null)) as SaveBody | null;
@@ -79,6 +84,7 @@ export async function POST(req: NextRequest) {
   const approvals = r.findingsApproval ?? {};
   // Gerekçe yalnız reddedilen/düzenlenen bulgular için ve yalnız temizlenmiş hâlde saklanır.
   const reasons = sanitizeReviewReasons(r.findingsReason, approvals);
+  const reasonClasses = sanitizeReviewReasonClasses(r.findingsReasonClass, approvals, reasons);
   // Cümle → bulgu bağları: yalnız raporda gerçekten var olan bulgular hedef olabilir.
   const findingLinks = sanitizeReportLinks(r.findingLinks, { findingIds: new Set(findings.map((f) => f.id)) });
   const linkSummary = {
@@ -163,7 +169,7 @@ export async function POST(req: NextRequest) {
     studyId, status: approve ? "onaylandi" : "taslak", version, mode: r.mode,
     clinicalInfo: sealed.clinicalInfo, technique: r.technique, findingsText: r.findingsText,
     impression: r.impression, recommendation: r.recommendation, findingsJson: findings, findingsApproval: approvals,
-    findingsReason: reasons, findingLinks,
+    findingsReason: reasons, findingsReasonClass: reasonClasses, findingLinks,
     triageLevel: r.triageLevel, triageScore: r.triageScore, aiModel: r.aiModel, engine: r.engine, modelCard: r.modelCard,
     approvedBy: approve ? user.fullName : "", doctorTitle: approve ? user.title : "", doctorRegNo: approve ? user.regNo : "",
     institution: r.institution ?? "", approvedAt, contentHash, signatureMeta,
@@ -186,7 +192,7 @@ export async function POST(req: NextRequest) {
     snapshot: JSON.stringify({
       status: values.status, technique: r.technique, findingsText: r.findingsText, impression: r.impression,
       recommendation: r.recommendation, findings: findings.map((f) => ({ id: f.id, label: f.label, slice: f.keySliceNumber, severity: f.severity })),
-      approvals, reasons, engine: r.engine, keyImageSha: sha256(r.keyImageDataUrl ?? ""),
+      approvals, reasons, reasonClasses, engine: r.engine, keyImageSha: sha256(r.keyImageDataUrl ?? ""),
       findingLinks,
       // v2: tam bulgu dizisi — eski sürüme geri yükleme bulgu tablosunu da kapsasın diye.
       findingsJson: findings,

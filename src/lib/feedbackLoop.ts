@@ -26,6 +26,8 @@
  *    bu yüzden "öneri"dir, otomatik uygulanmaz.
  */
 
+import type { ReasonClass } from "./types";
+
 /** Bir bulgu için hekim kararı (uygulamanın `FindingApprovalStatus` + yokluk). */
 export type ReviewDecision = "onaylandi" | "reddedildi" | "duzenlendi" | "bekliyor";
 
@@ -42,6 +44,9 @@ export interface FeedbackFinding {
   decision: ReviewDecision;
   /** Hekim gerekçesi (reddedilen/düzenlenen için) — yanlış pozitif listesinde gösterilir. */
   reason?: string;
+  /** Gerekçe sınıfı (r-review): kayıtlı hekim seçimi ya da kural önerisi; gerekçesiz satırda yok. */
+  reasonClass?: ReasonClass;
+  reasonClassSource?: "hekim" | "oneri";
   /** İzlenebilirlik: hangi çalışma/rapor. Hasta kimliği TAŞINMAZ. */
   studyRef?: string;
   slice?: number;
@@ -112,6 +117,9 @@ export interface FalsePositive {
   category: string;
   label: string;
   reason: string;
+  /** Gerekçe sınıfı (model sahibine geri besleme); kaynak ayrıca belirtilir. */
+  reasonClass?: ReasonClass;
+  reasonClassSource?: "hekim" | "oneri";
   slice: number | null;
   studyRef: string | null;
   at: string | null;
@@ -258,6 +266,7 @@ export function summarizeFeedback(findings: FeedbackFinding[], cleanCases: Clean
           falsePositives.push({
             engine, category, label: clean(f.label, 120) || "(adsız bulgu)",
             reason: clean(f.reason, 200) || "(gerekçe girilmemiş)",
+            ...(f.reasonClass ? { reasonClass: f.reasonClass, reasonClassSource: f.reasonClassSource } : {}),
             slice: Number.isFinite(f.slice ?? NaN) ? (f.slice as number) : null,
             studyRef: f.studyRef ? clean(f.studyRef, 40) : null,
             at: f.at ? clean(f.at, 30) : null,
