@@ -20,6 +20,7 @@ import type { FollowupTask, ReturnedResult } from "@/lib/followupQueue";
 import { closeWithOutcome, matchReturnedResult } from "@/lib/followupQueue";
 import type { FhirResource } from "@/lib/fhirIn";
 import { guessModalityText, modalityFromFhir } from "@/lib/fhirIn";
+import { fhirEnvName, fhirEnvSuffix } from "@/lib/resultPullSchedule";
 
 const asObj = (v: unknown): FhirResource => (v && typeof v === "object" ? (v as FhirResource) : {});
 const asArr = (v: unknown): FhirResource[] => (Array.isArray(v) ? (v as FhirResource[]) : []);
@@ -224,6 +225,51 @@ export function resultPullConfigFromEnv(env: NodeJS.ProcessEnv = process.env): R
     password: env.FHIR_PASSWORD ?? "",
     timeoutMs: Number(env.FHIR_TIMEOUT_MS || 15000) || 15000,
     defaultModality: (env.FHIR_DEFAULT_MODALITY ?? "").trim(),
+  };
+}
+
+/** Çözülen FHIR yapılandırmasının kaynağı: kurum değişkenleri ya da kurulum geneli. */
+export interface ResolvedResultPullConfig {
+  cfg: ResultPullConfig;
+  source: "org" | "install";
+  /** Kurum eki (`""` = kurulum geneli); değişken adları `fhirEnvName` ile kurulur. */
+  suffix: string;
+  /** Aile etiketi: `"FHIR"` ya da `"FHIR_<EK>"` (gösterim içindir, değer taşımaz). */
+  prefix: string;
+}
+
+/**
+ * Kuruma özel FHIR yapılandırmasını çözer (d-followup kalanı: kurum başına FHIR kimliği).
+ *
+ * Kural **hepsi ya da hiçbiri**: `FHIR_URL_<EK>` tanımlıysa kurum yalnız kendi
+ * değişkenlerini kullanır (`FHIR_TOKEN_<EK>` ya da `FHIR_USER_<EK>`+
+ * `FHIR_PASSWORD_<EK>`) — kurulum kimliği kurum adresine **sızdırılmaz**. Adres
+ * tanımlı değilse kurulum geneli (`FHIR_URL` …) geçerlidir. Zaman aşımı ve
+ * varsayılan modalite sır taşımaz; kurum değişkeni (`FHIR_TIMEOUT_MS_<EK>`)
+ * yoksa kurulum değeri kullanılır. Kod eşlemesi için bkz. `fhirEnvSuffix`.
+ * Örnek: kurum `kars-devlet` → `FHIR_URL_KARS_DEVLET` / `FHIR_TOKEN_KARS_DEVLET`.
+ */
+export function resolveResultPullConfig(
+  env: NodeJS.ProcessEnv = process.env,
+  org?: string | null,
+): ResolvedResultPullConfig {
+  const install = resultPullConfigFromEnv(env);
+  const suffix = fhirEnvSuffix(org);
+  if (!suffix) return { cfg: install, source: "install", suffix: "", prefix: "FHIR" };
+  const url = (env[fhirEnvName("URL", suffix)] ?? "").trim();
+  if (!url) return { cfg: install, source: "install", suffix: "", prefix: "FHIR" };
+  return {
+    source: "org",
+    suffix,
+    prefix: `FHIR_${suffix}`,
+    cfg: {
+      baseUrl: url.replace(/\/+$/, ""),
+      token: (env[fhirEnvName("TOKEN", suffix)] ?? "").trim(),
+      username: (env[fhirEnvName("USER", suffix)] ?? "").trim(),
+      password: env[fhirEnvName("PASSWORD", suffix)] ?? "",
+      timeoutMs: Number(env[fhirEnvName("TIMEOUT_MS", suffix)] || env.FHIR_TIMEOUT_MS || 15000) || 15000,
+      defaultModality: (env[fhirEnvName("DEFAULT_MODALITY", suffix)] ?? env.FHIR_DEFAULT_MODALITY ?? "").trim(),
+    },
   };
 }
 
