@@ -152,7 +152,31 @@ export function ellipsoidD3(a: Annotation, d1: number, d2: number): number {
   return Number.isFinite(v) && v > 0 ? v : (d1 + d2) / 2;
 }
 
-export function annotationSummary(a: Annotation, pxMm: number, unit: string, suvFactor?: number | null): string {
+/** SUVlbm/SUVbsa piksel→SUV çarpanları (varsa ROI özetine maks değerleri eklenir). */
+export interface SuvVariantFactors {
+  lbm?: number | null;
+  bsa?: number | null;
+}
+
+/** `SuvInfo.variants`'tan özet parametresini kurar (varyant yoksa undefined). */
+export function suvVariantFactorsOf(suv?: { variants?: { lbm: { factor: number | null; note?: string }; bsa: { factor: number | null; note?: string } } } | null): SuvVariantFactors | undefined {
+  const v = suv?.variants;
+  if (!v) return undefined;
+  const out: SuvVariantFactors = {};
+  if (v.lbm.factor) out.lbm = v.lbm.factor;
+  if (v.bsa.factor) out.bsa = v.bsa.factor;
+  return out.lbm || out.bsa ? out : undefined;
+}
+
+function suvVariantTail(st: { mean: number; max: number } | undefined, suvFactor: number | null | undefined, variants?: SuvVariantFactors): string {
+  if (!st || !suvFactor) return "";
+  let s = ` · SUVort ${(st.mean * suvFactor).toFixed(2)} · SUVmaks ${(st.max * suvFactor).toFixed(2)}`;
+  if (variants?.lbm) s += ` · SUVlbm maks ${(st.max * variants.lbm).toFixed(2)}`;
+  if (variants?.bsa) s += ` · SUVbsa maks ${(st.max * variants.bsa).toFixed(2)}`;
+  return s;
+}
+
+export function annotationSummary(a: Annotation, pxMm: number, unit: string, suvFactor?: number | null, suvVariants?: SuvVariantFactors): string {
   const p = a.points;
   switch (a.kind) {
     case "length": return `${f1(dist(p[0], p[1]) * pxMm)} mm`;
@@ -169,7 +193,7 @@ export function annotationSummary(a: Annotation, pxMm: number, unit: string, suv
       const d3 = ellipsoidD3(a, d1, d2);
       const vol = ellipsoidVolumeMl(d1, d2, d3);
       const st0 = a.stats;
-      const suv = st0 && suvFactor ? ` · SUVort ${(st0.mean * suvFactor).toFixed(2)} · SUVmaks ${(st0.max * suvFactor).toFixed(2)}` : "";
+      const suv = suvVariantTail(st0, suvFactor, suvVariants);
       return `⌀ ${f1(d1)}×${f1(d2)}×${f1(d3)} mm · V ${vol < 10 ? vol.toFixed(2) : vol.toFixed(1)} mL${suv}`;
     }
     case "rect":
@@ -185,7 +209,7 @@ export function annotationSummary(a: Annotation, pxMm: number, unit: string, suv
         per = Math.PI * (3 * (rx + ry) - Math.sqrt((3 * rx + ry) * (rx + 3 * ry)));
       } else { area = polygonArea(p); per = polygonPerimeter(p); }
       const u = unit === "HU" ? " HU" : "";
-      const suv = st && suvFactor ? ` · SUVort ${(st.mean * suvFactor).toFixed(2)} · SUVmaks ${(st.max * suvFactor).toFixed(2)}` : "";
+      const suv = suvVariantTail(st, suvFactor, suvVariants);
       return `A ${f1(area * pxMm * pxMm)} mm² · ç ${f1(per * pxMm)} mm${st ? ` · ort ${st.mean.toFixed(0)}±${st.std.toFixed(0)}${u} · min/maks ${st.min.toFixed(0)}/${st.max.toFixed(0)}${suv}` : ""}`;
     }
     default: return "";

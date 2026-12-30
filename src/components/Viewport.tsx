@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { snapPoint } from "@/lib/msk";
 import type { Annotation, Finding, SeriesData, ToolName } from "@/lib/types";
-import { annotationSummary, dist, ellipseTest, pointInPolygon, perpendicular, regionStats, type Pt } from "@/lib/geometry";
+import { annotationSummary, dist, ellipseTest, pointInPolygon, perpendicular, regionStats, suvVariantFactorsOf, type Pt } from "@/lib/geometry";
 import { suggestEllipsoidD3 } from "@/lib/ellipsoid3d";
 import { clampTranslate, hitAnnotation, movePoint, translateAnnotation } from "@/lib/annotationEdit";
 import { buildFusionLayer, type FusionParams } from "@/lib/fusion";
@@ -259,6 +259,7 @@ export default function Viewport(props: ViewportProps) {
   const heatRef = useRef<Map<string, { key: string; canvas: HTMLCanvasElement }>>(new Map());
   const registryVersion = usePanelRegistry();
   const suvFactor = series?.suv?.factor ?? null;
+  const suvVariants = suvVariantFactorsOf(series?.suv);
 
   // Tam ekran durumu yalnız bu panel için (v-multimon): Esc/başka panel tam ekranı
   // devralırsa düğme doğru etiketi göstersin.
@@ -702,7 +703,7 @@ export default function Viewport(props: ViewportProps) {
       if (!temp) {
         const full = a as Annotation;
         const anchor = a.kind === "angle" ? P[1] : a.kind === "deviation" ? P[2] : a.kind === "arrow" ? P[1] : a.kind === "length" ? { x: (P[0].x + P[1].x) / 2, y: (P[0].y + P[1].y) / 2 } : P[P.length - 1];
-        const s = annotationSummary(full, pxMm, series.unit, suvFactor);
+        const s = annotationSummary(full, pxMm, series.unit, suvFactor, suvVariants);
         if (s && anchor) text(s, anchor);
       }
     };
@@ -753,7 +754,7 @@ export default function Viewport(props: ViewportProps) {
       ctx.beginPath(); ctx.moveTo(ox, lineY); ctx.lineTo(ox + dispW * scale, lineY); ctx.stroke();
       ctx.restore();
     }
-  }, [series, slice, wl, ww, invert, size, getTransform, imgToDisp, fusion, panelId, registryVersion, suvFactor, findings, revealedIds, activeFindingId, overlay, showDicomOverlays, annotations, draft, scan, rotation, flipH, flipV, pxMm, alignAngle, renderTick]);
+  }, [series, slice, wl, ww, invert, size, getTransform, imgToDisp, fusion, panelId, registryVersion, suvFactor, suvVariants, findings, revealedIds, activeFindingId, overlay, showDicomOverlays, annotations, draft, scan, rotation, flipH, flipV, pxMm, alignAngle, renderTick]);
 
   // Nabız animasyonu
   const animate = !!scan?.active || (!!series && findings.some((f) => f.bbox && revealedIds.has(f.id) && slice >= f.sliceStart && slice <= f.sliceEnd));

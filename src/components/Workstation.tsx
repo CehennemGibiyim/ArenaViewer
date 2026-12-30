@@ -41,7 +41,8 @@ import FileSelectControl from "./FileSelectControl";
 import { APP_BUILD } from "./ClientRecovery";
 import ImportReportDialog, { type ImportReport } from "./ImportReportDialog";
 import ExportImageDialog, { type ImageExport } from "./ExportImageDialog";
-import { loadWindowPresets, writePreference } from "@/lib/browserPreferences";
+import { loadWindowPresets, readPreference, writePreference } from "@/lib/browserPreferences";
+import { SPATIAL_CALIBRATION_KEY, calibrationKeyFor, calibrationMmPerPx, effectivePxMm, hasCalibration, parseCalibrationStore } from "@/lib/spatialCalibration";
 import { SAMPLE_CASE_INFOS, buildSampleCase } from "@/lib/sampleCases";
 import { assertNotAborted, withImportTimeout } from "@/lib/importOperation";
 import { loadMedicalFiles, type ImportStats } from "@/lib/dicom";
@@ -55,7 +56,7 @@ import {
   CXR_CLASSES, cxrScan, cxrEligible, cxrResultsToFindings, decodeCxrHeat, type CxrResult,
 } from "@/lib/cxrModel";
 import { shadowModeEnabled, splitFindings, toShadowRecord } from "@/lib/shadowMode";
-import { KIND_LABEL, annotationSummary } from "@/lib/geometry";
+import { KIND_LABEL, annotationSummary, suvVariantFactorsOf } from "@/lib/geometry";
 import { zipAnonymized } from "@/lib/dicomWrite";
 import { findMatchingHangingProtocol, resolveHangingCellSeries } from "@/lib/hangingProtocols";
 import {
@@ -292,7 +293,8 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
   // ───── Ölçüm / Anahtar Kesit ─────
   const [annotations, setAnnotations] = useState<Annotation[]>([]);
   const [keyImages, setKeyImages] = useState<KeyImage[]>([]);
-  const [pxOverride, setPxOverride] = useState<Record<string, number>>({});
+  // Mekânsal kalibrasyon: seri UID'i anahtarlı, bu cihazda kalıcı (m-calib).
+  const [pxOverride, setPxOverride] = useState<Record<string, number>>(() => parseCalibrationStore(readPreference(SPATIAL_CALIBRATION_KEY)));
 
   // ───── AI Durumu ─────
   const [status, setStatus] = useState<"idle" | "infer" | "scanning" | "done">("idle");
@@ -343,7 +345,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
     const o = all.find((x) => x.id === fusionCfg.seriesId);
     return o && o.id !== series.id ? { ...fusionCfg, series: o } : null;
   }, [fusionCfg, all, series, isImageSeries]);
-  const pxMm = series ? (pxOverride[series.id] ?? series.pixelSpacing) : 1;
+  const pxMm = series ? effectivePxMm(series.pixelSpacing, pxOverride[calibrationKeyFor(series)]) : 1;
   const noduleMeasurements = useMemo(() => {
     if (!series) return [];
     const manual = annotations.flatMap((a) => {
@@ -1836,7 +1838,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
 
   const measurementsText = useMemo(() => {
     const unit = series?.unit ?? "SI";
-    return [...annotations].filter((a) => a.kind !== "arrow").sort((a, b) => a.slice - b.slice).map((a) => `Kesit ${a.slice + 1} · ${KIND_LABEL[a.kind]}: ${annotationSummary(a, pxMm, unit, series?.suv?.factor)}`).join("\n");
+    return [...annotations].filter((a) => a.kind !== "arrow").sort((a, b) => a.slice - b.slice).map((a) => `Kesit ${a.slice + 1} · ${KIND_LABEL[a.kind]}: ${annotationSummary(a, pxMm, unit, series?.suv?.factor, suvVariantFactorsOf(series?.suv))}`).join("\n");
   }, [annotations, pxMm, series]);
 
   /**
@@ -1986,12 +1988,34 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
     if (added.length > 0) toast(`${added.length} GSPS ölçümü çalışmaya alındı.`, 5000);
   };
 
+  /** Kalibrasyon deposunu günceller ve bu cihazda kalıcı yazar. */
+  const updateCalibrations = (next: Record<string, number>) => {
+    setPxOverride(next);
+    const persistent = writePreference(SPATIAL_CALIBRATION_KEY, next);
+    if (!persistent) toast("Kalibrasyon yalnız bu oturumda geçerli; tarayıcı kalıcı depolamaya izin vermiyor.", 5000);
+  };
+
   const calibrate = (pxLen: number) => {
     if (!series) return;
     const v = Number((window.prompt("Çizdiğiniz doğrunun gerçek uzunluğu (mm)", "10") ?? "").replace(",", "."));
     if (!v || v <= 0) return;
-    setPxOverride((o) => ({ ...o, [series.id]: v / pxLen }));
-    toast(`Kalibrasyon: ${(v / pxLen).toFixed(4)} mm/piksel (önceki ${series.pixelSpacing.toFixed(4)})`);
+    const factor = calibrationMmPerPx(pxLen, v);
+    if (factor === null) {
+      toast("Kalibrasyon reddedildi: çizgi uzunluğu geçersiz (sıfır piksellik çizgiden ölçek kurulamaz).", 5000);
+      return;
+    }
+    updateCalibrations({ ...pxOverride, [calibrationKeyFor(series)]: factor });
+    toast(`Kalibrasyon: ${factor.toFixed(4)} mm/piksel (önceki ${effectivePxMm(series.pixelSpacing, undefined).toFixed(4)})`);
+  };
+
+  const resetCalibration = () => {
+    if (!series) return;
+    const key = calibrationKeyFor(series);
+    if (!hasCalibration(pxOverride, key)) return;
+    const next = { ...pxOverride };
+    delete next[key];
+    updateCalibrations(next);
+    toast(`Kalibrasyon kaldırıldı; PixelSpacing (${series.pixelSpacing.toFixed(4)} mm/piksel) geçerli.`);
   };
   const savePreset = () => {
     const name = window.prompt("Pencere ön ayarı adı", `Özel ${Math.round(wl)}/${Math.round(ww)}`);
@@ -2279,7 +2303,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
         <FusionControl all={all} primary={isImageSeries ? series : null} cfg={fusionCfg} onChange={(c) => { if (c && lazyGate("Füzyon yapılamaz")) return; setFusionCfg(c); }} slice={slice} />
         <Btn on={refLinesOn} tone="violet" data-help-id="capraz-referans" onClick={() => { setRefLinesOn((v) => { setRefLines(!v); return !v; }); }} title="Çapraz referans çizgileri: diğer panellerin kesit düzlemlerini bu görüntüde çizgi olarak göster">Ref. çizgi</Btn>
         <Btn tone="amber" onClick={captureKey} title="Anahtar kesit ekle (K)" data-help-id="anahtar-kesit">★ Anahtar kesit{keyImages.length ? ` (${keyImages.length})` : ""}</Btn>
-        {pxOverride[series?.id ?? ""] && <span className="shrink-0 rounded border border-emerald-400/30 px-1.5 py-0.5 text-[10px] text-[var(--ac-emerald300)]">kalibre</span>}
+        {series && hasCalibration(pxOverride, calibrationKeyFor(series)) && <button onClick={resetCalibration} title="Kalibrasyonu kaldır (PixelSpacing'e dön)" className="shrink-0 cursor-pointer rounded border border-emerald-400/30 px-1.5 py-0.5 text-[10px] text-[var(--ac-emerald300)]">kalibre</button>}
       </div>
 
       <div className="flex min-h-0 flex-1">
