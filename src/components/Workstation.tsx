@@ -23,6 +23,7 @@ import FusionControl, { type FusionConfig } from "./FusionControl";
 import { setRefLines } from "@/lib/panelRegistry";
 import { notifyCriticalFinding } from "@/lib/notify";
 import { appendLesionMeasurements, lesionTransferKey } from "@/lib/lesionRegistry";
+import { appendCenterlineMeasurements, centerlineMeasurementsBlock, loadCenterlineEntries } from "@/lib/centerlineMeasure";
 import SRViewer from "./SRViewer";
 import VideoViewer from "./VideoViewer";
 import PDFViewer from "./PDFViewer";
@@ -1874,6 +1875,9 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
   };
   const withLesionMeasurements = (text: string) =>
     series ? appendLesionMeasurements(text, lesionMeasurementsBlockFor(series.patientId)).text : text;
+  /** Kavisli MPR merkez hattı ölçümlerini (bu cihazda kayıtlı) rapor ölçümlerine ekler (v-mpr). */
+  const withCenterlineMeasurements = (text: string) =>
+    series ? appendCenterlineMeasurements(text, centerlineMeasurementsBlock(loadCenterlineEntries(series.studyUid))).text : text;
 
   const buildReport = (r: AnalysisResult | null): ReportData => {
     const s = series!;
@@ -1888,7 +1892,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
       clinicalInfo: clinicalNote, findings: r?.findings ?? [], findingsApproval: approvals, findingsReason: {}, findingsReasonClass: {}, engine,
       aiModel: r?.model ?? "Model bağlı değil", modelCard: JSON.stringify(r?.modelCard ?? modelCardFor("no-model")),
       triageLevel: r?.triage.level ?? "", triageScore: r?.triage.score ?? 0, approvedBy: "", doctorTitle: "", doctorRegNo: "", approvedAt: null,
-      keyImageDataUrl: "", keyImages, measurementsText: withLesionMeasurements(measurementsText), createdAt: new Date().toISOString(),
+      keyImageDataUrl: "", keyImages, measurementsText: withCenterlineMeasurements(withLesionMeasurements(measurementsText)), createdAt: new Date().toISOString(),
     };
   };
 
@@ -1896,7 +1900,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
     if (!series) { toast("Rapor için önce bir seri seçin."); return; }
     if (!isImageSeries) { toast("Bu nesne belge/EKG görüntüleyicisinde açık. Yeni radyoloji raporu için bir görüntü serisi seçin."); return; }
     if (activeReport && activeReport.studyUid === series.studyUid) {
-      if (activeReport.status === "taslak") setActiveReport({ ...activeReport, keyImages, measurementsText: activeReport.id ? "" : withLesionMeasurements(measurementsText) });
+      if (activeReport.status === "taslak") setActiveReport({ ...activeReport, keyImages, measurementsText: activeReport.id ? "" : withCenterlineMeasurements(withLesionMeasurements(measurementsText)) });
     } else setActiveReport(buildReport(analysis));
     setReportOpen(true);
   };
