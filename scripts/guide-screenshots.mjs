@@ -6,9 +6,16 @@
  * gerektiğinde çalıştırır:
  *
  *   1) npm run build && npm start          # ya da: npm run demo:local
- *   2) npm run guide:screenshots -- --url http://127.0.0.1:3000 [--interactive]
+ *   2) npm run guide:screenshots -- --url http://127.0.0.1:3000 [--interactive] [--exclude <parça>]
  *   3) docs/img/ ve public/kilavuz/ altına ekran-*.jpg yazılır
- *      (`--interactive`: her kare öncesi hazırlığı elle yapıp ENTER'a basılır)
+ *      (varsayılan: **otomatik hazırlık** — PREP haritası her kare için seriyi
+ *      seçer, paneli/menüyü açar, analizi koşturur; `--interactive`: hazırlığı
+ *      insan yapar ve ENTER'a basar)
+ *
+ * CI'da `.github/workflows/guide-screenshots.yml` (workflow_dispatch) aynı
+ * betiği koşturur: önce fixtures'sız derleme (`ekran-dosya-yukle`), sonra
+ * `NEXT_PUBLIC_E2E_FIXTURES=true NEXT_PUBLIC_GUIDE_CAPTURE=true` derlemesi
+ * (kalan kareler; kimlik alanları nötr demo değerleriyle çekilir).
  *   4) npm run test:guide-images           # görselleri bulur
  *
  * Kurallar (bilinçli):
@@ -39,6 +46,10 @@ const only = (() => {
   const i = process.argv.indexOf("--only");
   return i >= 0 ? process.argv[i + 1] : null;
 })();
+const exclude = (() => {
+  const i = process.argv.indexOf("--exclude");
+  return i >= 0 ? process.argv[i + 1] : null;
+})();
 
 let chromium;
 try {
@@ -62,7 +73,9 @@ try {
   process.exit(2);
 }
 
-const targets = only ? plan.filter((p) => p.image.includes(only)) : plan;
+const targets = plan.filter(
+  (p) => (!only || p.image.includes(only)) && (!exclude || !p.image.includes(exclude)),
+);
 if (targets.length === 0) {
   console.error(`Eşleşen plan yok (--only ${only ?? "yok"}).`);
   process.exit(2);
@@ -95,17 +108,136 @@ page.on("dialog", (d) => d.dismiss());
 const skipped = [];
 let written = 0;
 
+// ── Otomatik hazırlık (PREP) ───────────────────────────────────────────────
+// Her kare için ekranda olması gereken durum, betik tarafından kurulur
+// (sentetik örnek serilerle; bkz. NOT: hasta verisi kullanılmaz — yalnız
+// uygulamanın demo serileri ve yalnız onlar). Çapa doğrulaması her kareden
+// sonra yine yapılır: hazırlık tutmazsa görsel yazılmaz, atlanır.
+const seriesPanel = (page) => page.locator('aside[aria-label="Seri listesi"]');
+const reviewPanel = (page) => page.locator('aside[aria-label="İnceleme paneli"]');
+
+async function selectBrain(page) {
+  await seriesPanel(page).getByText("Beyin BT (kontrastsız)", { exact: true }).click();
+  await page.waitForTimeout(1000);
+}
+
+async function runAnalysis(page) {
+  await page.locator('[data-help-id="panel-ai"]').click();
+  await reviewPanel(page).getByRole("button", { name: /Analizi başlat/ }).click();
+  // Kural tabanlı analiz (statik demo/CI): adaylar gelince akış bitti sayılır.
+  await reviewPanel(page).getByText(/kesit işlendi|aday odakları/).first().waitFor({ timeout: 120000 });
+  await page.waitForTimeout(800);
+}
+
+const PREP = {
+  // Boş görüntüleyici: fixtures'sız derlemede kendiliğinden böyle açılır.
+  "ekran-dosya-yukle.jpg": async () => {},
+  "ekran-seri-pencere.jpg": async (page) => {
+    await selectBrain(page);
+    const sel = page.locator('[data-help-id="pencere-onayari"]');
+    const values = await sel.locator("option").evaluateAll((els) => els.map((e) => e.value).filter(Boolean));
+    if (values[0]) await sel.selectOption(values[0]);
+    await page.waitForTimeout(700);
+  },
+  "ekran-olcum-anahtar-kesit.jpg": async (page) => {
+    await selectBrain(page);
+    await page.locator('[data-help-id="olcum-length"]').click();
+    await page.waitForTimeout(400);
+    // Görüntü alanında tek ölçüm çizgisi: merkezden sağa sürükle.
+    await page.mouse.move(760, 480);
+    await page.mouse.down();
+    await page.mouse.move(1040, 560, { steps: 12 });
+    await page.mouse.up();
+    await page.waitForTimeout(700);
+  },
+  "ekran-sunucuya-kaydet.jpg": async (page) => {
+    await selectBrain(page);
+  },
+  "ekran-analiz-baslat.jpg": async (page) => {
+    await selectBrain(page);
+    await page.locator('[data-help-id="panel-ai"]').click();
+    await page.waitForTimeout(500);
+  },
+  "ekran-aday-bulgular.jpg": async (page) => {
+    await selectBrain(page);
+    await runAnalysis(page);
+  },
+  "ekran-rapor-ac.jpg": async (page) => {
+    await selectBrain(page);
+    await page.locator('[data-help-id="panel-rapor"]').click();
+    await page.waitForTimeout(600);
+  },
+  "ekran-rapor-onay.jpg": async (page) => {
+    await selectBrain(page);
+    await runAnalysis(page);
+    await page.getByRole("button", { name: /Raporu aç/ }).click();
+    const modal = page.locator("div.fixed.inset-0").filter({ hasText: "Radyoloji raporu" }).first();
+    await modal.getByText(/AI aday bulguları/).waitFor({ timeout: 30000 });
+    // Tüm bulguları «Onay bekliyor → onaylandı» durumuna getir (gerçek onay
+    // verilmez; «Onayla ve kilitle» yalnızca görünür ve etkin bırakılır).
+    const pend = modal.getByRole("button", { name: "Onay bekliyor" });
+    let guard = 0;
+    while ((await pend.count()) > 0 && guard++ < 60) await pend.first().click();
+    await modal.getByText(/bulgu henüz gözden geçirilmedi/).waitFor({ state: "detached", timeout: 15000 }).catch(() => {});
+    await modal.getByRole("button", { name: "✓ Onayla", exact: true }).click();
+    await modal.getByRole("button", { name: "✓ Onayla ve kilitle" }).waitFor({ state: "visible", timeout: 15000 });
+    await page.waitForTimeout(600);
+  },
+  "ekran-disa-aktar-paylas.jpg": async (page) => {
+    await selectBrain(page);
+    await page.locator('[data-help-id="disa-aktar-menu"]').click();
+    await page.locator('[data-help-id="dis-zip"]').waitFor({ timeout: 10000 });
+    await page.waitForTimeout(500);
+  },
+  "ekran-dil-sec.jpg": async (page) => {
+    await page.locator('[data-help-id="dil-sec"]').click();
+    await page.locator('input[aria-label="Dil ara"]').waitFor({ timeout: 10000 });
+    await page.waitForTimeout(500);
+  },
+  "ekran-baglaamsal-yardim.jpg": async (page) => {
+    await selectBrain(page);
+    await page.locator('[data-testid="help-toggle"]').click();
+    await page.getByPlaceholder(/Ara: düğme adı/).fill("Uzunluk");
+    const hl = page.locator('[data-testid="help-highlight-olcum-length"]');
+    await hl.waitFor({ timeout: 15000 });
+    await hl.click();
+    // Vurgu halkası ~6 sn görünür; script hemen ardından kareyi alır.
+  },
+};
+
+// Boş hekim profili onay görselinde imza satırını boş bırakır; yalnız boşsa
+// nötr demo adıyla doldur (tanımlı profil ezilmez — report-flow ile aynı kural).
+if (!interactive) {
+  try {
+    const profRes = await page.request.get(`${argUrl.replace(/\/$/, "")}/api/profile`);
+    if (profRes.ok()) {
+      const prof = await profRes.json();
+      if (!String(prof?.user?.fullName ?? "").trim()) {
+        await page.request.patch(`${argUrl.replace(/\/$/, "")}/api/profile`, {
+          data: { fullName: "Demo Radyolog", title: "Uzm. Dr." },
+        });
+      }
+    }
+  } catch { /* statik demo: profil ucu yok, görseller yine çekilir */ }
+}
+
 for (const t of targets) {
   process.stdout.write(`\n▶ ${t.image} — ${t.stepTitle}\n  hazırlık: ${t.setup}\n`);
   try {
     await page.goto(argUrl, { waitUntil: "domcontentloaded" });
     await page.locator('[data-testid="workstation"]').waitFor();
 
-    // Plan adımları **insan** hazırlığı tarif eder; otomasyon yalnız doğrular.
-    // Bu yüzden yakalama öncesi kullanıcıya bekleme fırsatı verilir.
+    // Hazırlık: etkileşimli modda insan yapar (ENTER beklenir), otomatik
+    // modda PREP haritası kurar. İkisinde de çapa doğrulaması belirleyicidir.
     if (interactive) {
       process.stdout.write("  … hazırlığı yapın, ENTER'a basın\n");
       await new Promise((res) => process.stdin.once("data", res));
+    } else if (PREP[t.image]) {
+      try {
+        await PREP[t.image](page);
+      } catch (err) {
+        process.stdout.write(`  ⚠ otomatik hazırlık tamamlanamadı (${err?.message?.split("\n")[0] ?? err}); çapa denetimiyle devam\n`);
+      }
     }
 
     // Çapalardan en az biri ekranda olmalı: aksi hâlde görsel yanlış ekranı
@@ -151,6 +283,6 @@ if (pageErrors.length) {
   for (const e of pageErrors.slice(0, 10)) console.log(`  ${e}`);
 }
 console.log("\nGörselleri **elle** gözden geçirin: hasta verisi olmamalı, düğme adları okunmalı.");
-console.log("Sonra: adımın `image` alanına dosya adını yazın (src/lib/guideStory.ts) ve");
-console.log("`npm run test:guide-images` çalıştırın. Görselsiz kalması bilinçli olan adımlar:");
+console.log("Dosya bulunca adım görseli kendiliğinden görünür (GUIDE_SECTIONS_PLANNED);");
+console.log("sonra `npm run test:guide-images` çalıştırın. Görselsiz kalması bilinçli olan adımlar:");
 for (const u of unplanned ?? []) console.log(`  ${u.section} / ${u.stepTitle} — ${u.reason}`);

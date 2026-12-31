@@ -1,0 +1,110 @@
+# Kılavuz ekran görüntüleri — yalnız elle (workflow_dispatch) koşar.
+#
+# Neden CI: yakalama için gerçek Chromium gerekir; sandbox/geliştirici
+# makinesinde tarayıcı ikilisi + sistem bağımlılıkları olmayabilir
+# (bkz. docs/KILAVUZ_GORSEL_CEKIMI.md). Bu iş, ui-tests ile aynı kurulumda
+# (PostgreSQL + fixtures'lı derleme) betiği otomatik hazırlıkla koşturur ve
+# üretilen `ekran-*.jpg` dosyalarını **artefakt** olarak yükler. Görseller
+# depoya buradan otomatik girmez: artefakt indirilip gözle denetlenir, sonra
+# `docs/img/` + `public/kilavuz/` altına konur (`npm run test:guide-images`).
+#
+# İki geçiş: (1) fixtures'sız derleme → boş görüntüleyici karesi,
+# (2) `NEXT_PUBLIC_E2E_FIXTURES=true NEXT_PUBLIC_GUIDE_CAPTURE=true` derleme
+# → kalan 10 kare (kimlik alanları nötr demo değerleridir).
+name: Guide screenshots
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: app_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d app_db"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/app_db
+      NEXT_TELEMETRY_DISABLED: 1
+      PORT: 3000
+      # Analiz uçları görüntü çekiminde hız sınırına takılmasın.
+      AV_RATE_LIMIT: "off"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Playwright chromium kur
+        run: npx playwright install --with-deps chromium
+
+      - name: Veritabanı şemasını uygula
+        run: npx drizzle-kit push --config=drizzle.config.ts --force
+
+      - name: Geçiş 1 — fixtures'sız derleme (boş görüntüleyici)
+        run: npm run build
+
+      - name: Sunucuyu başlat (geçiş 1)
+        run: |
+          nohup npm start > server1.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:3000/api/health > /dev/null; then
+              echo "sunucu hazır"; exit 0
+            fi
+            sleep 2
+          done
+          echo "sunucu 120 sn içinde hazır olmadı"; tail -50 server1.log; exit 1
+
+      - name: Boş görüntüleyici karesini çek
+        run: npx tsx scripts/guide-screenshots.mjs --url http://127.0.0.1:3000 --only dosya-yukle
+
+      - name: Sunucuyu durdur (geçiş 1)
+        run: pkill -f "next start" || true
+
+      - name: Geçiş 2 — fixtures + kimlik-temizleme ile derleme
+        env:
+          NEXT_PUBLIC_E2E_FIXTURES: "true"
+          NEXT_PUBLIC_GUIDE_CAPTURE: "true"
+        run: npm run build
+
+      - name: Sunucuyu başlat (geçiş 2)
+        run: |
+          nohup npm start > server2.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:3000/api/health > /dev/null; then
+              echo "sunucu hazır"; exit 0
+            fi
+            sleep 2
+          done
+          echo "sunucu 120 sn içinde hazır olmadı"; tail -50 server2.log; exit 1
+
+      - name: Kalan kareleri çek (otomatik hazırlık)
+        run: npx tsx scripts/guide-screenshots.mjs --url http://127.0.0.1:3000 --exclude dosya-yukle
+
+      - name: Çekilen kareler (yalnız ekran görüntüsü dosyaları)
+        run: ls -la docs/img/ekran-*.jpg public/kilavuz/ekran-*.jpg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kilavuz-gorselleri
+          path: |
+            docs/img/ekran-*.jpg
+            public/kilavuz/ekran-*.jpg
+          if-no-files-found: error
