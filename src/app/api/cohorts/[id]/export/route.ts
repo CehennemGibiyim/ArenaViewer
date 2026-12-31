@@ -5,6 +5,9 @@ import { enterTenantScope } from "@/lib/server/tenantContext";
 import { scopeForUser } from "@/lib/server/tenantRepo";
 import { MANIFEST_HEADER, manifestCsvRow } from "@/lib/cohort";
 import { getCohort, queryCohort } from "@/lib/server/cohortRepo";
+import { loadPacsConfig } from "@/lib/server/pacsConfig";
+import { qidoInstances, wadoInstance } from "@/lib/server/pacs";
+import { buildCohortDicomZip } from "@/lib/server/cohortDicomZip";
 
 export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string }> };
@@ -15,18 +18,62 @@ type Ctx = { params: Promise<{ id: string }> };
  * CSV/JSON akışlı yazılır; hasta adı/numarası yoktur. UID PACS'te yeniden
  * kimliklendirilebilir olduğundan uç yalnız radyolog/yöneticide, kurum kapsamlı
  * ve denetim kayıtlıdır. Sınır aşılırsa `x-cohort-truncated: 1` başlığı yazılır.
+ *
+ * `format=dicom-zip`: PACS'ten (QIDO/WADO) çekilen görüntü örnekleri
+ * anonimleştirilip tek ZIP olarak döner (sınırlı ve kırpması görünür;
+ * orkestrasyon `cohortDicomZip.ts`). PACS yapılandırılmamışsa 503.
  */
 export async function GET(req: NextRequest, { params }: Ctx) {
   const a = await authorize(req, ["radyolog", "yonetici"]);
   if ("error" in a) return a.error;
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: "Geçersiz kohort" }, { status: 400 });
-  const format = req.nextUrl.searchParams.get("format") === "json" ? "json" : "csv";
+  const formatParam = req.nextUrl.searchParams.get("format");
+  const format = formatParam === "json" ? "json" : formatParam === "dicom-zip" ? "dicom-zip" : "csv";
   const scope = scopeForUser(a.user);
   enterTenantScope(scope);
   const cohort = await getCohort(id, scope);
   if (!cohort) return NextResponse.json({ error: "Kohort bulunamadı" }, { status: 404 });
   const r = await queryCohort(cohort.definition, scope);
+
+  if (format === "dicom-zip") {
+    const cfg = await loadPacsConfig();
+    if (!cfg) {
+      return NextResponse.json(
+        { error: "PACS yapılandırılmamış (Yönetim → Entegrasyon → PACS) — anonim DICOM ZIP için QIDO/WADO bağlantısı gerekir." },
+        { status: 503 },
+      );
+    }
+    try {
+      const out = await buildCohortDicomZip(r.rows, {
+        fetchStudyInstances: async (studyUid) =>
+          (await qidoInstances(cfg, studyUid)).map((i) => ({ seriesUid: i.seriesUid, sopUid: i.sopUid })),
+        fetchInstanceBytes: (studyUid, seriesUid, sopUid) => wadoInstance(cfg, studyUid, seriesUid, sopUid),
+      });
+      await audit(a.user, "cohort.export_zip", "cohort", id, {
+        name: cohort.name, studies: out.studies, instances: out.instances,
+        files: out.files, bytes: out.sourceBytes, truncated: out.truncated,
+        failures: out.failures.length, skipped: out.skippedInstances,
+      });
+      return new NextResponse(new Uint8Array(out.zip), {
+        headers: {
+          "Content-Type": "application/zip",
+          "Content-Disposition": `attachment; filename="kohort-${cohort.id}-anon.zip"`,
+          "Cache-Control": "no-store",
+          "x-cohort-zip-truncated": out.truncated ? "1" : "0",
+          "x-cohort-zip-files": String(out.files),
+        },
+      });
+    } catch (e) {
+      await audit(a.user, "cohort.export_zip", "cohort", id, {
+        name: cohort.name, error: e instanceof Error ? e.message.slice(0, 160) : "bilinmeyen hata",
+      });
+      return NextResponse.json(
+        { error: e instanceof Error ? e.message : "Anonim DICOM ZIP üretilemedi." },
+        { status: 502 },
+      );
+    }
+  }
 
   await audit(a.user, "cohort.export", "cohort", id, {
     name: cohort.name, format, count: r.count, truncated: r.truncated,
