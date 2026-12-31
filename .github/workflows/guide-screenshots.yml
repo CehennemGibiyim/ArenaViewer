@@ -11,13 +11,19 @@
 # İki geçiş: (1) fixtures'sız derleme → boş görüntüleyici karesi,
 # (2) `NEXT_PUBLIC_E2E_FIXTURES=true NEXT_PUBLIC_GUIDE_CAPTURE=true` derleme
 # → kalan 10 kare (kimlik alanları nötr demo değerleridir).
+#
+# Teslim: çekilen görseller, iş sonunda **tetik dalına** bot commit'i olarak
+# push edilir (artefakt yerine; bazı ortamlarda artefakt indirme kapalıdır).
+# Gözden geçirme PR'da yapılır — bot commit'i dala girer, `main`'e yalnız PR
+# birleşmesiyle ulaşır. Tetik dalı `main` ise commit doğrudan girer (bu, elle
+# tetikleyen kişinin sorumluluğundadır; düzeltme ayrıca commit'lenir).
 name: Guide screenshots
 
 on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   capture:
@@ -108,3 +114,21 @@ jobs:
             docs/img/ekran-*.jpg
             public/kilavuz/ekran-*.jpg
           if-no-files-found: error
+
+      # Teslim: görselleri tetik dalına commit'le (yalnız değişenler).
+      # Başlık, hangi karelerin yazıldığını günlüğe bırakır.
+      - name: Görselleri dala işle (bot commit)
+        run: |
+          git add docs/img/ekran-*.jpg public/kilavuz/ekran-*.jpg
+          if git diff --cached --quiet; then
+            echo "Değişen görsel yok — betik hiçbir kareyi yazmamış olabilir; günlükteki ÖZET'e bakın."
+            exit 1
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "docs(w-help-live): CI ile çekilen kılavuz ekran görüntüleri
+
+workflow_dispatch guide-screenshots koşusu (scripts/guide-screenshots.mjs,
+otomatik hazırlık, sentetik demo serileri, kimlik temizleme derlemesi).
+Değişen dosyalar:
+$(git diff --cached --name-only)"
+          git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"
