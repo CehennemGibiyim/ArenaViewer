@@ -124,11 +124,9 @@ jobs:
             echo "Değişen görsel yok — betik hiçbir kareyi yazmamış olabilir; günlükteki ÖZET'e bakın."
             exit 1
           fi
+          FILES=$(git diff --cached --name-only)
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -m "docs(w-help-live): CI ile çekilen kılavuz ekran görüntüleri
-
-workflow_dispatch guide-screenshots koşusu (scripts/guide-screenshots.mjs,
-otomatik hazırlık, sentetik demo serileri, kimlik temizleme derlemesi).
-Değişen dosyalar:
-$(git diff --cached --name-only)"
+            commit -m "docs(w-help-live): CI ile çekilen kılavuz ekran görüntüleri" \
+            -m "workflow_dispatch guide-screenshots koşusu (scripts/guide-screenshots.mjs, otomatik hazırlık, sentetik demo serileri, kimlik temizleme derlemesi). Değişen dosyalar:" \
+            -m "$FILES"
           git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"
