@@ -117,6 +117,12 @@ ok(stepImageFor("ilk-acilis", "Menü haritası") === "ekran-menu-haritasi.jpg", 
 ok(stepImageFor("mimari", "AI worker (Python)") === null, "görseli olmayan adım için null (uydurma yok)");
 ok(stepImageFor("olmayan-bolum", "Ana arayüz") === null, "olmayan bölüm null döner");
 ok(stepImageFor("ilk-acilis", undefined) === null, "adım verilmezse görsel iddia edilmez");
+// Çekilmiş **planlı** görseller de adımın görselidir: yardım kartı bunlara
+// "henüz görseli yok" diyemez (yalnız GUIDE_SECTIONS'a bakmak gizlerdi).
+ok(stepImageFor("calisma-acma", "Seriyi seç ve pencerele") === "ekran-seri-pencere.jpg", "çekilmiş planlı görsel yardım kartından çözülür");
+for (const s of plannedPresent) {
+  ok(stepImageFor(s.section, s.title) === s.image, `çekilmiş planlı görsel çözülür (${s.image})`);
+}
 // Görsel durumu: üç durum ayrı ayrı ayırt edilir (kırık img üretilmez).
 ok(guideImageState({}, () => true).state === "yok", "görsel alanı yoksa durum 'yok'");
 ok(guideImageState({ image: "ekran-x.jpg" }, () => false).state === "planli", "dosya yoksa durum 'planli' (yer tutucu)");
