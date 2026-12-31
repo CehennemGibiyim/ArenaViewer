@@ -10,7 +10,9 @@
  */
 import {
   parseStandardizationInput,
+  standardizeHistoryByMetric,
   standardizeVersions,
+  type HistoryVersionInput,
   type StandardVersionInput,
 } from "../src/lib/modelStandardization";
 
@@ -129,5 +131,53 @@ assert("sayı olmayan n reddedilir", "error" in parseStandardizationInput(
 assert("weights nesne değilse reddedilir", "error" in parseStandardizationInput(
   JSON.stringify({ versions: simpson, weights: [0.5] }),
 ));
+
+// ── Değerlendirme geçmişi adaptörü (standardizeHistoryByMetric) ──────────
+// Duyarlılık ağırlıkları POZİTİF sayılarından, özgüllük NEGATİF sayılarından
+// kurulur. v1 kolay ağırlıklı, v2 zor ağırlıklı örneklemle sınanmış; ham
+// duyarlılık v1'de yüksek görünür ama standardize değer tersine döner.
+const histV1: HistoryVersionInput = {
+  version: "1.0",
+  strata: [
+    { key: "kolay", positives: 900, negatives: 100, sensitivity05: 0.92, specificity05: 0.90, reliable: true },
+    { key: "zor", positives: 100, negatives: 900, sensitivity05: 0.55, specificity05: 0.70, reliable: true },
+  ],
+};
+const histV2: HistoryVersionInput = {
+  version: "2.0",
+  strata: [
+    { key: "kolay", positives: 100, negatives: 900, sensitivity05: 0.95, specificity05: 0.92, reliable: true },
+    { key: "zor", positives: 900, negatives: 100, sensitivity05: 0.65, specificity05: 0.75, reliable: true },
+  ],
+};
+const h = standardizeHistoryByMetric([histV1, histV2]);
+assert("geçmiş: duyarlılık ağırlıkları havuzlanmış (pozitifler 1000/1000)",
+  h.sensitivity.weightsHow === "havuzlanmis" && approx(h.sensitivity.weights!["kolay"], 0.5));
+assert("geçmiş: ham duyarlılık v1 > v2 (karışım etkisi)", approx(h.sensitivity.results[0].crude, 0.883) && approx(h.sensitivity.results[1].crude, 0.68));
+assert("geçmiş: standardize duyarlılık v2 > v1 (Simpson düzeldi)",
+  approx(h.sensitivity.results[0].standardized, 0.735) && approx(h.sensitivity.results[1].standardized, 0.8));
+assert("geçmiş: Δstandardize = +0,065", approx(h.sensitivity.deltaStandardized, 0.065));
+assert("geçmiş: özgüllük negatif ağırlıklarla standardize",
+  approx(h.specificity.results[0].standardized, 0.8) && approx(h.specificity.results[1].standardized, 0.835));
+
+// Güvenilir olmayan tabaka adaptöre girmez: sürüm eksik tabakayla kalırsa
+// standardize değeri verilmez (sessiz yeniden ağırlıklandırma yok).
+const histV3: HistoryVersionInput = {
+  version: "3.0",
+  strata: [
+    { key: "kolay", positives: 500, negatives: 500, sensitivity05: 0.99, specificity05: 0.99, reliable: true },
+    { key: "zor", positives: 5, negatives: 5, sensitivity05: 0.1, specificity05: 0.1, reliable: false },
+  ],
+};
+const h3 = standardizeHistoryByMetric([histV1, histV2, histV3]);
+const v3sens = h3.sensitivity.results[2];
+assert("geçmiş: güvenilmez tabaka eksik sayılır, v3 standardize edilmez",
+  v3sens.standardized === null && v3sens.missingStrata.includes("zor"));
+
+// Dökümü hiç olmayan sürüm (eski kayıt) hesaplayıcıda açıkça listelenir.
+const h4 = standardizeHistoryByMetric([histV1, { version: "0.9", strata: [] }]);
+assert("geçmiş: dökümsüz sürüm geçersiz ve gerekçeli",
+  h4.sensitivity.results[1].valid === false && h4.sensitivity.results[1].standardized === null
+  && /tabaka/.test(h4.sensitivity.results[1].reason ?? ""));
 
 console.log(`model-standardization: ${ok} assert OK`);

@@ -96,7 +96,18 @@ export async function POST(req: NextRequest) {
 
   // Geçmişe yaz (t-validation): sürüm bazlı eşik izleme bu kayıtlarla çalışır.
   // DB yoksa `yok` döner ve yanıtta **söylenir** — sessizce "kaydedildi" denmez.
+  // Tabaka dökümü de yazılır (a-modelops): vaka karışımı standardizasyonu
+  // sürümler arası karşılaştırmada bu dökümü kullanır; çağıran etiketi hasta verisi değildir.
   const at05 = report.at.find((m) => m.threshold === 0.5) ?? null;
+  const strata = subgroups.groups.map((g) => ({
+    key: g.group,
+    n: g.n,
+    positives: g.positives,
+    negatives: g.negatives,
+    sensitivity05: g.at05.sensitivity,
+    specificity05: g.at05.specificity,
+    reliable: g.reliable,
+  }));
   const history = await recordEval({
     modelName: name,
     modelVersion: version,
@@ -109,6 +120,7 @@ export async function POST(req: NextRequest) {
       brier: report.brier,
     },
     by: a.user.fullName || a.user.username || "",
+    strata,
   });
 
   let appliedToCard = false;
@@ -141,6 +153,7 @@ export async function POST(req: NextRequest) {
       reliable: subgroups.groups.filter((g) => g.reliable).length,
       ungrouped: subgroups.ungrouped,
       truncatedGroups: subgroups.truncatedGroups,
+      strataStored: strata.length,
     },
     bias: {
       metric: bias.metric,

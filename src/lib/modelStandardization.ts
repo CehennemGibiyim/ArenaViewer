@@ -258,3 +258,53 @@ export function parseStandardizationInput(
   }
   return weights ? { versions, weights } : { versions };
 }
+
+// ── Değerlendirme geçmişinden standardizasyon (a-modelops devamı) ──────────
+
+/** Geçmiş kaydının tabaka dökümü girdisi (yalnız gerekli alanlar). */
+export interface HistoryStratumInput {
+  key: string;
+  positives: number;
+  negatives: number;
+  sensitivity05: number | null;
+  specificity05: number | null;
+  reliable: boolean;
+}
+
+export interface HistoryVersionInput {
+  version: string;
+  strata: readonly HistoryStratumInput[];
+}
+
+/**
+ * Değerlendirme geçmişindeki **sürüm başına son kayıtların** tabaka dökümlerini
+ * duyarlılık (@0,5) ve özgüllük (@0,5) için havuzlanmış ağırlıklarla
+ * standardize eder.
+ *
+ * Kurallar (hesaplayıcıyla aynı dürüstlük):
+ *  - Yalnız `reliable` tabakalar girer; güvenilir olmayan tabaka yok sayılmaz —
+ *    sürümde eksik kalır ve ağırlığı olan anahtar eksikse sürümün standardize
+ *    değeri verilmez.
+ *  - Duyarlılık ağırlıkları **pozitif** sayılarından, özgüllük **negatif**
+ *    sayılarından kurulur (oranların paydaları bunlardır).
+ *  - AUC standardize edilmez: AUC tabaka içi rank istatistiğidir, vaka
+ *    ağırlığıyla doğrusal bileşim değildir — uydurma bileşim yapılmaz.
+ */
+export function standardizeHistoryByMetric(versions: readonly HistoryVersionInput[]): {
+  sensitivity: StandardizationReport;
+  specificity: StandardizationReport;
+} {
+  const build = (metric: "sensitivity05" | "specificity05", basis: "positives" | "negatives"): StandardizationReport =>
+    standardizeVersions(
+      versions.map((v) => ({
+        version: v.version,
+        strata: v.strata
+          .filter((s) => s.reliable && s[metric] !== null)
+          .map((s) => ({ key: s.key, n: s[basis], value: s[metric] as number })),
+      })),
+    );
+  return {
+    sensitivity: build("sensitivity05", "positives"),
+    specificity: build("specificity05", "negatives"),
+  };
+}

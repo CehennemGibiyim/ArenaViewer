@@ -18,6 +18,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { authorize } from "@/lib/server/auth";
 import { audit } from "@/lib/server/audit";
 import { assessModel, parseThresholds, type Thresholds } from "@/lib/modelThresholds";
+import { standardizeHistoryByMetric } from "@/lib/modelStandardization";
 import { loadEvalHistory, loadThresholds } from "@/lib/server/modelEvalRepo";
 import { deleteSetting, setSetting } from "@/lib/server/settings";
 
@@ -42,10 +43,24 @@ export async function GET(req: NextRequest) {
   }
   const rows = assessModel(hist.records, thresholdsByVersion);
   const below = rows.filter((r) => r.overall === "altinda");
+  // a-modelops: vaka karışımı standardizasyonu — sürüm başına **son** kaydın
+  // tabaka dökümü havuzlanmış ağırlıklarla karşılaştırılır. Dökümü olmayan
+  // sürüm sessizce atlanmaz: hesaplayıcı onu geçersiz/eksik diye listeler.
+  // Hiçbir kayıtta döküm yoksa alan null kalır (uydurma standardizasyon yok).
+  const latestByVersion = new Map<string, (typeof hist.records)[number]>();
+  for (const r of hist.records) if (!latestByVersion.has(r.modelVersion)) latestByVersion.set(r.modelVersion, r);
+  const latestAsc = [...latestByVersion.values()].reverse();
+  const standardized = latestAsc.some((r) => (r.strata?.length ?? 0) > 0)
+    ? standardizeHistoryByMetric(latestAsc.map((r) => ({ version: r.modelVersion, strata: r.strata ?? [] })))
+    : null;
   return NextResponse.json({
     ok: true,
     model,
     rows,
+    standardized,
+    standardizedNote: standardized
+      ? "Standardizasyon: sürüm başına son değerlendirmenin tabaka dökümü, havuzlanmış ağırlıklarla (duyarlılıkta pozitif, özgüllükte negatif sayıları). AUC standardize edilmez (rank istatistiğidir). Bu bir karşılaştırma yardımcısıdır; eşik hükmü değildir ve sürümü durdurmaz."
+      : "Standardizasyon yok: hiçbir kayıtta tabaka dökümü bulunamadı (değerlendirmeler grup etiketsiz koşulmuş olabilir).",
     thresholds: thresholdsByVersion,
     alerts: below.map((r) => ({ version: r.modelVersion, warnings: r.warnings })),
     summary:

@@ -796,6 +796,12 @@ export const aiModelEvals = pgTable(
     n: integer("n").notNull().default(0),
     /** Metrikler (JSON): auc, sensitivity, specificity, ece, brier. */
     metrics: text("metrics").notNull().default("{}"),
+    /**
+     * Tabaka dökümü (JSON, a-modelops): grubun anahtarı + n/pozitif/negatif +
+     * @0,5 duyarlılık/özgüllük + reliable. Vaka karışımı standardizasyonunun
+     * girdisidir; eski kayıtlarda `""` (yok). Çağıran etiketi — PHI değildir.
+     */
+    strata: text("strata").notNull().default(""),
     /** Değerlendirmeyi yapan (görünen ad); kişi kimliği değil. */
     byName: text("by_name").notNull().default(""),
     createdAt: timestamp("created_at").notNull().defaultNow(),
