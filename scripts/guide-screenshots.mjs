@@ -236,16 +236,22 @@ for (const t of targets) {
       try {
         await PREP[t.image](page);
       } catch (err) {
-        process.stdout.write(`  ⚠ otomatik hazırlık tamamlanamadı (${err?.message?.split("\n")[0] ?? err}); çapa denetimiyle devam\n`);
+        // Hazırlık tutmadıysa ekran yanlış kare olabilir: yazma, atla.
+        // (Boş arayüzde çapaların DOM'da bulunması kanıt değildir.)
+        const reason = `otomatik hazırlık başarısız: ${err?.message?.split("\n")[0] ?? err}`;
+        skipped.push({ image: t.image, reason });
+        process.stdout.write(`  ✗ atlandı: ${reason}\n`);
+        continue;
       }
     }
 
-    // Çapalardan en az biri ekranda olmalı: aksi hâlde görsel yanlış ekranı
-    // "kanıt" olarak gösterir.
+    // Çapalardan en az biri **görünür** olmalı: aksi hâlde görsel yanlış
+    // ekranı "kanıt" olarak gösterir. (DOM'da var olmak yetmez; gizli sekme
+    // düğmesi ekranda değildir.)
     const found = [];
     for (const a of t.anchors) {
       const el = page.locator(`[data-help-id="${a}"]`);
-      if (await el.count()) found.push(a);
+      if (await el.first().isVisible().catch(() => false)) found.push(a);
     }
     if (found.length === 0) {
       skipped.push({ image: t.image, reason: `çapa bulunamadı (${t.anchors.join(", ")}) — hazırlık yapılmamış olabilir` });

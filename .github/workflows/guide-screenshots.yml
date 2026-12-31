@@ -82,13 +82,17 @@ jobs:
         run: npx tsx scripts/guide-screenshots.mjs --url http://127.0.0.1:3000 --only dosya-yukle
 
       - name: Sunucuyu durdur (geçiş 1)
-        run: pkill -f "next start" || true
+        run: |
+          pkill -f "next start" || true
+          pkill -f next-server || true
 
+      # .next önbelleği silinmezse geçiş 1'in NEXT_PUBLIC_* değerleri
+      # modül önbelleğinde kalır ve örnek seriler hiç yüklenmez (boş ekran).
       - name: Geçiş 2 — fixtures + kimlik-temizleme ile derleme
         env:
           NEXT_PUBLIC_E2E_FIXTURES: "true"
           NEXT_PUBLIC_GUIDE_CAPTURE: "true"
-        run: npm run build
+        run: rm -rf .next && npm run build
 
       - name: Sunucuyu başlat (geçiş 2)
         run: |
