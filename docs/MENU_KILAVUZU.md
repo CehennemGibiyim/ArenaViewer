@@ -375,6 +375,15 @@ hesabınızdan yüklendi»). Kaydedilemezse (oturum yok/çevrimdışı) filtrele
 arama metni sizin yazdığınız serbest metindir ve 80 karakterle sınırlanır.
 **Sütun görünürlüğü henüz kişiselleştirilemez** (liste sütunları sabittir).
 
+**Kohortlar (Çalışma Listesi → Kohort sekmesi):** modalite, gövde bölgesi, tarih aralığı,
+çalışma/rapor durumu, triyaj ve kesit alt sınırlarıyla kuruma özel kohort tanımlanır;
+kaydedilen kohorttan **CSV/JSON manifest** (hasta kimliği yok) ya da **DICOM ZIP** indirilir.
+DICOM ZIP, PACS'ten (QIDO/WADO) çekilen görüntü örneklerini anonimleştirip (hasta adı/numarası
+yok, UID'ler yeniden üretilmiştir) tek arşivde sunar; içinde manifest ve üretim bilgisi
+(`EXPORT_INFO.txt`) bulunur. Sınırlar sıkıdır — en çok 25 çalışma / 250 örnek / 256 MB —
+ve aşılanda kırpma **gizlenmez**, arşiv içinde gerekçesiyle yazılır. PACS yapılandırılmadıysa
+DICOM ZIP açık hata verir (manifest yine çalışır). İndirme denetime yazılır.
+
 ### PACS'ten açma: hızlı (iskelet) açılış
 
 PACS sekmesinden bir çalışma açıldığında görüntüleyici önce yalnız künye listesini
