@@ -1,13 +1,18 @@
 # Kılavuz ekran görüntüsü çekimi — adım adım
 
-Bu belge, `/resimlianlatim` sayfasındaki **planlı ama henüz çekilmemiş** görselleri
-üretmek içindir. Görseller **uydurulmaz**: yalnız gerçek arayüzden çekilir; betik,
-plandaki çapalardan hiçbiri ekranda yoksa o kareyi yazmaz.
+Bu belge, `/resimlianlatim` sayfasındaki görsellerin **nasıl çekildiğini** anlatır.
+11 planlı karenin tamamı **2026-12-31'de CI ile çekildi** ve her biri insan gözüyle
+denetlendi (aşağıdaki kontrol listesi). Görseller **uydurulmaz**: yalnız gerçek
+arayüzden çekilir; betik, plandaki çapalardan hiçbiri ekranda görünür değilse ya da
+otomatik hazırlık başarısızsa o kareyi yazmaz.
 
-> **Neden burada (CI'da/sandbox'ta) çekilmiyor:** yakalama için çalışan bir Chromium
-> gerekir; bu ortamda tarayıcı ikilisinin sistem bağımlılıkları (`libnspr4`,
-> `libnss3`) yok ve işletim sistemi paket aynaları erişilemez.
-> Chromium'u npm'den alıp denedim: `libnspr4.so: cannot open shared object file`.
+> **Çekim nerede koşar:** CI iş akışı `.github/workflows/guide-screenshots.yml`
+> (`workflow_dispatch`, elle tetiklenir). Geliştirici makinesinde/sandbox'ta tarayıcı
+> ikilisi ve sistem bağımlılıkları (`libnspr4`, `libnss3`) olmayabilir ve tarayıcı
+> indirme adresleri kapalı olabilir; bu yüzden birincil yol CI'dır, yerel koşu
+> ikincil (yerel kurulumda Chromium varsa) yoldur. İki yol da aynı betiği kullanır:
+> `scripts/guide-screenshots.mjs` (otomatik hazırlık varsayılan, `--interactive`
+> elle hazırlık).
 
 ## 0. Ön koşullar
 
@@ -31,6 +36,19 @@ npm run build && npm start          # http://127.0.0.1:3000
 
 ## 2. Çekimi başlatın
 
+**CI yolu (birincil):**
+
+```bash
+gh workflow run guide-screenshots.yml --ref <görsellerin gireceği dal>
+```
+
+İş iki geçiş koşar (fixtures'sız derleme → boş görüntüleyici karesi;
+`NEXT_PUBLIC_E2E_FIXTURES=true NEXT_PUBLIC_GUIDE_CAPTURE=true` derlemesi → kalan
+10 kare) ve çekilen `ekran-*.jpg` dosyalarını **tetik dalına bot commit'i** olarak
+push eder. Görseller dalda gözden geçirildikten sonra PR ile `main`'e alınır.
+
+**Yerel yol (Chromium kuruluysa):**
+
 ```bash
 # yarı otomatik: betik hazırlık metnini yazar, kareyi çeker, çapayı doğrular
 npm run guide:screenshots -- --url http://127.0.0.1:3000 --interactive
@@ -38,6 +56,9 @@ npm run guide:screenshots -- --url http://127.0.0.1:3000 --interactive
 # yalnız tek bir görsel
 npm run guide:screenshots -- --url http://127.0.0.1:3000 --only dil --interactive
 ```
+
+Varsayılan ( `--interactive` yok) **otomatik hazırlık**tır: betik her kare için
+seriyi seçer, paneli/menüyü açar, analizi koşturur (`PREP` haritası).
 
 `--interactive` her kare öncesi durur: ekranda hazırlığı siz yaparsınız
 (seriyi seçmek, paneli açmak gibi), **ENTER**'a bastığınızda betik:
@@ -47,7 +68,7 @@ npm run guide:screenshots -- --url http://127.0.0.1:3000 --only dil --interactiv
 3. aynı dosyayı `public/kilavuz/` altına kopyalar,
 4. çapayı bulamazsa **yazmaz**, atlar ve nedenini söyler.
 
-## 3. Çekilecek kareler (11)
+## 3. Çekilen kareler (11) — tamamı 2026-12-31'de çekildi ve gözle denetlendi
 
 | # | Dosya | Adım | Ekranda ne olmalı |
 |---|---|---|---|
@@ -94,8 +115,8 @@ düzenlemesi gerekmez.
 ## Sınırlar (dürüstçe)
 
 - Betik **hasta verisini denetlemez** — bu insan kontrolüdür (yukarıdaki liste).
-- Betik hazırlığı **yapmaz**: hangi serinin açılacağını, hangi panelin açılacağını
-  bilmez; `--interactive` modunda hazırlığı siz yaparsınız. Otomatik hazırlık
-  ayrı bir iştir (demo serisi yükleme + panel durumu betiklemesi).
-- Görseller 1600×900 sabittir; `GUIDE_IMAGE_WIDTHS` ile genişlik kaydı eklenmeli
-  (`ekran-*.jpg` için 1600).
+- Otomatik hazırlık (`PREP`) her kare için ekran durumunu kurar; hazırlık hata
+  verirse kare **yazılmaz** (boş ekran kanıt diye geçmez). `--interactive` modunda
+  hazırlığı yine insan yapar ve betik yalnız çapayı doğrular.
+- Görseller 1600×900 sabittir; `GUIDE_IMAGE_WIDTHS` içinde 11 `ekran-*.jpg` için
+  1600 kaydı vardır.

@@ -118,7 +118,9 @@ const reviewPanel = (page) => page.locator('aside[aria-label="İnceleme paneli"]
 
 async function selectBrain(page) {
   await seriesPanel(page).getByText("Beyin BT (kontrastsız)", { exact: true }).click();
-  await page.waitForTimeout(1000);
+  // Asma protokolü düzeni (1×2) ve «Düzen uygulandı» bildirimi otursun;
+  // bildirim kareye sızmasın diye geçici metnin geçmesini bekle.
+  await page.waitForTimeout(3000);
 }
 
 async function runAnalysis(page) {
@@ -143,15 +145,21 @@ const PREP = {
     await selectBrain(page);
     await page.locator('[data-help-id="olcum-length"]').click();
     await page.waitForTimeout(400);
-    // Görüntü alanında tek ölçüm çizgisi: merkezden sağa sürükle.
-    await page.mouse.move(760, 480);
+    // Görüntü alanında tek ölçüm çizgisi: beyin BT'si 1×2 düzende sol
+    // paneldedir; sürükleme sol panel görüntüsünün içinde kalmalı
+    // (sağ panel referanstır, çizim kabul etmez).
+    await page.mouse.move(390, 500);
     await page.mouse.down();
-    await page.mouse.move(1040, 560, { steps: 12 });
+    await page.mouse.move(540, 600, { steps: 12 });
     await page.mouse.up();
-    await page.waitForTimeout(700);
+    await page.waitForTimeout(800);
   },
   "ekran-sunucuya-kaydet.jpg": async (page) => {
     await selectBrain(page);
+    // Seri panelini gizle: kare, üst çubuktaki düğmeye odaklanır ve
+    // diğer karelerin aynısı olmaz.
+    await page.locator('[data-help-id="seriler-paneli"]').click();
+    await page.waitForTimeout(800);
   },
   "ekran-analiz-baslat.jpg": async (page) => {
     await selectBrain(page);
