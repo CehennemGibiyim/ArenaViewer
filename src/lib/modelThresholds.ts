@@ -34,6 +34,24 @@ export const METRIC_META: Record<MetricKey, { label: string; direction: Directio
 };
 
 /** Kayıtlı tek değerlendirme (kayıt defteri sürümü + metrikler). */
+/**
+ * Değerlendirme geçmişine gömülü **tabaka dökümü** (a-modelops standardizasyon).
+ * Her kayıt yalnız değerlendirmede kullanılan çağıran-etiketli grupları taşır
+ * (PHI değildir; grup anahtarları değerlendiren kurumun etiketleridir) ve
+ * standardizasyon yalnız `reliable` tabakaları kullanır.
+ */
+export interface EvalStratum {
+  key: string;
+  n: number;
+  positives: number;
+  negatives: number;
+  /** @0,5 duyarlılık (pozitif yoksa null). */
+  sensitivity05: number | null;
+  /** @0,5 özgüllük (negatif yoksa null). */
+  specificity05: number | null;
+  reliable: boolean;
+}
+
 export interface EvalRecord {
   modelName: string;
   modelVersion: string;
@@ -44,6 +62,8 @@ export interface EvalRecord {
   metrics: Partial<Record<MetricKey, number | null>>;
   /** Değerlendirmeyi yapan (görünen ad). */
   by: string;
+  /** Tabaka dökümü (eski kayıtlarda yok → alan yok). */
+  strata?: EvalStratum[];
 }
 
 /** Kurumun sürüm için tanımladığı eşikler (yoksa `null` = tanımsız). */

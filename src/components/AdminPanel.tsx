@@ -256,6 +256,7 @@ import FhirSeriesPanel from "./FhirSeriesPanel";
 import SwfMatrixPanel from "./SwfMatrixPanel";
 import BiasAuditPanel from "./BiasAuditPanel";
 import StandardizationPanel from "./StandardizationPanel";
+import type { StandardizationReport } from "@/lib/modelStandardization";
 import { riskDossierSummary } from "@/lib/mdrRisk";
 import { CONFERENCE_STATUS_LABELS, DECISION_LABELS, PEER_DECISIONS } from "@/lib/peerConference";
 import { RISK_REGISTER } from "@/lib/riskRegister";
@@ -296,7 +297,13 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
   // Model kayıt defteri (a-modelops)
   const [registry, setRegistry] = useState<RegistryState | null>(null);
   /** t-validation: sürüm bazlı eşik izleme (değerlendirme geçmişi üzerinden). */
-  const [thresholds, setThresholds] = useState<{ rows: { modelVersion: string; latestAt: string; n: number; overall: string; warnings: string[]; metrics: { key: string; label: string; value: number | null; threshold: number | null; status: string }[] }[]; summary: string; honest: string; error?: string } | null>(null);
+  const [thresholds, setThresholds] = useState<{
+    rows: { modelVersion: string; latestAt: string; n: number; overall: string; warnings: string[]; metrics: { key: string; label: string; value: number | null; threshold: number | null; status: string }[] }[];
+    /** a-modelops: sürümler arası vaka standardizasyonu (yoksa null). */
+    standardized?: { sensitivity: StandardizationReport; specificity: StandardizationReport } | null;
+    standardizedNote?: string;
+    summary: string; honest: string; error?: string;
+  } | null>(null);
   const [thrBusy, setThrBusy] = useState(false);
   const [thrMsg, setThrMsg] = useState("");
   const [regForm, setRegForm] = useState({ name: "", version: "", modality: "CT", task: "cv-heuristic", stage: "aday" as RegistryRow["stage"], trafficPercent: "0", notes: "", reason: "" });
@@ -2038,6 +2045,39 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                     <ul className="rounded border border-amber-400/40 bg-amber-400/10 px-2 py-1 text-[10.5px] text-[var(--ac-amber200)]">
                       {thresholds.rows.flatMap((r) => r.warnings.map((w) => <li key={`${r.modelVersion}:${w}`}>• [{r.modelVersion}] {w}</li>)).slice(0, 6)}
                     </ul>
+                  )}
+                  {thresholds.standardized && (
+                    <div className="space-y-1.5" data-testid="model-standardized">
+                      <b className="text-[11px] text-[var(--sl200)]">Vaka karışımı standardizasyonu (değerlendirme geçmişinden)</b>
+                      {(["sensitivity", "specificity"] as const).map((key) => {
+                        const rep = thresholds.standardized![key];
+                        const pct = (v: number | null) => (v === null ? "—" : `%${(v * 100).toFixed(1)}`);
+                        return (
+                          <div key={key} className="space-y-1">
+                            <div className="text-[10.5px] font-semibold text-[var(--sl300)]">{key === "sensitivity" ? "Duyarlılık (@0,5)" : "Özgüllük (@0,5)"} — havuzlanmış ağırlıklar</div>
+                            <div className="overflow-auto rounded border border-[var(--t25)]">
+                              <table className="w-full text-[10.5px]">
+                                <thead className="bg-[var(--t06)] text-left text-[var(--sl500)]">
+                                  <tr>{["Sürüm", "Ham", "Standardize", "Not"].map((h) => <th key={h} className="border-b border-[var(--t25)] px-2 py-1 font-semibold">{h}</th>)}</tr>
+                                </thead>
+                                <tbody>
+                                  {rep.results.map((r) => (
+                                    <tr key={`${key}:${r.version}`}>
+                                      <td className="border-b border-[var(--t18)] px-2 py-1 font-mono">{r.version}</td>
+                                      <td className="border-b border-[var(--t18)] px-2 py-1">{pct(r.crude)}</td>
+                                      <td className="border-b border-[var(--t18)] px-2 py-1 font-semibold text-[var(--ac-cyan300)]">{pct(r.standardized)}</td>
+                                      <td className="border-b border-[var(--t18)] px-2 py-1 text-[10px] text-[var(--sl400)]">{r.standardized !== null ? "—" : (r.reason ?? "hesaplanamadı")}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                            <p className="text-[10px] leading-snug text-[var(--sl400)]">{rep.summary}</p>
+                          </div>
+                        );
+                      })}
+                      {thresholds.standardizedNote && <p className="text-[10px] leading-snug text-[var(--sl500)]">{thresholds.standardizedNote}</p>}
+                    </div>
                   )}
                   <p className="text-[10px] leading-snug text-[var(--sl500)]">{thresholds.honest}</p>
                 </>

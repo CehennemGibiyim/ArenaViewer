@@ -11,7 +11,7 @@
  */
 import { and, desc, eq } from "drizzle-orm";
 import { canRunDdl } from "./schemaDdl";
-import type { EvalRecord, MetricKey, Thresholds } from "@/lib/modelThresholds";
+import type { EvalRecord, EvalStratum, MetricKey, Thresholds } from "@/lib/modelThresholds";
 
 let tableReady = false;
 let dbRef: typeof import("@/db")["db"] | null = null;
@@ -40,9 +40,12 @@ export async function ensureModelEvalsTable(): Promise<void> {
     model_version text NOT NULL,
     n integer NOT NULL DEFAULT 0,
     metrics text NOT NULL DEFAULT '{}',
+    strata text NOT NULL DEFAULT '',
     by_name text NOT NULL DEFAULT '',
     created_at timestamp NOT NULL DEFAULT now()
   )`));
+  // Eski dağıtımlarda sütun sonradan eklenir; yoksa kayıt yazımı sessizce düşerdi.
+  await d.execute(sql.raw(`ALTER TABLE ai_model_evals ADD COLUMN IF NOT EXISTS strata text NOT NULL DEFAULT ''`));
   await d.execute(sql.raw(`CREATE INDEX IF NOT EXISTS ai_model_evals_model_idx ON ai_model_evals (model_name, model_version, created_at)`));
   tableReady = true;
 }
@@ -63,12 +66,58 @@ function parseMetrics(raw: string): Partial<Record<MetricKey, number | null>> {
   }
 }
 
+/** Tabaka dökümü sınırları: kayıt boyutu ve çağıran etiketi şişmesin. */
+export const EVAL_STRATA_MAX = 20;
+export const EVAL_STRATA_KEY_MAX = 120;
+
+const finiteOrNull = (v: unknown): number | null =>
+  typeof v === "number" && Number.isFinite(v) ? v : null;
+
+const nonNegInt = (v: unknown): number =>
+  typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+
+/** Kaydedilecek dökümü sınırlar; bozuk öğe sessizce atlanır (sayılar uydurulmaz). */
+function pickStrata(strata: readonly EvalStratum[] | undefined): EvalStratum[] {
+  if (!strata?.length) return [];
+  const out: EvalStratum[] = [];
+  const seen = new Set<string>();
+  for (const s of strata) {
+    if (out.length >= EVAL_STRATA_MAX) break;
+    const key = typeof s?.key === "string" ? s.key.trim().slice(0, EVAL_STRATA_KEY_MAX) : "";
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      key,
+      n: nonNegInt(s.n),
+      positives: nonNegInt(s.positives),
+      negatives: nonNegInt(s.negatives),
+      sensitivity05: finiteOrNull(s.sensitivity05),
+      specificity05: finiteOrNull(s.specificity05),
+      reliable: s.reliable === true,
+    });
+  }
+  return out;
+}
+
+/** Saklı dökümü okur; bozuk kayıt boş sayılmaz ama patlamaz da (metriklerle aynı desen). */
+function parseStrata(raw: string): EvalStratum[] {
+  try {
+    const o = JSON.parse(raw || "[]") as unknown;
+    if (!Array.isArray(o)) return [];
+    return pickStrata(o as EvalStratum[]);
+  } catch {
+    return [];
+  }
+}
+
 export interface RecordEvalInput {
   modelName: string;
   modelVersion: string;
   n: number;
   metrics: Partial<Record<MetricKey, number | null>>;
   by: string;
+  /** Alt grup (tabaka) dökümü; yoksa standardizasyon bu kaydı kullanamaz. */
+  strata?: EvalStratum[];
 }
 
 /** Değerlendirmeyi geçmişe yazar. DB yoksa/DDL yoksa `yok` (sessiz başarı yok). */
@@ -82,6 +131,7 @@ export async function recordEval(input: RecordEvalInput): Promise<"yazildi" | "y
       modelVersion: input.modelVersion.slice(0, 40),
       n: Math.max(0, Math.floor(input.n)),
       metrics: JSON.stringify(pickMetrics(input.metrics)),
+      strata: JSON.stringify(pickStrata(input.strata)),
       byName: input.by.slice(0, 80),
     });
     return "yazildi";
@@ -120,14 +170,18 @@ export async function loadEvalHistory(
       .limit(Math.max(1, Math.min(1000, limit)));
     return {
       ok: true,
-      records: rows.map((r) => ({
-        modelName: r.modelName,
-        modelVersion: r.modelVersion,
-        at: r.createdAt.toISOString(),
-        n: r.n,
-        metrics: parseMetrics(r.metrics),
-        by: r.byName,
-      })),
+      records: rows.map((r) => {
+        const strata = parseStrata(r.strata);
+        return {
+          modelName: r.modelName,
+          modelVersion: r.modelVersion,
+          at: r.createdAt.toISOString(),
+          n: r.n,
+          metrics: parseMetrics(r.metrics),
+          by: r.byName,
+          ...(strata.length ? { strata } : {}),
+        };
+      }),
     };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "değerlendirme geçmişi okunamadı" };
@@ -148,9 +202,11 @@ export async function latestEval(modelName: string, modelVersion: string): Promi
       .limit(1);
     const r = rows[0];
     if (!r) return null;
+    const strata = parseStrata(r.strata);
     return {
       modelName: r.modelName, modelVersion: r.modelVersion, at: r.createdAt.toISOString(),
       n: r.n, metrics: parseMetrics(r.metrics), by: r.byName,
+      ...(strata.length ? { strata } : {}),
     };
   } catch {
     return null;
