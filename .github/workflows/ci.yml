@@ -273,6 +273,13 @@ jobs:
           MODEL_APPROVAL_INTEGRATION: "1"
         run: npm run test:model-approval-integration
 
+      # a-modelops: standardizasyonun değerlendirme geçmişine gömülmesi —
+      # tabaka dökümü saklanır, eşik ucu sürümleri havuz ağırlıklarla karşılaştırır.
+      - name: PostgreSQL model standardize-geçmiş entegrasyon testi
+        env:
+          MODEL_STANDARDIZED_HISTORY_INTEGRATION: "1"
+        run: npm run test:model-standardized-history-integration
+
       # Atılabilir PostgreSQL ve gerçek yetkilendirmeli rota, worker sentetiktir.
       - name: PostgreSQL diz proxy sınır ve yetki entegrasyonu
         run: npm run test:knee-proxy-integration
