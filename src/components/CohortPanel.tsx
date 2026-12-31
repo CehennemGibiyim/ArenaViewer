@@ -243,6 +243,7 @@ export default function CohortPanel({ canEdit }: { canEdit: boolean }) {
                   className="min-h-8 cursor-pointer rounded border border-[var(--t30)] px-2 text-[11px] text-[var(--sl300)] hover:text-white">Yükle</button>
                 <a href={`/api/cohorts/${c.id}/export?format=csv`} className="min-h-8 rounded border border-[var(--t30)] px-2 py-1 text-[11px] text-[var(--ac-cyan300)]" title="De-identified CSV manifest">CSV</a>
                 <a href={`/api/cohorts/${c.id}/export?format=json`} className="min-h-8 rounded border border-[var(--t30)] px-2 py-1 text-[11px] text-[var(--ac-cyan300)]" title="De-identified JSON manifest">JSON</a>
+                <a href={`/api/cohorts/${c.id}/export?format=dicom-zip`} className="min-h-8 rounded border border-[var(--t30)] px-2 py-1 text-[11px] text-[var(--ac-cyan300)]" title="PACS'ten çekilip anonimleştirilmiş DICOM ZIP (PACS gerekli; en çok 25 çalışma / 250 instance, kırpma ZIP içinde yazılır)">DICOM ZIP</a>
                 <button type="button" onClick={() => void loadStats(c)} disabled={busy !== ""} title="Kohort istatistiklerini gör"
                   className="min-h-8 cursor-pointer rounded border border-[var(--t30)] px-2 text-[11px] text-[var(--sl300)] hover:text-white disabled:opacity-40">İstatistik</button>
                 <button type="button" onClick={() => void remove(c)} disabled={!canEdit || busy !== ""} title={canEdit ? "Kohortu sil" : "Silme yetkiniz yok"}
