@@ -99,6 +99,14 @@ const GRID: Record<Layout, string> = {
 
 const E2E_FIXTURES = process.env.NEXT_PUBLIC_E2E_FIXTURES === "true";
 
+/**
+ * Kılavuz ekran görüntüsü çekimi (`scripts/guide-screenshots.mjs`, yalnız CI
+ * `guide-screenshots` işinde tanımlanır): sentetik örnek serilerin kimlik
+ * alanları (hasta adı/ID/kurum/tarih) nötr demo değerleriyle değiştirilir —
+ * görsele gerçekçi kimlik sızmasın. Üretimde tanımsızdır, etki etmez.
+ */
+const GUIDE_CAPTURE = process.env.NEXT_PUBLIC_GUIDE_CAPTURE === "true";
+
 const CT_PRESETS: WindowPreset[] = [
   { name: "Beyin", wl: 40, ww: 80 }, { name: "Akciğer", wl: -600, ww: 1500 }, { name: "Kemik", wl: 300, ww: 1500 },
   { name: "Yumuşak doku", wl: 50, ww: 350 }, { name: "Karaciğer", wl: 60, ww: 160 }, { name: "Mediasten", wl: 40, ww: 400 },
@@ -433,7 +441,13 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
           return [];
         }
       });
-      setSamples(fixtures);
+      setSamples(GUIDE_CAPTURE ? fixtures.map((f) => ({
+        ...f,
+        patientName: "Sentetik Demo Hastası",
+        patientId: "DEMO-0000",
+        institution: "Demo Kurum",
+        studyDate: "20260101",
+      })) : fixtures);
       const initial = fixtures[0];
       if (initial) {
         setActiveId(initial.id);

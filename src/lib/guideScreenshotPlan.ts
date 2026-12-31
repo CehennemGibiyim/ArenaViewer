@@ -150,10 +150,10 @@ export const SCREENSHOT_PLAN: readonly ScreenshotPlan[] = [
     stepTitle: "Dışa aktar / paylaş",
     image: "ekran-disa-aktar-paylas.jpg",
     alt:
-      "Dışa aktar menüsü: PDF, DICOM SR, hasta mektubu, paylaş",
+      "Dışa aktar menüsü: Cine video, kesit PNG ZIP, anonim DICOM, hasta CD'si",
     zone: "Bölge 6 — Segmentasyon · Dışa aktar · Tam ekran · İkinci ekran",
     anchors: ["disa-aktar-menu", "rapor-disa-aktar"],
-    setup: "Dışa aktar menüsü açık; PDF/DICOM SR/Hasta mektubu/Paylaş seçenekleri görünür.",
+    setup: "Üst çubuktaki «Dışa aktar ▾» menüsü açık; Cine video / Kesitler → PNG (ZIP) / Anonim DICOM / Hasta CD'si seçenekleri görünür.",
     why: "Dışa aktarımın hangi biçimleri ürettiği tek bakışta görülmeli.",
   },
   {
