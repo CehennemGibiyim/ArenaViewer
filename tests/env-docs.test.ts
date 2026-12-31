@@ -26,7 +26,7 @@ const ok = (cond: boolean, msg: string) => {
  */
 const KAPSAM_DISI = new Set([
   "LOCAL_PG_DB", "LOCAL_PG_DIR", "LOCAL_PG_PORT",
-  "NEXT_PUBLIC_APP_VERSION", "NEXT_PUBLIC_BASE_PATH", "NEXT_PUBLIC_BUILD_ID", "NEXT_PUBLIC_E2E_FIXTURES",
+  "NEXT_PUBLIC_APP_VERSION", "NEXT_PUBLIC_BASE_PATH", "NEXT_PUBLIC_BUILD_ID", "NEXT_PUBLIC_E2E_FIXTURES", "NEXT_PUBLIC_GUIDE_CAPTURE",
   "NEXT_RUNTIME", "NODE_ENV", "WL", "WW",
 ]);
 
@@ -66,6 +66,7 @@ ok(missing.length === 0, `her kullanılan değişken .env.example'da belgeli${mi
 const allText = files.map((f) => readFileSync(f, "utf8")).join("\n");
 // Yalnız belgede olması **doğru** olanlar:
 //  - NEXT_PUBLIC_E2E_FIXTURES: yalnız CI ui-tests derlemesinde tanımlanır.
+//  - NEXT_PUBLIC_GUIDE_CAPTURE: yalnız CI guide-screenshots derlemesinde (kimlik temizleme).
 //  - KEY_ROTATE_SCHEDULE: kullanıcının zamanlayıcısına (systemd/k8s CronJob)
 //    yapıştırdığı cron ifadesi; kod okumaz, örnektir.
 //  - APP_BIND_ADDRESS, POSTGRES_PASSWORD: Compose interpolasyonu, uygulama kaynak
