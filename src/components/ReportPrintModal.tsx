@@ -22,6 +22,7 @@ import { filterTemplates, groupByIndication, indicationPicks, indicationSummary 
 import type { InstitutionIndication } from "@/lib/indicationCatalog";
 import { cumNoteAutoMessage, decideCumNoteAuto, type CumNoteAutoMode } from "@/lib/doseNoteAuto";
 import { pickStyleSample } from "@/lib/styleProfile";
+import { findingHasRoi } from "@/lib/draftCitations";
 import { REASON_CLASSES, REASON_CLASS_LABEL, REVIEW_REASON_MAX, classifyReason, isReasonClass, missingReviewReasons, needsReviewReason, normalizeReviewReason, reviewReasonLines } from "@/lib/findingReview";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFocusTrap } from "@/lib/useFocusTrap";
@@ -308,7 +309,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
    */
   const [styleValidationNote, setStyleValidationNote] = useState("");
   /** Taslağın dayandığı kesitler — yalnız gerçekten eşleşen bulgular (r-style-cite). */
-  const [citations, setCitations] = useState<{ label: string; slice: number; via: string }[]>([]);
+  const [citations, setCitations] = useState<{ label: string; slice: number; via: string; id?: string | null; roi?: boolean }[]>([]);
   const [citeTotal, setCiteTotal] = useState(0);
 
   // Kümülatif doz: raporun çalışması için bir kez (panelde toplanmış özetler).
@@ -722,7 +723,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
           priorReports.map((r) => ({ impression: r.impression, bodyPart: report.bodyPart, modality: report.modality, status: r.status })),
           { bodyPart: report.bodyPart, modality: report.modality },
         ),
-        findings: report.findings.map((f) => ({ label: f.label, detail: f.detail, slice: f.keySliceNumber, category: f.category, severity: f.severity, status: report.findingsApproval[f.id] ?? "bekliyor" })),
+        findings: report.findings.map((f) => ({ label: f.label, detail: f.detail, slice: f.keySliceNumber, category: f.category, severity: f.severity, status: report.findingsApproval[f.id] ?? "bekliyor", id: f.id, roi: findingHasRoi(f) })),
         ...(useClinicalQuestion ? { includeClinicalQuestion: true, clinicalQuestion } : {}),
       }),
     });
@@ -731,7 +732,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
       text?: string; source?: string; error?: string; clinicalQuestionIncluded?: boolean;
       styleMatch?: { score: number; verdict: string; confidence: string; note: string } | null;
       styleValidation?: { summary: string; note: string; passed: number; measured: number } | null;
-      citations?: { label: string; slice: number; via: string }[];
+      citations?: { label: string; slice: number; via: string; id?: string | null; roi?: boolean }[];
       cited?: number;
       citeTotal?: number;
     };
@@ -1211,17 +1212,27 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
             {citations.length > 0 && (
               <span role="status" aria-live="polite" className="flex flex-wrap items-center gap-1 text-[10px] text-[var(--sl400)]" data-testid="draft-citations">
                 <span>Kesit alıntıları ({citations.length}/{citeTotal} bulgu):</span>
-                {citations.map((c) => (
-                  <button
-                    key={`${c.slice}-${c.label}`}
-                    type="button"
-                    data-help-id="kesite-git" onClick={() => { if (onGotoSlice) { onGotoSlice(c.slice); onClose(); } }}
-                    disabled={!onGotoSlice}
-                    title={`${c.label} — ${c.via === "kesit" ? "taslakta kesit numarası geçiyor" : "bulgu etiketi taslakta geçiyor"}`}
-                    className="rounded border border-[var(--t30)] px-1 py-0.5 font-mono text-[10px] text-[var(--ac-cyan200)] hover:bg-[var(--t10)] disabled:opacity-60"
-                  >Kesit {c.slice}</button>
-                ))}
-                <span className="text-[var(--sl500)]">— yalnız taslakta gerçekten geçen bulgular; alıntı tıbbi doğrulama değildir.</span>
+                {citations.map((c) => {
+                  const canFinding = Boolean(c.id && onGotoFinding);
+                  const canGo = canFinding || Boolean(onGotoSlice);
+                  return (
+                    <button
+                      key={`${c.slice}-${c.label}`}
+                      type="button"
+                      data-help-id="kesite-git"
+                      onClick={() => {
+                        if (!canGo) return;
+                        if (canFinding) onGotoFinding?.(c.id as string, c.slice);
+                        else onGotoSlice?.(c.slice);
+                        onClose();
+                      }}
+                      disabled={!canGo}
+                      title={`${c.label} — ${c.roi ? "ROI kutusu görüntüde vurgulanır; " : ""}${c.via === "kesit" ? "taslakta kesit numarası geçiyor" : "bulgu etiketi taslakta geçiyor"}`}
+                      className="rounded border border-[var(--t30)] px-1 py-0.5 font-mono text-[10px] text-[var(--ac-cyan200)] hover:bg-[var(--t10)] disabled:opacity-60"
+                    >Kesit {c.slice}{c.roi ? " · ROI" : ""}</button>
+                  );
+                })}
+                <span className="text-[var(--sl500)]">— yalnız taslakta gerçekten geçen bulgular; alıntı tıbbi doğrulama değildir. ROI işaretli alıntı, bulgu hâlâ görüntüdeyse kutusunu vurgular.</span>
               </span>
             )}
             <span className="text-[var(--sl500)]">Taslak izlenim yalnızca doğruladığınız bulgulara dayanır; klinik soru açıksa yalnız ekranlanmış metin LLM istemine gider, görüntü gönderilmez. Serbest metne ad/hasta no yazmayın.</span>

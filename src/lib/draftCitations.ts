@@ -16,6 +16,13 @@
  * Dürüst sınır: bu **tıbbi doğrulama değildir**, yalnız hangi metnin hangi
  * kayıtlı bulguya yüzeysel olarak denk düştüğünü gösterir. LLM taslağı bir
  * bulgunun sözcüklerini kullanmadan yazdıysa o bulgu alıntısız kalır.
+ *
+ * **Görüntü kanıtına bağlama (r-style-cite devamı):** bulgu bir `id` ve bir
+ * `roi` bayrağıyla gelirse alıntı bunları taşır. `roi`, bulgunun cited
+ * kesitte görüntü kutusu olduğunu söyler (bkz. `findingHasRoi`); arayüz
+ * çipi o bulguyu etkinleştirip kutuyu vurgulayabilir. `id`/`roi` yoksa
+ * alıntı yalnız kesit numarasıdır — eski davranış birebir korunur ve satır
+ * biçimi değişmez (ROI'li alıntıda `(ROI)` eki çıkar).
  */
 
 import { normalizeStyleText, STYLE_MATCH_STOPWORDS } from "./styleMatch";
@@ -23,6 +30,10 @@ import { normalizeStyleText, STYLE_MATCH_STOPWORDS } from "./styleMatch";
 export interface CiteFinding {
   label: string;
   slice: number;
+  /** Bulguyu görüntü kodaki kayda bağlayan kimlik (görüntüde vurgulama için). */
+  id?: string | null;
+  /** Bulguda cited kesitte görüntü kutusu (ROI) var mı? Bkz. `findingHasRoi`. */
+  roi?: boolean;
 }
 
 export interface Citation {
@@ -30,6 +41,36 @@ export interface Citation {
   slice: number;
   /** `kesit`: numara taslakta geçiyordu; `metin`: etiket sözcükleri geçiyordu. */
   via: "kesit" | "metin";
+  /** `matchCitations` doldurur: bulgu kimliği (yoksa null). */
+  id?: string | null;
+  /** `matchCitations` doldurur: bulguda görüntü kutusu var mı? */
+  roi?: boolean;
+}
+
+/**
+ * Bulguda görüntü kutusu (ROI) var mı? — saf yardımcı.
+ *
+ * Kural görüntüleyicinin kutu seçim kuralıyla aynıdır: kesit kutusu
+ * (`sliceBoxes[sliceIndex]`) varsa o, yoksa genel kutu (`bbox`) kullanılır.
+ * Yani `bbox` doluysa kutu her kesitte görünür; `sliceBoxes` yalnız kendi
+ * kesitinde görünür. İkisi de yoksa kanıt yalnız kesit numarasıdır.
+ */
+export function findingHasRoi(f: {
+  bbox?: { x: number; y: number; w: number; h: number } | null;
+  sliceIndex?: number;
+  sliceBoxes?: Record<number, { x: number; y: number; w: number; h: number }>;
+} | null | undefined): boolean {
+  if (!f) return false;
+  if (f.bbox) return true;
+  const si = f.sliceIndex;
+  return si !== undefined && Number.isInteger(si) && si >= 0 && !!f.sliceBoxes?.[si];
+}
+
+/** Bulgu kimliği: boşluk/etiket dışı metin yoksa null (çipse yalnız kesite gider). */
+function usableId(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const t = v.trim();
+  return t.length >= 1 && t.length <= 128 && !/\s/.test(t) ? t : null;
 }
 
 export interface CiteResult {
@@ -39,6 +80,8 @@ export interface CiteResult {
   line: string;
   cited: number;
   total: number;
+  /** Alıntılananlardan görüntü kutusu taşıyanların sayısı (ROI'li). */
+  withRoi: number;
 }
 
 const LABEL_MAX = 60;
@@ -102,7 +145,7 @@ export function matchCitations(draft: string, findings: readonly CiteFinding[]):
 
     seenSlice.add(slice);
     seenLabel.add(key);
-    out.push({ label, slice, via: viaSlice ? "kesit" : "metin" });
+    out.push({ label, slice, via: viaSlice ? "kesit" : "metin", id: usableId(f.id), roi: f.roi === true });
   }
   return out;
 }
@@ -112,7 +155,7 @@ export function citationLine(citations: readonly Citation[], max = 6): string {
   const list = citations ?? [];
   if (list.length === 0) return "";
   const shown = list.slice(0, Math.max(1, max));
-  const parts = shown.map((c) => `Kesit ${c.slice} — ${shortLabel(c.label)}`);
+  const parts = shown.map((c) => `Kesit ${c.slice} — ${shortLabel(c.label)}${c.roi ? " (ROI)" : ""}`);
   const rest = list.length - shown.length;
   return `Kesit alıntıları: ${parts.join("; ")}${rest > 0 ? `; +${rest} bulgu` : ""}`;
 }
@@ -140,5 +183,6 @@ export function appendCitations(
     line,
     cited: citations.length,
     total: (findings ?? []).filter((f) => usableSlice(f?.slice) !== null).length,
+    withRoi: citations.filter((c) => c.roi === true).length,
   };
 }
