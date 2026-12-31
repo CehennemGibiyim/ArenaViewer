@@ -427,11 +427,14 @@ export function guideStats(sections: readonly GuideSection[] = GUIDE_SECTIONS) {
  * nerede?) çift yönlü bağlanır.
  *
  * Kural: **görseli olmayan adım için `null`** — uydurma görsel yok.
+ * Varsayılan liste `GUIDE_SECTIONS_PLANNED`'tır: yakalama planındaki görseller
+ * de (dosyası çekilmişse) adımın görselidir; yalnız `GUIDE_SECTIONS`'a bakmak,
+ * çekilmiş planlı görselleri "henüz görsel yok" diye gösterirdi.
  */
 export function stepImageFor(
   sectionId: string,
   stepTitle?: string,
-  sections: readonly GuideSection[] = GUIDE_SECTIONS,
+  sections: readonly GuideSection[] = GUIDE_SECTIONS_PLANNED,
 ): string | null {
   if (!stepTitle) return null;
   const section = sections.find((s) => s.id === sectionId);
