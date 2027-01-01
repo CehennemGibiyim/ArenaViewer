@@ -12,9 +12,11 @@
  * ya da örnekle dener. Denetim **tarayıcıda** koşar (aynı `modelBias` çekirdeği);
  * hasta verisi içermez.
  *
- * **Dürüst sınır (ekranda da yazılı):** istatistiksel yanlılık testi değildir
- * (bootstrap/CI/permütasyon yok). «Yanlılık yok» sonucu yoktur; en iyi hâl
- * `fark-yok` = «bu örneklemde eşiği aşan fark görülmedi». Klinik/regülasyon
+ * **Dürüst sınır (ekranda da yazılı):** hüküm büyüklük kuralına dayanır;
+ * %95 güven aralığı ve Bonferroni düzeltilmiş p değeri **destekleyici**
+ * istatistiktir (duyarlılıkta Wilson/Newcombe + Fisher, AUC'ta Hanley–McNeil;
+ * ham skor yokken bootstrap yapılamaz). «Yanlılık yok» sonucu yoktur; en iyi
+ * hâl `fark-yok` = «bu örneklemde eşiği aşan fark görülmedi». Klinik/regülasyon
  * kanıtı değil, kurum doğrulamasına girdidir.
  */
 import { useMemo, useState } from "react";
@@ -32,6 +34,8 @@ const VERDICT_STYLE: Record<BiasVerdict, string> = {
   "kanit-yok": "border-[var(--t25)] bg-transparent text-[var(--sl500)]",
   referans: "border-cyan-400/40 bg-cyan-400/10 text-[var(--ac-cyan300)]",
 };
+
+const fmtP = (v: number | null): string => (v === null ? "—" : v < 0.001 ? "<0.001" : v.toFixed(3));
 
 const EXAMPLE = JSON.stringify({
   groups: [
@@ -90,8 +94,9 @@ export default function BiasAuditPanel() {
         Alt grupları yan yana görmek yanlılık kanıtı değildir: çok gruptan biri şans eseri düşük çıkar. Bu denetim bir
         <b> referans grup</b> seçer, farkı <b>karşılaştırma sayısına göre sıkılaşan</b> bir eşikle karşılaştırır ve
         <b> «kanıt yok»</b> durumlarını ayrı yazar. <b>«Yanlılık yok» sonucu yoktur</b>; en iyi hâl
-        «bu örneklemde eşiği aşan fark görülmedi»dir. İstatistiksel test değildir (güven aralığı/permütasyon yok);
-        klinik veya regülasyon kanıtı değil, kurum doğrulamasına girdidir.
+        «bu örneklemde eşiği aşan fark görülmedi»dir. Hüküm büyüklük kuralınadır; %95 güven aralığı ve düzeltilmiş p
+        destekleyici istatistiktir (ham skor yokken bootstrap yapılamaz). Klinik veya regülasyon kanıtı değil,
+        kurum doğrulamasına girdidir.
       </p>
 
       <div className="flex flex-wrap items-end gap-2">
@@ -147,7 +152,7 @@ export default function BiasAuditPanel() {
           <div className="max-h-56 overflow-auto rounded border border-[var(--t25)]">
             <table className="w-full text-[10.5px]">
               <thead className="bg-[var(--t06)] text-left text-[var(--sl500)]">
-                <tr>{["Grup", "n", BIAS_METRIC_LABEL[metric], "Δ", "Karar", "Neden"].map((h) => <th key={h} className="border-b border-[var(--t25)] px-2 py-1 font-semibold">{h}</th>)}</tr>
+                <tr>{["Grup", "n", BIAS_METRIC_LABEL[metric], "Δ", "%95 GA · p", "Karar", "Neden"].map((h) => <th key={h} className="border-b border-[var(--t25)] px-2 py-1 font-semibold">{h}</th>)}</tr>
               </thead>
               <tbody>
                 {report.results.map((r) => (
@@ -156,6 +161,9 @@ export default function BiasAuditPanel() {
                     <td className="border-b border-[var(--t18)] px-2 py-1">{r.n}</td>
                     <td className="border-b border-[var(--t18)] px-2 py-1">{r.value === null ? "—" : r.value.toFixed(3)}</td>
                     <td className={`border-b border-[var(--t18)] px-2 py-1 font-mono ${r.delta !== null && r.delta < 0 ? "text-[var(--ac-rose300)]" : "text-[var(--sl300)]"}`}>{r.delta === null ? "—" : `${r.delta > 0 ? "+" : ""}${r.delta.toFixed(3)}`}</td>
+                    <td className="border-b border-[var(--t18)] px-2 py-1 font-mono text-[var(--sl400)]">
+                      {r.stats ? <>{`[${r.stats.ci95Lo.toFixed(3)}, ${r.stats.ci95Hi.toFixed(3)}]`}<br /><span className="text-[var(--sl500)]">{`p${r.stats.pAdjusted !== null ? " (düz.)" : ""} ${fmtP(r.stats.pAdjusted ?? r.stats.pValue)}`}</span></> : "—"}
+                    </td>
                     <td className="border-b border-[var(--t18)] px-2 py-1">
                       <span className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${VERDICT_STYLE[r.verdict]}`}>{r.verdict}</span>
                     </td>
@@ -163,7 +171,7 @@ export default function BiasAuditPanel() {
                   </tr>
                 ))}
                 {report.results.length === 0 && (
-                  <tr><td colSpan={6} className="px-2 py-3 text-center text-[var(--sl500)]">Karşılaştırılabilir grup yok — veri ekleyin.</td></tr>
+                  <tr><td colSpan={7} className="px-2 py-3 text-center text-[var(--sl500)]">Karşılaştırılabilir grup yok — veri ekleyin.</td></tr>
                 )}
               </tbody>
             </table>

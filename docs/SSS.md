@@ -739,13 +739,16 @@ düzeltme yapılmadan «en kötü grup»u seçmek veri madenciliğidir. Bu yüzd
 dene»). Aynı denetim API yanıtında `bias` alanı olarak da döner; denetim kaydına
 yalnız **sayılar** yazılır (referans etiketi, kaç grup işaretlendi).
 
-**Dürüst sınır:** bu bir **istatistiksel yanlılık testi değildir**. Bootstrap,
-güven aralığı, permütasyon, eşleştirilmiş tasarım yok. `minDelta × (1 + ln k)`
-keyfî ama **sabit ve açık** bir büyüklük kuralıdır — p-değeri değildir. Klinik
-veya regülasyon kanıtı değil, kurumun doğrulama sürecine **girdi**dir. Etiketler
+**Dürüst sınır:** **hüküm** büyüklük kuralınadır (`minDelta × (1 + ln k)`,
+keyfî ama **sabit ve açık**); %95 güven aralığı ve Bonferroni düzeltilmiş p
+değeri destekleyici istatistiktir — duyarlılıkta Wilson/Newcombe + Fisher exact
+(etiket permütasyonunun sabit marjlı karşılığı), AUC'ta Hanley–McNeil normal
+yaklaşımı (AUC=1'de bile sıfır genişlikli aralık üretilmez). Ham skor yokken
+bootstrap yapılamaz; `kanit-yok` grupta istatistik de verilmez. Klinik veya
+regülasyon kanıtı değil, kurumun doğrulama sürecine **girdi**dir. Etiketler
 sizin verdiğiniz gruplardır; etiketin doğruluğu bu modülün dışındadır.
 
-Test: `npm run test:model-bias` (83 doğrulama).
+Test: `npm run test:model-bias` (115 doğrulama).
 
 ## 48. TID 1500 belgesi gerçekten izleyicide açılır mı? Yapı doğrulaması ne yapar?
 

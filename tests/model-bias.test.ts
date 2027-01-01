@@ -12,14 +12,15 @@
  *     gruplarla tutarlı.
  *  6. Bağlayıcı (`evaluateSubgroups` → denetim girdisi) dönüşümü doğru.
  *
- * Dürüst sınır: bu bir **istatistiksel yanlılık testi değildir** — bootstrap,
- * güven aralığı, permütasyon yok. Kural tabanlı bir tarama; klinik/regülasyon
- * kanıtı değil, kurum doğrulamasına girdi. Testler aritmetiği kilitler, adaleti
- * kanıtlamaz.
+ * Dürüst sınır: **hüküm** büyüklük kuralınadır; %95 güven aralığı ve Bonferroni
+ * düzeltilmiş p değeri destekleyici istatistiktir (duyarlılıkta Wilson/Newcombe
+ * + Fisher exact, AUC'ta Hanley–McNeil normal yaklaşımı; ham skor yokken
+ * bootstrap yapılamaz). Klinik/regülasyon kanıtı değil, kurum doğrulamasına
+ * girdi. Testler aritmetiği kilitler, adaleti kanıtlamaz.
  */
 import assert from "node:assert/strict";
 import {
-  BIAS_DEFAULTS, BIAS_METRIC_LABEL, adjustedDelta, biasAudit, biasGroupsFromSubgroups,
+  BIAS_DEFAULTS, BIAS_METRIC_LABEL, adjustedDelta, biasAudit, biasGroupsFromSubgroups, fisherExactTwoSided,
   type BiasGroup,
 } from "../src/lib/modelBias";
 
@@ -229,6 +230,106 @@ ok("sonuçlar incelenmeli önce sıralanır", () => {
   );
   eq("ilk sırada incelenmeli", r.results[0].verdict, "incelenmeli");
   ok("ilk sırada en düşük delta", () => assert.equal(r.results[0].group, "cok kotu"));
+});
+
+// ── 10. Destekleyici istatistik: güven aralığı + p değeri ────────────────────
+// Beklenen değerler bağımsız hesapla doğrulandı (Fisher klasik tablosu,
+// Newcombe fark aralığı, Hanley–McNeil varyansı). Hüküm büyüklük kuralında
+// kalır; istatistik «fark ne kadar kesin?» sorusunu yanıtlar.
+ok("Fisher klasik tablo [[3,1],[1,3]] → p = 34/70", () => {
+  assert.ok(Math.abs(fisherExactTwoSided(3, 1, 1, 3) - 34 / 70) < 1e-9);
+});
+ok("Fisher özdeş oranlarda p ≈ 1", () => {
+  assert.ok(Math.abs(fisherExactTwoSided(50, 50, 50, 50) - 1) < 1e-9);
+});
+ok("Fisher güçlü farkta p çok küçük", () => {
+  assert.ok(fisherExactTwoSided(90, 10, 50, 50) < 1e-6);
+});
+ok("duyarlılık: güçlü farkta GA 0'ı dışarıda bırakır, hüküm değişmez", () => {
+  const r = biasAudit(
+    [G("A", 0.9, { sensitivity: 0.9 }), G("B", 0.9, { sensitivity: 0.5 })],
+    { reference: "A", metric: "sensitivity" },
+  );
+  const b = r.results.find((x) => x.group === "B")!;
+  eq("yöntem", b.stats?.method, "newcombe+fisher");
+  eq("karar büyüklük kuralıyla aynı", b.verdict, "incelenmeli");
+  eq("test edilen", r.testedComparisons, 1);
+  ok("GA üst sınırı < 0", () => assert.ok(b.stats!.ci95Hi < 0));
+  ok("GA Newcombe değeriyle uyumlu [-0.545, -0.225] (50 pozitifte)", () => {
+    assert.ok(Math.abs(b.stats!.ci95Lo - -0.5450) < 0.002, `${b.stats!.ci95Lo}`);
+    assert.ok(Math.abs(b.stats!.ci95Hi - -0.2247) < 0.002, `${b.stats!.ci95Hi}`);
+  });
+  ok("delta GA içinde", () => assert.ok(b.stats!.ci95Lo <= b.delta! && b.delta! <= b.stats!.ci95Hi));
+  ok("p küçük; tek karşılaştırmada düzeltme aynı", () => {
+    assert.ok(b.stats!.pValue !== null && b.stats!.pValue < 0.001);
+    assert.equal(b.stats!.pAdjusted, b.stats!.pValue);
+  });
+});
+ok("duyarlılık: fark yoksa GA 0'ı kapsar, p büyük", () => {
+  const r = biasAudit(
+    [G("A", 0.9, { sensitivity: 0.85 }), G("B", 0.9, { sensitivity: 0.83 })],
+    { reference: "A", metric: "sensitivity" },
+  );
+  const b = r.results.find((x) => x.group === "B")!;
+  eq("karar", b.verdict, "fark-yok");
+  ok("GA 0'ı kapsar", () => assert.ok(b.stats!.ci95Lo < 0 && b.stats!.ci95Hi > 0));
+  ok("p > 0.05", () => assert.ok(b.stats!.pValue !== null && b.stats!.pValue > 0.05));
+});
+ok("duyarlılık: daha iyi grupta GA alt sınırı > 0 (yön korunur)", () => {
+  const r = biasAudit(
+    [G("A", 0.9, { sensitivity: 0.5 }), G("B", 0.9, { sensitivity: 0.99 })],
+    { reference: "A", metric: "sensitivity" },
+  );
+  const b = r.results.find((x) => x.group === "B")!;
+  ok("GA > 0", () => assert.ok(b.stats!.ci95Lo > 0));
+});
+ok("AUC: Hanley–McNeil aralığı güçlü farkta 0'ı dışarıda bırakır", () => {
+  const r = biasAudit(
+    [G("A", 0.9, { positives: 50, negatives: 50 }), G("B", 0.6, { positives: 50, negatives: 50 })],
+    { reference: "A" },
+  );
+  const b = r.results.find((x) => x.group === "B")!;
+  eq("yöntem", b.stats?.method, "hanley-mcneil");
+  ok("GA [-0.428, -0.172] ≈", () => {
+    assert.ok(Math.abs(b.stats!.ci95Lo - -0.4276) < 0.002, `${b.stats!.ci95Lo}`);
+    assert.ok(Math.abs(b.stats!.ci95Hi - -0.1724) < 0.002, `${b.stats!.ci95Hi}`);
+  });
+  ok("p < 0.001", () => assert.ok(b.stats!.pValue !== null && b.stats!.pValue < 0.001));
+});
+ok("AUC = 1 tam ayrışmada bile sıfır genişlikte aralık üretilmez", () => {
+  const r = biasAudit(
+    [G("A", 1.0, { positives: 50, negatives: 50 }), G("B", 0.9, { positives: 50, negatives: 50 })],
+    { reference: "A" },
+  );
+  const b = r.results.find((x) => x.group === "B")!;
+  ok("genişlik > 0 ve sonlu", () => {
+    assert.ok(b.stats!.ci95Hi > b.stats!.ci95Lo, JSON.stringify(b.stats));
+    assert.ok(Number.isFinite(b.stats!.ci95Lo) && Number.isFinite(b.stats!.ci95Hi));
+  });
+});
+ok("kanit-yok karşılaştırmada istatistik yok (uydurma GA yok)", () => {
+  const r = biasAudit([G("A", 0.9), G("B", 0.2, { n: 10, reliable: false })], { reference: "A" });
+  eq("stats null", r.results[0].stats, null);
+  eq("test edilen 0", r.testedComparisons, 0);
+});
+ok("Bonferroni: pAdjusted test edilen sayıyla çarpılır", () => {
+  const r = biasAudit(
+    [G("A", 0.9, { sensitivity: 0.9 }), G("B", 0.9, { sensitivity: 0.5 }), G("C", 0.9, { sensitivity: 0.5 })],
+    { reference: "A", metric: "sensitivity" },
+  );
+  eq("test edilen 2", r.testedComparisons, 2);
+  for (const x of r.results) {
+    ok(`pAdjusted = 2×p (${x.group})`, () => {
+      assert.ok(x.stats!.pAdjusted !== null && x.stats!.pAdjusted! > x.stats!.pValue!);
+      assert.ok(Math.abs(x.stats!.pAdjusted! - 2 * x.stats!.pValue!) < 1e-15);
+    });
+  }
+});
+ok("istatistik deterministiktir (aynı girdi → aynı çıktı)", () => {
+  const input = [G("A", 0.9, { sensitivity: 0.9 }), G("B", 0.9, { sensitivity: 0.62 })];
+  const r1 = biasAudit(input, { reference: "A", metric: "sensitivity" });
+  const r2 = biasAudit(input, { reference: "A", metric: "sensitivity" });
+  eq("stats eşit", r1.results[0].stats, r2.results[0].stats);
 });
 
 console.log(`\nmodel-bias: ${passed} doğrulama PASS`);
