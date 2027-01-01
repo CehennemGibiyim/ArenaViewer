@@ -7,7 +7,7 @@ import { audit } from "@/lib/server/audit";
 import { enterTenantScope } from "@/lib/server/tenantContext";
 import { scopeForUser } from "@/lib/server/tenantRepo";
 import {
-  approvalPolicy, approvalTtlHours, describeChange, effectiveStatus, findDuplicate,
+  approvalPolicy, approvalTtlHours, cleanQualityRef, describeChange, effectiveStatus, findDuplicate,
   validateRequest, type ChangeDiff,
 } from "@/lib/modelChangeApproval";
 import type { ModelStage } from "@/lib/modelRegistry";
@@ -25,7 +25,9 @@ const noStore = { "Cache-Control": "no-store" } as const;
  *
  * Kural: aynı yönetici hem talep eden hem onaylayan olamaz; onay
  * `/api/ai/registry/requests/<id>` üzerinden ikinci bir yönetici tarafından
- * verilir ve onayla birlikte kayıt defterine uygulanır.
+ * verilir ve onayla birlikte kayıt defterine uygulanır. Talep, kurum
+ * **kalite dosyası** referansı (`qualityRef`) olmadan açılamaz — klinik
+ * süreç değişikliği kalite dosyasına bağlanmadan kuyruğa girmez.
  *
  * DÜRÜST SINIR: kayıt defteri platform genelidir; talep satırı etkin kurumu
  * taşır (kurum ayrımı uygulama katmanındadır). Acil geri alma bu kuraldan
@@ -51,6 +53,9 @@ export async function GET(req: NextRequest) {
     policy: approvalPolicy(),
     ttlHours: approvalTtlHours(),
     pending: withState.filter((r) => r.status === "bekliyor").length,
+    // Kalite dosyası referansı olmayan bekleyen (eski) talepler ayrıca sayılır:
+    // panel bunları «bağlanmadan uygulanamaz» uyarısıyla gösterir.
+    missingQualityRef: withState.filter((r) => r.status === "bekliyor" && !r.qualityRef).length,
     requests: withState,
     me: { id: a.user.id, name: a.user.fullName || a.user.username },
   }, { headers: noStore });
@@ -61,6 +66,8 @@ interface Body {
   fromStage?: ModelStage; toStage?: ModelStage;
   fromTraffic?: number | string; toTraffic?: number | string;
   reason?: string;
+  /** Kurum kalite dosyası belge referansı — zorunlu (a-modelops bağı). */
+  qualityRef?: string;
 }
 
 const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v.replace(",", ".")) : NaN);
@@ -103,7 +110,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Kayıt defteri talep açılırken değişmiş (trafik payı). Formu yenileyin." }, { status: 409 });
   }
 
-  const issues = validateRequest(diff);
+  const issues = validateRequest({ ...diff, qualityRef: b.qualityRef });
   if (issues.length > 0) return NextResponse.json({ error: issues[0], issues }, { status: 400 });
 
   const pending = await listPendingChangeRequests(org);
@@ -112,9 +119,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Bu değişiklik için zaten bekleyen bir onay talebi var.", request: duplicate, duplicate: true }, { status: 200 });
   }
 
-  const request = await insertChangeRequest(org, diff, { id: a.user.id, name: a.user.fullName || a.user.username }, approvalTtlHours());
+  const request = await insertChangeRequest(org, diff, { id: a.user.id, name: a.user.fullName || a.user.username }, approvalTtlHours(), cleanQualityRef(b.qualityRef));
   await audit(a.user, "model.change_request", "ai_model", `${name}@${version}`, {
     requestId: request.id, change: describeChange(diff), from: `${fromStage}/${fromTraffic}`, to: `${toStage}/${diff.toTraffic}`, policy: approvalPolicy(),
+    qualityRef: request.qualityRef,
   }).catch(() => undefined);
   return NextResponse.json({ ok: true, request, policy: approvalPolicy() }, { status: 201 });
 }

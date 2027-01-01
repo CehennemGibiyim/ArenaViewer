@@ -237,7 +237,7 @@ let registry = seedRegistry();
 type DemoApproval = {
   id: number; org: string; name: string; version: string; task: string;
   fromStage: "aday" | "aktif" | "emekli"; toStage: "aday" | "aktif" | "emekli";
-  fromTraffic: number; toTraffic: number; reason: string; status: string;
+  fromTraffic: number; toTraffic: number; reason: string; status: string; qualityRef: string;
   requestedById: number; requestedByName: string;
   approvals: { byId: number; byName: string; at: string; decision: "onay" | "ret"; note: string }[];
   createdAt: string; expiresAt: string; decidedAt: string | null; appliedAt: string | null;
@@ -246,7 +246,7 @@ let demoApprovals: DemoApproval[] = [{
   id: 1, org: "", name: "atik-cxr-demo", version: "2.0.0", task: "cxr-classification",
   fromStage: "aday", toStage: "aktif", fromTraffic: 0, toTraffic: 20,
   reason: "Yeni sürüm gölge modda 300 vakada aynı onay oranını korudu; %20 kanarya trafiği önerilir.",
-  status: "bekliyor", requestedById: 2, requestedByName: "Uzm. Dr. Başka Yönetici (örnek)",
+  status: "bekliyor", qualityRef: "QF-DEMO-2026-014 Rev A", requestedById: 2, requestedByName: "Uzm. Dr. Başka Yönetici (örnek)",
   approvals: [], createdAt: iso(3 * HOUR), expiresAt: iso(-69 * HOUR), decidedAt: null, appliedAt: null,
 }];
 const demoApprovalOut = () => ({
@@ -477,41 +477,50 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
   if (p === "/api/ai/registry/requests" && method === "GET") return json(demoApprovalOut());
   if (p.startsWith("/api/ai/registry/requests/") && method === "POST") {
     const id = Number(p.split("/").pop());
-    const b = await body<{ decision?: string; note?: string }>();
-    const { decide } = await import("@/lib/modelChangeApproval");
+    const b = await body<{ decision?: string; note?: string; qualityRef?: string }>();
+    const { decide, cleanQualityRef } = await import("@/lib/modelChangeApproval");
     const target = demoApprovals.find((r) => r.id === id);
     if (!target) return fail("Talep bulunamadı", 404);
-    const verdict = decide(target as never, { id: 1, name: "Demo Radyolog (örnek)" }, b?.decision === "ret" ? "ret" : "onay", new Date(), b?.note ?? "");
+    const verdict = decide(target as never, { id: 1, name: "Demo Radyolog (örnek)" }, b?.decision === "ret" ? "ret" : "onay", new Date(), b?.note ?? "", cleanQualityRef(b?.qualityRef));
     if (!verdict.ok) return fail(verdict.reason, /kendi talebini/.test(verdict.reason) ? 403 : 409);
     const decided = verdict.request as DemoApproval;
-    demoApprovals = demoApprovals.map((r) => (r.id === id ? { ...decided, appliedAt: decided.status === "onaylandi" ? new Date().toISOString() : null, status: decided.status === "onaylandi" ? "uygulandi" : decided.status } : r));
-    if (decided.status === "onaylandi") {
+    // Kalite dosyası bağı yoksa gerçek rota gibi: karar yazılır, uygulanmaz.
+    const unbound = decided.status === "onaylandi" && !decided.qualityRef;
+    demoApprovals = demoApprovals.map((r) => (r.id === id ? { ...decided, appliedAt: decided.status === "onaylandi" && !unbound ? new Date().toISOString() : null, status: decided.status === "onaylandi" && !unbound ? "uygulandi" : decided.status } : r));
+    if (decided.status === "onaylandi" && !unbound) {
       registry = registry.map((e) => e.name === target.name && e.version === target.version
         ? { ...e, stage: target.toStage, trafficPercent: target.toTraffic, updatedAt: new Date().toISOString() }
         : e);
+    }
+    if (unbound) {
+      return json({ ok: true, applied: false, warning: "Onay kaydedildi ancak talepte kurum kalite dosyası referansı yok; değişiklik bağlanmadan uygulanmaz. Referans içeren yeni talep açın.", request: demoApprovals.find((r) => r.id === id) }, 409);
     }
     return json({ ok: true, applied: decided.status === "onaylandi", request: demoApprovals.find((r) => r.id === id) });
   }
   if (p === "/api/ai/registry") {
     if (method === "GET") return json(registryState());
     if (method === "POST") {
-      const b = await body<{ name?: string; version?: string; modality?: string; task?: string; stage?: RegistryRow["stage"]; trafficPercent?: number; notes?: string; reason?: string }>();
+      const b = await body<{ name?: string; version?: string; modality?: string; task?: string; stage?: RegistryRow["stage"]; trafficPercent?: number; notes?: string; reason?: string; qualityRef?: string }>();
       const name = (b?.name ?? "").trim(), version = (b?.version ?? "").trim();
       if (!name || !version) return fail("Model adı ve sürüm gerekli");
       const trafficPercent = Math.max(0, Math.min(100, Math.round(Number(b?.trafficPercent) || 0)));
       const existing = registry.find((e) => e.name === name && e.version === version);
-      const { requiresApproval } = await import("@/lib/modelChangeApproval");
+      const { requiresApproval, qualityRefIssues, cleanQualityRef } = await import("@/lib/modelChangeApproval");
       const from = { stage: (existing?.stage ?? "aday") as RegistryRow["stage"], trafficPercent: existing?.trafficPercent ?? 0 };
       const to = { stage: (b?.stage ?? "aday") as RegistryRow["stage"], trafficPercent };
       if (requiresApproval(from, to)) {
         if ((b?.reason ?? "").trim().length < 10) {
           return fail("Bu değişiklik ikinci yönetici onayı gerektirir; onay talebi için en az 10 karakterlik gerekçe verin.", 409);
         }
+        const refIssues = qualityRefIssues(b?.qualityRef);
+        if (refIssues.length > 0) {
+          return fail(`Bu değişiklik ikinci yönetici onayı gerektirir; ${refIssues[0]}`, 409, { code: "onay-gerekli", issues: refIssues });
+        }
         const dup = demoApprovals.find((r) => r.status === "bekliyor" && r.name === name && r.version === version && r.toStage === to.stage && r.toTraffic === to.trafficPercent);
         const request = dup ?? {
           id: demoApprovals.reduce((m, r) => Math.max(m, r.id), 0) + 1, org: "", name, version, task: b?.task ?? existing?.task ?? "",
           fromStage: from.stage, toStage: to.stage, fromTraffic: from.trafficPercent, toTraffic: trafficPercent,
-          reason: (b?.reason ?? "").trim(), status: "bekliyor", requestedById: 1, requestedByName: "Demo Radyolog (örnek)",
+          reason: (b?.reason ?? "").trim(), status: "bekliyor", qualityRef: cleanQualityRef(b?.qualityRef), requestedById: 1, requestedByName: "Demo Radyolog (örnek)",
           approvals: [], createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 72 * 3_600_000).toISOString(), decidedAt: null, appliedAt: null,
         } as DemoApproval;
         if (!dup) demoApprovals = [request, ...demoApprovals];

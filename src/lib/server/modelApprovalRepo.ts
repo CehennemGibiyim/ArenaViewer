@@ -7,7 +7,7 @@
  */
 import { and, desc, eq } from "drizzle-orm";
 import { canRunDdl } from "./schemaDdl";
-import { expiresAt as computeExpires, type ChangeDiff, type ChangeRequest, type ChangeStatus } from "@/lib/modelChangeApproval";
+import { cleanQualityRef, expiresAt as computeExpires, type ChangeDiff, type ChangeRequest, type ChangeStatus } from "@/lib/modelChangeApproval";
 import type { ModelStage } from "@/lib/modelRegistry";
 
 let tableReady = false;
@@ -51,12 +51,15 @@ export async function ensureModelChangeTable(): Promise<void> {
       status text NOT NULL DEFAULT 'bekliyor',
       requested_by integer,
       requested_by_name text NOT NULL DEFAULT '',
+      quality_ref text NOT NULL DEFAULT '',
       approvals jsonb NOT NULL DEFAULT '[]'::jsonb,
       created_at timestamp NOT NULL DEFAULT now(),
       expires_at timestamp NOT NULL,
       decided_at timestamp,
       applied_at timestamp
     )`));
+    // Eski dağıtım: kalite dosyası bağı sütunu sonradan eklenir (satırlar '' kalır).
+    await d.execute(s.raw(`ALTER TABLE model_change_requests ADD COLUMN IF NOT EXISTS quality_ref text NOT NULL DEFAULT ''`));
     await d.execute(s.raw(`CREATE INDEX IF NOT EXISTS model_change_requests_status_idx ON model_change_requests (org, status, created_at)`));
     await d.execute(s.raw(`CREATE INDEX IF NOT EXISTS model_change_requests_model_idx ON model_change_requests (name, version)`));
   } catch {
@@ -82,6 +85,7 @@ function toRequest(r: Row): ChangeRequest {
     status: (r.status as ChangeStatus) ?? "bekliyor",
     requestedById: r.requestedBy ?? 0,
     requestedByName: r.requestedByName,
+    qualityRef: cleanQualityRef(r.qualityRef ?? ""),
     approvals: r.approvals ?? [],
     createdAt: r.createdAt.toISOString(),
     expiresAt: r.expiresAt.toISOString(),
@@ -134,6 +138,7 @@ export async function insertChangeRequest(
   diff: ChangeDiff,
   actor: { id: number; name: string },
   ttlHours: number,
+  qualityRef = "",
 ): Promise<ChangeRequest> {
   await ensureModelChangeTable();
   const sc = await schema();
@@ -154,6 +159,7 @@ export async function insertChangeRequest(
       status: "bekliyor",
       requestedBy: actor.id,
       requestedByName: actor.name.slice(0, 80),
+      qualityRef: cleanQualityRef(qualityRef),
       approvals: [],
       createdAt: now,
       expiresAt: new Date(computeExpires(now, ttlHours)),
@@ -171,6 +177,8 @@ export async function saveDecision(req: ChangeRequest): Promise<ChangeRequest> {
     .set({
       status: req.status,
       approvals: req.approvals,
+      // Karar anında tamamlanan kalite bağı da kalıcıdır (boşsa dokunulmaz).
+      ...(req.qualityRef ? { qualityRef: cleanQualityRef(req.qualityRef) } : {}),
       decidedAt: req.decidedAt ? new Date(req.decidedAt) : null,
     })
     .where(eq(sc.modelChangeRequests.id, req.id))
