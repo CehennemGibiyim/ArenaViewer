@@ -17,6 +17,7 @@ import { validateDerivedDicomBytes, type DerivedKind } from "@/lib/derivedStow";
 import { buildAddendumSr, buildKeyObjectSelection, buildPresentationState, buildReportSr } from "@/lib/dicomSr";
 import { newUid } from "@/lib/dicomWrite";
 import { parseAnonSelection, selectionInstanceCountError, summarizeAnonResult, validateAnonStowBody } from "@/lib/stowPayload";
+import { customDeidTags, verifyAnonymizedDicomBytes } from "@/lib/dicomDeid";
 import { decryptText } from "@/lib/server/crypto";
 import { enterTenantScope } from "@/lib/server/tenantContext";
 
@@ -373,8 +374,12 @@ async function stowFromSeries(b: StowBody, user: Parameters<typeof audit>[0], sc
 
 /**
  * Anonim seri gönderimi (e-stow): istemci baytları bellekte sıfırdan üretir
- * (özel etiket/UID/kimlik taşımaz); sunucu yalnız STOW-RS'e iletir.
- * Boyut/örnek sayısı sunucuda yeniden doğrulanır; her gönderim denetime yazılır.
+ * (özel etiket/UID/kimlik taşımaz); sunucu STOW-RS'e iletmeden ÖNCE her örneğin
+ * başlığını bayt düzeyinde doğrular (kimlik etiketi / ANON-* dışı numara /
+ * yenilenmemiş UID / kurum etiketi sert bulgudur, örnek iletilmez).
+ * Boyut/örnek sayısı da sunucuda yeniden doğrulanır; her gönderim denetime yazılır.
+ * Sınır: sunucu orijinal değerleri bilmez — değer taraması istemcideki yazıcı
+ * kapısındadır; piksel ve serbest metin hiçbir yerde doğrulanmaz.
  */
 async function stowAnon(b: StowBody, user: Parameters<typeof audit>[0]) {
   const sel = parseAnonSelection(b.selection);
@@ -396,10 +401,14 @@ async function stowAnon(b: StowBody, user: Parameters<typeof audit>[0]) {
   const results: { stored: number; failed: string[]; message?: string }[] = [];
   for (const it of v.instances) {
     const bytes = new Uint8Array(Buffer.from(it.data, "base64"));
-    // Yalnız P10 imzası denetlenir; tür, anonimlik, piksel ve serbest metin doğrulanmaz.
-    const sig = Buffer.from(bytes.slice(128, 132)).toString("latin1");
-    if (sig !== "DICM") {
-      results.push({ stored: 0, failed: [it.name], message: `${it.name}: DICOM imzası yok` });
+    // Bayt kapısı: başlık sözleşmesi bozulmuş örnek PACS'e iletilmez (fail-closed);
+    // gerekçe yalnız etiket adı taşır, değer taşımaz.
+    const verdict = verifyAnonymizedDicomBytes(bytes, { customTags: customDeidTags().tags });
+    if (!verdict.ok) {
+      results.push({
+        stored: 0, failed: [it.name],
+        message: `${it.name}: anonim DICOM doğrulaması başarısız (${verdict.hardFindings.map((f) => f.name).join(", ")})`,
+      });
       continue;
     }
     try {

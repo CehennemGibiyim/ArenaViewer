@@ -10,9 +10,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   ANON_ID_PATTERN, DEID_MARKERS, DEID_PROFILE, anonymizedPatientId, customDeidTags, deidSummary, deidWarnings,
-  normalizeTag, sanitizeDeidMetadata, verifyDeidTags, type DeidTagValue,
+  normalizeTag, sanitizeDeidMetadata, verifyAnonymizedDicomBytes, verifyDeidTags, type DeidTagValue,
 } from "../src/lib/dicomDeid";
-import { buildAnonymizedDicom, zipAnonymized } from "../src/lib/dicomWrite";
+import { buildAnonymizedDicom, concat, el, enc, str, uidEl, zipAnonymized } from "../src/lib/dicomWrite";
 import type { SeriesData } from "../src/lib/types";
 
 let failed = 0;
@@ -155,13 +155,13 @@ ok(!verdict.ok && verdict.findings.some((f) => f.name === "PikselVeSerbestMetin"
 ok(verdict.checked >= 15, "doğrulama etiketleri sayar");
 
 // Etiket düzenleyici girdileri dosyaya yansır.
-const withMeta = parseDicom(buildAnonymizedDicom(series, "ANON-TEST01", { studyDescription: "Arastirma serisi 7", bodyPart: "chest", protocolName: "PROT-1" })[0].bytes);
+const withMeta = parseDicom(buildAnonymizedDicom(series, "ANON-TESTAB", { studyDescription: "Arastirma serisi 7", bodyPart: "chest", protocolName: "PROT-1" })[0].bytes);
 const metaMap = new Map(withMeta.map((t) => [t.tag, t.value]));
 eq(metaMap.get("0008,1030"), "Arastirma serisi 7", "kullanıcı çalışma açıklaması yazılır");
 eq(metaMap.get("0018,0015"), "CHEST", "kullanıcı bölgesi CS olarak yazılır");
 eq(metaMap.get("0018,1030"), "PROT-1", "kullanıcı protokol adı yazılır");
-eq(metaMap.get("0010,0020"), "ANON-TEST01", "verilen anonim kimlik korunur");
-const possibleName = parseDicom(buildAnonymizedDicom(series, "ANON-TEST01", { studyDescription: "EXAMPLE NAME" })[0].bytes);
+eq(metaMap.get("0010,0020"), "ANON-TESTAB", "verilen anonim kimlik korunur");
+const possibleName = parseDicom(buildAnonymizedDicom(series, "ANON-TESTAB", { studyDescription: "EXAMPLE NAME" })[0].bytes);
 ok(possibleName.some((tag) => tag.tag === "0008,1030" && tag.value === "EXAMPLE NAME"), "serbest metin ad içerebilir ve otomatik temizlenmez");
 eq(deidWarnings({ studyDescription: "EXAMPLE NAME" }), [], "kalıp uyarısı isimleri algıladığını iddia edemez");
 
@@ -184,9 +184,67 @@ ok(!JSON.stringify(bad).includes("Ayşe"), "bulgular açık kimlik taşımaz");
 const declared = [...values, { tag: "0012,0062", value: "YES" }, { tag: "0012,0063", value: "bildirim" }, { tag: "0028,0301", value: "NO" }];
 ok(!verifyDeidTags(declared).ok, "etiket beyanları piksel veya serbest metin incelemesinin yerini almaz");
 
+// ── Bayt doğrulama kapısı: gerçek çıktı geçer, bozulmuş çıktı durur ──────
+{
+  const goodBytes = buildAnonymizedDicom(series)[0].bytes;
+  const good = verifyAnonymizedDicomBytes(goodBytes, {
+    forbiddenValues: [series.patientName, series.patientId, series.studyUid, series.seriesUid ?? "", ...(series.sopUids ?? [])],
+  });
+  ok(good.ok && good.hardFindings.length === 0, "kapı: gerçek yazıcı çıktısı geçer");
+  ok(good.findings[0]?.name === "PikselVeSerbestMetin", "kapı: piksel sınırı her sonuçta yazılı");
+  ok(good.checked >= 15, "kapı: başlık etiketleri sayılır");
+  ok(!JSON.stringify(good).includes("Ayşe"), "kapı: bulgular kimlik değeri taşımaz");
+
+  const noMagic = new Uint8Array(goodBytes);
+  noMagic[128] = 0x58;
+  ok(!verifyAnonymizedDicomBytes(noMagic).ok, "kapı: DICM imzası bozuksa durur");
+  ok(!verifyAnonymizedDicomBytes(goodBytes.slice(0, 100)).ok, "kapı: kesik dosya durur");
+
+  // El yapımı bozulmuş başlık: hasta adı + orijinal UID + hasta no + kurum etiketi + metinde orijinal no.
+  const metaBody = concat([
+    el(0x0002, 0x0001, "OB", new Uint8Array([0, 1])),
+    uidEl(0x0002, 0x0003, "1.2.3.4"),
+  ]);
+  const glen = new Uint8Array(4);
+  new DataView(glen.buffer).setUint32(0, metaBody.length, true);
+  const badBytes = concat([
+    new Uint8Array(128), enc.encode("DICM"),
+    el(0x0002, 0x0000, "UL", glen), metaBody,
+    uidEl(0x0008, 0x0018, "1.2.840.113619.2.55.3.3"),
+    str(0x0008, 0x1030, "LO", `KONTROL ${series.patientId}`),
+    str(0x0010, 0x0010, "PN", series.patientName),
+    str(0x0010, 0x0020, "LO", series.patientId),
+    str(0x0018, 0x1030, "LO", "PROT-X"),
+    uidEl(0x0020, 0x000d, series.studyUid),
+    uidEl(0x0020, 0x000e, series.seriesUid ?? ""),
+    el(0x7fe0, 0x0010, "OW", new Uint8Array([1, 2])),
+  ]);
+  const badV = verifyAnonymizedDicomBytes(badBytes, {
+    forbiddenValues: [series.patientName, series.patientId, series.studyUid],
+    customTags: ["00181030"],
+  });
+  const names = badV.hardFindings.map((f) => f.name).join(",");
+  ok(!badV.ok, "kapı: bozulmuş başlık geçmez");
+  ok(names.includes("PatientName"), "kapı: hasta adı etiketi yakalanır");
+  ok(names.includes("PatientID"), "kapı: anonim olmayan hasta no yakalanır");
+  ok(names.includes("StudyInstanceUID") && names.includes("SOPInstanceUID"), "kapı: yenilenmemiş UID'ler yakalanır");
+  ok(names.includes("kuruma-ozel"), "kapı: kurum etiketi yakalanır");
+  ok(names.includes("StudyDescription"), "kapı: serbest metindeki orijinal değer yakalanır");
+  ok(!JSON.stringify(badV).includes("Ayşe") && !JSON.stringify(badV).includes("TR-000123"), "kapı: bulgular değer sızdırmaz");
+
+  // Yazıcı kapısı: kullanıcı metnine orijinal ad yazılırsa üretim hata ile durur.
+  let threw = "";
+  try {
+    buildAnonymizedDicom(series, "ANON-TESTAB", { studyDescription: series.patientName });
+  } catch (e) { threw = e instanceof Error ? e.message : String(e); }
+  ok(threw.includes("doğrulaması başarısız") && threw.includes("StudyDescription"), "kapı: yazıcı, metindeki orijinal adı durdurur");
+  ok(!threw.includes("Ayşe"), "kapı: hata iletisi kimlik değeri taşımaz");
+}
+
 // ── Kaynak değişmezleri ────────────────────────────────────────────────────
 const writer = read("src/lib/dicomWrite.ts");
 ok(!writer.includes("DEID_MARKERS") && writer.includes("anonymizedPatientId"), "yazıcı doğrulanmamış işaretleri üretmez");
+ok(writer.includes("verifyAnonymizedDicomBytes"), "yazıcı bayt doğrulama kapısını çağırır");
 ok(!writer.includes("Math.random"), "rastgele kimlik Math.random ile üretilmez");
 const menu = read("src/components/ExportMenu.tsx");
 ok(menu.includes("🧬 Anonim DICOM") && menu.includes("zipAnonymized"), "dışa aktarma menüsü anonim DICOM sunar");

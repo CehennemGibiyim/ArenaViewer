@@ -204,6 +204,153 @@ export function verifyDeidTags(tags: readonly DeidTagValue[], custom: readonly s
   return { ok: false, findings, checked: map.size };
 }
 
+// ── Bayt düzeyi doğrulama kapısı ──────────────────────────────────────────
+
+export interface AnonymizedByteVerification {
+  /** Sert (engelleyici) bulgu yoksa true; anonimlik ONAYI değildir (piksel/metin her zaman açık kalır). */
+  ok: boolean;
+  /** Tüm bulgular; ilk öğe her zaman "piksel ve serbest metin incelenmedi" bilgisidir. */
+  findings: DeidFinding[];
+  /** Dışa aktarımı durduran bulgular (değer içermez; yalnız etiket adı/gerekçe). */
+  hardFindings: DeidFinding[];
+  checked: number;
+}
+
+export interface AnonymizedVerifyOptions {
+  /** Orijinal kayıttan gelen kimlik değerleri (ad/no/UID/kurum); başlıkta bulunursa sert bulgu. Değerin kendisi bulguya yazılmaz. */
+  forbiddenValues?: readonly string[];
+  /** Kurumun yasaklı saydığı ek etiketler (`customDeidTags`). */
+  customTags?: readonly string[];
+}
+
+const BYTE_IDENTITY_MUST_NOT_EXIST: readonly { tag: string; name: string }[] = [
+  ...IDENTITY_MUST_NOT_EXIST,
+  { tag: "00101000", name: "OtherPatientIDs" },
+  { tag: "00101010", name: "PatientAge" },
+  { tag: "00101030", name: "OtherPatientNames" },
+];
+
+const BYTE_TAG_NAMES: Readonly<Record<string, string>> = {
+  "00080016": "SOPClassUID", "00080018": "SOPInstanceUID", "00080020": "StudyDate",
+  "00080050": "AccessionNumber", "00080060": "Modality", "00080080": "InstitutionName",
+  "00080090": "ReferringPhysicianName", "00081030": "StudyDescription", "0008103E": "SeriesDescription",
+  "00100010": "PatientName", "00100020": "PatientID", "00100030": "PatientBirthDate", "00100040": "PatientSex",
+  "00181030": "ProtocolName", "0020000D": "StudyInstanceUID", "0020000E": "SeriesInstanceUID",
+  "00020002": "MediaStorageSOPClassUID", "00020003": "MediaStorageSOPInstanceUID",
+};
+
+const HEADER_LONG_VRS = new Set(["OB", "OW", "OF", "SQ", "UC", "UR", "UT", "UN"]);
+const HEADER_TEXT_VRS = new Set(["PN", "LO", "SH", "LT", "ST", "LA", "UC", "UT", "CS", "UI", "DA"]);
+
+interface ParsedHeader {
+  values: Map<string, { vr: string; text: string; alt: string }>;
+  error: string | null;
+}
+
+/**
+ * Explicit VR Little Endian başlığı ayrıştırır; PixelData'da durur (pikseller
+ * okunmaz). Denetim yalnız yazıcının ürettiği biçimi hedefler; tanımsız
+ * uzunluk/kesik öğe hata döndürür, sessizce geçilmez.
+ */
+function parseExplicitVrLeHeader(bytes: Uint8Array): ParsedHeader {
+  const values = new Map<string, { vr: string; text: string; alt: string }>();
+  if (bytes.length < 132) return { values, error: "dosya çok küçük" };
+  const magic = String.fromCharCode(bytes[128] ?? 0, bytes[129] ?? 0, bytes[130] ?? 0, bytes[131] ?? 0);
+  if (magic !== "DICM") return { values, error: "DICM ön eki yok" };
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const textOf = (start: number, len: number): string => {
+    let s = "";
+    for (let i = start; i < start + len; i++) s += String.fromCharCode(bytes[i] ?? 0);
+    return s.replace(/[\0 ]+$/, "");
+  };
+  // Yazıcı metni UTF-8 yazar; DICOM varsayılanı latin1'dir. Tarama her iki çözümü de dener.
+  const utf8Decoder = new TextDecoder("utf-8");
+  let p = 132;
+  while (p + 8 <= bytes.length) {
+    const group = dv.getUint16(p, true);
+    const elem = dv.getUint16(p + 2, true);
+    if (group === 0x7fe0 && elem === 0x0010) break; // başlık bitti; piksel okunmaz
+    const vr = textOf(p + 4, 2);
+    const long = HEADER_LONG_VRS.has(vr);
+    const len = long ? dv.getUint32(p + 8, true) : dv.getUint16(p + 6, true);
+    const start = p + (long ? 12 : 8);
+    if (len === 0xffffffff) return { values, error: "tanımsız uzunluklu öğe" };
+    if (start + len > bytes.length) return { values, error: "kesik öğe" };
+    const tag = `${group.toString(16).toUpperCase().padStart(4, "0")}${elem.toString(16).toUpperCase().padStart(4, "0")}`;
+    if (!values.has(tag)) {
+      const text = HEADER_TEXT_VRS.has(vr) ? textOf(start, len) : "";
+      const alt = text ? utf8Decoder.decode(bytes.slice(start, start + len)).replace(/[\0 ]+$/, "") : "";
+      values.set(tag, { vr, text, alt: alt !== text ? alt : "" });
+    }
+    p = start + len;
+  }
+  return { values, error: null };
+}
+
+/**
+ * Üretilen anonim DICOM baytlarını GERİ ayrıştırıp başlık sözleşmesini denetler:
+ * kimlik etiketleri boş/yok, PatientID `ANON-*` deseninde, UID'ler `2.25.*`,
+ * orijinal kayıt değerleri ve kurumun yasaklı etiketleri başlıkta yok.
+ * Sert bulgu dışa aktarımı durdurmalıdır. Bulgular değer içermez.
+ *
+ * Sınır: piksel ve serbest metin doğrulanamaz; sonuç anonimliği onaylamaz ve
+ * bu sınır her sonuçta bulgu olarak yazılır. Serbest metin alanları ancak
+ * bilinen orijinal değerle eşleşirse yakalanır — bilinmeyen kimlik metni
+ * (ör. hastane dışı not) bu kapıdan geçebilir.
+ */
+export function verifyAnonymizedDicomBytes(
+  bytes: Uint8Array,
+  opts: AnonymizedVerifyOptions = {},
+): AnonymizedByteVerification {
+  const inherent: DeidFinding = {
+    tag: "", name: "PikselVeSerbestMetin",
+    reason: "Piksel ve serbest metin incelenmedi; bu doğrulama anonimliği onaylamaz",
+  };
+  const hard: DeidFinding[] = [];
+  const { values, error } = parseExplicitVrLeHeader(bytes);
+  if (error) hard.push({ tag: "", name: "Ayrıştırma", reason: error });
+  const text = (tag: string): string => values.get(tag)?.text ?? "";
+
+  for (const { tag, name } of BYTE_IDENTITY_MUST_NOT_EXIST) {
+    if (text(tag).trim()) hard.push({ tag, name, reason: "kimlik etiketi değer taşıyor" });
+  }
+  const pid = text("00100020");
+  if (!ANON_ID_PATTERN.test(pid)) {
+    hard.push({ tag: "00100020", name: "PatientID", reason: pid ? "anonim kimlik biçimi değil" : "hasta numarası yok" });
+  }
+  for (const [tag, name] of [
+    ["00080018", "SOPInstanceUID"], ["0020000D", "StudyInstanceUID"],
+    ["0020000E", "SeriesInstanceUID"], ["00020003", "MediaStorageSOPInstanceUID"],
+  ] as const) {
+    if (!text(tag).startsWith("2.25.")) {
+      hard.push({ tag, name, reason: "UID yeniden üretilmemiş (2.25.* değil)" });
+    }
+  }
+
+  const forbiddens = [...new Set((opts.forbiddenValues ?? []).map((v) => String(v ?? "").trim()).filter((v) => v.length >= 4))];
+  if (forbiddens.length) {
+    const needles = forbiddens.map((v) => v.toUpperCase());
+    for (const [tag, entry] of values) {
+      if (!entry.text || tag === "00100020") continue; // PatientID ayrıca desenle denetlenir
+      const haystacks = [entry.text, entry.alt].filter(Boolean).map((s) => s.toUpperCase());
+      const hit = needles.some((n, i) => {
+        // Kısa sayılar rastgele 2.25 UID'sinin içinde tesadüfen geçebilir; UID alanında yalnız uzun değerler aranır.
+        if (entry.vr === "UI" && (forbiddens[i]?.length ?? 0) < 10) return false;
+        return haystacks.some((h) => h.includes(n));
+      });
+      if (hit) hard.push({ tag, name: BYTE_TAG_NAMES[tag] ?? tag, reason: "orijinal kayıt değeri başlıkta bulundu" });
+    }
+  }
+
+  for (const raw of opts.customTags ?? []) {
+    const n = normalizeTag(raw);
+    if (!n) continue;
+    if (text(n).trim()) hard.push({ tag: n, name: "kuruma-ozel", reason: "kurum listesinde yasaklı etiket taşınıyor" });
+  }
+
+  return { ok: hard.length === 0, findings: [inherent, ...hard], hardFindings: hard, checked: values.size };
+}
+
 /** Kullanıcıya/denetime gösterilecek, kimlik içermeyen özet. */
 /**
  * Etiket düzenleyicisine yazılan serbest metinde kimlik işareti arar.
