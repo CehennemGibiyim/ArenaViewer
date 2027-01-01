@@ -13,8 +13,9 @@ import NotificationsBell from "./NotificationsBell";
 import VolumeView from "./VolumeView";
 import HelpCenter from "./HelpCenter";
 import HelpQuerySync from "./HelpQuerySync";
-import { frameCountOf, frameDecodePlan, planLazySkeletons, skeletonToSeriesData, type LazyPacsInstance } from "@/lib/lazySeries";
-import { fillSkeletonFrames, fillSkeletonSlice } from "@/lib/lazyFill";
+import { frameCountOf, frameDecodePlan, planLazySkeletons, skeletonToSeriesData, type FrameDecodePlan, type LazyPacsInstance } from "@/lib/lazySeries";
+import { fillSkeletonFrames, fillSkeletonRgbaSlice, fillSkeletonSlice } from "@/lib/lazyFill";
+import { colorFrameToGrayRgba } from "@/lib/photometric";
 import { fetchFramesDecoded } from "@/lib/wadoClient";
 import type { RawFrame } from "@/lib/codecs";
 import ExportMenu from "./ExportMenu";
@@ -1189,8 +1190,9 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
       );
       const filled = new Set<number>();
       let bad = 0;
-      // Kare düzeyinde çözülmüş çok kareli örnekler: indeks → (kare no → piksel).
-      const decodedStash = new Map<number, Map<number, RawFrame>>();
+      // Kare düzeyinde çözülmüş çok kareli örnekler: indeks → (plan + kare no → piksel).
+      // Plan; renkli karede gri+RGBA dönüşümü için dolum anında da gerekir.
+      const decodedStash = new Map<number, { frames: Map<number, RawFrame>; plan: FrameDecodePlan }>();
       const res = await loadInWaves<File>({
         total: akis.length,
         concurrency: 4,
@@ -1213,7 +1215,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
                 { ts: plan.ts, info: plan.info, signal },
               );
               if (r.frames.size > 0) {
-                decodedStash.set(i, r.frames);
+                decodedStash.set(i, { frames: r.frames, plan });
                 return new File([], "kare-cozuldu");
               }
             } catch { /* tam indirme yoluna düş */ }
@@ -1240,12 +1242,29 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
                 const x = hedef ? made[hedef.m] : undefined;
                 if (!hedef || !x) { bad++; continue; }
                 let got = 0;
-                for (const [frameNo, raw] of decoded) {
+                for (const [frameNo, raw] of decoded.frames) {
+                  const idx = hedef.start + frameNo - 1;
+                  if (decoded.plan.info.samples === 3) {
+                    // Renkli kare: tam yoldaki gri+RGBA çifti (`dicom.ts toPixels`
+                    // aynası). Kapsüllenmişte yalnız RLE ham YBR kalır — ybrRaw
+                    // kuralı tam yolla aynı (1.2.840.10008.1.2.5 = RLE).
+                    const conv = colorFrameToGrayRgba(raw, x.sk.width * x.sk.height, {
+                      photometric: decoded.plan.photometric ?? "RGB",
+                      bitsStored: decoded.plan.info.bitsStored,
+                      ybrRaw: decoded.plan.ts === "1.2.840.10008.1.2.5",
+                    });
+                    if (!conv) { bad++; continue; }
+                    const g = fillSkeletonSlice(x.sd.slices, idx, conv.gray);
+                    const rr = x.sd.rgbaSlices ? fillSkeletonRgbaSlice(x.sd.rgbaSlices, idx, conv.rgba) : "incompatible";
+                    if (g === "filled" && rr === "filled") got++;
+                    else bad++;
+                    continue;
+                  }
                   // 8-bit kareler `loadMedicalFiles` yolundaki gibi Int16'ya
                   // genişletilir (packPixels sözleşmesi: kesit tipleri
                   // Float32/Int16/Uint16); değerler birebir aynıdır.
                   const px = raw instanceof Uint8Array ? Int16Array.from(raw) : raw;
-                  if (fillSkeletonSlice(x.sd.slices, hedef.start + frameNo - 1, px) === "filled") got++;
+                  if (fillSkeletonSlice(x.sd.slices, idx, px) === "filled") got++;
                   else bad++;
                 }
                 if (got === 0) { bad++; continue; }
@@ -1267,6 +1286,13 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
               const out = fillSkeletonFrames(x.sd.slices, hedef.start, ps.slices);
               if (out.filled === 0) { bad++; continue; }
               if (out.incompatible > 0) bad += out.incompatible;
+              // Renkli iskelette RGBA tamponu da aynı aralığa yazılır (tam yol
+              // gri+RGBA çifti); yoksa renkli seri saydam siyah kalırdı.
+              if (ps.isColor && ps.rgbaSlices && x.sd.rgbaSlices) {
+                for (let k = 0; k < ps.rgbaSlices.length; k++) {
+                  if (fillSkeletonRgbaSlice(x.sd.rgbaSlices, hedef.start + k, ps.rgbaSlices[k]) === "incompatible") bad++;
+                }
+              }
               x.pending -= out.filled;
               x.filledFrames += out.filled;
               changed.add(hedef.m);

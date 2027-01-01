@@ -453,6 +453,40 @@ export function colorToRgba(raw: ArrayLike<number>, pixels: number, opts: ColorO
   return rgba;
 }
 
+/** Çözülmüş renkli karenin gri + RGBA çifti (`colorFrameToGrayRgba` çıktısı). */
+export interface ColorFrameConversion {
+  gray: Float32Array;
+  rgba: Uint32Array;
+}
+
+/**
+ * Çözülmüş renkli karenin (ardışık R,G,B örnekleri) gri + RGBA karşılığı —
+ * `dicom.ts toPixels` renk dalının kare-yolu aynısı: `ybrRaw` ve YBR
+ * fotometriyse gri Y kanalı, değilse BT.601 parlaklık; RGBA `colorToRgba`
+ * ile aynı bayrakla (codec RGB ürettiyse dönüşüm kapalı, RLE ham YBR'de açık).
+ * Kare kısa gelirse `null` döner — çağıran uyumsuz sayar (sessiz kısa dizi yok).
+ * Rescale uygulanmaz: kare yolu monokromda da uygulamıyor (varsayılan 1/0).
+ */
+export function colorFrameToGrayRgba(
+  raw: ArrayLike<number>,
+  pixels: number,
+  opts: { photometric: string; bitsStored?: number; ybrRaw: boolean },
+): ColorFrameConversion | null {
+  if (!raw || !(pixels > 0) || raw.length < pixels * 3) return null;
+  const useY = opts.ybrRaw && (opts.photometric ?? "").toUpperCase().startsWith("YBR");
+  const gray = new Float32Array(pixels);
+  for (let i = 0; i < pixels; i++) {
+    const r = raw[i * 3];
+    gray[i] = useY ? r : 0.299 * r + 0.587 * raw[i * 3 + 1] + 0.114 * raw[i * 3 + 2];
+  }
+  const rgba = colorToRgba(raw, pixels, {
+    photometric: opts.photometric,
+    bitsStored: opts.bitsStored ?? 8,
+    convertYbr: opts.ybrRaw,
+  });
+  return { gray, rgba };
+}
+
 /** PALETTE COLOR: indeks → RGBA (firstMapped ofseti ve 8/16-bit LUT destekli). Alfa LUT varsa opaklık alfa kanalından gelir (f-pixel); yoksa 255. */
 export function paletteToRgba(indices: ArrayLike<number>, lut: PaletteColorLUT): Uint32Array {
   const rgba = new Uint32Array(indices.length);
