@@ -162,6 +162,12 @@ function makeFakeGl(): { gl: WebGL2RenderingContext; state: FakeGl } {
   // Pencere formülü CPU ile aynı olmalı: t >= span → 255, aksi hâlde floor(t*scale).
   ok(a16.includes("t >= u_span ? 255.0") && a16.includes("floor(t * u_scale)"), "atlas shader'ı CPU pencere formülünü korur");
   ok(GPU_SHADERS.int16.includes("texelFetch(u_tex, p, 0)"), "tek doku shader'ı değişmedi");
+  // Sampler precision: GLSL ES 3.0 sampler tiplerine varsayılan precision vermez;
+  // sıkı sürücülerde (SwiftShader/ANGLE) eksikliği derlemeyi düşürür ve GPU yolu
+  // sessizce kapanırdı — gerçek Chromium koşusunda yakalandı (codec-browser).
+  const allShaders = Object.values(GPU_SHADERS);
+  ok(allShaders.every((s) => s.includes("precision lowp sampler2D") && s.includes("precision lowp isampler2D") && s.includes("precision lowp usampler2D")),
+    "tüm shader'lar sampler precision varsayılanlarını tanımlar");
 }
 
 if (failed) { console.error(`${failed} doku atlası testi başarısız`); process.exit(1); }

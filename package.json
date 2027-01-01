@@ -255,6 +255,7 @@
     "test:sr-tree": "tsx tests/sr-tree.test.ts",
     "test:video": "tsx tests/dicom-video.test.ts",
     "test:codec-worker": "tsx tests/codec-worker.test.ts",
+    "test:codec-browser": "tsx tests/codec-browser.test.ts",
     "build:codec-worker": "node scripts/build-codec-worker.mjs",
     "test:sr1500-send": "tsx tests/sr1500-send.test.ts",
     "test:seg": "tsx tests/seg.test.ts",
