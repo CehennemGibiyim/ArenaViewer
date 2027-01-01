@@ -124,6 +124,7 @@ ok(liveText("w-help-live").includes("helpCenter") && liveText("w-help-live").inc
 ok(liveText("w-help-live").includes("sema-ai-worker.svg") && liveText("w-help-live").includes("sema-dicom-acilmiyor.svg"), "w-help-live satırı terminal/hata şemalarını anıyor");
 ok(liveText("t-validation").includes("Fisher exact") && liveText("t-validation").includes("Hanley–McNeil"), "t-validation satırı yanlılık denetiminin destekleyici istatistiğini (Fisher/Hanley–McNeil) anıyor");
 ok(!liveText("t-validation").includes("güven aralığı/permütasyon yok"), "t-validation aksiyonu tamamlanan istatistiği hâlâ yok diye yazmıyor");
+ok(liveText("g-supplychain").includes("canlı doğrulanması bu sürümde yapıldı"), "g-supplychain satırı dependency-review canlı doğrulamasını anıyor");
 ok(!liveText("w-help-live").includes("Kalan: görselle temsil edilemeyen"), "w-help-live aksiyonu tamamlanan şema işini kalan diye yeniden istemiyor");
 ok(liveText("f-series").includes("sliceGaps"), "f-series satırı kesit aralığı denetimini (sliceGaps.ts) anıyor");
 ok(liveText("v-geo").includes("shortcuts"), "v-geo satırı özelleştirilebilir kısayolları (shortcuts.ts) anıyor");

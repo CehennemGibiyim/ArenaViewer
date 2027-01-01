@@ -30,8 +30,13 @@ olan bir maddenin gerçek yüzdesi ölçülmemiştir.
 G3 hâlâ kısmi: PR dependency-review daha önce `continue-on-error` nedeniyle
 başarısız olsa da yeşil görünüyordu; artık hata gizlenmez. Dependency Graph
 etkinleştirildi: 25 Kasım 2026'da SBOM API'si 602 paket döndürdü ve PR #21'de
-**Bağımlılık denetimi** adımı başarıyla tamamlandı. Bu PR'da bağımlılık farkı
-olmadığından, açık içeren bir değişikliğin tespit edilmesi ayrıca sınanmadı.
+**Bağımlılık denetimi** adımı başarıyla tamamlandı. Kilit dosyası değişikliği
+içeren PR'da canlı doğrulandı: özet yorumu taranan dosyalar arasında
+`package-lock.json`/`package.json` listelendi ve bulgusuz geçti (önceki
+PR'larda «Scanned Files: None» görünüyordu — tarama kanıtı yoktu). Açık içeren
+değişikliğin kırmızıya döndürülmesi bilinçli olarak sınanmadı (açıklı
+bağımlılık depoya alınmaz); kapı `fail-on-severity` ile kapalıdır ve özet
+yorumu görünürlük sözleşmesi `test:supplychain` ile kilitlidir.
 SBOM imzalama ve kurumsal HSM gibi kalan işler nedeniyle G3 kısmi kalır.
 
 ### P0 — kimlik giriş kaydı (w-auth)
