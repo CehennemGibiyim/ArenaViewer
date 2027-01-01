@@ -273,6 +273,12 @@ jobs:
           MODEL_APPROVAL_INTEGRATION: "1"
         run: npm run test:model-approval-integration
 
+      # a-modelops: kayıt defteri kurum kopyaları — gölgeleme, fork, geri-alma kapsamı.
+      - name: PostgreSQL model kayıt defteri kurum kopyaları entegrasyon testi
+        env:
+          MODEL_REGISTRY_ORG_INTEGRATION: "1"
+        run: npm run test:model-registry-org-integration
+
       # a-modelops: standardizasyonun değerlendirme geçmişine gömülmesi —
       # tabaka dökümü saklanır, eşik ucu sürümleri havuz ağırlıklarla karşılaştırır.
       - name: PostgreSQL model standardize-geçmiş entegrasyon testi

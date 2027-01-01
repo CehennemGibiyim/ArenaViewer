@@ -10,7 +10,7 @@ import { taskKeyFor } from "../src/lib/analyze";
 import type { RegistryEntry } from "../src/lib/modelRegistry";
 import {
   aggregateRuns, armOf, autoRollbackPolicy, canaryPairing, describeEvaluation, isDuplicateRun,
-  MAX_RUNS, modelKey, resolveServing, rollbackNote, rollbackPatch, servingAuditDetails,
+  MAX_RUNS, modelKey, resolveServing, rollbackApplyAllowed, rollbackNote, rollbackPatch, servingAuditDetails,
   servingModelLabel, servingSeed, shouldAutoApply, taskCandidates,
 } from "../src/lib/modelServing";
 import { evaluateCanary } from "../src/lib/modelRollback";
@@ -180,5 +180,12 @@ assert("iyi kanarya terfi etmez (otomatik terfi yok)", better.decision === "bekl
 const summary = describeEvaluation({ task: "cv-heuristic", baseline: pair!.baseline, canary: pair!.canary, base: { n: 300, approved: 240 }, canaryArm: { n: 300, approved: 180 }, decision: "geri-al" });
 assert("özet kararı taşır", summary.includes("geri-al") && summary.includes("kanarya"));
 assert("özet n sayılarını taşır", /n=300/.test(summary));
+
+// ── Geri alma kapsam kuralı: yalnız kendi satırı değiştirilir ──
+assert("kurum oturumu kendi kopyasını geri alabilir", rollbackApplyAllowed({ org: "ORG-A" }, "ORG-A"));
+assert("kurum oturumu platform kaydını geri alamaz", !rollbackApplyAllowed({ org: "" }, "ORG-A"));
+assert("tanımsız org platform sayılır", !rollbackApplyAllowed({}, "ORG-A"));
+assert("platform kapsamı platform satırını geri alır", rollbackApplyAllowed({ org: "" }, ""));
+assert("platform kapsamı kurum kopyasını geri alamaz", !rollbackApplyAllowed({ org: "ORG-A" }, ""));
 
 console.log(`model-serving: ${ok} assert OK`);

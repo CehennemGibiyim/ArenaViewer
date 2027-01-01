@@ -84,12 +84,13 @@ async function main() {
     const docCookie = await mkSession(doc, "radyolog");
 
     await db.insert(aiModelRegistry).values([
-      { name: model, version: "1", modality: "DX", task: "cxr-classification", stage: "aday", trafficPercent: 0, updatedBy: first },
-      { name: model2, version: "1", modality: "DX", task: "cxr-classification", stage: "aktif", trafficPercent: 100, updatedBy: first },
+      { name: model, version: "1", org, modality: "DX", task: "cxr-classification", stage: "aday", trafficPercent: 0, updatedBy: first },
+      { name: model2, version: "1", org, modality: "DX", task: "cxr-classification", stage: "aktif", trafficPercent: 100, updatedBy: first },
     ]);
 
     const stageOf = async (name: string) => {
-      const [r] = await db.select().from(aiModelRegistry).where(and(eq(aiModelRegistry.name, name), eq(aiModelRegistry.version, "1"))).limit(1);
+      const [r] = await db.select().from(aiModelRegistry)
+        .where(and(eq(aiModelRegistry.name, name), eq(aiModelRegistry.version, "1"), eq(aiModelRegistry.org, org))).limit(1);
       return { stage: r?.stage, traffic: r?.trafficPercent };
     };
 
