@@ -8,7 +8,10 @@
  * Kurallar:
  *  - Örnek vaka / UID'siz seri gönderilemez (PACS'te kimliksiz çöp oluşmasın).
  *  - Tek istekte azami örnek ve bayt sınırı vardır (bellek/DoS koruması).
- *  - Sunucu anonimliği doğrulamaz; doğrudan istemciler kimlik içeren bayt gönderebilir.
+ *  - Sunucu, iletmeden önce her örneğin başlığını bayt düzeyinde doğrular
+ *    (kimlik etiketi/ANON deseni/UID yenileme/özel etiketler); orijinal değer
+ *    taramasını yapamaz (değerler sunucuya gelmez) ve piksel/serbest metni
+ *    doğrulayamaz — bu yüzden "anonimlik doğrulandı" denemez.
  */
 
 export const ANON_MAX_INSTANCES = 400;

@@ -182,7 +182,15 @@ export async function buildCohortDicomZip(
     if (!series) { skippedInstances++; return; }
 
     const prefix = `study-${String(t.studyIdx + 1).padStart(2, "0")}/inst-${String(t.instIdx + 1).padStart(3, "0")}`;
-    const made = buildAnonymizedDicom(series, studyAnonId[t.studyIdx]);
+    // Yazıcıdaki bayt doğrulama kapısı hata fırlatırsa instance izole başarısız sayılır
+    // (bütün dışa aktarım düşmez; gerekçe ZIP/denetim sayımlarına yansır).
+    let made: ReturnType<typeof buildAnonymizedDicom>;
+    try {
+      made = buildAnonymizedDicom(series, studyAnonId[t.studyIdx]);
+    } catch (e) {
+      failures.push({ studyUid: t.studyUid, reason: shortReason(e) });
+      return;
+    }
     for (const f of made) { entries[`${prefix}/${f.name}`] = f.bytes; files++; }
     instances++;
   };

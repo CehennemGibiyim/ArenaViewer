@@ -1,6 +1,9 @@
 import { zipSync } from "fflate";
 import type { SeriesData } from "./types";
-import { anonymizedPatientId, sanitizeDeidMetadata, type DeidMetadata } from "./dicomDeid";
+import {
+  anonymizedPatientId, customDeidTags, sanitizeDeidMetadata, verifyAnonymizedDicomBytes,
+  type DeidMetadata,
+} from "./dicomDeid";
 
 /**
  * Anonimleştirilmiş DICOM üretimi (Explicit VR Little Endian).
@@ -123,6 +126,13 @@ export function buildAnonymizedDicom(
   const studyUid = newUid();
   const seriesUid = newUid();
   const implUid = newUid();
+  // Çıktı kapısı: üretilen baytlar geri ayrıştırılıp doğrulanır; sert bulgu yazımı durdurur.
+  // Kapı yalnız başlık sözleşmesini denetler — piksel ve serbest metin yine doğrulanamaz.
+  const forbiddenValues: string[] = [
+    series.patientName, series.patientId, series.institution, series.studyUid, series.seriesUid,
+    ...(series.sopUids ?? []),
+  ].filter((v): v is string => typeof v === "string" && v.length >= 4);
+  const customTags = typeof process !== "undefined" && process.env ? customDeidTags(process.env).tags : [];
   const sopClass = SOP_CLASS[series.modality] ?? "1.2.840.10008.5.1.4.1.1.7";
   const rows = series.height;
   const cols = series.width;
@@ -183,6 +193,13 @@ export function buildAnonymizedDicom(
     const glen = new Uint8Array(4);
     new DataView(glen.buffer).setUint32(0, meta.length, true);
     const bytes = concat([new Uint8Array(128), enc.encode("DICM"), el(0x0002, 0x0000, "UL", glen), meta, body]);
+    const verdict = verifyAnonymizedDicomBytes(bytes, { forbiddenValues, customTags });
+    if (!verdict.ok) {
+      throw new Error(
+        `Anonim DICOM doğrulaması başarısız (${i + 1}. kesit): ${verdict.hardFindings.map((f) => f.name).join(", ")}. ` +
+        "Dışa aktarım durduruldu; piksel ve serbest metin yine de doğrulanmaz.",
+      );
+    }
     files.push({ name: `ANON_${String(i + 1).padStart(4, "0")}.dcm`, bytes });
   }
   return files;
