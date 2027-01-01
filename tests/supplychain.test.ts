@@ -457,6 +457,14 @@ async function main() {
   assert.ok(verifyWf.includes("supplychain.mjs licenses"), "indirilen SBOM'un lisansları denetlenir");
   const buildWf = fs.readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8");
   assert.ok(buildWf.includes("supplychain:audit"), "CI kilit dosyası denetimini çalıştırır");
+  // Dependency-review **görünürlük** sözleşmesi: kilit dosyası değişen PR'da özet
+  // yorumu taranan dosyaları listeler (canlı kanıt). Yorum kapatılır ya da
+  // önem kapısı kaldırılırsa yeşil sonuç sessizce anlamsızlaşır — bu test düşer.
+  const depSection = buildWf.split("\n  dependency-review:")[1]?.split("\n  ui-tests:")[0] ?? "";
+  assert.ok(depSection.includes("github.event_name == 'pull_request'"), "dependency-review yalnız PR'da koşar");
+  assert.ok(depSection.includes("pull-requests: write"), "dependency-review özet yorumu için yazma izni var");
+  assert.match(depSection, /fail-on-severity:\s*(critical|high|moderate)/, "dependency-review önem kapısı tanımlı (kapatılamaz)");
+  assert.match(depSection, /comment-summary-in-pr:\s*(true|always)/, "dependency-review özet yorumu açık (canlı kanıt görünür)");
   assert.ok(fs.readFileSync(path.join(root, ".env.example"), "utf8").includes("SUPPLYCHAIN_SIGNING_KEY"), "anahtar ortam değişkeni belgeli");
   console.log("PASS iş akışı sözleşmesi (SLSA + manifest + imza + kilit + lisans)");
 
