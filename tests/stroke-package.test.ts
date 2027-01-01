@@ -18,6 +18,7 @@ import {
   ASPECTS_LABELS, ASPECTS_REGIONS, ASPECTS_TERRITORY, aspectsAssessment, aspectsScore,
 } from "../src/lib/stroke";
 import { parseCtpRegions, ctpSvdSummary, selectAif } from "../src/lib/ctp";
+import { buildSeries4D, formatCtpRegions, roiBoxes, seriesRegionCurves } from "../src/lib/ctpSeries";
 
 let failed = 0;
 const ok = (cond: boolean, msg: string) => {
@@ -313,6 +314,89 @@ const lib = read("src/lib/perfusionSeries.ts");
 ok(lib.includes("Klinik karar aracı DEĞİLDİR"), "kütüphane klinik sınırı yazar");
 ok(lib.includes("mutlak mL/100 g/dk") && lib.includes("YAPMAZ"), "mutlak perfüzyon iddiası reddedilir");
 ok(!/fetch\(|axios/.test(lib), "perfüzyon çekirdeği ağ çağrısı yapmaz");
+
+// ── a-stroke dilimi: yüklü seri kesitlerinden ROI eğrileri (ctpSeries) ────
+{
+  const W = 16, H = 16, T = 14;
+  const gauss = (t: number, mu: number, sig: number) => Math.exp(-(((t - mu) ** 2) / (2 * sig * sig)));
+  const inBlock = (x: number, y: number, x0: number, x1: number) => x >= x0 && x <= x1 && y >= 7 && y <= 9;
+  const slices: Int16Array[] = [];
+  for (let t = 0; t < T; t++) {
+    const f = new Int16Array(W * H).fill(40);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let v = 40;
+      // Statik anatomi (kemik halkası + doku dokusu): hareket kestirimi
+      // kontrasta değil yapıya kilitlenir (gerçek KP'de kafatası/parenkim).
+      const dx = x - 8, dy = y - 8, r2 = dx * dx + dy * dy;
+      if (r2 >= 49 && r2 <= 64) v += 700;
+      if ((x + y) % 5 === 0) v += 15;
+      if (inBlock(x, y, 11, 13)) v += 300 * gauss(t, 3, 1.1);
+      else if (inBlock(x, y, 7, 9)) v += 120 * gauss(t, 5, 2);
+      else if (inBlock(x, y, 2, 4)) v += 16 * gauss(t, 6, 2.5);
+      f[y * W + x] = Math.round(v);
+    }
+    if (t === 5) { // hareket simülasyonu: satırları 1 piksel kaydır
+      const shifted = new Int16Array(W * H);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) shifted[y * W + x] = f[y * W + ((x - 1 + W) % W)];
+      slices.push(shifted);
+    } else slices.push(f);
+  }
+
+  const build = buildSeries4D({ slices, width: W, height: H });
+  ok(!("error" in build), "ctpSeries: Int16 kesitlerden seri kurulur");
+  const badLen = buildSeries4D({ slices: [slices[0], new Int16Array(10), slices[2]], width: W, height: H });
+  ok("error" in badLen && badLen.error.includes("boyutu uyuşmuyor"), "ctpSeries: boyut uyuşmazlığı sessizce geçilmez");
+  const tooFew = buildSeries4D({ slices: slices.slice(0, 2), width: W, height: H });
+  ok("error" in tooFew, "ctpSeries: 3'ten az kesitte hata döner");
+
+  const corner = roiBoxes([{ label: "Köşe", cx: 0, cy: 0 }], W, H);
+  ok(!("error" in corner) && corner.boxes[0].voxels.every((p) => p.x >= 0 && p.y >= 0 && p.x < W && p.y < H),
+    "ctpSeries: köşe kutusu sınıra sıkıştırılır");
+  ok("error" in roiBoxes([], W, H), "ctpSeries: boş ROI listesi hata döner");
+
+  if (!("error" in build)) {
+    const bx = roiBoxes([
+      { label: "AIF", cx: 12 / 15, cy: 8 / 15, half: 0.06 },
+      { label: "Normal", cx: 8 / 15, cy: 8 / 15, half: 0.06 },
+      { label: "Core", cx: 3 / 15, cy: 8 / 15, half: 0.06 },
+    ], W, H);
+    ok(!("error" in bx), "ctpSeries: normalize ROI'lerden kutular kurulur");
+    if (!("error" in bx)) {
+      const res = seriesRegionCurves(build.series, bx.boxes);
+      ok(!("error" in res), "ctpSeries: hareket düzeltmeli eğriler üretilir");
+      if (!("error" in res)) {
+        eq(res.regions.map((r) => r.label), ["AIF", "Normal", "Core"], "ctpSeries: bölge etiketleri korunur");
+        const peak = (l: string) => Math.max(...res.regions.find((r) => r.label === l)!.curve.v);
+        ok(peak("AIF") > 250, "ctpSeries: AIF zirvesi erken ve yüksektir");
+        ok(peak("Core") < 90, "ctpSeries: core bölgesi düşük genliklidir");
+        const aifCurve = res.regions[0].curve;
+        ok(aifCurve.t.length === T && Math.abs(aifCurve.t[1] - aifCurve.t[0] - 1) < 1e-9, "ctpSeries: zaman ekseni 1 sn/kare");
+        ok(res.note.includes("1 sn/kare varsayımı"), "ctpSeries: zaman varsayımı nota yazılır");
+
+        const text = formatCtpRegions(res.regions);
+        const parsed = parseCtpRegions(text);
+        ok(parsed.length === 3 && parsed[0].label === "AIF", "ctpSeries: panel metni geri ayrıştırılabilir");
+
+        const aifIdx = selectAif(res.regions.map((r) => r.curve));
+        ok(aifIdx >= 0, "ctpSeries: otomatik AIF seçimi çalışır");
+        if (aifIdx >= 0) {
+          const summary = perfusionFromRegions(
+            res.regions.filter((_, i) => i !== aifIdx), res.regions[aifIdx].curve,
+            { pixelSpacingMm: [0.5, 0.5], sliceThicknessMm: 5 },
+          );
+          ok(summary !== null && summary.coreMl > 0, "ctpSeries: uçtan uca core hacmi hesaplanır");
+          if (summary) ok(perfusionText(summary).includes("core"), "ctpSeries: rapor metni core hacmini yazar");
+        }
+      }
+    }
+  }
+
+  const ws = read("src/components/Workstation.tsx");
+  ok(ws.includes("ctpSeries={series"), "arayüz aktif seriyi panele geçirir");
+  ok(ui.includes("Yüklü seriden eğri üret"), "arayüz seri ROI düğmesini gösterir");
+  ok(ui.includes("1 sn/kare varsayımı"), "arayüz zaman varsayımını etiketler");
+  ok(ui.includes("disabled={!ctpSeries}"), "arayüz seri yoksa düğmeyi devre dışı bırakır");
+}
 
 if (failed > 0) { console.error(`\n${failed} test başarısız`); process.exit(1); }
 console.log("\nTüm inme paketi testleri geçti");
