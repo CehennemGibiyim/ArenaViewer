@@ -162,6 +162,7 @@
     "test:model-registry": "tsx tests/model-registry.test.ts",
     "test:model-approval": "tsx tests/model-change-approval.test.ts",
     "test:model-approval-integration": "MODEL_APPROVAL_INTEGRATION=1 tsx tests/model-approval.integration.ts",
+    "test:model-registry-org-integration": "MODEL_REGISTRY_ORG_INTEGRATION=1 tsx tests/model-registry-org.integration.ts",
     "test:model-standardized-history-integration": "MODEL_STANDARDIZED_HISTORY_INTEGRATION=1 tsx tests/model-standardized-history.integration.ts",
     "test:a11y": "tsx tests/a11y.test.ts",
     "test:a11y-audit": "tsx tests/a11y-audit.test.ts",

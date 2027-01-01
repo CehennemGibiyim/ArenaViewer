@@ -28,8 +28,8 @@ type Tab = "profile" | "sessions" | "users" | "audit" | "ai" | "stats" | "securi
 interface AuditRow { id: number; ts: string; username: string; action: string; entityType: string; entityId: string; details: string; hash: string }
 interface UserRow { id: number; username: string; fullName: string; title: string; regNo: string; role: string; active: boolean; twoFactorEnabled: boolean; lastLoginAt: string | null; ldap?: boolean; ldapDn?: string; emailMasked?: string; memberships?: { org: string; role: string; source: string }[] }
 interface SessionRow { id: string; userId: number; username: string; fullName: string; role: string; createdAt: string; lastSeenAt: string; expiresAt: string; revokedAt: string | null; ip: string; client: string; state: "aktif" | "suresi-dolmus" | "iptal-edilmis"; current: boolean }
-interface RegistryRow { id?: number; name: string; version: string; modality: string; task: string; stage: "aday" | "aktif" | "emekli"; trafficPercent: number; fingerprint: string; notes: string; updatedAt?: string }
-interface ServingRunRow { id: number; task: string; model: string; bucket: number; engine: string; studyUidShort: string; at: string }
+interface RegistryRow { id?: number; org?: string; name: string; version: string; modality: string; task: string; stage: "aday" | "aktif" | "emekli"; trafficPercent: number; fingerprint: string; notes: string; updatedAt?: string }
+interface ServingRunRow { id: number; task: string; model: string; bucket: number; engine: string; org?: string; studyUidShort: string; at: string }
 interface RollbackTaskRow {
   task: string;
   applied: boolean;
@@ -2107,15 +2107,20 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
               )}
               <div className="overflow-x-auto">
                 <table className="w-full text-[11.5px]">
-                  <thead className="text-left text-[var(--sl500)]"><tr>{["Model", "Sürüm", "Modalite", "Görev", "Aşama", "Trafik", "Parmak izi", "Güncelleme"].map((h) => <th key={h} className="border-b border-[var(--t25)] px-2 py-1.5 font-semibold">{h}</th>)}</tr></thead>
+                  <thead className="text-left text-[var(--sl500)]"><tr>{["Model", "Sürüm", "Modalite", "Görev", "Kapsam", "Aşama", "Trafik", "Parmak izi", "Güncelleme"].map((h) => <th key={h} className="border-b border-[var(--t25)] px-2 py-1.5 font-semibold">{h}</th>)}</tr></thead>
                   <tbody>
-                    {(registry?.entries ?? []).length === 0 && <tr><td colSpan={8} className="px-2 py-4 text-center text-[var(--sl500)]">Henüz model kaydı yok. Aşağıdaki formla ilk sürümü ekleyin.</td></tr>}
+                    {(registry?.entries ?? []).length === 0 && <tr><td colSpan={9} className="px-2 py-4 text-center text-[var(--sl500)]">Henüz model kaydı yok. Aşağıdaki formla ilk sürümü ekleyin.</td></tr>}
                     {(registry?.entries ?? []).map((r) => (
                       <tr key={`${r.name}@${r.version}`} className="hover:bg-[var(--t14)]">
                         <td className="border-b border-[var(--t18)] px-2 py-1.5 font-mono text-[var(--ac-cyan300)]">{r.name}</td>
                         <td className="border-b border-[var(--t18)] px-2 py-1.5">{r.version}</td>
                         <td className="border-b border-[var(--t18)] px-2 py-1.5">{r.modality || "—"}</td>
                         <td className="border-b border-[var(--t18)] px-2 py-1.5">{r.task || "—"}</td>
+                        <td className="border-b border-[var(--t18)] px-2 py-1.5" data-testid="registry-scope" title={r.org ? "Kurum kopyası — platform kaydını gölgeler" : "Platform geneli kayıt"}>
+                          {r.org
+                            ? <span className="rounded bg-cyan-400/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[var(--ac-cyan200)]">{r.org}</span>
+                            : <span className="text-[10px] text-[var(--sl500)]">platform</span>}
+                        </td>
                         <td className={`border-b border-[var(--t18)] px-2 py-1.5 font-bold ${r.stage === "aktif" ? "text-[var(--ac-emerald300)]" : r.stage === "emekli" ? "text-[var(--sl500)]" : "text-[var(--ac-amber300)]"}`}>{r.stage}</td>
                         <td className="border-b border-[var(--t18)] px-2 py-1.5">%{r.trafficPercent}</td>
                         <td className="max-w-[140px] truncate border-b border-[var(--t18)] px-2 py-1.5 font-mono text-[10px] text-[var(--sl500)]" title={r.fingerprint}>{r.fingerprint || "—"}</td>
@@ -2156,6 +2161,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
               <div className="text-[10px] leading-relaxed text-[var(--sl500)]">
                 Aşama veya trafik payı değişikliği <b>ikinci bir yöneticinin onayını</b> gerektirir (dört göz): kaydet düğmesi onay talebi açar, değişiklik onayla birlikte uygulanır. Talep <b>kurum kalite dosyası referansınızla</b> açılır; referans talep/karar/uygulama denetim kayıtlarına birlikte yazılır. Not/modalite/görev düzeltmeleri doğrudan kaydedilir; kurum <code>MODEL_CHANGE_APPROVAL=serbest</code> ile kuralı kapatabilir. Acil geri alma muaftır (denetime kim/ne zaman/neden yazılır).
                 Aynı ad + sürüm üzerine yazılır; aşama değişiklikleri denetim izine ({`model.activate`} / {`model.register`}) yazılır.
+                <b>Kapsam:</b> kurum etiketi taşıyan satır <b>sizin kopyanızdır</b> ve aynı ad+sürümdeki platform kaydını gölgeler; «platform» satırları buradan değişmez — değişikliğiniz kopya olarak yazılır, her kurum kendi kopyasıyla çalışır. Atama ve koşu izleri de kurum bağlamındadır.
                 A/B ataması tohum (ör. çalışma UID&apos;si) ile deterministiktir; aynı çalışma her zaman aynı modele düşer.
                 Atama artık <b>gerçek çıkarım isteğine</b> bağlıdır: <code>/api/analyze</code> görev anahtarıyla (varsayılan: motor adı; istemci <code>aiTask</code> ile açıkça verebilir) kayıt defterinden sürüm seçer ve yanıtta <code>serving</code> alanıyla döner.
                 Aynı görevde iki aktif sürüm varsa kanarya izi oluşur; otomatik geri alma yalnız kötüleşen kanaryayı geri alır.

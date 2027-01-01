@@ -86,8 +86,9 @@ async function main() {
       { name: `atik-ct-${tag}`, version: "1", modality: "CT", task, stage: "aktif", trafficPercent: 60, fingerprint: "sha256:a", notes: "" },
       { name: `atik-ct-${tag}`, version: "2", modality: "CT", task, stage: "aktif", trafficPercent: 40, fingerprint: "sha256:b", notes: "" },
       // Geri alma görevi: aynı kurgu, ayrı görev (analyze koşuları karışmasın).
-      { name: `rb-model-${tag}`, version: "1", modality: "CT", task: rbTask, stage: "aktif", trafficPercent: 60, fingerprint: "sha256:c", notes: "" },
-      { name: `rb-model-${tag}`, version: "2", modality: "CT", task: rbTask, stage: "aktif", trafficPercent: 40, fingerprint: "sha256:d", notes: "elle not" },
+      // Kayıtlar orgA kapsamında: kurum oturumu yalnız kendi satırını geri alabilir.
+      { name: `rb-model-${tag}`, version: "1", org: orgA, modality: "CT", task: rbTask, stage: "aktif", trafficPercent: 60, fingerprint: "sha256:c", notes: "" },
+      { name: `rb-model-${tag}`, version: "2", org: orgA, modality: "CT", task: rbTask, stage: "aktif", trafficPercent: 40, fingerprint: "sha256:d", notes: "elle not" },
     ]).returning({ id: aiModelRegistry.id });
     registryIds.push(...regRows.map((r) => r.id));
 

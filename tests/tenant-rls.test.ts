@@ -90,8 +90,12 @@ async function pureSection(): Promise<void> {
   // `measurement_history` de org sütunu taşır (t-privacy) ama RLS yerine
   // **uygulama katmanında** kapsanır (gerekçe `RLS_EXCLUSIONS`ta): satır sahibi
   // hasta numarasıyla belirsizdi, politika iki kurumun aynı hastasını ayıramaz.
-  eq(orgTables.length, 18, `şemada 18 org sütunlu tablo var (${orgTables.join(", ")})`);
+  // `ai_model_registry`/`ai_model_runs` da org taşır ama platform satırları
+  // (org="") herkesçe okunur; tek-kurum politikası uygulanmaz (a-modelops).
+  eq(orgTables.length, 20, `şemada 20 org sütunlu tablo var (${orgTables.join(", ")})`);
   ok(orgTables.includes("measurement_history"), "ölçüm geçmişi org sütunu taşır (t-privacy)");
+  ok(orgTables.includes("ai_model_registry") && orgTables.includes("ai_model_runs"), "model kayıt/koşu tabloları org taşır (a-modelops)");
+  ok(!!RLS_EXCLUSIONS.ai_model_registry && !!RLS_EXCLUSIONS.ai_model_runs, "model tabloları gerekçeli muafiyette (platform satırları görünür)");
   const uncovered = orgTables.filter((t) => !RLS_TABLES.includes(t) && !(t in RLS_EXCLUSIONS));
   eq(uncovered, [], "org sütunlu her tablo kapsamda ya da gerekçeli muafiyette");
   const bogus = [...RLS_TABLES].filter((t) => !tables.some((x) => x.name === t));

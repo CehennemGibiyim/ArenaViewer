@@ -8,12 +8,20 @@
  * SINIRLILIK: Bu modül modelin klinik performansını ölçmez (o `modelOps.ts`
  * kalibrasyon/PPV tarafındadır). A/B ataması çıkarım yoluna bağlanana kadar
  * yalnız dağıtım planıdır; hukuki/etiket değişikliği süreçleri kurumdadır.
+ *
+ * Kurum kopyaları (a-modelops): kayıt `org` taşır — `""` platform geneli,
+ * dolu değer o kurumun kopyasıdır. Kurum kendi kopyasıyla platform kaydını
+ * **gölgeler** (aynı ad+sürüm); kopyası olmayan kurum platform kaydını
+ * görür. Kurum bağlamından yazım platform satırını **değiştirmez** —
+ * değişiklik kuruma kopya (fork) olarak yazılır.
  */
 
 export type ModelStage = "aday" | "aktif" | "emekli";
 
 export interface RegistryEntry {
   id?: number;
+  /** Kurum kopyası bağı: ""/tanımsız = platform geneli; dolu = o kurumun kopyası. */
+  org?: string;
   name: string;
   version: string;
   modality: string;
@@ -30,6 +38,44 @@ export const MODEL_STAGES: ModelStage[] = ["aday", "aktif", "emekli"];
 
 const trim = (s: unknown) => (typeof s === "string" ? s.trim() : "");
 const clampPct = (n: number) => Math.max(0, Math.min(100, n));
+
+/** Kaydın kurum bağı ("" = platform geneli). */
+export function entryOrg(e: Pick<RegistryEntry, "org">): string {
+  return trim(e.org ?? "");
+}
+
+/** Aynı ad+sürümün kurumlar arası kimliği (gölgeleme/biriciklik anahtarı). */
+export function entryKey(e: Pick<RegistryEntry, "name" | "version">): string {
+  return `${trim(e.name)}|${trim(e.version)}`;
+}
+
+/**
+ * Kurumun **görünür** kayıtları: platform kayıtları + kendi kopyaları.
+ * Aynı ad+sürümde kurum kopyası platform kaydını gölgeler (tek satır kalır,
+ * kopyanın değerleriyle). Sıra: ilk görülen konum korunur.
+ */
+export function visibleEntries(entries: readonly RegistryEntry[], org: string): RegistryEntry[] {
+  const target = trim(org);
+  const byKey = new Map<string, RegistryEntry>();
+  for (const e of entries) {
+    const eo = entryOrg(e);
+    if (eo !== "" && eo !== target) continue;
+    const key = entryKey(e);
+    const prev = byKey.get(key);
+    if (!prev) {
+      byKey.set(key, e);
+    } else if (eo === target && entryOrg(prev) === "") {
+      byKey.set(key, e); // kurum kopyası platformu gölgeler
+    }
+  }
+  return [...byKey.values()];
+}
+
+/** (ad, sürüm) için kurumun etkin kaydı: kendi kopyası, yoksa platform. */
+export function resolveEntry(entries: readonly RegistryEntry[], name: string, version: string, org: string): RegistryEntry | null {
+  const key = `${trim(name)}|${trim(version)}`;
+  return visibleEntries(entries, org).find((e) => entryKey(e) === key) ?? null;
+}
 
 /** Kayıt doğrulaması: zorunlu alanlar, trafik aralığı, uzunluk sınırları. */
 export function validateEntry(e: Partial<RegistryEntry>): string[] {
@@ -117,8 +163,9 @@ export function registryIssues(entries: readonly RegistryEntry[]): string[] {
   const issues: string[] = [];
   const seen = new Set<string>();
   for (const e of entries) {
-    const key = `${trim(e.name).toLocaleLowerCase("tr-TR")}|${trim(e.version)}`;
-    if (seen.has(key)) issues.push(`${e.name} ${e.version}: aynı ad + sürüm iki kez kayıtlı.`);
+    // Biriciklik kurum bazlıdır: platform kaydı + kurum kopyası yinelenen değildir.
+    const key = `${entryOrg(e)}|${trim(e.name).toLocaleLowerCase("tr-TR")}|${trim(e.version)}`;
+    if (seen.has(key)) issues.push(`${e.name} ${e.version}: aynı ad + sürüm${entryOrg(e) ? ` (${entryOrg(e)})` : ""} iki kez kayıtlı.`);
     seen.add(key);
     for (const i of validateEntry(e)) issues.push(`${e.name} ${e.version}: ${i}`);
   }

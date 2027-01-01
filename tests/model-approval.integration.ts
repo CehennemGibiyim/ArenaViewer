@@ -84,12 +84,15 @@ async function main() {
     const docCookie = await mkSession(doc, "radyolog");
 
     await db.insert(aiModelRegistry).values([
-      { name: model, version: "1", modality: "DX", task: "cxr-classification", stage: "aday", trafficPercent: 0, updatedBy: first },
-      { name: model2, version: "1", modality: "DX", task: "cxr-classification", stage: "aktif", trafficPercent: 100, updatedBy: first },
+      { name: model, version: "1", org, modality: "DX", task: "cxr-classification", stage: "aday", trafficPercent: 0, updatedBy: first },
+      { name: model2, version: "1", org, modality: "DX", task: "cxr-classification", stage: "aktif", trafficPercent: 100, updatedBy: first },
     ]);
 
     const stageOf = async (name: string) => {
-      const [r] = await db.select().from(aiModelRegistry).where(and(eq(aiModelRegistry.name, name), eq(aiModelRegistry.version, "1"))).limit(1);
+      // Uygulama çözümüyle aynı: kurum kopyası, yoksa platform satırı.
+      const rows = await db.select().from(aiModelRegistry)
+        .where(and(eq(aiModelRegistry.name, name), eq(aiModelRegistry.version, "1"))).limit(5);
+      const r = rows.find((x) => x.org === org) ?? rows.find((x) => (x.org ?? "") === "");
       return { stage: r?.stage, traffic: r?.trafficPercent };
     };
 
@@ -203,7 +206,7 @@ async function main() {
     // 8b) Eski (referanssız) talep: onayı kaydedilir ama **uygulanmaz**; karar
     // anında referans verilirse bağ tamamlanır ve uygulanır.
     await db.insert(aiModelRegistry).values(
-      { name: model3, version: "1", modality: "DX", task: "cxr-classification", stage: "aday", trafficPercent: 0, updatedBy: first },
+      { name: model3, version: "1", org, modality: "DX", task: "cxr-classification", stage: "aday", trafficPercent: 0, updatedBy: first },
     );
     const mkLegacy = async () => (await db.insert(modelChangeRequests).values({
       org, name: model3, version: "1", task: "cxr-classification",

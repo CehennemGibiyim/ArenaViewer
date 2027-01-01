@@ -8,7 +8,7 @@
  * DÜRÜST SINIR: koşu kaydı "bu çalışmada bu sürüm kullanıldı" demektir; sürümün
  * doğru bulduğunu göstermez. Onay durumu raporun `onayli` olmasından okunur.
  */
-import { and, desc, eq, gte, inArray } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, or } from "drizzle-orm";
 import { canRunDdl } from "./schemaDdl";
 import type { ModelRunRow } from "@/lib/modelServing";
 
@@ -35,6 +35,7 @@ export async function ensureModelRunsTable(): Promise<void> {
   const d = await db();
   await d.execute(sql.raw(`CREATE TABLE IF NOT EXISTS ai_model_runs (
     id serial PRIMARY KEY,
+    org text NOT NULL DEFAULT '',
     study_uid text NOT NULL DEFAULT '',
     task text NOT NULL DEFAULT '',
     model_name text NOT NULL,
@@ -43,6 +44,8 @@ export async function ensureModelRunsTable(): Promise<void> {
     engine text NOT NULL DEFAULT '',
     created_at timestamp NOT NULL DEFAULT now()
   )`));
+  // Eski dağıtım: kurum bağı sütunu sonradan eklenir (satırlar '' kalır).
+  await d.execute(sql.raw(`ALTER TABLE ai_model_runs ADD COLUMN IF NOT EXISTS org text NOT NULL DEFAULT ''`));
   await d.execute(sql.raw(`CREATE INDEX IF NOT EXISTS ai_model_runs_task_idx ON ai_model_runs (task, model_name, model_version)`));
   await d.execute(sql.raw(`CREATE INDEX IF NOT EXISTS ai_model_runs_study_idx ON ai_model_runs (study_uid, created_at)`));
   tableReady = true;
@@ -55,6 +58,8 @@ export interface RecordRunInput {
   modelVersion: string;
   bucket: number;
   engine: string;
+  /** Atamayı isteyen etkin kurum ("" = platform/eski). */
+  org?: string;
 }
 
 /**
@@ -83,6 +88,7 @@ export async function recordModelRun(input: RecordRunInput): Promise<"yazildi" |
       .limit(1);
     if (recent[0]) return "yinelenen";
     await d.insert(s.aiModelRuns).values({
+      org: (input.org ?? "").slice(0, 120),
       studyUid: input.studyUid.slice(0, 120),
       task: input.task.slice(0, 60),
       modelName: input.modelName.slice(0, 80),
@@ -97,12 +103,18 @@ export async function recordModelRun(input: RecordRunInput): Promise<"yazildi" |
   }
 }
 
-/** Son koşular (pano). `studyUid` döndürülür; uç yalnız yetkiliye gösterir. */
-export async function listRecentRuns(limit = 20): Promise<Array<ModelRunRow & { id: number; modelName: string; modelVersion: string; engine: string; bucket: number }>> {
+/**
+ * Son koşular (pano). `studyUid` döndürülür; uç yalnız yetkiliye gösterir.
+ * `org` verilirse yalnız platform (org="") ve o kurumun koşuları döner.
+ */
+export async function listRecentRuns(limit = 20, org?: string): Promise<Array<ModelRunRow & { id: number; modelName: string; modelVersion: string; engine: string; bucket: number }>> {
   await ensureModelRunsTable();
   const s = await schema();
   const d = await db();
-  const rows = await d.select().from(s.aiModelRuns).orderBy(desc(s.aiModelRuns.id)).limit(Math.max(1, Math.min(200, limit)));
+  const where = org === undefined
+    ? undefined
+    : or(eq(s.aiModelRuns.org, ""), eq(s.aiModelRuns.org, org.trim()));
+  const rows = await d.select().from(s.aiModelRuns).where(where).orderBy(desc(s.aiModelRuns.id)).limit(Math.max(1, Math.min(200, limit)));
   return rows.map((r) => ({
     id: r.id,
     studyUid: r.studyUid,
@@ -111,26 +123,34 @@ export async function listRecentRuns(limit = 20): Promise<Array<ModelRunRow & { 
     modelVersion: r.modelVersion,
     bucket: r.bucket,
     engine: r.engine,
+    org: r.org ?? "",
     createdAt: r.createdAt,
   }));
 }
 
-/** Görev için son `days` günün koşuları (en çok `MAX_RUNS`). */
-export async function loadRunsForTask(task: string, days = 90, max = 5000): Promise<ModelRunRow[]> {
+/**
+ * Görev için son `days` günün koşuları (en çok `MAX_RUNS`).
+ * `org` verilirse yalnız platform (org="") ve o kurumun koşuları sayılır;
+ * verilmezse (cron/platform kapsamı) tüm koşular.
+ */
+export async function loadRunsForTask(task: string, days = 90, max = 5000, org?: string): Promise<ModelRunRow[]> {
   await ensureModelRunsTable();
   const s = await schema();
   const d = await db();
   const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+  const conds = [eq(s.aiModelRuns.task, task), gte(s.aiModelRuns.createdAt, since)];
+  if (org !== undefined) conds.push(or(eq(s.aiModelRuns.org, ""), eq(s.aiModelRuns.org, org.trim()))!);
   const rows = await d
     .select({
       studyUid: s.aiModelRuns.studyUid,
       task: s.aiModelRuns.task,
       modelName: s.aiModelRuns.modelName,
       modelVersion: s.aiModelRuns.modelVersion,
+      org: s.aiModelRuns.org,
       createdAt: s.aiModelRuns.createdAt,
     })
     .from(s.aiModelRuns)
-    .where(and(eq(s.aiModelRuns.task, task), gte(s.aiModelRuns.createdAt, since)))
+    .where(and(...conds))
     .orderBy(desc(s.aiModelRuns.id))
     .limit(Math.max(1, Math.min(5000, max)));
   return rows;

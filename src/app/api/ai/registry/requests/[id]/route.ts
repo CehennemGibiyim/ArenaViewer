@@ -9,6 +9,7 @@ import { scopeForUser } from "@/lib/server/tenantRepo";
 import { cleanQualityRef, decide, describeChange, effectiveStatus } from "@/lib/modelChangeApproval";
 import { stageChangeNote, type ModelStage } from "@/lib/modelRegistry";
 import { getChangeRequest, markApplied, saveDecision } from "@/lib/server/modelApprovalRepo";
+import { insertRegistryEntry, resolveRegistryRow } from "@/lib/server/modelRegistryRepo";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +25,9 @@ export const dynamic = "force-dynamic";
  *   değişikliği kalite dosyasına bağlanmadan üretime giremez.
  * - `onay` → karar yazılır, kayıt defteri **hâlâ talep anındaki** durumdaysa
  *   değişiklik uygulanır ve talep `uygulandi` olur; değişmişse uygulanmaz
- *   (**409**) — onaysız bir değişikliğin üzerine yazılmasın.
+ *   (**409**) — onaysız bir değişikliğin üzerine yazılmasın. Hedef yalnız
+ *   platform kaydıysa değişiklik kuruma **kopya** olarak yazılır; platform
+ *   satırı kurum kararıyla değişmez.
  * - Her iki karar da denetim zincirine yazılır (`model.change_approve|reject`),
  *   uygulama ayrıca `model.activate|register` olarak iz bırakır.
  */
@@ -57,6 +60,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   await audit(a.user, decision === "onay" ? "model.change_approve" : "model.change_reject", "ai_model", `${request.name}@${request.version}`, {
     requestId: request.id, change: describeChange(request), note: (body?.note ?? "").slice(0, 200),
     qualityRef: decided.qualityRef || "(yok)",
+    org: org || "(platform)",
   }).catch(() => undefined);
 
   if (decision === "ret") {
@@ -74,11 +78,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   }
 
   // Uygulama: kayıt defteri talep anındaki durumda mı?
-  const [current] = await db
-    .select()
-    .from(aiModelRegistry)
-    .where(and(eq(aiModelRegistry.name, request.name), eq(aiModelRegistry.version, request.version)))
-    .limit(1);
+  // Etkin kayıt kurum kopyası ya da platform kaydıdır; kurum bağlamı
+  // platform satırını değiştirmez — onay kuruma kopya (fork) olarak yazılır.
+  const current = await resolveRegistryRow(request.name, request.version, org);
   if (!current) {
     return NextResponse.json({
       ok: true, applied: false, request: { ...decided, status: effectiveStatus(decided) },
@@ -95,15 +97,27 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   }
 
   const at = new Date();
-  await db
-    .update(aiModelRegistry)
-    .set({
-      stage: request.toStage,
-      trafficPercent: request.toTraffic,
-      updatedBy: a.user.id,
-      updatedAt: at,
-    })
-    .where(eq(aiModelRegistry.id, current.id));
+  let forked = false;
+  if ((current.org ?? "") === org) {
+    await db
+      .update(aiModelRegistry)
+      .set({
+        stage: request.toStage,
+        trafficPercent: request.toTraffic,
+        updatedBy: a.user.id,
+        updatedAt: at,
+      })
+      .where(eq(aiModelRegistry.id, current.id));
+  } else {
+    forked = true;
+    await insertRegistryEntry({
+      org,
+      name: current.name, version: current.version, modality: current.modality, task: current.task,
+      stage: request.toStage, trafficPercent: request.toTraffic,
+      fingerprint: current.fingerprint, notes: current.notes,
+      createdBy: a.user.id, updatedBy: a.user.id,
+    });
+  }
   await markApplied(request.id, at);
   decided = { ...decided, status: "uygulandi", appliedAt: at.toISOString() };
 
@@ -115,6 +129,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     approvedBy: a.user.fullName || a.user.username,
     requestedBy: request.requestedByName,
     qualityRef: decided.qualityRef,
+    org: org || "(platform)",
+    ...(forked ? { forkedFrom: "platform" } : {}),
   }).catch(() => undefined);
 
   return NextResponse.json({ ok: true, applied: true, request: decided });
