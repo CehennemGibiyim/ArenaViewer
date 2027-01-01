@@ -31,6 +31,8 @@ export interface ServingRecord {
   name: string;
   version: string;
   task: string;
+  /** Atanan kaydın kapsamı: "" = platform, dolu = kurum kopyası. */
+  org: string;
   /** Tohumun 0–99 kovası (hangi banttan seçildi). */
   bucket: number;
   fingerprint: string;
@@ -82,6 +84,7 @@ export function resolveServing(entries: readonly RegistryEntry[], req: ServingRe
       name: m.name,
       version: m.version,
       task: m.task,
+      org: (m.org ?? "").trim(),
       bucket: assignment.bucket,
       fingerprint: m.fingerprint,
       trafficPercent: m.trafficPercent,
@@ -113,6 +116,18 @@ export interface ModelRunRow {
   modelName: string;
   modelVersion: string;
   createdAt: Date | string;
+  /** Koşunun kurum bağı ("" = alan öncesi/platform koşusu). */
+  org?: string;
+}
+
+/**
+ * Otomatik geri alma yalnız **çağıran kapsamın kendi satırını** değiştirebilir:
+ * kurum oturumu platform kaydını (org="") geri alamaz — önce kuruma
+ * kopyalanması gerekir. Platform kapsamı (org="") yalnız platform satırlarını
+ * değiştirir.
+ */
+export function rollbackApplyAllowed(entry: Pick<RegistryEntry, "org">, callerOrg: string): boolean {
+  return (entry.org ?? "").trim() === (callerOrg ?? "").trim();
 }
 
 /** Aynı çalışma/görev/sürüm için 24 saat içinde yinelenen koşu yazılmaz. */

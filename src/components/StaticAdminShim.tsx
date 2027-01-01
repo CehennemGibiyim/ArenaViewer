@@ -224,11 +224,11 @@ const disagreement = (() => {
 })();
 
 // ── Kurgusal model kayıt defteri ─────────────────────────────────────────────
-interface RegistryRow { id: number; name: string; version: string; modality: string; task: string; stage: "aday" | "aktif" | "emekli"; trafficPercent: number; fingerprint: string; notes: string; updatedAt: string }
+interface RegistryRow { id: number; org: string; name: string; version: string; modality: string; task: string; stage: "aday" | "aktif" | "emekli"; trafficPercent: number; fingerprint: string; notes: string; updatedAt: string }
 const seedRegistry = (): RegistryRow[] => [
-  { id: 1, name: "medical-x-cxr-densenet121", version: "1.0.0", modality: "DX", task: "cxr-classification", stage: "aktif", trafficPercent: 100, fingerprint: "sha256:demo-9f3a2c1b", notes: "Medical_X, NIH ChestX-ray14, Apache-2.0 (örnek kayıt)", updatedAt: iso(40 * DAY) },
-  { id: 2, name: "monai-lung-nodule-ct-detection", version: "0.2.0", modality: "CT", task: "nodule-detection", stage: "aday", trafficPercent: 0, fingerprint: "sha256:demo-71bd402e", notes: "RetinaNet + ResNet50-3D, LUNA16 (örnek kayıt)", updatedAt: iso(9 * DAY) },
-  { id: 3, name: "ct-head-ich", version: "1.1.0", modality: "CT", task: "ich-detection", stage: "aday", trafficPercent: 0, fingerprint: "sha256:demo-b204e71a", notes: "ianpan/ct-head-hemorrhage-detection (örnek kayıt)", updatedAt: iso(2 * DAY) },
+  { id: 1, org: "", name: "medical-x-cxr-densenet121", version: "1.0.0", modality: "DX", task: "cxr-classification", stage: "aktif", trafficPercent: 100, fingerprint: "sha256:demo-9f3a2c1b", notes: "Medical_X, NIH ChestX-ray14, Apache-2.0 (örnek kayıt)", updatedAt: iso(40 * DAY) },
+  { id: 2, org: "", name: "monai-lung-nodule-ct-detection", version: "0.2.0", modality: "CT", task: "nodule-detection", stage: "aday", trafficPercent: 0, fingerprint: "sha256:demo-71bd402e", notes: "RetinaNet + ResNet50-3D, LUNA16 (örnek kayıt)", updatedAt: iso(9 * DAY) },
+  { id: 3, org: "", name: "ct-head-ich", version: "1.1.0", modality: "CT", task: "ich-detection", stage: "aday", trafficPercent: 0, fingerprint: "sha256:demo-b204e71a", notes: "ianpan/ct-head-hemorrhage-detection (örnek kayıt)", updatedAt: iso(2 * DAY) },
 ];
 let registry = seedRegistry();
 // Dört göz onayı (a-modelops) — demo: talebi **başka** bir yönetici açmış gibi
@@ -534,7 +534,7 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
         existing.notes = b?.notes ?? existing.notes;
         existing.updatedAt = new Date().toISOString();
       } else {
-        registry = [...registry, { id: registry.reduce((m, e) => Math.max(m, e.id), 0) + 1, name, version, modality: b?.modality ?? "", task: b?.task ?? "", stage: b?.stage ?? "aday", trafficPercent, fingerprint: `sha256:demo-${Date.now().toString(16)}`, notes: b?.notes ?? "", updatedAt: new Date().toISOString() }];
+        registry = [...registry, { id: registry.reduce((m, e) => Math.max(m, e.id), 0) + 1, org: "", name, version, modality: b?.modality ?? "", task: b?.task ?? "", stage: b?.stage ?? "aday", trafficPercent, fingerprint: `sha256:demo-${Date.now().toString(16)}`, notes: b?.notes ?? "", updatedAt: new Date().toISOString() }];
       }
       return json(registryState());
     }

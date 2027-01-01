@@ -86,7 +86,7 @@ export const RLS_EXCLUSIONS: Readonly<Record<string, string>> = {
   shadow_findings:
     "`study_uid` ile bağlı (kurumlar arası benzersiz değil); sahiplik `canAccessStudyUid` ile denetlenir",
   ai_model_runs:
-    "`study_uid` ile bağlı (kurumlar arası benzersiz değil); sahiplik uygulama katmanında",
+    "`study_uid` ile bağlı (kurumlar arası benzersiz değil); koşunun `org` bağı uygulama katmanında süzülür (platform koşuları org=\"\" herkesçe görünür)",
   stow_queue: "arka plan kuyruğu sistem geneli işlenir (worker kapsam bildirmez)",
   cstore_queue: "arka plan kuyruğu sistem geneli işlenir (worker kapsam bildirmez)",
   batch_import_queue: "arka plan kuyruğu sistem geneli işlenir (worker kapsam bildirmez)",
@@ -106,7 +106,8 @@ export const RLS_EXCLUSIONS: Readonly<Record<string, string>> = {
   legacy_patient_ids:
     "kurum sütunu sonradan eklendi; HL7 birleştirme defteri, okuma/yazma kapsamını `adtRepo` ve `erasureRepo` uygular",
   report_templates: "kurum öncesi paylaşılan şablon kataloğu (kurum alanı yok)",
-  ai_model_registry: "model kayıt defteri sistem geneli (kurum kapsamı ayrı iş)",
+  ai_model_registry:
+    "satırın `org` bağı var ama platform satırları (org=\"\") her kurumca okunur; tek-kurum `org = kapsam` politikası platformu gizlerdi — görünürlük/gölgeleme uygulama katmanında (`visibleEntries`)",
   app_settings: "uygulama ayarları sistem geneli",
 };
 

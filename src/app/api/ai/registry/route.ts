@@ -7,7 +7,7 @@ import { audit } from "@/lib/server/audit";
 import { enterTenantScope } from "@/lib/server/tenantContext";
 import { scopeForUser } from "@/lib/server/tenantRepo";
 import {
-  assignModel, registryIssues, stageChangeNote, stageSummary, validateEntry,
+  assignModel, registryIssues, stageChangeNote, stageSummary, validateEntry, visibleEntries,
   type ModelStage, type RegistryEntry,
 } from "@/lib/modelRegistry";
 import {
@@ -16,6 +16,7 @@ import {
 } from "@/lib/modelChangeApproval";
 import { insertChangeRequest, listPendingChangeRequests } from "@/lib/server/modelApprovalRepo";
 import { listRecentRuns } from "@/lib/server/modelServingRepo";
+import { ensureModelRegistryOrg, insertRegistryEntry, resolveRegistryRow } from "@/lib/server/modelRegistryRepo";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,7 @@ const MAX_ROWS = 200;
 
 const toEntry = (r: typeof aiModelRegistry.$inferSelect): RegistryEntry => ({
   id: r.id,
+  org: r.org ?? "",
   name: r.name,
   version: r.version,
   modality: r.modality,
@@ -37,20 +39,23 @@ const toEntry = (r: typeof aiModelRegistry.$inferSelect): RegistryEntry => ({
 /**
  * Model kayıt defteri (a-modelops).
  *
- * GET  /api/ai/registry            → tüm kayıtlar + aşama sayımı + tutarlılık uyarıları
+ * GET  /api/ai/registry            → çağıranın **görünür** kayıtları (platform +
+ *                                    kendi kurum kopyaları; kopya platformu gölgeler)
  * GET  /api/ai/registry?task=…&seed=… → deterministik A/B ataması (hangi model)
  * GET  /api/ai/registry?runs=1      → son çıkarım koşuları (yalnız yönetici; UID kısaltılır)
- * POST /api/ai/registry            → kayıt ekle/güncelle (yalnız yönetici, denetim izli)
+ * POST /api/ai/registry            → kayıt ekle/güncelle (yalnız yönetici, denetim izli);
+ *                                    kurum bağlamı platform satırını değiştirmez, kopya yazar
  */
 export async function GET(req: NextRequest) {
   const a = await authorize(req);
   if ("error" in a) return a.error;
+  await ensureModelRegistryOrg();
   const rows = await db
     .select()
     .from(aiModelRegistry)
     .orderBy(asc(aiModelRegistry.task), asc(aiModelRegistry.name), asc(aiModelRegistry.version))
     .limit(MAX_ROWS);
-  const entries = rows.map(toEntry);
+  const entries = visibleEntries(rows.map(toEntry), a.user.org ?? "");
   const sp = req.nextUrl.searchParams;
   const seed = sp.get("seed");
   const task = sp.get("task") ?? "";
@@ -60,12 +65,13 @@ export async function GET(req: NextRequest) {
   // Koşu izleri yalnız yöneticiye; çalışma UID'si **kısaltılarak** döner.
   const wantRuns = sp.get("runs") === "1";
   const runs = wantRuns && a.user.role === "yonetici"
-    ? (await listRecentRuns(Number(sp.get("limit")) || 10)).map((r) => ({
+    ? (await listRecentRuns(Number(sp.get("limit")) || 10, a.user.org ?? "")).map((r) => ({
         id: r.id,
         task: r.task,
         model: `${r.modelName}@${r.modelVersion}`,
         bucket: r.bucket,
         engine: r.engine,
+        org: r.org ?? "",
         studyUidShort: r.studyUid ? `${r.studyUid.slice(0, 8)}…` : "",
         at: new Date(r.createdAt).toISOString(),
       }))
@@ -112,11 +118,11 @@ export async function POST(req: NextRequest) {
   const issues = validateEntry(candidate);
   if (issues.length > 0) return NextResponse.json({ error: issues[0], issues }, { status: 400 });
 
-  const existing = (await db
-    .select()
-    .from(aiModelRegistry)
-    .where(and(eq(aiModelRegistry.name, candidate.name!), eq(aiModelRegistry.version, candidate.version!)))
-    .limit(1))[0];
+  // Kurum kopyası çözümü: önce çağıranın kendi kopyası, yoksa platform kaydı.
+  // Kurum bağlamı platform satırını doğrudan değiştirmez (aşağıda kopya yazılır).
+  const org = (a.user.org ?? "").trim();
+  const existing = await resolveRegistryRow(candidate.name!, candidate.version!, org);
+  const mine = existing && (existing.org ?? "") === org ? existing : null;
 
   // Dört göz kuralı (a-modelops): aşama veya trafik payını değiştirmek tek
   // yöneticinin doğrudan yazabileceği bir alan değildir. `MODEL_CHANGE_APPROVAL=serbest`
@@ -149,6 +155,7 @@ export async function POST(req: NextRequest) {
     const request = await insertChangeRequest(a.user.org ?? "", diff, { id: a.user.id, name: a.user.fullName || a.user.username }, approvalTtlHours(), cleanQualityRef(b.qualityRef));
     await audit(a.user, "model.change_request", "ai_model", `${diff.name}@${diff.version}`, {
       requestId: request.id, change: describeChange(diff), via: "registry-post", qualityRef: request.qualityRef,
+      org: org || "(platform)",
     }).catch(() => undefined);
     return NextResponse.json({
       error: "Değişiklik doğrudan uygulanmadı: onay talebi açıldı, ikinci yönetici onayı bekleniyor.",
@@ -168,19 +175,31 @@ export async function POST(req: NextRequest) {
     updatedBy: a.user.id,
     updatedAt: new Date(),
   };
-  if (existing) {
-    await db.update(aiModelRegistry).set(values).where(eq(aiModelRegistry.id, existing.id));
+  let forked = false;
+  if (mine) {
+    await db.update(aiModelRegistry).set(values).where(eq(aiModelRegistry.id, mine.id));
   } else {
-    await db.insert(aiModelRegistry).values({ ...values, createdBy: a.user.id });
+    // Kendi kopyası yok: platform kaydı varsa kuruma kopya (fork) yazılır,
+    // platform satırı değişmez; hiç kayıt yoksa yeni kayıt çağıranın kapsamında açılır.
+    forked = !!existing;
+    await insertRegistryEntry({
+      org,
+      name: values.name, version: values.version, modality: values.modality, task: values.task,
+      stage: values.stage, trafficPercent: values.trafficPercent,
+      fingerprint: values.fingerprint, notes: values.notes,
+      createdBy: a.user.id, updatedBy: a.user.id,
+    });
   }
   const prevStage = (existing?.stage as ModelStage | undefined) ?? null;
   await audit(a.user, stage === "aktif" && prevStage !== "aktif" ? "model.activate" : "model.register", "ai_model", `${values.name}@${values.version}`, {
     stage,
     trafficPercent: values.trafficPercent,
     change: stageChangeNote(prevStage, stage),
+    org: org || "(platform)",
+    ...(forked ? { forkedFrom: "platform" } : {}),
   }).catch(() => undefined);
 
   const rows = await db.select().from(aiModelRegistry).orderBy(asc(aiModelRegistry.task), asc(aiModelRegistry.name)).limit(MAX_ROWS);
-  const entries = rows.map(toEntry);
+  const entries = visibleEntries(rows.map(toEntry), org);
   return NextResponse.json({ ok: true, entries, summary: stageSummary(entries), issues: registryIssues(entries) });
 }

@@ -30,6 +30,7 @@ import { aiModelRegistry } from "@/db/schema";
 import { authorize } from "@/lib/server/auth";
 import { audit } from "@/lib/server/audit";
 import { recordEval } from "@/lib/server/modelEvalRepo";
+import { insertRegistryEntry, resolveRegistryRow } from "@/lib/server/modelRegistryRepo";
 import {
   appendEvalToNotes,
   evaluateBatch,
@@ -67,12 +68,9 @@ export async function POST(req: NextRequest) {
   const parsed = parseEvalCases(b.cases);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
 
-  const rows = await db
-    .select()
-    .from(aiModelRegistry)
-    .where(and(eq(aiModelRegistry.name, name), eq(aiModelRegistry.version, version)))
-    .limit(1);
-  const entry = rows[0];
+  // Etkin kayıt kurum kopyası ya da platform kaydıdır (bkz. modelRegistryRepo).
+  const org = (a.user.org ?? "").trim();
+  const entry = await resolveRegistryRow(name, version, org);
   if (!entry) {
     return NextResponse.json(
       { error: `«${name}@${version}» kayıt defterinde yok — önce /api/ai/registry ile aday olarak kaydedin.` },
@@ -124,13 +122,27 @@ export async function POST(req: NextRequest) {
   });
 
   let appliedToCard = false;
+  let cardForked = false;
   if (b.applyToCard === true && report.n >= EVAL_MIN_CASES) {
     const dateISO = new Date().toISOString().slice(0, 10);
     const nextNotes = appendEvalToNotes(entry.notes ?? "", report, dateISO);
-    await db
-      .update(aiModelRegistry)
-      .set({ notes: nextNotes, updatedBy: a.user.id, updatedAt: new Date() })
-      .where(eq(aiModelRegistry.id, entry.id));
+    if ((entry.org ?? "") === org) {
+      await db
+        .update(aiModelRegistry)
+        .set({ notes: nextNotes, updatedBy: a.user.id, updatedAt: new Date() })
+        .where(eq(aiModelRegistry.id, entry.id));
+    } else {
+      // Platform kartına kurum bağlamından yazılmaz: değerlendirme notu
+      // kuruma kopya (fork) olarak yazılır, platform notu değişmez.
+      cardForked = true;
+      await insertRegistryEntry({
+        org,
+        name: entry.name, version: entry.version, modality: entry.modality, task: entry.task,
+        stage: entry.stage, trafficPercent: entry.trafficPercent,
+        fingerprint: entry.fingerprint, notes: nextNotes,
+        createdBy: a.user.id, updatedBy: a.user.id,
+      });
+    }
     appliedToCard = true;
   }
 
@@ -147,6 +159,8 @@ export async function POST(req: NextRequest) {
       f1: report.at[1].f1,
     },
     appliedToCard,
+    cardForked,
+    registryOrg: entry.org || "(platform)",
     warning: report.warning,
     subgroups: {
       groups: subgroups.groups.length,
@@ -175,6 +189,8 @@ export async function POST(req: NextRequest) {
     report,
     subgroups,
     appliedToCard,
+    cardForked,
+    cardScope: appliedToCard ? (cardForked ? org : (entry.org || "(platform)")) : null,
     applyToCardRefused: b.applyToCard === true && report.n < EVAL_MIN_CASES ? `n=${report.n} < ${EVAL_MIN_CASES}; karta yazılmadı` : null,
   });
 }

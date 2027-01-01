@@ -8,7 +8,7 @@ import { loadNotifyChannels, sendToChannels, summarizeSend } from "@/lib/server/
 import { buildAnalysis, taskKeyFor, type AnalyzeBody } from "@/lib/analyze";
 import { resolveServing, servingAuditDetails, type ServingRecord } from "@/lib/modelServing";
 import { recordModelRun } from "@/lib/server/modelServingRepo";
-import type { ModelStage, RegistryEntry } from "@/lib/modelRegistry";
+import { visibleEntries, type ModelStage, type RegistryEntry } from "@/lib/modelRegistry";
 import { canAccessStudyUid, scopeForUser, studyUidCondition } from "@/lib/server/tenantRepo";
 import { enterTenantScope } from "@/lib/server/tenantContext";
 import { tenantDeniedMessage } from "@/lib/tenant";
@@ -49,8 +49,9 @@ export async function POST(req: NextRequest) {
       .select()
       .from(aiModelRegistry)
       .limit(200);
-    const entries: RegistryEntry[] = registryRows.map((r) => ({
+    const allEntries: RegistryEntry[] = registryRows.map((r) => ({
       id: r.id,
+      org: r.org ?? "",
       name: r.name,
       version: r.version,
       modality: r.modality,
@@ -60,6 +61,9 @@ export async function POST(req: NextRequest) {
       fingerprint: r.fingerprint,
       notes: r.notes,
     }));
+    // Atama çağıranın kurumu bağlamındadır: platform kayıtları + kendi
+    // kopyaları (kopya platformu gölgeler); başka kurumun kopyası görünmez.
+    const entries = visibleEntries(allEntries, user.org ?? "");
     const task = taskKeyFor(body);
     if (!task) {
       servingNote = "Bu motor model çalıştırmıyor (görüntü incelemesi / model yok); atama yapılmadı.";
@@ -76,6 +80,7 @@ export async function POST(req: NextRequest) {
         modelVersion: serving.version,
         bucket: serving.bucket,
         engine: body.engine,
+        org: user.org ?? "",
       });
     }
   } catch (e) {

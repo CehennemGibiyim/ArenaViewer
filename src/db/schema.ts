@@ -729,6 +729,8 @@ export const aiModelRegistry = pgTable(
   "ai_model_registry",
   {
     id: serial("id").primaryKey(),
+    /** Kurum kopyası bağı: "" = platform geneli kayıt (herkes görür); dolu = yalnız o kurumun kopyası (platformu gölgeler). */
+    org: text("org").notNull().default(""),
     name: text("name").notNull(),
     version: text("version").notNull(),
     modality: text("modality").notNull().default(""),
@@ -745,7 +747,7 @@ export const aiModelRegistry = pgTable(
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex("ai_model_registry_uq").on(t.name, t.version),
+    uniqueIndex("ai_model_registry_org_uq").on(t.org, t.name, t.version),
     index("ai_model_registry_task_idx").on(t.task, t.stage),
   ]
 );
@@ -763,6 +765,8 @@ export const aiModelRuns = pgTable(
   "ai_model_runs",
   {
     id: serial("id").primaryKey(),
+    /** Atamayı isteyen kullanıcının etkin kurumu; "" = eski/platform koşuları. */
+    org: text("org").notNull().default(""),
     studyUid: text("study_uid").notNull().default(""),
     task: text("task").notNull().default(""),
     modelName: text("model_name").notNull(),

@@ -1,7 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
-import { db } from "@/db";
-import { aiModelRegistry } from "@/db/schema";
 import { authorize } from "@/lib/server/auth";
 import { audit } from "@/lib/server/audit";
 import { enterTenantScope } from "@/lib/server/tenantContext";
@@ -12,6 +9,7 @@ import {
 } from "@/lib/modelChangeApproval";
 import type { ModelStage } from "@/lib/modelRegistry";
 import { insertChangeRequest, listChangeRequests, listPendingChangeRequests } from "@/lib/server/modelApprovalRepo";
+import { resolveRegistryRow } from "@/lib/server/modelRegistryRepo";
 
 export const dynamic = "force-dynamic";
 
@@ -82,11 +80,9 @@ export async function POST(req: NextRequest) {
 
   const name = (b.name ?? "").trim().slice(0, 80);
   const version = (b.version ?? "").trim().slice(0, 40);
-  const [current] = await db
-    .select()
-    .from(aiModelRegistry)
-    .where(and(eq(aiModelRegistry.name, name), eq(aiModelRegistry.version, version)))
-    .limit(1);
+  // Etkin kayıt: kurumun kendi kopyası varsa o, yoksa platform kaydı.
+  // Talep kurum kapsamlıdır; fark etkin durumdan hesaplanır.
+  const current = await resolveRegistryRow(name, version, org);
   if (!current) return NextResponse.json({ error: "Model kayıt defterinde yok; önce kaydı oluşturun." }, { status: 404 });
 
   const fromStage = ((current.stage as ModelStage) ?? "aday");
@@ -122,7 +118,7 @@ export async function POST(req: NextRequest) {
   const request = await insertChangeRequest(org, diff, { id: a.user.id, name: a.user.fullName || a.user.username }, approvalTtlHours(), cleanQualityRef(b.qualityRef));
   await audit(a.user, "model.change_request", "ai_model", `${name}@${version}`, {
     requestId: request.id, change: describeChange(diff), from: `${fromStage}/${fromTraffic}`, to: `${toStage}/${diff.toTraffic}`, policy: approvalPolicy(),
-    qualityRef: request.qualityRef,
+    qualityRef: request.qualityRef, org: org || "(platform)",
   }).catch(() => undefined);
   return NextResponse.json({ ok: true, request, policy: approvalPolicy() }, { status: 201 });
 }
