@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 660" width="960" height="660" role="img" aria-label="DICOM açılmıyor sorun giderme akışı: dosya gerçek DICOM mu, şifreli bölüm var mı, JPEG-XL mi denetlenir; her durumda takılan öğe hata mesajında söylenir">
+  <rect width="960" height="660" rx="12" fill="#0b0f16"/>
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#22d3ee"/>
+    </marker>
+    <marker id="arrR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#f87171"/>
+    </marker>
+    <marker id="arrG" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#22c55e"/>
+    </marker>
+  </defs>
+  <g font-family="'Segoe UI',system-ui,Arial,sans-serif">
+    <text x="30" y="38" fill="#e2e8f0" font-size="17" font-weight="700">DICOM açılmıyor — dosya yolculuğunda takılma noktası</text>
+
+    <!-- Başlangıç -->
+    <rect x="300" y="56" width="360" height="52" rx="10" fill="#0e141d" stroke="#22d3ee" stroke-opacity="0.55" stroke-width="1.5"/>
+    <text x="480" y="89" fill="#e2e8f0" font-size="15" font-weight="700" text-anchor="middle">Dosya aç / sürükle-bırak</text>
+    <line x1="480" y1="108" x2="480" y2="134" stroke="#22d3ee" stroke-width="2" marker-end="url(#arr)"/>
+
+    <!-- D1 -->
+    <polygon points="480,136 600,182 480,228 360,182" fill="#0e141d" stroke="#22d3ee" stroke-opacity="0.55" stroke-width="1.5"/>
+    <text x="480" y="187" fill="#e2e8f0" font-size="13.5" font-weight="700" text-anchor="middle">Dosya gerçek DICOM mu?</text>
+    <line x1="360" y1="182" x2="212" y2="182" stroke="#f87171" stroke-width="2" marker-end="url(#arrR)"/>
+    <text x="286" y="172" fill="#f87171" font-size="12.5" font-weight="700" text-anchor="middle">HAYIR</text>
+    <rect x="30" y="146" width="182" height="72" rx="10" fill="#0e141d" stroke="#f87171" stroke-opacity="0.75" stroke-width="1.5"/>
+    <text x="121" y="176" fill="#fecaca" font-size="13" font-weight="700" text-anchor="middle">Yanlış dosya</text>
+    <text x="121" y="198" fill="#cbd5e1" font-size="12" text-anchor="middle">gerçek DICOM dosyasını seçin</text>
+    <line x1="480" y1="228" x2="480" y2="254" stroke="#22d3ee" stroke-width="2" marker-end="url(#arr)"/>
+    <text x="500" y="248" fill="#22c55e" font-size="12.5" font-weight="700">EVET</text>
+
+    <!-- D2 -->
+    <polygon points="480,256 600,302 480,348 360,302" fill="#0e141d" stroke="#22d3ee" stroke-opacity="0.55" stroke-width="1.5"/>
+    <text x="480" y="307" fill="#e2e8f0" font-size="13.5" font-weight="700" text-anchor="middle">Şifreli bölüm var mı?</text>
+    <line x1="600" y1="302" x2="748" y2="302" stroke="#f87171" stroke-width="2" marker-end="url(#arrR)"/>
+    <text x="674" y="292" fill="#f87171" font-size="12.5" font-weight="700" text-anchor="middle">EVET</text>
+    <rect x="748" y="266" width="182" height="72" rx="10" fill="#0e141d" stroke="#f87171" stroke-opacity="0.75" stroke-width="1.5"/>
+    <text x="839" y="296" fill="#fecaca" font-size="13" font-weight="700" text-anchor="middle">Takılan öğe söylenir</text>
+    <text x="839" y="318" fill="#cbd5e1" font-size="12" text-anchor="middle">mesajı kaynağa iletin</text>
+    <line x1="480" y1="348" x2="480" y2="374" stroke="#22d3ee" stroke-width="2" marker-end="url(#arr)"/>
+    <text x="500" y="368" fill="#22c55e" font-size="12.5" font-weight="700">HAYIR</text>
+
+    <!-- D3 -->
+    <polygon points="480,376 600,422 480,468 360,422" fill="#0e141d" stroke="#22d3ee" stroke-opacity="0.55" stroke-width="1.5"/>
+    <text x="480" y="427" fill="#e2e8f0" font-size="13.5" font-weight="700" text-anchor="middle">JPEG-XL mi?</text>
+    <line x1="360" y1="422" x2="212" y2="422" stroke="#f87171" stroke-width="2" marker-end="url(#arrR)"/>
+    <text x="286" y="412" fill="#f87171" font-size="12.5" font-weight="700" text-anchor="middle">EVET</text>
+    <rect x="30" y="386" width="182" height="72" rx="10" fill="#0e141d" stroke="#f87171" stroke-opacity="0.75" stroke-width="1.5"/>
+    <text x="121" y="416" fill="#fecaca" font-size="13" font-weight="700" text-anchor="middle">Desteklenmiyor</text>
+    <text x="121" y="438" fill="#cbd5e1" font-size="12" text-anchor="middle">kaynağından desteklenen</text>
+    <text x="121" y="456" fill="#cbd5e1" font-size="12" text-anchor="middle">biçimde yeniden alın</text>
+    <line x1="480" y1="468" x2="480" y2="494" stroke="#22c55e" stroke-width="2" marker-end="url(#arrG)"/>
+    <text x="500" y="488" fill="#22c55e" font-size="12.5" font-weight="700">HAYIR</text>
+
+    <!-- Sonuç -->
+    <rect x="230" y="496" width="500" height="64" rx="10" fill="#0e141d" stroke="#22c55e" stroke-opacity="0.75" stroke-width="1.5"/>
+    <text x="480" y="524" fill="#bbf7d0" font-size="14" font-weight="700" text-anchor="middle">Dosya açılır</text>
+    <text x="480" y="545" fill="#94a3b8" font-size="12" text-anchor="middle">hata sürerse mesajdaki öğe adıyla destek isteyin — sessiz boş ekran kalmaz</text>
+  </g>
+</svg>

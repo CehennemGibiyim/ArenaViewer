@@ -114,7 +114,10 @@ ok(shotWithoutAnchor.length === 0, `her ekran görüntüsü adımı arayüz çap
 // ── 4. Panel → görsel bağı ─────────────────────────────────────────────────
 ok(stepImageFor("ilk-acilis", "Ana arayüz") === "ekran-ana-arayuz.jpg", "yardım kaydının adımı gerçek görseli çözer");
 ok(stepImageFor("ilk-acilis", "Menü haritası") === "ekran-menu-haritasi.jpg", "ikinci adım kendi görselini çözer");
-ok(stepImageFor("mimari", "AI worker (Python)") === null, "görseli olmayan adım için null (uydurma yok)");
+ok(stepImageFor("mimari", "AI worker (Python)") === "sema-ai-worker.svg", "terminal adımı ekran görüntüsüyle değil özgün şemayla temsil edilir");
+ok(stepImageFor("sorun", "AI düğmeleri yanıt vermiyor") === "sema-ai-dugmeler.svg", "hata durumu adımı kendi sorun giderme şemasını çözer");
+ok(stepImageFor("sorun", "DICOM açılmıyor") === "sema-dicom-acilmiyor.svg", "DICOM hata adımı kendi şemasını çözer");
+ok(stepImageFor("calisma-acma", "Dosya / klasör / ZIP yükle", GUIDE_SECTIONS) === null, "ham listede görseli olmayan adım için null (uydurma yok)");
 ok(stepImageFor("olmayan-bolum", "Ana arayüz") === null, "olmayan bölüm null döner");
 ok(stepImageFor("ilk-acilis", undefined) === null, "adım verilmezse görsel iddia edilmez");
 // Çekilmiş **planlı** görseller de adımın görselidir: yardım kartı bunlara

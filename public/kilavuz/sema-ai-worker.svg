@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 360" width="960" height="360" role="img" aria-label="AI worker mimarisi: tarayıcı görüntüleyici /api/analyze isteği gönderir, Python worker (127.0.0.1:8787) CXR, BT toraks nodül ve BT beyin ICH modellerini koşar; worker kapalıyken kural tabanlı yedeğe düşülür">
+  <rect width="960" height="360" rx="12" fill="#0b0f16"/>
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#22d3ee"/>
+    </marker>
+  </defs>
+  <g font-family="'Segoe UI',system-ui,Arial,sans-serif">
+    <text x="30" y="38" fill="#e2e8f0" font-size="17" font-weight="700">AI Worker (Python) — ayrı süreç</text>
+    <text x="30" y="60" fill="#94a3b8" font-size="12.5">Modeller yalnız bu süreçte koşar; worker süreç dışında bir yerde çalıştırılamaz.</text>
+
+    <!-- Tarayıcı -->
+    <rect x="30" y="82" width="270" height="128" rx="10" fill="#0e141d" stroke="#22d3ee" stroke-opacity="0.55" stroke-width="1.5"/>
+    <text x="52" y="112" fill="#e2e8f0" font-size="15" font-weight="700">Tarayıcı — Görüntüleyici</text>
+    <g fill="#cbd5e1" font-size="12.5">
+      <text x="52" y="140">DICOM okuma · MPR · ölçüm · rapor</text>
+      <text x="52" y="162">/api/* uçları (Next.js sunucusu)</text>
+      <text x="52" y="184">bu süreçte çalışır</text>
+    </g>
+
+    <!-- AI Worker -->
+    <rect x="360" y="82" width="570" height="128" rx="10" fill="#0e141d" stroke="#22d3ee" stroke-opacity="0.55" stroke-width="1.5"/>
+    <text x="382" y="112" fill="#e2e8f0" font-size="15" font-weight="700">AI Worker (Python) — 127.0.0.1:8787</text>
+    <text x="382" y="133" fill="#94a3b8" font-size="12">yalnız bu makinede dinler</text>
+    <g fill="#0e141d" stroke="#22d3ee" stroke-opacity="0.4" stroke-width="1.2">
+      <rect x="382" y="148" width="168" height="44" rx="8"/>
+      <rect x="562" y="148" width="196" height="44" rx="8"/>
+      <rect x="770" y="148" width="138" height="44" rx="8"/>
+    </g>
+    <g fill="#e2e8f0" font-size="13" font-weight="600" text-anchor="middle">
+      <text x="466" y="176">CXR modeli</text>
+      <text x="660" y="176">BT toraks nodül adayı</text>
+      <text x="839" y="176">BT beyin (ICH)</text>
+    </g>
+
+    <!-- Oklar -->
+    <line x1="304" y1="128" x2="352" y2="128" stroke="#22d3ee" stroke-width="2" marker-end="url(#arr)"/>
+    <text x="328" y="118" fill="#94a3b8" font-size="11.5" text-anchor="middle">analiz</text>
+    <line x1="352" y1="168" x2="304" y2="168" stroke="#22d3ee" stroke-width="2" marker-end="url(#arr)"/>
+    <text x="328" y="190" fill="#94a3b8" font-size="11.5" text-anchor="middle">adaylar</text>
+
+    <!-- Yedek şeridi -->
+    <rect x="30" y="232" width="900" height="46" rx="9" fill="#0e141d" stroke="#f59e0b" stroke-opacity="0.7" stroke-width="1.5"/>
+    <text x="52" y="261" fill="#fde68a" font-size="13.5">Worker kapalıyken BT analizi kural tabanlı yedeğe düşer — ekranda «worker: kapalı» uyarısı çıkar.</text>
+
+    <!-- Veri kuralı şeridi -->
+    <rect x="30" y="292" width="900" height="46" rx="9" fill="#0e141d" stroke="#22c55e" stroke-opacity="0.7" stroke-width="1.5"/>
+    <text x="52" y="321" fill="#bbf7d0" font-size="13.5">Tek kural: görüntüleyiciye yüklediğiniz hasta verisi hiçbir yere gönderilmez.</text>
+  </g>
+</svg>

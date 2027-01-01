@@ -84,14 +84,15 @@ seriyi seçer, paneli/menüyü açar, analizi koşturur (`PREP` haritası).
 | 10 | `ekran-dil-sec.jpg` | Dil seç | Dil menüsü açık; arama + paketler |
 | 11 | `ekran-baglaamsal-yardim.jpg` | Bağlamsal yardım (?) paneli | Panel açık, bir kayıt seçili, `◎ Ekranda göster` vurgusu görünür (6 sn) |
 
-**Çekim yapılmayacak adımlar** (arayüz ekran görüntüsüyle temsil edilemez, şema
-gerekir — `UNPLANNED_STEPS` listesi):
+**Çekim yapılmayacak adımlar — artık yok.** Terminal/hata adımları ekran
+görüntüsüyle **uydurulmaz**; üçü de özgün SVG şemayla temsil ediliyor
+(`UNPLANNED_STEPS` boşaldı, `test:guide-screenshots` doğrular):
 
-| Adım | Neden çekilmiyor |
+| Adım | Şema |
 |---|---|
-| AI worker (Python) | Terminal çıktısı; arayüzde bir bölge değil |
-| AI düğmeleri yanıt vermiyor | Hata durumu; gerçek arıza taklit edilmeden çekilemez |
-| DICOM açılmıyor | Bozuk dosya/hata mesajı ekranı; temsil için bozuk dosya üretmek gerekir |
+| AI worker (Python) | `sema-ai-worker.svg` — tarayıcı ↔ Python worker (127.0.0.1:8787) akışı, kural tabanlı yedek |
+| AI düğmeleri yanıt vermiyor | `sema-ai-dugmeler.svg` — `curl /health` denetiminden başlayan sorun giderme akışı |
+| DICOM açılmıyor | `sema-dicom-acilmiyor.svg` — dosya denetimi → şifreli bölüm → JPEG-XL karar akışı |
 
 ## 4. Doğrulama (otomatik)
 

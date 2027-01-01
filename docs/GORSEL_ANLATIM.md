@@ -6,7 +6,7 @@
 > **görüntüleyici** = tarayıcıda çalışan Next.js arayüzü; **PACS** = hastane görüntü arşivi.
 >
 > **Boyut notu (depoya saygı):** Bu kılavuzdaki görseller sıkıştırılmış JPEG (~52–84 KB) ve elle
-> çizilmiş SVG vektör şemaları (~3–6 KB) dır; toplam ≈ 600 KB. Görsel sıkıştırma kuralı:
+> çizilmiş SVG vektör şemaları (~3–6 KB) dır; toplam ≈ 666 KB (§9 envanteri). Görsel sıkıştırma kuralı:
 > `python3 -c "from PIL import Image; im=Image.open('kaynak.png'); im.convert('RGB').save('hedef.jpg',quality=82,optimize=True)"`.
 > Dış kaynaklı / lisanslı kılavuzların kopyaları depoya **konmaz** — yalnız özgün, basitleştirilmiş
 > şemalar kullanılır (bkz. §9).
@@ -279,8 +279,10 @@ arkadaki görüntüleyici kullanılabilir kalır, `Esc` kapatır; açılışta i
   **uydurulmuyor**. Yakalama akışı: `src/lib/guideScreenshotPlan.ts` (11 adım: hangi ekran, hangi öğe görünürken,
   hangi menü bölgesi) + `npm run guide:screenshots` (otomatik hazırlık; CI'da ya da yerel Chromium ile).
   Betik, plan çapalarından hiçbiri ekranda görünür değilse ya da hazırlık tutmazsa o görseli **yazmaz** ve
-  nedenini raporlar. Terminal/hata ekranı gibi arayüzle temsil edilemeyen 3 adım planda değil, gerekçeleriyle
-  `UNPLANNED_STEPS` listesinde (şema işi). `test:guide-screenshots` planın kılavuza, çapalara ve betik
+  nedenini raporlar. Terminal/hata ekranı gibi arayüzle temsil edilemeyen 3 adım (`mimari / AI worker (Python)`,
+  `sorun / AI düğmeleri yanıt vermiyor`, `sorun / DICOM açılmıyor`) ekran görüntüsü **uydurulmadan** özgün
+  SVG şemalarla temsil ediliyor (`sema-ai-worker.svg`, `sema-ai-dugmeler.svg`, `sema-dicom-acilmiyor.svg`);
+  `UNPLANNED_STEPS` listesi boşaldı. `test:guide-screenshots` planın kılavuza, çapalara ve betik
   sözleşmesine bağlı kaldığını denetler. Adım adım çekim listesi: **`docs/KILAVUZ_GORSEL_CEKIMI.md`**
   (11 kare, her biri için "ekranda ne olmalı", hasta verisi kontrol listesi).
 - **Kart düzeyi:** yönetim ekranında **Sistem sağlığı** kartı, **Yedek doğrulama** kartı ve **denetim hash zinciri
@@ -324,8 +326,11 @@ rapor onayı radyolodundur. ICH/nodül modelleri **tanı koymaz**; şüpheli kes
 | `sema-ai-akisi.svg` | 6 adımlı analiz akışı (§5) | SVG | ~5 KB |
 | `sema-tema-dil.svg` | Tema + dil mekanizması (§7) | SVG | ~4 KB |
 | `sema-resimli-anlatim.svg` | Uygulama içi resimli anlatımın okuma akışı + ortam rozetleri (`/resimlianlatim`) | SVG | ~3 KB |
+| `sema-ai-worker.svg` | Tarayıcı ↔ Python worker (127.0.0.1:8787) akışı + kural tabanlı yedek (mimari) | SVG | ~3 KB |
+| `sema-ai-dugmeler.svg` | AI düğmeleri yanıt vermiyor: `/health` denetiminden başlayan akış (sorun giderme) | SVG | ~5 KB |
+| `sema-dicom-acilmiyor.svg` | DICOM açılmıyor: dosya denetimi → şifreli bölüm → JPEG-XL kararları (sorun giderme) | SVG | ~5 KB |
 
-Toplam ≈ 653 KB. Bu görsellerin tamamı `public/kilavuz/` altına **birebir** kopyalanır ve
+Toplam ≈ 666 KB. Bu görsellerin tamamı `public/kilavuz/` altına **birebir** kopyalanır ve
 uygulama içi kılavuz (`/resimlianlatim`) oradan okur; iki kopyanın ayrışması
 `tests/guide-story.test.ts` tarafından yakalanır. **PDF/HTML dağıtımı:** bu dosyalar göreli yollarla referanslanır; `pandoc` ile PDF,
 `mkdocs`/`docusaurus` ile HTML üretilebilir. PDF'i depoya eklemeyin — **Release asset** olarak bırakın.

@@ -121,6 +121,8 @@ ok(liveText("r-export").includes("TID 1500"), "r-export satırı ölçüm SR (TI
 ok(liveText("t-automation").includes("findingsReason"), "t-automation satırı hekim kararının ayrı saklandığını (findingsReason) anıyor");
 ok(liveText("a-feedback").includes("aiDisagreement"), "a-feedback satırı uyuşmazlık panosunu (aiDisagreement.ts) anıyor");
 ok(liveText("w-help-live").includes("helpCenter") && liveText("w-help-live").includes("HelpCenter"), "w-help-live satırı bağlamsal yardım panelini (HelpCenter/helpCenter) anıyor");
+ok(liveText("w-help-live").includes("sema-ai-worker.svg") && liveText("w-help-live").includes("sema-dicom-acilmiyor.svg"), "w-help-live satırı terminal/hata şemalarını anıyor");
+ok(!liveText("w-help-live").includes("Kalan: görselle temsil edilemeyen"), "w-help-live aksiyonu tamamlanan şema işini kalan diye yeniden istemiyor");
 ok(liveText("f-series").includes("sliceGaps"), "f-series satırı kesit aralığı denetimini (sliceGaps.ts) anıyor");
 ok(liveText("v-geo").includes("shortcuts"), "v-geo satırı özelleştirilebilir kısayolları (shortcuts.ts) anıyor");
 ok(liveText("m-calib").includes("suvVariants"), "m-calib satırı SUVlbm/SUVbsa varyantlarını (suvVariants.ts) anıyor");

@@ -11,6 +11,7 @@ assert.equal(new Set(GAP_ITEMS.map(x => x.id)).size, GAP_ITEMS.length);
 assert.ok(GAP_ITEMS.every(x => CATEGORIES.some(c => c.id === x.category)));
 assert.equal(gapProgress(GAP_ITEMS).total, GAP_ITEMS.length);
 assert.equal(GAP_ITEMS.find(x => x.id === "g-supplychain")?.status, "kismi");
+assert.equal(GAP_ITEMS.find(x => x.id === "w-help-live")?.status, "var", "terminal/hata şemaları tamamlanınca yardım maddesi var olur");
 const workflow = readFileSync(".github/workflows/ci.yml", "utf8").split("  dependency-review:")[1].split("  ui-tests:")[0];
 assert.doesNotMatch(workflow, /continue-on-error:\s*true/);
 // Action sürümlü pinlenmeli (dal/`@main` değil) ve v4'ten eski olmamalı:
