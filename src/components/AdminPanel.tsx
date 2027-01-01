@@ -306,26 +306,35 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
   } | null>(null);
   const [thrBusy, setThrBusy] = useState(false);
   const [thrMsg, setThrMsg] = useState("");
-  const [regForm, setRegForm] = useState({ name: "", version: "", modality: "CT", task: "cv-heuristic", stage: "aday" as RegistryRow["stage"], trafficPercent: "0", notes: "", reason: "" });
+  const [regForm, setRegForm] = useState({ name: "", version: "", modality: "CT", task: "cv-heuristic", stage: "aday" as RegistryRow["stage"], trafficPercent: "0", notes: "", reason: "", qualityRef: "" });
   const [regBusy, setRegBusy] = useState(false);
   // Dört göz onayı (a-modelops): aşama/trafik değişikliği ikinci yönetici ister.
   type ApprovalRow = {
     id: number; name: string; version: string; fromStage: string; toStage: string;
-    fromTraffic: number; toTraffic: number; reason: string; status: string;
+    fromTraffic: number; toTraffic: number; reason: string; status: string; qualityRef: string;
     requestedById: number; requestedByName: string; createdAt: string; expiresAt: string;
     approvals: { byName: string; at: string; decision: "onay" | "ret"; note: string }[];
     canDecide: boolean; expiringSoon: boolean;
   };
-  const [appr, setAppr] = useState<{ policy: string; ttlHours: number; pending: number; requests: ApprovalRow[]; me: { id: number; name: string } } | null>(null);
+  const [appr, setAppr] = useState<{ policy: string; ttlHours: number; pending: number; missingQualityRef?: number; requests: ApprovalRow[]; me: { id: number; name: string } } | null>(null);
   const [apprBusy, setApprBusy] = useState(0);
+  // Eski (referanssız) taleplerde kararı veren, bağı onay anında tamamlar.
+  const [apprRefs, setApprRefs] = useState<Record<number, string>>({});
   const loadApprovals = useCallback(async () => {
-    const r = await api<{ policy: string; ttlHours: number; pending: number; requests: ApprovalRow[]; me: { id: number; name: string }; error?: string }>("/api/ai/registry/requests");
+    const r = await api<{ policy: string; ttlHours: number; pending: number; missingQualityRef?: number; requests: ApprovalRow[]; me: { id: number; name: string }; error?: string }>("/api/ai/registry/requests");
     if (r.ok) setAppr(r.data);
   }, []);
-  const decideApproval = async (id: number, decision: "onay" | "ret") => {
+  const decideApproval = async (row: ApprovalRow, decision: "onay" | "ret") => {
+    const id = row.id;
+    const ref = (apprRefs[id] ?? "").trim();
+    if (decision === "onay" && !row.qualityRef && !ref) {
+      flash("Bu talepte kurum kalite dosyası referansı yok: onaydan önce referansı yazın (bağ onay anında kurulur) ya da referanslı yeni talep açılmasını isteyin.");
+      return;
+    }
     setApprBusy(id);
-    const r = await api<{ ok?: boolean; applied?: boolean; request?: ApprovalRow; error?: string }>(`/api/ai/registry/requests/${id}`, json("POST", { decision }));
+    const r = await api<{ ok?: boolean; applied?: boolean; request?: ApprovalRow; error?: string; warning?: string }>(`/api/ai/registry/requests/${id}`, json("POST", { decision, ...(ref ? { qualityRef: ref } : {}) }));
     setApprBusy(0);
+    if (r.data?.warning) { flash(r.data.warning); await loadApprovals(); return; }
     if (!r.ok) { flash(r.data?.error ?? "Karar kaydedilemedi."); await loadApprovals(); return; }
     flash(decision === "onay"
       ? (r.data.applied ? "Onaylandı ve kayıt defterine uygulandı." : "Onay kaydedildi (uygulanmadı; kayıt defteri değişmiş).")
@@ -1125,6 +1134,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
       ...regForm,
       trafficPercent: Number(regForm.trafficPercent.replace(",", ".")),
       reason: regForm.reason,
+      qualityRef: regForm.qualityRef,
     }));
     setRegBusy(false);
     if (!r.ok) {
@@ -2135,8 +2145,16 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                 value={regForm.reason}
                 onChange={(e) => setRegForm((f) => ({ ...f, reason: e.target.value }))}
               />
+              <input
+                aria-label="Kurum kalite dosyası referansı"
+                data-testid="model-quality-ref-input"
+                className={input}
+                placeholder="Kurum kalite dosyası referansı (aşama/trafik değişikliğinde zorunlu, örn. QF-2026-014 Rev C)"
+                value={regForm.qualityRef}
+                onChange={(e) => setRegForm((f) => ({ ...f, qualityRef: e.target.value }))}
+              />
               <div className="text-[10px] leading-relaxed text-[var(--sl500)]">
-                Aşama veya trafik payı değişikliği <b>ikinci bir yöneticinin onayını</b> gerektirir (dört göz): kaydet düğmesi onay talebi açar, değişiklik onayla birlikte uygulanır. Not/modalite/görev düzeltmeleri doğrudan kaydedilir; kurum <code>MODEL_CHANGE_APPROVAL=serbest</code> ile kuralı kapatabilir. Acil geri alma muaftır (denetime kim/ne zaman/neden yazılır).
+                Aşama veya trafik payı değişikliği <b>ikinci bir yöneticinin onayını</b> gerektirir (dört göz): kaydet düğmesi onay talebi açar, değişiklik onayla birlikte uygulanır. Talep <b>kurum kalite dosyası referansınızla</b> açılır; referans talep/karar/uygulama denetim kayıtlarına birlikte yazılır. Not/modalite/görev düzeltmeleri doğrudan kaydedilir; kurum <code>MODEL_CHANGE_APPROVAL=serbest</code> ile kuralı kapatabilir. Acil geri alma muaftır (denetime kim/ne zaman/neden yazılır).
                 Aynı ad + sürüm üzerine yazılır; aşama değişiklikleri denetim izine ({`model.activate`} / {`model.register`}) yazılır.
                 A/B ataması tohum (ör. çalışma UID&apos;si) ile deterministiktir; aynı çalışma her zaman aynı modele düşer.
                 Atama artık <b>gerçek çıkarım isteğine</b> bağlıdır: <code>/api/analyze</code> görev anahtarıyla (varsayılan: motor adı; istemci <code>aiTask</code> ile açıkça verebilir) kayıt defterinden sürüm seçer ve yanıtta <code>serving</code> alanıyla döner.
@@ -2148,7 +2166,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <b className="text-xs text-[var(--sl200)]">Model değişikliği onay talepleri (dört göz)</b>
                 <span className="text-[10.5px] text-[var(--sl500)]">
-                  {appr ? `politika: ${appr.policy} · bekleyen ${appr.pending} · süre ${appr.ttlHours} sa` : "yükleniyor…"}
+                  {appr ? `politika: ${appr.policy} · bekleyen ${appr.pending} · süre ${appr.ttlHours} sa${appr.missingQualityRef ? ` · referanssız bekleyen ${appr.missingQualityRef}` : ""}` : "yükleniyor…"}
                 </span>
               </div>
               {appr && appr.policy === "serbest" && (
@@ -2169,6 +2187,11 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                     <span className="ml-auto text-[10px] text-[var(--sl500)]">isteyen: {r.requestedByName} · {new Date(r.createdAt).toLocaleString("tr-TR")}</span>
                   </div>
                   <p className="mt-1 text-[10.5px] leading-relaxed text-[var(--sl400)]">{r.reason}</p>
+                  <p className="mt-1 text-[10px]" data-testid="model-quality-ref">
+                    {r.qualityRef
+                      ? <span className="text-[var(--sl500)]">Kalite dosyası: <span className="font-mono text-[var(--sl300)]">{r.qualityRef}</span></span>
+                      : <span className="text-[var(--ac-amber300)]">Kalite dosyası referansı yok (alan eklenmeden önce açılmış talep) — bağ kurulmadan uygulanamaz.</span>}
+                  </p>
                   {r.approvals.length > 0 && (
                     <p className="mt-1 text-[10px] text-[var(--sl500)]">
                       {r.approvals.map((a) => `${a.decision === "onay" ? "✓" : "✗"} ${a.byName} (${new Date(a.at).toLocaleString("tr-TR")})`).join(" · ")}
@@ -2176,9 +2199,18 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                   )}
                   {r.status === "bekliyor" && (
                     r.canDecide ? (
-                      <div className="mt-1.5 flex flex-wrap gap-1.5">
-                        <button disabled={apprBusy === r.id} onClick={() => void decideApproval(r.id, "onay")} className={`${btn} border border-emerald-400/40 text-[var(--ac-emerald300)] hover:bg-emerald-400/10 disabled:opacity-40`}>✓ Onayla ve uygula</button>
-                        <button disabled={apprBusy === r.id} onClick={() => void decideApproval(r.id, "ret")} className={`${btn} border border-rose-400/40 text-[var(--ac-rose300)] hover:bg-rose-400/10 disabled:opacity-40`}>✗ Reddet</button>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        {!r.qualityRef && (
+                          <input
+                            aria-label={`Talep ${r.id} için kalite dosyası referansı`}
+                            className={`${input} w-56`}
+                            placeholder="kalite dosyası referansı (onayla bağlanır)"
+                            value={apprRefs[r.id] ?? ""}
+                            onChange={(e) => setApprRefs((m) => ({ ...m, [r.id]: e.target.value }))}
+                          />
+                        )}
+                        <button disabled={apprBusy === r.id} onClick={() => void decideApproval(r, "onay")} className={`${btn} border border-emerald-400/40 text-[var(--ac-emerald300)] hover:bg-emerald-400/10 disabled:opacity-40`}>✓ Onayla ve uygula</button>
+                        <button disabled={apprBusy === r.id} onClick={() => void decideApproval(r, "ret")} className={`${btn} border border-rose-400/40 text-[var(--ac-rose300)] hover:bg-rose-400/10 disabled:opacity-40`}>✗ Reddet</button>
                       </div>
                     ) : (
                       <p className="mt-1 text-[10px] text-[var(--ac-amber300)]">Sen talep ettin: dört göz kuralı gereği onayı <b>başka bir yönetici</b> vermeli.</p>
@@ -2188,7 +2220,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
               ))}
               <p className="text-[10px] leading-relaxed text-[var(--sl500)]">
                 Onayla birlikte kayıt defteri talep anındaki durumdaysa değişiklik uygulanır; bu arada değişmişse uygulanmaz (yeniden talep gerekir).
-                Süresi geçen talep karara kapalıdır. Her talep/karar denetim zincirine yazılır.
+                Süresi geçen talep karara kapalıdır. Her talep/karar denetim zincirine kalite dosyası referansıyla birlikte yazılır; referanssız (eski) talep, karar anında referans verilerek bağlanmadan uygulanamaz.
               </p>
             </div>
 

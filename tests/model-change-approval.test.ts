@@ -5,8 +5,8 @@
  * Gerçek PostgreSQL + rotalar: `tests/model-approval.integration.ts`.
  */
 import {
-  applyPatch, approvalPolicy, approvalTtlHours, decide, describeChange, effectiveStatus,
-  expiresAt, findDuplicate, requiresApproval, validateRequest,
+  applyPatch, approvalPolicy, approvalTtlHours, cleanQualityRef, decide, describeChange, effectiveStatus,
+  expiresAt, findDuplicate, qualityRefIssues, requiresApproval, validateRequest,
   type ChangeDiff, type ChangeRequest,
 } from "../src/lib/modelChangeApproval";
 
@@ -16,14 +16,15 @@ function assert(name: string, cond: boolean) {
   ok += 1;
 }
 
-const diff = (o: Partial<ChangeDiff> = {}): ChangeDiff => ({
+const diff = (o: Partial<ChangeDiff> & { qualityRef?: unknown } = {}): ChangeDiff & { qualityRef?: unknown } => ({
   name: "atik-cxr", version: "2", task: "cxr-classification",
   fromStage: "aday", toStage: "aktif", fromTraffic: 0, toTraffic: 20,
-  reason: "Gölge modda 300 vakada onay oranı korundu; %20 kanarya.", ...o,
+  reason: "Gölge modda 300 vakada onay oranı korundu; %20 kanarya.",
+  qualityRef: "QF-2026-014 Rev C", ...o,
 });
 
 const req = (o: Partial<ChangeRequest> = {}): ChangeRequest => ({
-  ...diff(), id: 7, org: "", status: "bekliyor",
+  ...diff(), qualityRef: "QF-2026-014 Rev C", id: 7, org: "", status: "bekliyor",
   requestedById: 10, requestedByName: "Birinci Yönetici", approvals: [],
   createdAt: "2026-03-01T08:00:00.000Z", expiresAt: "2026-03-04T08:00:00.000Z",
   decidedAt: null, appliedAt: null, ...o,
@@ -55,6 +56,15 @@ assert("değişiklik yoksa talep açılmaz", validateRequest(diff({ toStage: "ad
 assert("boş ad reddedilir", validateRequest(diff({ name: "  " })).some((i) => i.includes("adı")));
 assert("trafik sınırı 0–100", validateRequest(diff({ toTraffic: 101 })).some((i) => i.includes("0–100")));
 
+// ── Kalite dosyası bağı ──────────────────────────────────────────────────
+assert("kalite referansı olmadan talep açılmaz", validateRequest(diff({ qualityRef: undefined })).some((i) => i.includes("kalite dosyası")));
+assert("boş kalite referansı reddedilir", validateRequest(diff({ qualityRef: "   " })).some((i) => i.includes("kalite dosyası")));
+assert("kısa kalite referansı reddedilir", validateRequest(diff({ qualityRef: "QF" })).some((i) => i.includes("en az 3")));
+assert("uzun kalite referansı reddedilir", validateRequest(diff({ qualityRef: "x".repeat(121) })).some((i) => i.includes("120")));
+assert("kontrol karakterli referans reddedilir", validateRequest(diff({ qualityRef: "QF\n2026" })).some((i) => i.includes("kontrol karakteri")));
+assert("geçerli kalite referansı sorunsuz", qualityRefIssues("QF-2026-014 Rev C").length === 0);
+assert("referans temizlenir (fazla boşluk)", cleanQualityRef("  QF-2026-014   Rev C ") === "QF-2026-014 Rev C");
+
 // ── Süre sonu ────────────────────────────────────────────────────────────
 assert("süre sonu hesaplanır", expiresAt("2026-03-01T08:00:00.000Z", 24) === "2026-03-02T08:00:00.000Z");
 assert("bekleyen talep süresi dolmadıysa bekliyor", effectiveStatus(req(), "2026-03-02T08:00:00.000Z") === "bekliyor");
@@ -85,9 +95,13 @@ const noId = decide(req(), { id: 0, name: "" }, "onay", now);
 assert("kimliksiz onay reddedilir", !noId.ok);
 const dupVote = decide(req({ approvals: [{ byId: 11, byName: "İkinci", at: now, decision: "onay", note: "" }] }), other, "onay", now);
 assert("aynı kişi aynı kararı iki kez veremez", !dupVote.ok);
+assert("referanssız karar bağı tamamlar", (() => { const r = decide(req({ qualityRef: "" }), other, "onay", now, "", "QF-2026-014 Rev C"); return r.ok && r.request.qualityRef === "QF-2026-014 Rev C"; })());
+assert("geçersiz referans bağı tamamlamaz", (() => { const r = decide(req({ qualityRef: "" }), other, "onay", now, "", "ab"); return r.ok && r.request.qualityRef === ""; })());
+assert("açılış referansı ezilmez", (() => { const r = decide(req(), other, "onay", now, "", "QF-BASKA-999"); return r.ok && r.request.qualityRef === "QF-2026-014 Rev C"; })());
 
 // ── Uygulama yaması ──────────────────────────────────────────────────────
 assert("onaylı talep uygulanabilir", applyPatch(req({ status: "onaylandi" }))?.trafficPercent === 20);
+assert("referanssız onaylı talep uygulanamaz", applyPatch(req({ status: "onaylandi", qualityRef: "" })) === null);
 assert("bekleyen talep uygulanamaz", applyPatch(req()) === null);
 assert("reddedilen talep uygulanamaz", applyPatch(req({ status: "reddedildi" })) === null);
 

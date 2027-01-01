@@ -1242,6 +1242,8 @@ export const modelChangeRequests = pgTable(
     status: text("status").notNull().default("bekliyor"),
     requestedBy: integer("requested_by"),
     requestedByName: text("requested_by_name").notNull().default(""),
+    /** Kurum kalite dosyası belge referansı; "" = alan öncesi eski talep */
+    qualityRef: text("quality_ref").notNull().default(""),
     approvals: jsonb("approvals")
       .$type<{ byId: number; byName: string; at: string; decision: "onay" | "ret"; note: string }[]>()
       .notNull()

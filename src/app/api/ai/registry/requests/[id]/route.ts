@@ -6,7 +6,7 @@ import { authorize } from "@/lib/server/auth";
 import { audit } from "@/lib/server/audit";
 import { enterTenantScope } from "@/lib/server/tenantContext";
 import { scopeForUser } from "@/lib/server/tenantRepo";
-import { decide, describeChange, effectiveStatus } from "@/lib/modelChangeApproval";
+import { cleanQualityRef, decide, describeChange, effectiveStatus } from "@/lib/modelChangeApproval";
 import { stageChangeNote, type ModelStage } from "@/lib/modelRegistry";
 import { getChangeRequest, markApplied, saveDecision } from "@/lib/server/modelApprovalRepo";
 
@@ -15,10 +15,13 @@ export const dynamic = "force-dynamic";
 /**
  * **İkinci yönetici kararı** (a-modelops — dört göz).
  *
- * POST /api/ai/registry/requests/<id>  gövde: `{ decision: "onay"|"ret", note? }`
+ * POST /api/ai/registry/requests/<id>  gövde: `{ decision: "onay"|"ret", note?, qualityRef? }`
  *
  * - Talep sahibi kendi talebine karar veremez (**403**).
  * - Süresi dolmuş/sonuçlanmış talep karara kapalıdır (**409**).
+ * - Kalite dosyası referansı olmayan (eski) talepte karar veren referansı
+ *   gönderebilir; referanssız onay **uygulanmaz** (409) — klinik süreç
+ *   değişikliği kalite dosyasına bağlanmadan üretime giremez.
  * - `onay` → karar yazılır, kayıt defteri **hâlâ talep anındaki** durumdaysa
  *   değişiklik uygulanır ve talep `uygulandi` olur; değişmişse uygulanmaz
  *   (**409**) — onaysız bir değişikliğin üzerine yazılmasın.
@@ -34,7 +37,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const id = Number(rawId);
   if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: "Geçersiz talep kimliği" }, { status: 400 });
 
-  const body = (await req.json().catch(() => null)) as { decision?: string; note?: string } | null;
+  const body = (await req.json().catch(() => null)) as { decision?: string; note?: string; qualityRef?: string } | null;
   const decision = body?.decision === "onay" ? "onay" : body?.decision === "ret" ? "ret" : null;
   if (!decision) return NextResponse.json({ error: "decision: onay|ret olmalı" }, { status: 400 });
 
@@ -44,7 +47,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     return NextResponse.json({ error: `Talep karara kapalı (${effectiveStatus(request)}).` }, { status: 409 });
   }
 
-  const verdict = decide(request, { id: a.user.id, name: a.user.fullName || a.user.username }, decision, new Date(), body?.note ?? "");
+  const verdict = decide(request, { id: a.user.id, name: a.user.fullName || a.user.username }, decision, new Date(), body?.note ?? "", cleanQualityRef(body?.qualityRef));
   if (!verdict.ok) {
     const status = /kendi talebini/.test(verdict.reason) ? 403 : 409;
     return NextResponse.json({ error: verdict.reason }, { status });
@@ -53,10 +56,21 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
   await audit(a.user, decision === "onay" ? "model.change_approve" : "model.change_reject", "ai_model", `${request.name}@${request.version}`, {
     requestId: request.id, change: describeChange(request), note: (body?.note ?? "").slice(0, 200),
+    qualityRef: decided.qualityRef || "(yok)",
   }).catch(() => undefined);
 
   if (decision === "ret") {
     return NextResponse.json({ ok: true, applied: false, request: { ...decided, status: "reddedildi" } });
+  }
+
+  // Kalite dosyası bağı yoksa onay uygulanmaz: bağ, talep açılışında ya da
+  // karar anında (body.qualityRef) kurulmalıydı. Dürüst sonuç: kayıt
+  // kaydedildi, değer verilmez; referanslı yeni talep açılır.
+  if (!decided.qualityRef) {
+    return NextResponse.json({
+      ok: true, applied: false, request: { ...decided, status: effectiveStatus(decided) },
+      warning: "Onay kaydedildi ancak talepte kurum kalite dosyası referansı yok; değişiklik bağlanmadan uygulanmaz. Referans içeren yeni talep açın.",
+    }, { status: 409 });
   }
 
   // Uygulama: kayıt defteri talep anındaki durumda mı?
@@ -100,6 +114,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     requestId: request.id,
     approvedBy: a.user.fullName || a.user.username,
     requestedBy: request.requestedByName,
+    qualityRef: decided.qualityRef,
   }).catch(() => undefined);
 
   return NextResponse.json({ ok: true, applied: true, request: decided });

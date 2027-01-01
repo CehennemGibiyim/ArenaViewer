@@ -9,7 +9,9 @@
  * yönetici onayı kayıt defterini günceller ve denetim yazar, değişen kayıt
  * defterine onay **uygulanmaz** (409), ret kaydı değiştirmez, süresi dolmuş
  * talep karara kapalı, aynı değişiklik iki kez açılmaz ve `serbest` politika
- * eski davranışı verir.
+ * eski davranışı verir. **Kalite dosyası bağı:** referanssız talep açılmaz;
+ * referans talep satırında ve denetimde saklanır; referanssız (eski) talep
+ * onayla uygulanmaz, karar anında referans verilerek bağ tamamlanabilir.
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -41,6 +43,7 @@ async function main() {
   const org = `MAP-${tag}`;
   const model = `map-model-${tag}`;
   const model2 = `map-model2-${tag}`;
+  const model3 = `map-model3-${tag}`;
   const userIds: number[] = [];
   const sessionIds: string[] = [];
 
@@ -66,7 +69,8 @@ async function main() {
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
 
-  type ReqBody = { error?: string; code?: string; request?: { id: number; status: string; expiresAt: string }; duplicate?: boolean };
+  const QUALITY_REF = "QF-2026-014 Rev C";
+  type ReqBody = { error?: string; code?: string; issues?: string[]; request?: { id: number; status: string; expiresAt: string; qualityRef?: string }; duplicate?: boolean };
   type DecideBody = { ok?: boolean; applied?: boolean; error?: string; request?: { status: string }; warning?: string };
   type RegistryBody = { ok?: boolean; entries?: { name: string; version: string; stage: string; trafficPercent: number }[]; error?: string };
 
@@ -93,15 +97,29 @@ async function main() {
     const docList = await REQS(req("http://localhost/api/ai/registry/requests", docCookie));
     assert.equal(docList.status, 403, "radyolog onay kuyruğunu göremez");
 
-    // 2) Doğrudan kayıt: aşama/trafik değişikliği uygulanmaz, talep açılır.
+    // 2a) Kalite dosyası referansı olmadan talep AÇILMAZ (kayıt defteri de değişmez).
+    const unbound = await REGISTRY(req("http://localhost/api/ai/registry", firstCookie, "POST", {
+      name: model, version: "1", task: "cxr-classification", stage: "aktif", trafficPercent: 30,
+      reason: "Gölge modda 300 vakada onay oranı korundu; %30 kanarya isteniyor.",
+    }));
+    const unboundBody = await unbound.json() as ReqBody;
+    assert.equal(unbound.status, 409, "referanssız değişiklik onay-gerekliyle reddedilir");
+    assert.equal(unboundBody.code, "onay-gerekli");
+    assert.ok((unboundBody.issues ?? []).some((i) => i.includes("kalite dosyası")), "sorun kalite referansını söyler");
+    assert.deepEqual(await stageOf(model), { stage: "aday", traffic: 0 }, "referanssız deneme kayıt defterini değiştirmez");
+
+    // 2) Doğrudan kayıt: aşama/trafik değişikliği uygulanmaz, talep açılır (referanslı).
     const direct = await REGISTRY(req("http://localhost/api/ai/registry", firstCookie, "POST", {
       name: model, version: "1", task: "cxr-classification", stage: "aktif", trafficPercent: 30,
       reason: "Gölge modda 300 vakada onay oranı korundu; %30 kanarya isteniyor.",
+      qualityRef: QUALITY_REF,
     }));
     const directBody = await direct.json() as ReqBody;
     assert.equal(direct.status, 409, "doğrudan değişiklik 409 ile talebe döner");
     assert.equal(directBody.code, "onay-gerekli");
     assert.ok(directBody.request?.id, "talep kimliği döner");
+    assert.equal(directBody.duplicate, undefined, "2a denemesi gizli talep bırakmadı");
+    assert.equal(directBody.request?.qualityRef, QUALITY_REF, "talep kalite referansıyla açıldı");
     assert.deepEqual(await stageOf(model), { stage: "aday", traffic: 0 }, "kayıt defteri DEĞİŞMEDİ");
 
     const requestId = directBody.request!.id;
@@ -115,6 +133,7 @@ async function main() {
     const again = await NEW_REQ(req("http://localhost/api/ai/registry/requests", secondCookie, "POST", {
       name: model, version: "1", toStage: "aktif", toTraffic: 30,
       reason: "Aynı değişiklik için ikinci talep açılmamalı (yinelenen denetimi).",
+      qualityRef: QUALITY_REF,
     }));
     const againBody = await again.json() as ReqBody;
     assert.equal(again.status, 200);
@@ -130,6 +149,7 @@ async function main() {
 
     const [savedReq] = await db.select().from(modelChangeRequests).where(eq(modelChangeRequests.id, requestId)).limit(1);
     assert.equal(savedReq?.status, "uygulandi", "talep uygulandı olarak işaretlenir");
+    assert.equal(savedReq?.qualityRef, QUALITY_REF, "kalite dosyası bağı satırda saklanır");
     assert.equal(savedReq?.approvals.length, 1, "onay imzası kaydedilir");
     assert.equal(savedReq?.approvals[0]?.byId, second, "onaylayan ikinci yönetici");
 
@@ -139,11 +159,13 @@ async function main() {
     assert.ok(actions.includes("model.change_approve"), "onay denetime yazılır");
     assert.ok(actions.includes("model.activate"), "uygulama denetime yazılır");
     assert.ok(audits.some((a) => (a.details ?? "").includes(`"requestId":${requestId}`)), "denetim talebi kimliğiyle bağlanır");
+    assert.ok(audits.some((a) => (a.details ?? "").includes(QUALITY_REF)), "denetim kalite referansını taşır");
 
     // 6) Ret: kayıt değişmez.
     const rejReq = await NEW_REQ(req("http://localhost/api/ai/registry/requests", firstCookie, "POST", {
       name: model2, version: "1", toStage: "emekli", toTraffic: 100,
       reason: "Sürüm emekliye ayrılsın; ret senaryosu için talep.",
+      qualityRef: QUALITY_REF,
     }));
     const rejBody = await rejReq.json() as ReqBody;
     assert.equal(rejReq.status, 201);
@@ -168,6 +190,7 @@ async function main() {
     const staleReq = await NEW_REQ(req("http://localhost/api/ai/registry/requests", firstCookie, "POST", {
       name: model2, version: "1", toStage: "aday", toTraffic: 40,
       reason: "Stale senaryo: talep açıldıktan sonra kayıt defteri değişecek.",
+      qualityRef: QUALITY_REF,
     }));
     const staleId = ((await staleReq.json()) as ReqBody).request!.id;
     await db.update(aiModelRegistry).set({ stage: "emekli", trafficPercent: 0 }).where(eq(aiModelRegistry.name, model2));
@@ -176,6 +199,45 @@ async function main() {
     assert.equal(stale.status, 409, "değişmiş kayıt defterine onay uygulanmaz");
     assert.equal(staleBody.applied, false);
     assert.deepEqual(await stageOf(model2), { stage: "emekli", traffic: 0 }, "stale onay kaydı ezmez");
+
+    // 8b) Eski (referanssız) talep: onayı kaydedilir ama **uygulanmaz**; karar
+    // anında referans verilirse bağ tamamlanır ve uygulanır.
+    await db.insert(aiModelRegistry).values(
+      { name: model3, version: "1", modality: "DX", task: "cxr-classification", stage: "aday", trafficPercent: 0, updatedBy: first },
+    );
+    const mkLegacy = async () => (await db.insert(modelChangeRequests).values({
+      org, name: model3, version: "1", task: "cxr-classification",
+      fromStage: "aday", toStage: "aktif", fromTraffic: 0, toTraffic: 30,
+      reason: "Alan öncesi açılmış referanssız talep (test).", status: "bekliyor",
+      requestedBy: first, requestedByName: "Test birinci",
+      approvals: [], expiresAt: new Date(Date.now() + 72 * 3_600_000),
+    }).returning())[0]!;
+    const legacy1 = await mkLegacy();
+    const unboundApprove = await DECIDE(req(`http://localhost/api/ai/registry/requests/${legacy1.id}`, secondCookie, "POST", { decision: "onay" }), { params: Promise.resolve({ id: String(legacy1.id) }) });
+    const unboundApproveBody = await unboundApprove.json() as DecideBody;
+    assert.equal(unboundApprove.status, 409, "referanssız onay uygulanmaz");
+    assert.equal(unboundApproveBody.applied, false);
+    assert.ok((unboundApproveBody.warning ?? "").includes("kalite dosyası"), "uyarı bağı söyler");
+    assert.deepEqual(await stageOf(model3), { stage: "aday", traffic: 0 }, "bağsız onay kaydı değiştirmez");
+    const [legacy1Row] = await db.select().from(modelChangeRequests).where(eq(modelChangeRequests.id, legacy1.id)).limit(1);
+    assert.equal(legacy1Row?.status, "onaylandi", "karar kaydedildi (uygulanmadı)");
+    assert.equal(legacy1Row?.qualityRef ?? "", "", "referans uydurulmaz");
+
+    const legacy2 = await mkLegacy();
+    const boundApprove = await DECIDE(req(`http://localhost/api/ai/registry/requests/${legacy2.id}`, secondCookie, "POST", { decision: "onay", qualityRef: QUALITY_REF }), { params: Promise.resolve({ id: String(legacy2.id) }) });
+    const boundApproveBody = await boundApprove.json() as DecideBody;
+    assert.equal(boundApprove.status, 200, "referansla bağlanan onay uygulanır");
+    assert.equal(boundApproveBody.applied, true);
+    assert.deepEqual(await stageOf(model3), { stage: "aktif", traffic: 30 }, "bağ tamamlanınca kayıt güncellenir");
+    const [legacy2Row] = await db.select().from(modelChangeRequests).where(eq(modelChangeRequests.id, legacy2.id)).limit(1);
+    assert.equal(legacy2Row?.qualityRef, QUALITY_REF, "karar anındaki referans saklanır");
+
+    // 8c) Referanssız doğrudan talep açımı da 400 verir.
+    const noRefReq = await NEW_REQ(req("http://localhost/api/ai/registry/requests", firstCookie, "POST", {
+      name: model3, version: "1", toStage: "aday", toTraffic: 30,
+      reason: "Referanssız talep açılmamalı; doğrulama 400 vermeli.",
+    }));
+    assert.equal(noRefReq.status, 400, "referanssız talep 400");
 
     // 9) Politika serbest: doğrudan değişiklik uygulanır (kurum bilinçli kapatırsa).
     process.env.MODEL_CHANGE_APPROVAL = "serbest";
@@ -203,11 +265,11 @@ async function main() {
     const crossDecide = await DECIDE(req(`http://localhost/api/ai/registry/requests/${rejId}`, otherCookie, "POST", { decision: "onay" }), { params: Promise.resolve({ id: String(rejId) }) });
     assert.equal(crossDecide.status, 404, "başka kurumun talebine karar verilemez");
 
-    console.log("model-approval entegrasyonu: PASS (dört göz, stale, süre, yinelenen, kurum kapsamı)");
+    console.log("model-approval entegrasyonu: PASS (dört göz, stale, süre, yinelenen, kurum kapsamı, kalite dosyası bağı)");
   } finally {
     if (userIds.length) {
       await db.delete(modelChangeRequests).where(eq(modelChangeRequests.org, org));
-      await db.delete(aiModelRegistry).where(inArray(aiModelRegistry.name, [model, model2]));
+      await db.delete(aiModelRegistry).where(inArray(aiModelRegistry.name, [model, model2, model3]));
       // Denetim tablosu append-only (trigger): test kayıtları SİLİNMEZ — bu,
       // üretimdeki değiştirilemezlik kuralının kendisidir.
       await db.delete(userMemberships).where(inArray(userMemberships.userId, userIds));

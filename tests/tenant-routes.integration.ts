@@ -313,7 +313,7 @@ async function main() {
     // ── 8b) Model onay talebi kurum satırıdır ──
     const requests = await import("../src/app/api/ai/registry/requests/route");
     await db.insert(t.aiModelRegistry).values({ name: `m-${tag}`, version: "1", modality: "CT", task: `g-${tag}`, stage: "aday", trafficPercent: 0 });
-    const asked = await call(requests.POST, yonA, { body: { name: `m-${tag}`, version: "1", toStage: "aktif", toTraffic: 10, reason: "kanarya değerlendirmesi başlasın" } });
+    const asked = await call(requests.POST, yonA, { body: { name: `m-${tag}`, version: "1", toStage: "aktif", toTraffic: 10, reason: "kanarya değerlendirmesi başlasın", qualityRef: "QF-2026-014 Rev C" } });
     assert.equal(asked.status, 201, JSON.stringify(asked.body));
     const pendingOf = async (who: typeof radA) => (await call(requests.GET, who)).body?.pending;
     assert.deepEqual([await pendingOf(yonA), await pendingOf(yonB)], [1, 0], "talep yalnız kendi kurumunda görünür");

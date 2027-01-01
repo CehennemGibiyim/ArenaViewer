@@ -11,7 +11,7 @@ import {
   type ModelStage, type RegistryEntry,
 } from "@/lib/modelRegistry";
 import {
-  approvalPolicy, approvalTtlHours, describeChange, findDuplicate, requiresApproval, validateRequest,
+  approvalPolicy, approvalTtlHours, cleanQualityRef, describeChange, findDuplicate, requiresApproval, validateRequest,
   type ChangeDiff,
 } from "@/lib/modelChangeApproval";
 import { insertChangeRequest, listPendingChangeRequests } from "@/lib/server/modelApprovalRepo";
@@ -86,6 +86,8 @@ interface Body {
   stage?: string; trafficPercent?: number | string; fingerprint?: string; notes?: string;
   /** Yayına etki eden değişiklikte zorunlu gerekçe (dört göz talebi için). */
   reason?: string;
+  /** Yayına etki eden değişiklikte zorunlu kalite dosyası referansı. */
+  qualityRef?: string;
 }
 
 const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v.replace(",", ".")) : NaN);
@@ -129,10 +131,10 @@ export async function POST(req: NextRequest) {
       fromTraffic: currentState.trafficPercent, toTraffic: candidate.trafficPercent as number,
       reason: (b.reason ?? "").trim(),
     };
-    const issues = validateRequest(diff);
+    const issues = validateRequest({ ...diff, qualityRef: b.qualityRef });
     if (issues.length > 0) {
       return NextResponse.json({
-        error: "Bu değişiklik ikinci yönetici onayı gerektirir; onay talebi için en az 10 karakterlik gerekçe verin.",
+        error: "Bu değişiklik ikinci yönetici onayı gerektirir; onay talebi için en az 10 karakterlik gerekçe ve kurum kalite dosyası referansı verin.",
         code: "onay-gerekli", issues, change: describeChange(diff),
       }, { status: 409 });
     }
@@ -144,9 +146,9 @@ export async function POST(req: NextRequest) {
         code: "onay-gerekli", request: duplicate, duplicate: true,
       }, { status: 409 });
     }
-    const request = await insertChangeRequest(a.user.org ?? "", diff, { id: a.user.id, name: a.user.fullName || a.user.username }, approvalTtlHours());
+    const request = await insertChangeRequest(a.user.org ?? "", diff, { id: a.user.id, name: a.user.fullName || a.user.username }, approvalTtlHours(), cleanQualityRef(b.qualityRef));
     await audit(a.user, "model.change_request", "ai_model", `${diff.name}@${diff.version}`, {
-      requestId: request.id, change: describeChange(diff), via: "registry-post",
+      requestId: request.id, change: describeChange(diff), via: "registry-post", qualityRef: request.qualityRef,
     }).catch(() => undefined);
     return NextResponse.json({
       error: "Değişiklik doğrudan uygulanmadı: onay talebi açıldı, ikinci yönetici onayı bekleniyor.",
