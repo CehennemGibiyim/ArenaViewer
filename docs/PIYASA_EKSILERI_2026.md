@@ -32,7 +32,7 @@ başarısız olsa da yeşil görünüyordu; artık hata gizlenmez. Dependency Gr
 etkinleştirildi: 25 Kasım 2026'da SBOM API'si 602 paket döndürdü ve PR #21'de
 **Bağımlılık denetimi** adımı başarıyla tamamlandı. Kilit dosyası değişikliği
 içeren PR'da canlı doğrulandı: özet yorumu taranan dosyalar arasında
-`package-lock.json`/`package.json` listelendi ve bulgusuz geçti (önceki
+`package-lock.json` listelendi ve bulgusuz geçti (önceki
 PR'larda «Scanned Files: None» görünüyordu — tarama kanıtı yoktu). Açık içeren
 değişikliğin kırmızıya döndürülmesi bilinçli olarak sınanmadı (açıklı
 bağımlılık depoya alınmaz); kapı `fail-on-severity` ile kapalıdır ve özet
