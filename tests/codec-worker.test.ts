@@ -14,12 +14,14 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { parseDicom } from "dicom-parser";
+import * as jpegJs from "jpeg-js";
 import {
   decodeEncapsulatedFrames,
   setWasmLoader,
   type FrameInfo,
 } from "../src/lib/codecs";
 import { runCodecJob, deserializeFrame } from "../src/lib/codecWorker";
+import * as dicomWrite from "../src/lib/dicomWrite";
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 const FIX = path.join(HERE, "fixtures", "codecs");
@@ -197,6 +199,107 @@ async function main() {
   } catch (e) {
     console.error("esbuild ile tazelik denetimi yapılamadı:", e);
     failed++;
+  }
+
+  // ── 4) Kapsüllenmiş RENKLİ kareler: worker ≡ senkron (sentez DICOM) ──
+  // Fixture'lar monokrom JPEG/J2K + renkli RLE içeriyor; renkli JPEG (baseline)
+  // ve çok kareli kapsüllenmiş düzen burada sentezle sabitleniyor.
+  {
+    const TS_JPEG = "1.2.840.10008.1.2.4.50";
+    const TS_RLE = "1.2.840.10008.1.2.5";
+    const buildEncapsulated = (o: {
+      ts: string; rows: number; cols: number; samples: number; photo: string;
+      bits: number; frames: Uint8Array[];
+    }): Uint8Array => {
+      const meta = [
+        dicomWrite.el(0x0002, 0x0001, "OB", new Uint8Array([0, 1])),
+        dicomWrite.uidEl(0x0002, 0x0002, "1.2.840.10008.5.1.4.1.1.7"),
+        dicomWrite.uidEl(0x0002, 0x0003, "2.25.555001"),
+        dicomWrite.uidEl(0x0002, 0x0010, o.ts),
+        dicomWrite.uidEl(0x0002, 0x0012, "1.2.826.0.1.3680043.8.498.1"),
+      ];
+      const glen = new Uint8Array(4);
+      new DataView(glen.buffer).setUint32(0, meta.reduce((a, p) => a + p.length, 0), true);
+      const dataset = [
+        dicomWrite.uidEl(0x0008, 0x0016, "1.2.840.10008.5.1.4.1.1.7"),
+        dicomWrite.uidEl(0x0008, 0x0018, "2.25.555002"),
+        dicomWrite.str(0x0008, 0x0060, "CS", "OT"),
+        dicomWrite.uidEl(0x0020, 0x000d, "2.25.777"),
+        dicomWrite.uidEl(0x0020, 0x000e, "2.25.888"),
+        dicomWrite.us(0x0020, 0x0011, 1),
+        dicomWrite.us(0x0020, 0x0013, 1),
+        dicomWrite.us(0x0028, 0x0002, o.samples),
+        dicomWrite.str(0x0028, 0x0004, "CS", o.photo),
+        ...(o.frames.length > 1
+          ? [dicomWrite.el(0x0028, 0x0008, "IS", dicomWrite.pad(dicomWrite.enc.encode(String(o.frames.length)), 0x20))]
+          : []),
+        dicomWrite.us(0x0028, 0x0010, o.rows),
+        dicomWrite.us(0x0028, 0x0011, o.cols),
+        dicomWrite.us(0x0028, 0x0100, o.bits),
+        dicomWrite.us(0x0028, 0x0101, o.bits),
+        dicomWrite.us(0x0028, 0x0103, 0),
+        dicomWrite.encapsulatedPixelData(o.frames),
+      ];
+      return dicomWrite.concat([new Uint8Array(128), dicomWrite.enc.encode("DICM"), dicomWrite.el(0x0002, 0x0000, "UL", glen), ...meta, ...dataset]);
+    };
+    const jobEq = async (bytes: Uint8Array, ts: string, info: FrameInfo) => {
+      const ds = parseDicom(bytes);
+      const elx = ds.elements["x7fe00010"]!;
+      const expected = await decodeEncapsulatedFrames(ds, elx, ts, info);
+      const result = await runCodecJob({
+        id: 5,
+        byteArray: bytes.slice(),
+        encapsulatedPixelData: !!elx.encapsulatedPixelData,
+        hadUndefinedLength: !!elx.hadUndefinedLength,
+        dataOffset: elx.dataOffset,
+        fragments: elx.fragments?.map((f) => ({ offset: f.offset, position: f.position, length: f.length })),
+        basicOffsetTable: elx.basicOffsetTable ? Array.from(elx.basicOffsetTable as ArrayLike<number>) : [],
+        ts, info,
+      });
+      return { expected, result };
+    };
+    const checkEquiv = async (label: string, bytes: Uint8Array, ts: string, info: FrameInfo) => {
+      const { expected, result } = await jobEq(bytes, ts, info);
+      if ("error" in result) { ok(false, `${label}: codec işi hata verdi: ${result.error}`); return; }
+      const got = result.frames.map(deserializeFrame);
+      const same = got.length === expected.length && expected.every((e, i) => equalFrames(e, got[i]));
+      ok(same, `${label}: worker yolu senkron ile birebir (${expected.length} kare)`);
+      return expected;
+    };
+
+    const rgbaPx = new Uint8Array(2 * 2 * 4);
+    [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255]].forEach((rgb, i) => rgbaPx.set([...rgb, 255], i * 4));
+    const jpgFrame = new Uint8Array(jpegJs.encode({ data: rgbaPx, width: 2, height: 2 }, 100).data);
+    const jpgInfo: FrameInfo = { rows: 2, cols: 2, bitsAllocated: 8, bitsStored: 8, pixelRep: 0, samples: 3, frames: 1 };
+    const jpg1 = await checkEquiv("renkli JPEG tek kare", buildEncapsulated({
+      ts: TS_JPEG, rows: 2, cols: 2, samples: 3, photo: "RGB", bits: 8, frames: [jpgFrame],
+    }), TS_JPEG, jpgInfo);
+    ok(!!jpg1 && jpg1[0].length === 12, "renkli JPEG: senkron çözüm interleaved 3 örnek üretir");
+
+    const jpg2 = await checkEquiv("renkli JPEG çok kareli (BOT)", buildEncapsulated({
+      ts: TS_JPEG, rows: 2, cols: 2, samples: 3, photo: "RGB", bits: 8, frames: [jpgFrame, jpgFrame],
+    }), TS_JPEG, { ...jpgInfo, frames: 2 });
+    ok(!!jpg2 && jpg2.length === 2, "renkli JPEG çok kareli: BOT ile iki kare çözülür");
+
+    // 2 karelik renkli RLE (segmentler R/G/B sırasıyla, PackBits literal)
+    const rleSeg = (vals: number[]) => [vals.length - 1, ...vals];
+    const rleFrame = (r: number[], g: number[], b: number[]) => {
+      const parts = [rleSeg(r), rleSeg(g), rleSeg(b)];
+      const out = new Uint8Array(16 + parts.reduce((a, p) => a + p.length, 0));
+      const dv = new DataView(out.buffer);
+      dv.setUint32(0, 3, true);
+      let off = 16;
+      parts.forEach((p, i) => { dv.setUint32(4 + i * 4, off, true); out.set(p, off); off += p.length; });
+      return out;
+    };
+    const rleA = rleFrame([255, 0, 0, 255], [0, 255, 0, 128], [0, 0, 255, 64]);
+    const rleB = rleFrame([10, 20, 30, 40], [50, 60, 70, 80], [90, 100, 110, 120]);
+    const rleInfo: FrameInfo = { rows: 2, cols: 2, bitsAllocated: 8, bitsStored: 8, pixelRep: 0, samples: 3, frames: 2 };
+    const rleOut = await checkEquiv("renkli RLE çok kareli (BOT)", buildEncapsulated({
+      ts: TS_RLE, rows: 2, cols: 2, samples: 3, photo: "RGB", bits: 8, frames: [rleA, rleB],
+    }), TS_RLE, rleInfo);
+    ok(!!rleOut && equalFrames(rleOut[0], [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 128, 64]) && equalFrames(rleOut[1], [10, 50, 90, 20, 60, 100, 30, 70, 110, 40, 80, 120]),
+      "renkli RLE: interleaved örnekler kare sırasıyla birebir");
   }
 
   if (failed) { console.error(`${failed} codec-worker testi başarısız`); process.exit(1); }

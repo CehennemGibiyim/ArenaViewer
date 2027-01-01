@@ -88,10 +88,25 @@ void main() {
  * Pencere shader'ı. `read` ifadesi doku biçimine göre değişir; gri seviye
  * hesabı CPU ile aynı: t = trunc(v − lo); g = trunc(t·k); [0,255] kenetle.
  */
+/**
+ * Sampler uniform'ları için precision varsayılanı şarttır (GLSL ES 3.0:
+ * sampler tiplerinin varsayılanı yoktur). Sıkı sürücülerde (SwiftShader/
+ * ANGLE-Vulkan) eksikliği derlemeyi düşürür — gerçek Chromium koşusunda
+ * yakalandı (tests/codec-browser.test.ts); texelFetch kullandığımız için
+ * değer yalnız sözdizimi gereği lowp.
+ */
+const SAMPLER_PRECISION = `precision lowp sampler2D;
+precision lowp sampler2DArray;
+precision lowp isampler2D;
+precision lowp isampler2DArray;
+precision lowp usampler2D;
+precision lowp usampler2DArray;`;
+
 function frag(sampler: string, read: string): string {
   return `#version 300 es
 precision highp float;
 precision highp int;
+${SAMPLER_PRECISION}
 uniform ${sampler} u_tex;
 uniform float u_lo;
 uniform float u_scale;
@@ -116,6 +131,7 @@ function fragArray(sampler: string, read: string): string {
   return `#version 300 es
 precision highp float;
 precision highp int;
+${SAMPLER_PRECISION}
 uniform ${sampler} u_tex;
 uniform int u_layer;
 uniform float u_lo;

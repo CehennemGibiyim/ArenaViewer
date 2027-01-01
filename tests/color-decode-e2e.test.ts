@@ -9,8 +9,9 @@
  * karşılaştırılır (bit eşdeğerliği).
  */
 import vm from "node:vm";
+import * as jpegJs from "jpeg-js";
 import { loadMedicalFiles } from "../src/lib/dicom";
-import { el, pad, uidEl, us } from "../src/lib/dicomWrite";
+import { el, encapsulatedPixelData, pad, uidEl, us } from "../src/lib/dicomWrite";
 import { colorWorkerEligible, decodeColorFrame, type ColorFrameParams } from "../src/lib/colorDecode";
 import { COLOR_WORKER_SOURCE } from "../src/lib/colorWorker";
 import type { SeriesData } from "../src/lib/types";
@@ -38,8 +39,11 @@ interface BuildOpts {
   bits: number;
   frames?: number;
   planar?: number;
-  pixels: Uint8Array | Uint16Array;
+  pixels?: Uint8Array | Uint16Array;
   extra?: Uint8Array[];
+  /** Verilirse PixelData skapasiz (native) yerine kapsüllenmiş yazılır; TS de bununla değişir. */
+  transferSyntax?: string;
+  encapsulatedFrames?: Uint8Array[];
 }
 
 /** Explicit VR Little Endian, tek seri, tek dosya. */
@@ -48,7 +52,7 @@ function buildDicom(o: BuildOpts): Uint8Array {
     el(0x0002, 0x0001, "OB", new Uint8Array([0, 1])),
     uidEl(0x0002, 0x0002, "1.2.840.10008.5.1.4.1.1.7"),
     uidEl(0x0002, 0x0003, `2.25.${Math.floor(Math.random() * 1e12)}`),
-    uidEl(0x0002, 0x0010, "1.2.840.10008.1.2.1"),
+    uidEl(0x0002, 0x0010, o.transferSyntax ?? "1.2.840.10008.1.2.1"),
     uidEl(0x0002, 0x0012, "1.2.826.0.1.3680043.8.498.1"),
   ];
   const glen = new Uint8Array(4);
@@ -72,12 +76,14 @@ function buildDicom(o: BuildOpts): Uint8Array {
     us(0x0028, 0x0101, o.bits),
     us(0x0028, 0x0103, 0),
     ...(o.extra ?? []),
-    el(
-      0x7fe0,
-      0x0010,
-      o.bits === 8 ? "OB" : "OW",
-      pad(new Uint8Array(o.pixels.buffer, o.pixels.byteOffset, o.pixels.byteLength), 0)
-    ),
+    o.encapsulatedFrames
+      ? encapsulatedPixelData(o.encapsulatedFrames)
+      : el(
+          0x7fe0,
+          0x0010,
+          o.bits === 8 ? "OB" : "OW",
+          pad(new Uint8Array((o.pixels as Uint8Array).buffer, (o.pixels as Uint8Array).byteOffset, (o.pixels as Uint8Array).byteLength), 0)
+        ),
   ];
   return concatAll([new Uint8Array(128), enc.encode("DICM"), el(0x0002, 0x0000, "UL", glen), ...meta, ...dataset]);
 }
@@ -216,6 +222,58 @@ async function main() {
     ],
   }));
   ok(!!pal16 && same(rgba(pal16)[0], 255, 1, 0) && same(rgba(pal16)[1], 0, 0, 2), "16-bit LUT 8 bite ölçeklenir");
+
+  // ── Kapsüllenmiş (sıkıştırılmış) renk: JPEG baseline + RLE tam yol ──
+  const TS_JPEG = "1.2.840.10008.1.2.4.50";
+  const TS_RLE = "1.2.840.10008.1.2.5";
+  const jpgOf = (pixels: [number, number, number][]): Uint8Array => {
+    const data = new Uint8Array(pixels.length * 4);
+    pixels.forEach((rgb, i) => data.set([...rgb, 255], i * 4));
+    const n = Math.round(Math.sqrt(pixels.length));
+    return new Uint8Array(jpegJs.encode({ data, width: n, height: n }, 100).data);
+  };
+  const jpgRed = jpgOf([[255, 0, 0], [255, 0, 0], [0, 0, 255], [0, 0, 255]]);
+  const jpgGreen = jpgOf([[0, 255, 0], [0, 255, 0], [0, 0, 255], [0, 0, 255]]);
+
+  const encJpg = await importOne("enc-jpg.dcm", buildDicom({
+    rows: 2, cols: 2, samples: 3, photo: "RGB", bits: 8,
+    transferSyntax: TS_JPEG, encapsulatedFrames: [jpgRed],
+  }));
+  ok(!!encJpg && encJpg.isColor === true && encJpg.rgbaSlices?.length === 1, "kapsüllenmiş JPEG renk: renkli seri açılır");
+  ok(!!encJpg && same(rgba(encJpg)[0], 255, 0, 0, 16) && same(rgba(encJpg)[2], 0, 0, 255, 16), "kapsüllenmiş JPEG RGBA baskın kanallar doğru (kayıplı tolerans)");
+  ok(!!encJpg && encJpg.slices[0].length === 4, "kapsüllenmiş JPEG: gri kesit de üretilir");
+
+  const encJpg2 = await importOne("enc-jpg2.dcm", buildDicom({
+    rows: 2, cols: 2, samples: 3, photo: "RGB", bits: 8, frames: 2,
+    transferSyntax: TS_JPEG, encapsulatedFrames: [jpgRed, jpgGreen],
+  }));
+  ok(!!encJpg2 && encJpg2.slices.length === 2 && encJpg2.rgbaSlices?.length === 2, "kapsüllenmiş JPEG çok kareli: BOT ile iki kare açılır");
+  ok(!!encJpg2 && same(rgba(encJpg2, 1)[0], 0, 255, 0, 16), "kapsüllenmiş JPEG çok kareli: 2. kare yeşil (sıra korunur)");
+
+  // RLE renkli (kayıpsız): RGB gri parlaklık; YBR_FULL gri Y kanalı (ham YBR kuralı)
+  const rleSeg = (vals: number[]) => [vals.length - 1, ...vals];
+  const rleFrame = (r: number[], g: number[], b: number[]) => {
+    const parts = [rleSeg(r), rleSeg(g), rleSeg(b)];
+    const out = new Uint8Array(16 + parts.reduce((a, p) => a + p.length, 0));
+    const dv = new DataView(out.buffer);
+    dv.setUint32(0, 3, true);
+    let off = 16;
+    parts.forEach((p, i) => { dv.setUint32(4 + i * 4, off, true); out.set(p, off); off += p.length; });
+    return out;
+  };
+  const encRle = await importOne("enc-rle.dcm", buildDicom({
+    rows: 2, cols: 2, samples: 3, photo: "RGB", bits: 8,
+    transferSyntax: TS_RLE, encapsulatedFrames: [rleFrame([255, 0, 0, 255], [0, 255, 0, 128], [0, 0, 255, 64])],
+  }));
+  ok(!!encRle && same(rgba(encRle)[3], 255, 128, 64, 0), "kapsüllenmiş RLE RGB: RGBA birebir");
+  ok(!!encRle && Math.abs(encRle.slices[0][0] - 0.299 * 255) < 0.01, "kapsüllenmiş RLE RGB: gri BT.601 parlaklık");
+
+  const encRleYbr = await importOne("enc-rle-ybr.dcm", buildDicom({
+    rows: 1, cols: 2, samples: 3, photo: "YBR_FULL", bits: 8,
+    transferSyntax: TS_RLE, encapsulatedFrames: [rleFrame([100, 200], [90, 85], [240, 255])],
+  }));
+  ok(!!encRleYbr && encRleYbr.slices[0][0] === 100 && same(rgba(encRleYbr)[0], 255, 33, 33, 1),
+    "kapsüllenmiş RLE YBR: gri=Y kanalı, RGBA BT.601 dönüşümü");
 
   if (failed) { console.error(`${failed} renk uçtan uca testi başarısız`); process.exit(1); }
   console.log("Tüm v-perf renkli çözüm (uçtan uca) testleri geçti.");

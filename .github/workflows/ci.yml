@@ -671,6 +671,11 @@ jobs:
       - name: Sentetik diz maskesi gzip akışı (Chromium)
         run: node tests/knee-mask-browser.cjs
 
+      # v-perf: gerçek Worker'da codec (renkli JPEG/RLE dahil) + gerçek WebGL2'de
+      # GPU pencereleme/atlas doğrulaması. Süreler raporlanır, kilitlenmez.
+      - name: Codec worker + GPU atlas (Chromium)
+        run: npm run test:codec-browser
+
       - name: Diz dışa aktarım kilidi bileşeni (Chromium)
         run: npx tsx tests/knee-export-browser.test.tsx
 

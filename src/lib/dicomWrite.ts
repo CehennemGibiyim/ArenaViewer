@@ -44,6 +44,42 @@ export function concat(parts: Uint8Array[]): Uint8Array {
   for (const p of parts) { out.set(p, o); o += p.length; }
   return out;
 }
+
+/**
+ * Kapsüllenmiş PixelData (7FE0,0010) öğesinin baytları — belirsiz uzunluk,
+ * BOT öğesi + kare başına bir fragment öğesi + dizi sonlandırma öğesi.
+ * BOT girdileri ilk fragment öğesinin başına göreli bayt ofsetleridir
+ * (DICOM PS3.5; `codecs.ts frameBytes` çok karede BOT'u kullanır).
+ * Fragment verisi çift uzunluğa sıfır baytıyla tamamlanır.
+ * Çoğunlukla test/sentez amaçlıdır; üretim yazma yolu bunu kullanmaz.
+ */
+export function encapsulatedPixelData(frames: Uint8Array[]): Uint8Array {
+  const item = (tag2: number, data: Uint8Array): Uint8Array => {
+    const padded = pad(data, 0);
+    const out = new Uint8Array(8 + padded.length);
+    const dv = new DataView(out.buffer);
+    dv.setUint16(0, 0xfffe, true);
+    dv.setUint16(2, tag2, true);
+    dv.setUint32(4, padded.length, true);
+    out.set(padded, 8);
+    return out;
+  };
+  const bot = new Uint8Array(4 * frames.length);
+  const botDv = new DataView(bot.buffer);
+  let acc = 0;
+  frames.forEach((f, i) => {
+    botDv.setUint32(i * 4, acc, true);
+    acc += 8 + pad(f, 0).length;
+  });
+  const head = new Uint8Array(12);
+  const dv = new DataView(head.buffer);
+  dv.setUint16(0, 0x7fe0, true);
+  dv.setUint16(2, 0x0010, true);
+  head[4] = 0x4f; // 'O'
+  head[5] = 0x42; // 'B'
+  dv.setUint32(8, 0xffffffff, true);
+  return concat([head, item(0xe000, bot), ...frames.map((f) => item(0xe000, f)), item(0xe00d, new Uint8Array(0))]);
+}
 const ds = (n: number) => String(+n.toFixed(4)).slice(0, 16);
 
 export function newUid(): string {
