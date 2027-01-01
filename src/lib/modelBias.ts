@@ -21,12 +21,24 @@
  *  5. Sonuç: `fark-yok` / `uyari` / `incelenmeli` / `kanit-yok`. **Hüküm
  *     vermeyen durumlar açıkça adlandırılır** — «yanlılık yok» asla otomatik
  *     söylenmez.
+ *  6. Her karşılaştırmaya **destekleyici istatistik** eklenir (`stats`): farkın
+ *     %95 güven aralığı ve iki yönlü p değeri (Bonferroni düzeltilmiş hâliyle).
+ *     Duyarlılıkta Wilson/Newcombe + Fisher exact (etiket permütasyonunun sabit
+ *     marjlardaki dağılımı), AUC'ta Hanley–McNeil varyansı + normal yaklaşım.
+ *     **Hüküm bu istatistiğe göre verilmez** — büyüklük kuralı aynen kalır;
+ *     istatistik «fark ne kadar kesin?» sorusunu yanıtlar, kural «fark ne kadar
+ *     büyük?» sorusunu. İkisi birlikte okunur.
  *
  * ## Dürüst sınırlar (kritik)
  *
- *  - Bu, **istatistiksel bir yanlılık testi değildir**: bootstrap/permütasyon
- *    yok, güven aralığı yok, eşleştirilmiş tasarım yok. Referans grupla
- *    «büyük fark + yeterli örneklem» kuralıdır, istatistiksel çıkarım değildir.
+ *  - **Bootstrap yapılmaz**, çünkü girdi grup agregatıdır (ham skor/vaka yok):
+ *    AUC için yeniden örnekleme ham skor ister. Oranlar için analitik
+ *    Wilson/Newcombe aralığı bootstrap'tan daha sağlamdır; Fisher exact de
+ *    permütasyon testinin sabit marjlı karşılığıdır. AUC aralığı Hanley–McNeil
+ *    **normal yaklaşımıdır** (küçük örnekte yaklaşık; AUC=1'de bile sıfır
+ *    genişlikte aralık üretilmemesi için varyans hesabında AUC [0,51–0,99]
+ *    aralığına kırpılır). Eşleştirilmiş tasarım yoktur; gruplar bağımsız
+ *    varsayılır.
  *  - **«Yanlılık yok» sonucu üretilmez**: en iyi hâlde `fark-yok` denir, bu
  *    «ölçülen grupta büyük fark görülmedi» demektir; adalet kanıtı değildir.
  *  - Klinik karar / regülasyon kanıtı değildir; kurumun doğrulama sürecine
@@ -39,10 +51,15 @@
  *    der (sessiz geçiş yok).
  *  - **Küçük grup** (`n < minN` ya da tek sınıf) `kanit-yok`; eşik altında olsa
  *    bile alarm üretmez (gürültüyle alarm çalmak alarmı değersizleştirir).
- *  - `α/k` düzeltmesi **yalnız** `p` yerine bir **büyüklük kuralı** olarak
- *    kullanılır: anlamlılık iddiası yok, yalnız «kaç grup karşılaştırıldıysa
- *    o kadar sıkı bak» ilkesi.
+ *  - `α/k` düzeltmesi büyüklük kuralında **ve** p değerlerinin Bonferroni
+ *    düzeltmesinde (`pAdjusted`, test edilen karşılaştırma sayısıyla) kullanılır:
+ *    «kaç grup karşılaştırıldıysa o kadar sıkı bak» ilkesi iki yerde de aynı.
+ *  - Duyarlılık sayıları oran×pozitiften türetilir (`round(sens × positives)`);
+ *    çağıran duyarlılığı sayımlardan üretiyorsa tamdır (`evaluateSubgroups`
+ *    yolu), yuvarlanmış oran verilirse en yakın tam sayıya gider.
  */
+
+import { newcombeDifference } from "./modelRollback";
 
 /** Karşılaştırılan metrik. */
 export type BiasMetric = "auc" | "sensitivity";
@@ -78,6 +95,26 @@ export interface BiasGroup {
  */
 export type BiasVerdict = "referans" | "fark-yok" | "uyari" | "incelenmeli" | "kanit-yok";
 
+/**
+ * Karşılaştırmanın **destekleyici istatistiği** (hükmü değiştirmez).
+ *
+ * `pValue`/`pAdjusted` tam hassasiyetle döner (6 ondalığa yuvarlanmaz —
+ * yuvarlama küçük p'leri yanıltıcı biçimde `0` yapardı); sunum katmanı
+ * yuvarlar. `kanit-yok` karşılaştırmalarda `stats` her zaman `null`dır.
+ */
+export interface BiasComparisonStats {
+  /** Duyarlılıkta `newcombe+fisher`, AUC'ta `hanley-mcneil`. */
+  method: "newcombe+fisher" | "hanley-mcneil";
+  /** Farkın (grup − referans) %95 güven aralığı alt sınırı. */
+  ci95Lo: number;
+  /** Farkın %95 güven aralığı üst sınırı. */
+  ci95Hi: number;
+  /** İki yönlü p değeri (Fisher exact / normal yaklaşım). */
+  pValue: number | null;
+  /** Bonferroni düzeltilmiş p (`pValue × test edilen karşılaştırma sayısı`, ≤1). */
+  pAdjusted: number | null;
+}
+
 export interface BiasComparison {
   group: string;
   n: number;
@@ -93,6 +130,8 @@ export interface BiasComparison {
   adjustedMinDelta: number;
   verdict: BiasVerdict;
   reason: string;
+  /** Destekleyici istatistik; hüküm verilmezse null. */
+  stats: BiasComparisonStats | null;
 }
 
 export interface BiasReport {
@@ -101,8 +140,10 @@ export interface BiasReport {
   reference: string | null;
   /** Referans nasıl seçildi (açık / en büyük güvenilir / yok). */
   referenceHow: "acik" | "en-buyuk-guvenilir" | "yok";
-  /** Karşılaştırma sayısı (Bonferroni k'sı; referans hariç). */
+  /** Karşılaştırma sayısı (büyüklük kuralının Bonferroni k'sı; referans hariç). */
   comparisons: number;
+  /** İstatistiği hesaplanan karşılaştırma sayısı (`pAdjusted` çarpanı budur). */
+  testedComparisons: number;
   /** Düzeltilmiş eşik: `minDelta * (1 + ln k)` — k arttıkça sıkılaşır. */
   adjustedMinDelta: number;
  /** α (bilgi amaçlı; anlamlılık iddiası yok). */
@@ -160,6 +201,106 @@ const r6 = (v: number) => Math.round(v * 1e6) / 1e6;
 /** Eşik karşılaştırması: `a < b` (toleranslı). */
 const lt = (a: number, b: number) => a < b - EPS;
 
+// ── Destekleyici istatistik yardımcıları ─────────────────────────────────────
+// Ham skor/etiket yokken yapılabilecek en dürüst çıkarım: oranlar için
+// analitik aralıklar (Wilson/Newcombe, `modelRollback` ile aynı yöntem) ve
+// AUC için Hanley–McNeil varyansı. Hiçbiri hükmü değiştirmez.
+
+/** Log-gamma (Lanczos, g=7). Büyük sayımlarda kombinatorik taşmayı önler. */
+function logGamma(x: number): number {
+  const p = [
+    0.9999999999998099, 676.5203681218851, -1259.1392167224028, 771.3234287776531,
+    -176.6150291621406, 12.507343278686905, -0.13857109526572012, 9.984369578019572e-6,
+    1.5056327351493116e-7,
+  ];
+  if (x < 0.5) return Math.log(Math.PI / Math.sin(Math.PI * x)) - logGamma(1 - x);
+  const z = x - 1;
+  let a = p[0];
+  for (let i = 1; i < p.length; i++) a += p[i] / (z + i);
+  const t = z + 7.5;
+  return 0.9189385332046727 + (z + 0.5) * Math.log(t) - t + Math.log(a);
+}
+
+const logComb = (n: number, k: number): number =>
+  k < 0 || k > n ? -Infinity : logGamma(n + 1) - logGamma(k + 1) - logGamma(n - k + 1);
+
+/**
+ * İki yönlü **Fisher exact** p değeri (2×2 tablo: a,b,c,d).
+ *
+ * Bu, etiketlerin gruplar arası permütasyonunun sabit marjlardaki dağılımıdır
+ * (hipergeometrik): gözlenen tablonun olasılığından **daha olası olmayan**
+ * tüm tablolar toplanır. Klasik doğrulama: [[3,1],[1,3]] → p ≈ 0.4857.
+ */
+export function fisherExactTwoSided(a: number, b: number, c: number, d: number): number {
+  const r1 = a + b, r2 = c + d, c1 = a + c, n = r1 + r2;
+  if (r1 <= 0 || r2 <= 0 || c1 <= 0 || c1 >= n) return 1;
+  const logP = (x: number) => logComb(r1, x) + logComb(r2, c1 - x) - logComb(n, c1);
+  const logObs = logP(a);
+  let p = 0;
+  for (let x = Math.max(0, c1 - r2); x <= Math.min(r1, c1); x++) {
+    const lp = logP(x);
+    if (lp <= logObs + 1e-9) p += Math.exp(lp);
+  }
+  return Math.min(1, Math.max(0, p));
+}
+
+/** Standart normal CDF (Abramowitz–Stegun 7.1.26 hata fonksiyonu yaklaşımı). */
+function normalCdf(z: number): number {
+  const erf = (x: number): number => {
+    const s = x < 0 ? -1 : 1;
+    const ax = Math.abs(x);
+    const t = 1 / (1 + 0.3275911 * ax);
+    const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-ax * ax);
+    return s * y;
+  };
+  return 0.5 * (1 + erf(z / Math.SQRT2));
+}
+
+/**
+ * Hanley–McNeil AUC varyansı. AUC varyans hesabında [0,51–0,99] aralığına
+ * kırpılır: AUC=1 tam ayrışmada formül sıfır varyans (sahte kesinlik) üretir;
+ * kırpma «mükemmel AUC» için bile sonlu genişlikte aralık bırakır.
+ */
+function aucVariance(auc: number, nPos: number, nNeg: number): number | null {
+  if (!(nPos > 0) || !(nNeg > 0)) return null;
+  const a = Math.min(0.99, Math.max(0.51, auc));
+  const q1 = a / (2 - a);
+  const q2 = (2 * a * a) / (1 + a);
+  const v = (a * (1 - a) + (nPos - 1) * (q1 - a * a) + (nNeg - 1) * (q2 - a * a)) / (nPos * nNeg);
+  return Number.isFinite(v) && v > 0 ? v : null;
+}
+
+/**
+ * Bir karşılaştırmanın destekleyici istatistiği (hükümden bağımsız).
+ * Duyarlılıkta sayımlar `round(oran × pozitif)` ile türetilir.
+ */
+function comparisonStats(
+  metric: BiasMetric, g: BiasGroup, ref: BiasGroup, value: number, refValue: number,
+): BiasComparisonStats | null {
+  const diff = value - refValue;
+  if (metric === "sensitivity") {
+    if (!(g.positives > 0) || !(ref.positives > 0)) return null;
+    const hitsG = Math.min(g.positives, Math.max(0, Math.round(value * g.positives)));
+    const hitsR = Math.min(ref.positives, Math.max(0, Math.round(refValue * ref.positives)));
+    const ci = newcombeDifference(hitsG, g.positives, hitsR, ref.positives);
+    if (!ci) return null;
+    const p = fisherExactTwoSided(hitsG, g.positives - hitsG, hitsR, ref.positives - hitsR);
+    return { method: "newcombe+fisher", ci95Lo: r6(ci.lo), ci95Hi: r6(ci.hi), pValue: p, pAdjusted: null };
+  }
+  const vG = aucVariance(value, g.positives, g.negatives);
+  const vR = aucVariance(refValue, ref.positives, ref.negatives);
+  if (vG === null || vR === null) return null;
+  const se = Math.sqrt(vG + vR);
+  if (!(se > 0) || !Number.isFinite(se)) return null;
+  const lo = Math.max(-1, Math.min(1, diff - 1.96 * se));
+  const hi = Math.max(-1, Math.min(1, diff + 1.96 * se));
+  const p = 2 * (1 - normalCdf(Math.abs(diff) / se));
+  return {
+    method: "hanley-mcneil", ci95Lo: r6(lo), ci95Hi: r6(hi),
+    pValue: Math.min(1, Math.max(0, p)), pAdjusted: null,
+  };
+}
+
 /**
  * Yanlılık denetimi (saf). Girdi: `evaluateSubgroups` çıktısı ya da eşdeğeri.
  *
@@ -202,7 +343,7 @@ export function biasAudit(groups: readonly BiasGroup[], opts: BiasOptions = {}):
       ? "Güvenilir referans grup yok — karşılaştırma yapılamaz."
       : "Referans grubun metriği hesaplanamadı — karşılaştırma yapılamaz.";
     return {
-      metric, reference: ref?.group ?? null, referenceHow, comparisons: k,
+      metric, reference: ref?.group ?? null, referenceHow, comparisons: k, testedComparisons: 0,
       adjustedMinDelta: r6(adj), alpha, minN, results: [], worst: null,
       summary: `${why} «Yanlılık yok» denemez; kanıt yok.`,
     };
@@ -218,7 +359,7 @@ export function biasAudit(groups: readonly BiasGroup[], opts: BiasOptions = {}):
           : "Grup iki sınıfı da içermiyor — hüküm verilmez.";
       return {
         group: g.group, n: g.n, value: v === null ? null : r6(v), referenceValue: r6(refValue),
-        delta: null, worse: null, adjustedMinDelta: r6(adj), verdict: "kanit-yok", reason,
+        delta: null, worse: null, adjustedMinDelta: r6(adj), verdict: "kanit-yok", reason, stats: null,
       };
     }
     const delta = v - refValue; // ikisi de «yüksek iyi»
@@ -239,8 +380,21 @@ export function biasAudit(groups: readonly BiasGroup[], opts: BiasOptions = {}):
     return {
       group: g.group, n: g.n, value: r6(v), referenceValue: r6(refValue),
       delta: r6(delta), worse, adjustedMinDelta: r6(adj), verdict, reason,
+      stats: comparisonStats(metric, g, ref, v, refValue),
     };
   });
+
+  // Bonferroni: yalnız istatistiği hesaplanan karşılaştırmalar paydaya girer
+  // (kanit-yok bir karşılaştırma test edilmedi; paydaya katmak düzeltmeyi
+  // sessizce şişirirdi). Hüküm büyüklük kuralına göre zaten verildi.
+  const testedComparisons = results.filter((r) => r.stats?.pValue !== null && r.stats?.pValue !== undefined).length;
+  if (testedComparisons > 0) {
+    for (const r of results) {
+      if (r.stats?.pValue !== null && r.stats?.pValue !== undefined) {
+        r.stats.pAdjusted = Math.min(1, r.stats.pValue * testedComparisons);
+      }
+    }
+  }
 
   results.sort((a, b) =>
     Number(b.verdict === "incelenmeli") - Number(a.verdict === "incelenmeli")
@@ -279,7 +433,7 @@ export function biasAudit(groups: readonly BiasGroup[], opts: BiasOptions = {}):
   }
 
   return {
-    metric, reference: ref.group, referenceHow, comparisons: k,
+    metric, reference: ref.group, referenceHow, comparisons: k, testedComparisons,
     adjustedMinDelta: r6(adj), alpha, minN, results, worst, summary,
   };
 }
