@@ -41,6 +41,7 @@ import type {
   Finding, FindingApprovalStatus, KeyImage, ModelCard, ReasonClass, ReportAddendum, ReportVersion, SavedReport, TemplateRow, UserInfo,
 } from "@/lib/types";
 import type { ScoreEntry } from "@/lib/scoreHistory";
+import type { LoadedCtpSeries } from "@/lib/ctpSeries";
 
 /** API'den dönen skor kayıt öğesi görünümü. */
 type ScoreEntryView = Pick<
@@ -132,6 +133,8 @@ interface Props {
    * klinik bilgi girilirse o önceliklidir (hekimin kendi metni).
    */
   orderIndication?: string;
+  /** Aktif yüklü seri (a-stroke): skor panelinde CTP ROI eğrisi üretimi için. */
+  ctpSeries?: LoadedCtpSeries | null;
 }
 
 // ───────── Web Speech API (Türkçe dikte) ─────────
@@ -250,7 +253,7 @@ function ReportField({ name, rows, value, editing, onChange, onMic, onClear, onG
 
 const STATUS_TR: Record<FindingApprovalStatus, string> = { onaylandi: "✓ Radyolog onayladı", reddedildi: "✗ Reddedildi", duzenlendi: "✎ Düzenlendi", bekliyor: "Onay bekliyor" };
 
-export default function ReportPrintModal({ open, onClose, report: initial, user, onSave, onGotoSlice, onGotoFinding, srEvidence = null, sessionIdentity = false, priorReports = [], onRestored, orderIndication = "" }: Props) {
+export default function ReportPrintModal({ open, onClose, report: initial, user, onSave, onGotoSlice, onGotoFinding, srEvidence = null, sessionIdentity = false, priorReports = [], onRestored, orderIndication = "", ctpSeries = null }: Props) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const confirmRef = useRef<HTMLDivElement>(null);
   const [report, setReport] = useState<ReportData>(initial);
@@ -1244,6 +1247,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
             <StructuredScorePanel
               modality={report.modality}
               bodyPart={report.bodyPart}
+              ctpSeries={ctpSeries}
               onApply={(t) => setReport((r) => ({ ...r, impression: `${r.impression}${r.impression && !r.impression.endsWith("\n") ? "\n" : ""}${t}` }))}
               onScoreEntry={(e) => {
                 if (!report.id) return;

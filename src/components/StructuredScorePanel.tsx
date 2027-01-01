@@ -16,6 +16,10 @@ import {
   aspectsAssessment, aspectsScore,
 } from "@/lib/stroke";
 import { ctpSvdSummary, ctpSvdText, parseCtpCurves, parseCtpRegions } from "@/lib/ctp";
+import {
+  buildSeries4D, formatCtpRegions, roiBoxes, seriesRegionCurves,
+  type LoadedCtpSeries, type RoiDef,
+} from "@/lib/ctpSeries";
 import { apiFetch } from "@/lib/csrfClient";
 import {
   ASSOCIATED_FEATURES, CALC_TYPES, MASS_DENSITIES, MASS_MARGINS, MASS_SHAPES,
@@ -40,13 +44,18 @@ interface Props {
   onScoreEntry?: (e: { system: string; category: string; text: string }) => void;
   /** Takip görevi oluşturur; mesaj ve süre hazır gelir. */
   onCreateTask?: (t: { message: string; intervalDays: number | null; severity: string }) => Promise<void> | void;
+  /**
+   * Aktif yüklü seri (a-stroke): kesitler zaman karesi sayılarak CTP ROI
+   * eğrileri üretilebilir. Yoksa düğme devre dışı kalır; sahte veri üretilmez.
+   */
+  ctpSeries?: LoadedCtpSeries | null;
 }
 
 const lbl = "block text-[10px] font-bold uppercase tracking-wide text-[var(--sl400)]";
 const sel = "mt-0.5 w-full rounded border border-[var(--t34)] bg-[var(--t17)] px-2 py-1 text-xs text-[var(--sl200)]";
 const num = "mt-0.5 w-full rounded border border-[var(--t34)] bg-[var(--t17)] px-2 py-1 text-xs text-[var(--sl200)]";
 
-export default function StructuredScorePanel({ modality, bodyPart, onApply, onScoreEntry, onCreateTask }: Props) {
+export default function StructuredScorePanel({ modality, bodyPart, onApply, onScoreEntry, onCreateTask, ctpSeries }: Props) {
   const candidates = useMemo(() => {
     const m = (modality ?? "").toUpperCase();
     const b = (bodyPart ?? "").toLocaleUpperCase("tr-TR");
@@ -85,6 +94,37 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onSc
   const [ctpSx, setCtpSx] = useState("");
   const [ctpSy, setCtpSy] = useState("");
   const [ctpTz, setCtpTz] = useState("");
+  // Yüklü seriden ROI eğrileri (a-stroke): "ad | x,y[,yarı]" normalize koordinat, · veya ; ile ayrılır
+  const [ctpRoiText, setCtpRoiText] = useState("AIF | 0.6,0.5,0.05 · Core | 0.3,0.5");
+  const generateCtpFromSeries = () => {
+    if (!ctpSeries) { setCtpMsg("Aktif yüklü seri yok; önce seriyi açın."); return; }
+    const build = buildSeries4D(ctpSeries);
+    if ("error" in build) { setCtpMsg(build.error); return; }
+    const defs: RoiDef[] = [];
+    for (const raw of ctpRoiText.split(/[;\n·]/)) {
+      const parts = raw.split("|").map((p) => p.trim());
+      if (!parts[0]) continue;
+      const xy = (parts[1] ?? "").split(/[,\s]+/).filter(Boolean).map(Number);
+      if (xy.length !== 2 || xy.some((x) => !Number.isFinite(x)) || xy.some((x) => x < 0 || x > 1)) {
+        setCtpMsg(`“${parts[0]}” için merkez 0..1 aralığında x,y olmalı.`); return;
+      }
+      const halfRaw = parts[2] ? Number(parts[2].replace(",", ".")) : NaN;
+      defs.push({
+        label: parts[0].slice(0, 40), cx: xy[0], cy: xy[1],
+        ...(Number.isFinite(halfRaw) && halfRaw > 0 ? { half: halfRaw } : {}),
+      });
+    }
+    if (defs.length < 2) { setCtpMsg("Seriden en az iki ROI gerekir (biri AIF olur): ad | x,y · ad | x,y"); return; }
+    const bx = roiBoxes(defs, build.series.width, build.series.height);
+    if ("error" in bx) { setCtpMsg(bx.error); return; }
+    const res = seriesRegionCurves(build.series, bx.boxes);
+    if ("error" in res) { setCtpMsg(res.error); return; }
+    setCtpText(formatCtpRegions(res.regions));
+    setCtpMsg(`${res.note}\nEğriler yukarıdaki alana yazıldı; “CTP çöz” veya “Sunucuda hesapla + denetime yaz” ile işleyin.`);
+    if (!ctpSx && ctpSeries.pixelSpacing > 0) setCtpSx(String(ctpSeries.pixelSpacingX ?? ctpSeries.pixelSpacing));
+    if (!ctpSy && ctpSeries.pixelSpacing > 0) setCtpSy(String(ctpSeries.pixelSpacing));
+    if (!ctpTz && ctpSeries.sliceThickness > 0) setCtpTz(String(ctpSeries.sliceThickness));
+  };
   // Agatston: damar bazlı (peck HU, alan mm²)
   const [ca, setCa] = useState<Record<string, { hu: string; area: string }>>({
     LM: { hu: "", area: "" }, LAD: { hu: "", area: "" }, LCx: { hu: "", area: "" }, RCA: { hu: "", area: "" },
@@ -413,6 +453,21 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onSc
                 }}
               >🗂 Sunucuda hesapla + denetime yaz</button>
               <span className="text-[10px] text-[var(--sl500)]">Rölatif CBF/CBV/MTT/Tmax; dekonvolüsyon. Klinik karar aracı değildir.</span>
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-[10.5px] text-[var(--sl400)]">
+              <span>Seri ROI kutuları:</span>
+              <input
+                aria-label="CTP seri ROI tanımları" value={ctpRoiText} onChange={(e) => setCtpRoiText(e.target.value)}
+                className="w-64 rounded border border-[var(--t34)] bg-[var(--t17)] px-1 py-0.5 text-[var(--sl200)]"
+                placeholder="AIF | 0.6,0.5 · Core | 0.3,0.5"
+              />
+              <button
+                type="button" disabled={!ctpSeries} onClick={generateCtpFromSeries}
+                className="cursor-pointer rounded border border-cyan-400/40 px-2 py-0.5 text-[11px] font-bold text-[var(--ac-cyan200)] hover:bg-cyan-400/10 disabled:cursor-not-allowed disabled:opacity-40"
+              >📐 Yüklü seriden eğri üret</button>
+              <span className="text-[10px] text-[var(--sl500)]">
+                Kesitler zaman karesi sayılır (1 sn/kare varsayımı); merkezler normalize (0..1) koordinatlıdır.
+              </span>
             </div>
             {ctpMsg && <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded bg-[var(--t10)] p-2 text-[10px] text-[var(--sl300)]">{ctpMsg}</pre>}
           </div>
