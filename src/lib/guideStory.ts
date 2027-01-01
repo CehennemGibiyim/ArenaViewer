@@ -44,6 +44,9 @@ export const GUIDE_IMAGE_WIDTHS: Record<string, number> = {
   "sema-ai-akisi.svg": 960,
   "sema-tema-dil.svg": 960,
   "sema-resimli-anlatim.svg": 940,
+  "sema-ai-worker.svg": 960,
+  "sema-ai-dugmeler.svg": 960,
+  "sema-dicom-acilmiyor.svg": 960,
 };
 
 export interface GuideStep {
@@ -137,6 +140,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         where: "Ayrı terminal: python ai-worker/server.py → 127.0.0.1:8787",
         what: "CXR, BT toraks nodül adayı ve BT beyin (ICH) modelleri yalnız bu süreçte koşar; yalnız bu makinede dinler.",
         result: "Worker kapalıysa BT analizi kural tabanlı yedeğe düşer; ekranda “worker: kapalı” uyarısı çıkar.",
+        image: "sema-ai-worker.svg",
+        alt: "Tarayıcı ile Python worker arasındaki bağlantıyı ve worker kapalıysa devreye giren kural tabanlı yedeği gösteren şema",
         web: "hayir",
       },
     ],
@@ -326,8 +331,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         what: "Worker sürecinin ayakta olduğunu doğrulayın; değilse python ai-worker/server.py ile başlatın.",
         result: "Yanıt {\"ok\": true} değilse model yüklenmemiştir (setup_model.py).",
         web: "hayir",
-        image: "diyagram-sorun-giderme.jpg",
-        alt: "Sorun giderme akış şeması",
+        image: "sema-ai-dugmeler.svg",
+        alt: "AI düğmeleri yanıt vermediğinde /health denetimiyle başlayan sorun giderme akışı şeması",
       },
       {
         title: "Bağlamsal yardım (?) paneli",
@@ -341,6 +346,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         where: "Dosya aç / sürükle-bırak",
         what: "Dosyanın gerçekten DICOM olduğunu doğrulayın; şifreli bölüm ve desteklenmeyen JPEG-XL açıkça bildirilir.",
         result: "Hata mesajı hangi öğede takıldığını söyler; sessizce boş ekran bırakmaz.",
+        image: "sema-dicom-acilmiyor.svg",
+        alt: "DICOM açılmadığında dosya denetiminden başlayıp takılma noktasını gösteren sorun giderme şeması",
         web: "kismi",
       },
     ],

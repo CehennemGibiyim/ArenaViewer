@@ -181,12 +181,18 @@ export const SCREENSHOT_PLAN: readonly ScreenshotPlan[] = [
   },
 ];
 
-/** Yakalanması **planlanmayan** görselsiz adımlar ve dürüst gerekçeleri. */
-export const UNPLANNED_STEPS: readonly { section: string; stepTitle: string; reason: string }[] = [
-  { section: "mimari", stepTitle: "AI worker (Python)", reason: "Terminal çıktısı; arayüz ekran görüntüsüyle temsil edilemez (şema gerekir)." },
-  { section: "sorun", stepTitle: "AI düğmeleri yanıt vermiyor", reason: "Hata durumu; gerçek arıza taklit edilmeden çekilemez." },
-  { section: "sorun", stepTitle: "DICOM açılmıyor", reason: "Hata mesajı ekranı; bozuk dosya üretmeden temsil edilemez." },
-];
+/**
+ * Yakalanması **planlanmayan** görselsiz adımlar ve dürüst gerekçeleri.
+ *
+ * **Boş:** terminal/hata adımları (`mimari / AI worker (Python)`,
+ * `sorun / AI düğmeleri yanıt vermiyor`, `sorun / DICOM açılmıyor`) artık
+ * özgün SVG şemalarla temsil ediliyor (`sema-ai-worker.svg`,
+ * `sema-ai-dugmeler.svg`, `sema-dicom-acilmiyor.svg` — `guideStory.ts`
+ * adım görselleri); ekran görüntüsüyle **uydurulmuyorlar**, şema olarak
+ * işaretliler. Yeni görselsiz adım çıkarsa gerekçesiyle buraya yazılır —
+ * `test:guide-screenshots` sessiz boşluğu yakalar.
+ */
+export const UNPLANNED_STEPS: readonly { section: string; stepTitle: string; reason: string }[] = [];
 
 /** Plan dosyasının kendi tutarlılık kuralları (test eder). */
 export const PLAN_RULES = {
