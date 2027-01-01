@@ -31,6 +31,8 @@ export interface LazyPacsInstance {
   bitsAllocated?: number;
   bitsStored?: number;
   pixelRep?: number;
+  /** PhotometricInterpretation (0028,0004) — renkli kare planı kararı için (RGB/YBR_FULL). */
+  photometricInterpretation?: string;
 }
 
 /** Seriye göre gruplar; grup ve grup-içi sıra QIDO sırasını izler (kararlı). */
@@ -48,13 +50,18 @@ export function groupInstancesBySeries<T extends LazyPacsInstance>(list: T[]): M
 /**
  * Kare düzeyinde codec çözüm planı (e-wado-frame) — saf işlev.
  *
- * Yalnız **sıkıştırılmış, çok kareli, monokrom** örnekler için plan üretir:
- * `/frames/` parçaları kapsüllenmiş karelerdir ve `decodeSingleFrame` ile
- * çözülür. Şartlardan biri eksikse (TS/bit öznitelikleri QIDO'da yok,
- * codec desteklenmiyor, tek kare, renkli) `null` döner — çağıran tam
- * indirme + `loadMedicalFiles` yolunda kalır (mevcut davranış). Renkli
- * çok kareli bilinçli dışarıda: tam yol gri (parlaklık) değerini de
- * üretiyor; kare yolu bunu çoğaltmaz.
+ * **Sıkıştırılmış, çok kareli** örnekler için plan üretir: `/frames/`
+ * parçaları kapsüllenmiş karelerdir ve `decodeSingleFrame` ile çözülür.
+ * Şartlardan biri eksikse (TS/bit öznitelikleri QIDO'da yok, codec
+ * desteklenmiyor, tek kare) `null` döner — çağıran tam indirme +
+ * `loadMedicalFiles` yolunda kalır (mevcut davranış).
+ *
+ * Renkli (3 örnek) yalnız **RGB / YBR_FULL** fotometrisiyle plana girer:
+ * kare codec'i bu iki düzeni interleaved örnek olarak çözer ve dolum,
+ * tam yoldaki (`dicom.ts toPixels`) gri+RGBA çiftini üretir. Fotometri
+ * bilinmiyorsa ya da YBR alt örneklemeli/türev (YBR_PARTIAL_420, RCT/ICT)
+ * veya PALETTE COLOR ise plan kurulmaz — tam indirme yolu aynen kullanılır.
+ * Tek örnekli PALETTE COLOR da LUT gerektirdiği için dışarıda kalır.
  *
  * `pixelRep`/`samplesPerPixel` yoksa DICOM varsayılanları (0 / 1) alınır;
  * `bitsStored` yoksa `bitsAllocated` (yaygın eşdeğerlik) — ama ikisi de
@@ -63,6 +70,8 @@ export function groupInstancesBySeries<T extends LazyPacsInstance>(list: T[]): M
 export interface FrameDecodePlan {
   ts: string;
   info: FrameInfo;
+  /** Normalize (büyük harf) fotometri — renkli dönüşüm kararı için; monokromda yalnız bilgi amaçlı. */
+  photometric?: string;
 }
 
 export function frameDecodePlan(inst: LazyPacsInstance): FrameDecodePlan | null {
@@ -71,20 +80,29 @@ export function frameDecodePlan(inst: LazyPacsInstance): FrameDecodePlan | null 
   const ts = inst.transferSyntaxUid?.trim() ?? "";
   if (!ts || !isCodecSupported(ts)) return null;
   const samples = inst.samplesPerPixel ?? 1;
-  if (samples !== 1) return null; // renkli çok kareli: tam indirme yolu
+  const photo = (inst.photometricInterpretation ?? "").trim().toUpperCase();
+  if (samples === 3) {
+    // Renkli: yalnız düz RGB/YBR_FULL — alt örneklemeli/türev YBR ve palet tam yolda.
+    if (photo !== "RGB" && photo !== "YBR_FULL") return null;
+  } else if (samples === 1) {
+    if (photo === "PALETTE COLOR") return null; // LUT gerekli — tam indirme yolu
+  } else {
+    return null; // 2/4+ örnekli düzenler desteklenmez
+  }
   const rows = inst.rows ?? 0;
   const cols = inst.cols ?? 0;
   const bitsAllocated = inst.bitsAllocated ?? 0;
   if (!(rows > 0) || !(cols > 0) || !(bitsAllocated > 0)) return null;
   return {
     ts,
+    photometric: photo || undefined,
     info: {
       rows: rows | 0,
       cols: cols | 0,
       bitsAllocated: bitsAllocated | 0,
       bitsStored: (inst.bitsStored ?? bitsAllocated) | 0,
       pixelRep: inst.pixelRep ?? 0,
-      samples: 1,
+      samples,
       frames,
     },
   };
@@ -172,6 +190,20 @@ export interface SeriesSkeleton {
    * değiştirir, paylaşılan diziye asla yazılmaz (lazyFill sözleşmesi).
    */
   slices: Int16Array[];
+  /**
+   * Renkli seri mi (örneklerin herhangi birinde SamplesPerPixel=3 — tam
+   * yoldaki `some(isColor)` kuralının aynısı). Renkli dolum gri slotun
+   * yanına RGBA slotunu da doldurur; görüntüleyici RGBA'yı doğrudan çizer.
+   */
+  isColor: boolean;
+  /** İlk renkli örneğin (normalize) fotometrisi — bilgi amaçlı; monokromda tanımsız. */
+  photometric?: string;
+  /**
+   * Renkli seride kesit başına RGBA slotları. Dolmamış slotlar tek
+   * paylaşılan sıfır Uint32Array'i gösterir (tam saydam — siyah görünür);
+   * dolum slotu gerçek diziyle değiştirir. Monokromda tanımsız.
+   */
+  rgbaSlices?: Uint32Array[];
   /** Kesit sıralı SOP Instance UID'leri (indirme/çerçeve eşlemesi) */
   sopUids: string[];
   /** Kesit sıralı kare aralıkları: hangi örnek hangi kesitleri doldurur */
@@ -215,17 +247,25 @@ export function buildSeriesSkeleton(input: SkeletonInput): SeriesSkeleton {
   // Çok kareli örnek N kesit kaplar: bellek ve kesit sayısı **kare** üzerinden hesaplanır.
   const ranges = frameRanges(ordered);
   const sliceCount = ranges.reduce((a, r) => a + r.count, 0);
-  // Seyrek iskelet: önden yalnız BİR paylaşılan sıfır dizi ayrılır. Tavan,
+  // Renkli seri: gri slotun yanına kesit başına RGBA slotu gerekir (tam yol çifti).
+  const isColor = ordered.some((i) => (i.samplesPerPixel ?? 1) === 3);
+  const photometric = isColor
+    ? ordered.find((i) => (i.samplesPerPixel ?? 1) === 3 && i.photometricInterpretation)?.photometricInterpretation?.trim().toUpperCase()
+    : undefined;
+  // Seyrek iskelet: önden yalnız paylaşılan sıfır diziler ayrılır. Tavan,
   // tam dolumdaki potansiyel boyuta uygulanır (dizi doldukça bellek büyür —
   // potansiyeli tavanı aşan seri önden reddedilir, yarıda tükenme olmaz).
-  const allocatedBytes = px * 2;
-  const potentialBytes = sliceCount * px * 2;
+  // Monokrom dolum Int16 (2 bayt/px); renkli dolum Float32 gri (4) + RGBA (4) = 8 bayt/px.
+  const allocatedBytes = px * 2 + (isColor ? px * 4 : 0);
+  const potentialBytes = sliceCount * px * (isColor ? 8 : 2);
   const cap = input.maxBytes ?? SKELETON_MAX_BYTES;
   if (potentialBytes > cap) {
     throw new Error(`Seri çok büyük (${(potentialBytes / 1024 / 1024 / 1024).toFixed(1)} GiB); parçalı indirme gerekli — iskelet tahsis edilmedi.`);
   }
   const emptySlice = new Int16Array(px);
   const slices = Array.from({ length: sliceCount }, () => emptySlice);
+  const emptyRgba = isColor ? new Uint32Array(px) : undefined;
+  const rgbaSlices = isColor ? Array.from({ length: sliceCount }, () => emptyRgba as Uint32Array) : undefined;
   const sopUids: string[] = [];
   for (const r of ranges) for (let k = 0; k < r.count; k++) sopUids.push(r.sopUid);
   // Kareler örneğin z'sini paylaşır; konum dizisi kesit sırasıyla hizalanır.
@@ -238,6 +278,9 @@ export function buildSeriesSkeleton(input: SkeletonInput): SeriesSkeleton {
     modality: (input.modality ?? "CT").slice(0, 16),
     description: input.description ?? "PACS serisi",
     slices,
+    isColor,
+    photometric,
+    rgbaSlices,
     sopUids,
     frameRanges: ranges,
     instanceCount: ordered.length,
@@ -248,9 +291,10 @@ export function buildSeriesSkeleton(input: SkeletonInput): SeriesSkeleton {
     width,
     height,
     pixelSpacing: input.pixelSpacing ?? 1,
-    // CT tipik varsayılan; decode dalgası geldiğinde gerçek pencere metadata'dan bilinir
-    defaultWL: input.defaultWL ?? 40,
-    defaultWW: input.defaultWW ?? 400,
+    // Renkli seride pencere uygulanmaz (RGBA doğrudan çizilir); tam yoldaki
+    // 128/256 yedeğiyle aynı başlangıç. Monokromda CT tipik varsayılanı.
+    defaultWL: input.defaultWL ?? (isColor ? 128 : 40),
+    defaultWW: input.defaultWW ?? (isColor ? 256 : 400),
     allocatedBytes,
     potentialBytes,
   };
@@ -320,7 +364,9 @@ export function planLazySkeletons(input: {
     const w = Math.trunc(ilk?.cols ?? 0), h = Math.trunc(ilk?.rows ?? 0);
     if (w > 0 && h > 0) {
       // Çok kareli örnekler kesit sayısını büyütür: tavan kare üzerinden uygulanır.
-      const need = totalFrameCount(ordered) * w * h * 2;
+      // Renkli seride kesit başına Float32 gri + RGBA = 8 bayt/px (buildSeriesSkeleton ile aynı).
+      const bytesPerPx = ordered.some((i) => (i.samplesPerPixel ?? 1) === 3) ? 8 : 2;
+      const need = totalFrameCount(ordered) * w * h * bytesPerPx;
       if (usedPotential + need > cap) {
         const frames = totalFrameCount(ordered);
         skipped.push({
@@ -406,7 +452,10 @@ export function skeletonToSeriesData(sk: SeriesSkeleton, meta: SkeletonSeriesMet
     sopClassUid: sk.sopClassUid,
     defaultWL: sk.defaultWL,
     defaultWW: sk.defaultWW,
-    unit: sk.modality === "CT" ? "HU" : "SI",
+    unit: sk.isColor ? "RGB" : sk.modality === "CT" ? "HU" : "SI",
+    photometric: sk.photometric,
+    isColor: sk.isColor ? true : undefined,
+    rgbaSlices: sk.rgbaSlices,
     slices: sk.slices,
     lesions: [],
     tags: [],

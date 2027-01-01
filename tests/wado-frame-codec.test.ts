@@ -4,8 +4,9 @@
  *
  *  - `decodeSingleFrame`: tek kapsüllenmiş karenin RLE/JPEG/J2K çözümü ve
  *    eksik-piksel koruması (uzunluk tutmazsa hata, sessiz kısa dizi yok);
- *  - `frameDecodePlan`: yalnız sıkıştırılmış + çok kareli + monokrom
- *    örneklerde plan; eksik bilgi (TS/bitler) → plan yok → tam indirme yolu;
+ *  - `frameDecodePlan`: sıkıştırılmış + çok kareli örneklerde plan (monokrom
+ *    + renkli RGB/YBR_FULL); eksik bilgi (TS/bitler/fotometri) → plan yok →
+ *    tam indirme yolu; renkli dönüşümün gri+RGBA çifti ve iskelet slotları;
  *  - `parseQidoInstances`: TransferSyntaxUID/bit alanları;
  *  - `fetchFramesDecoded`: sahte `/api/pacs/frames` ile parça sayısı
  *    güvenliği, bozuk karede kısmi başarı (diğer kareler değil, bozuk olan
@@ -26,7 +27,9 @@ import {
   setWasmLoader,
   type FrameInfo,
 } from "../src/lib/codecs";
-import { frameDecodePlan, type LazyPacsInstance } from "../src/lib/lazySeries";
+import { buildSeriesSkeleton, frameDecodePlan, skeletonToSeriesData, type LazyPacsInstance } from "../src/lib/lazySeries";
+import { fillSkeletonRgbaSlice } from "../src/lib/lazyFill";
+import { colorFrameToGrayRgba } from "../src/lib/photometric";
 import { fetchFramesDecoded } from "../src/lib/wadoClient";
 import { parseQidoInstances } from "../src/lib/server/pacs";
 
@@ -147,7 +150,23 @@ async function main() {
   ok(frameDecodePlan({ ...base, numberOfFrames: undefined }) === null, "plan: kare sayısı yok → tam indirme yolu");
   ok(frameDecodePlan({ ...base, transferSyntaxUid: undefined }) === null, "plan: TS yok → tam indirme yolu");
   ok(frameDecodePlan({ ...base, transferSyntaxUid: TS_MPEG }) === null, "plan: desteklenmeyen codec → tam indirme yolu");
-  ok(frameDecodePlan({ ...base, samplesPerPixel: 3 }) === null, "plan: renkli çok kareli → tam indirme yolu (gri değer tam yolda)");
+  ok(frameDecodePlan({ ...base, samplesPerPixel: 3 }) === null, "plan: renkli + fotometri yok → tam indirme yolu");
+  // Renkli plan matrisi: yalnız RGB/YBR_FULL; dönüşüm kararı için fotometri şart.
+  const colorBase: LazyPacsInstance = {
+    ...base, samplesPerPixel: 3, photometricInterpretation: "RGB",
+    bitsAllocated: 8, bitsStored: 8, pixelRep: 0,
+  };
+  const colorPlan = frameDecodePlan(colorBase);
+  ok(!!colorPlan && colorPlan.info.samples === 3 && colorPlan.photometric === "RGB" && colorPlan.info.frames === 12,
+    "plan: renkli RGB çok kareli kabul edilir (samples=3 taşınır)");
+  ok(!!frameDecodePlan({ ...colorBase, photometricInterpretation: "YBR_FULL" }), "plan: YBR_FULL kabul edilir");
+  ok(frameDecodePlan({ ...colorBase, photometricInterpretation: "rgb" })?.photometric === "RGB", "plan: fotometri küçük harf normalize edilir");
+  ok(frameDecodePlan({ ...colorBase, photometricInterpretation: undefined }) === null, "plan: renkli + fotometri yok → tam indirme yolu");
+  ok(frameDecodePlan({ ...colorBase, photometricInterpretation: "YBR_PARTIAL_420" }) === null, "plan: YBR_PARTIAL_420 (alt örneklemeli) → tam indirme yolu");
+  ok(frameDecodePlan({ ...colorBase, photometricInterpretation: "YBR_RCT" }) === null, "plan: YBR_RCT türevi → tam indirme yolu");
+  ok(frameDecodePlan({ ...colorBase, photometricInterpretation: "PALETTE COLOR" }) === null, "plan: PALETTE COLOR → tam indirme yolu");
+  ok(frameDecodePlan({ ...base, photometricInterpretation: "PALETTE COLOR" }) === null, "plan: tek örnekli palet → tam indirme yolu (LUT gerekli)");
+  ok(frameDecodePlan({ ...colorBase, samplesPerPixel: 4 }) === null, "plan: 4 örnekli → tam indirme yolu");
   ok(frameDecodePlan({ ...base, rows: undefined }) === null, "plan: Rows yok → tam indirme yolu");
   ok(frameDecodePlan({ ...base, bitsAllocated: undefined }) === null, "plan: BitsAllocated yok → tam indirme yolu");
 
@@ -156,11 +175,12 @@ async function main() {
     "0020000E": { Value: ["1.2.3"] }, "00080018": { Value: ["1.2.3.4"] },
     "00020010": { Value: [TS_J2K] }, "00280002": { Value: [1] },
     "00280100": { Value: [16] }, "00280101": { Value: [12] }, "00280103": { Value: [1] },
-    "00280008": { Value: [12] },
+    "00280008": { Value: [12] }, "00280004": { Value: ["RGB"] },
   } as never])[0];
   ok(withFields?.transferSyntaxUid === TS_J2K && withFields?.samplesPerPixel === 1 &&
-    withFields?.bitsAllocated === 16 && withFields?.bitsStored === 12 && withFields?.pixelRep === 1,
-    "QIDO: TS + piksel öznitelikleri ayrıştırılır");
+    withFields?.bitsAllocated === 16 && withFields?.bitsStored === 12 && withFields?.pixelRep === 1 &&
+    withFields?.photometricInterpretation === "RGB",
+    "QIDO: TS + piksel öznitelikleri + fotometri ayrıştırılır");
   const bare = parseQidoInstances([{ "0020000E": { Value: ["1.2.3"] }, "00080018": { Value: ["1.2.3.4"] } } as never])[0];
   ok(!!bare && bare.transferSyntaxUid === undefined && bare.bitsAllocated === undefined,
     "QIDO: alanlar yoksa tanımsız (strict PACS geriye uyumu)");
@@ -203,6 +223,80 @@ async function main() {
   threw = false;
   try { await fetchFramesDecoded(req, { ts: TS_MPEG, info: info84 }); } catch { threw = true; }
   ok(threw && fetchCalls === beforeCalls, "desteklenmeyen TS: istek yapmadan erken hata");
+
+  // ── 7. Renkli kareler: RLE/JPEG çözümü + gri/RGBA dönüşümü + iskelet ──
+  // 2x2 RGB: kırmızı, yeşil, mavi, (255,128,64) — segmentler örnek (R/G/B) sırasıyla.
+  const segOf = (vals: number[]) => [vals.length - 1, ...vals]; // PackBits literal koşu
+  const crleFrame = (() => {
+    const parts = [segOf([255, 0, 0, 255]), segOf([0, 255, 0, 128]), segOf([0, 0, 255, 64])];
+    const out = new Uint8Array(16 + parts.reduce((a, p) => a + p.length, 0));
+    const dv = new DataView(out.buffer);
+    dv.setUint32(0, 3, true);
+    let off = 16;
+    parts.forEach((p, i) => { dv.setUint32(4 + i * 4, off, true); out.set(p, off); off += p.length; });
+    return out;
+  })();
+  const interleaved = [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 128, 64];
+  const colorInfo22 = monoInfo(2, 2, 8, { samples: 3, frames: 1 });
+  const rleColorOut = await decodeSingleFrame(crleFrame, TS_RLE, colorInfo22);
+  ok(eqArr(rleColorOut, interleaved), "RLE renkli: 3 segment interleaved örnek olarak çözülür");
+
+  const cPx = new Uint8Array(2 * 2 * 4);
+  [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255]].forEach((rgb, i) => cPx.set([...rgb, 255], i * 4));
+  const jpgColor = jpegJs.encode({ data: cPx, width: 2, height: 2 }, 100).data;
+  const jpgColorOut = await decodeSingleFrame(jpgColor, TS_JPEG, colorInfo22);
+  const approx = (a: number, b: number, tol: number) => Math.abs(a - b) <= tol;
+  ok(jpgColorOut.length === 12 && approx(jpgColorOut[0], 255, 16) && approx(jpgColorOut[1], 0, 16) && approx(jpgColorOut[4], 255, 16) && approx(jpgColorOut[8], 255, 16),
+    "JPEG baseline renkli: interleaved RGB boyutu + dominant kanallar korunur");
+
+  // Dönüşüm: RGB parlaklık + paketleme (tam yoldaki toPixels aynası)
+  const convRgb = colorFrameToGrayRgba(new Uint8Array([255, 0, 0, 0, 255, 0]), 2, { photometric: "RGB", bitsStored: 8, ybrRaw: false });
+  ok(!!convRgb && Math.abs(convRgb.gray[0] - 0.299 * 255) < 1e-4 && Math.abs(convRgb.gray[1] - 0.587 * 255) < 1e-4 &&
+    convRgb.rgba[0] === 0xff0000ff && convRgb.rgba[1] === 0xff00ff00,
+    "dönüşüm RGB: gri BT.601 parlaklık, RGBA paketlemesi birebir");
+  // Dönüşüm: ham YBR (RLE yolu) — gri Y kanalı, RGBA BT.601 dönüşümüyle
+  const convYbr = colorFrameToGrayRgba(new Uint8Array([100, 90, 240]), 1, { photometric: "YBR_FULL", bitsStored: 8, ybrRaw: true });
+  ok(!!convYbr && convYbr.gray[0] === 100 && (convYbr.rgba[0] & 0xff) === 255,
+    "dönüşüm YBR ham: gri Y kanalı, RGBA dönüşümü (R 255'e kırpılır)");
+  // Dönüşüm: codec RGB ürettiyse (ybrRaw=false) YBR_FULL da dönüşümsüz parlaklık/RGBA
+  const convNoYbr = colorFrameToGrayRgba(new Uint8Array([100, 90, 240]), 1, { photometric: "YBR_FULL", bitsStored: 8, ybrRaw: false });
+  ok(!!convNoYbr && Math.abs(convNoYbr.gray[0] - (0.299 * 100 + 0.587 * 90 + 0.114 * 240)) < 1e-4 &&
+    convNoYbr.rgba[0] === 0xff000000 + (240 << 16) + (90 << 8) + 100,
+    "dönüşüm codec-RGB: parlaklık + dönüşümsüz RGBA");
+  ok(colorFrameToGrayRgba(new Uint8Array(5), 2, { photometric: "RGB", ybrRaw: false }) === null,
+    "dönüşüm: kısa kare → null (sessiz kısa dizi yok)");
+
+  const colorInfo22x2 = monoInfo(2, 2, 8, { samples: 3, frames: 2 });
+  handler = () => ({ ok: true, body: { frames: [{ data: b64(crleFrame) }, { data: b64(crleFrame) }] } });
+  const goodColor = await fetchFramesDecoded(req, { ts: TS_RLE, info: colorInfo22x2 });
+  ok(goodColor.frames.size === 2 && goodColor.failed.length === 0 && eqArr(goodColor.frames.get(1) ?? [], interleaved),
+    "fetchFramesDecoded renkli: iki RLE karesi interleaved çözülür");
+
+  // İskelet: renkli slotlar + bellek muhasebesi + SeriesData aynası
+  const skColor = buildSeriesSkeleton({ studyUid: "1.2", instances: [{ ...colorBase, sopUid: "1.2.3.9" }] });
+  const pxC = 48 * 64; // base: cols=48, rows=64
+  ok(skColor.isColor && skColor.photometric === "RGB" && skColor.rgbaSlices?.length === 12 &&
+    skColor.rgbaSlices[0] === skColor.rgbaSlices[11] && skColor.rgbaSlices[0].length === pxC,
+    "iskelet renkli: paylaşılan RGBA slotları (12 kare)");
+  ok(skColor.potentialBytes === 12 * pxC * 8 && skColor.allocatedBytes === pxC * 2 + pxC * 4,
+    "iskelet renkli: bellek muhasebesi (potansiyel 8 bayt/px)");
+  const sdColor = skeletonToSeriesData(skColor, {});
+  ok(sdColor.isColor === true && sdColor.unit === "RGB" && sdColor.photometric === "RGB" &&
+    sdColor.rgbaSlices?.length === 12 && sdColor.defaultWL === 128 && sdColor.defaultWW === 256,
+    "iskelet→SeriesData renkli: isColor/unit/RGBA/pencere aynası");
+  const skMono = buildSeriesSkeleton({ studyUid: "1.2", instances: [{ ...base, sopUid: "1.2.3.10" }] });
+  ok(!skMono.isColor && skMono.rgbaSlices === undefined && skMono.potentialBytes === 12 * pxC * 2,
+    "iskelet monokrom: mevcut muhasebe değişmez (2 bayt/px)");
+
+  // RGBA dolumu: slot kopyayla değişir, paylaşılan dizi yazılmaz
+  const rgbaDst: Uint32Array[] = [new Uint32Array(4), new Uint32Array(4)];
+  const sharedRgba = rgbaDst[0];
+  ok(fillSkeletonRgbaSlice(rgbaDst, 0, new Uint32Array([1, 2, 3, 4])) === "filled" &&
+    rgbaDst[0] !== sharedRgba && sharedRgba.every((v) => v === 0) && rgbaDst[0][2] === 3,
+    "RGBA dolumu: slot kopyayla değişir, paylaşılan sıfır yazılmaz");
+  ok(fillSkeletonRgbaSlice(rgbaDst, 1, new Uint32Array(3)) === "incompatible" && rgbaDst[1].every((v) => v === 0) &&
+    fillSkeletonRgbaSlice(rgbaDst, 5, new Uint32Array(4)) === "incompatible",
+    "RGBA dolumu: boyut/aralık uyumsuzsa dokunulmaz");
 
   if (failed) { console.error(`${failed} kare-codec testi başarısız`); process.exit(1); }
   console.log("Tüm e-wado-frame kare codec testleri geçti.");

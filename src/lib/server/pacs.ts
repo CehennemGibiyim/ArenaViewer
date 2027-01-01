@@ -63,6 +63,8 @@ export interface PacsInstance {
   bitsAllocated?: number;
   bitsStored?: number;
   pixelRep?: number;
+  /** PhotometricInterpretation (0028,0004) — renkli kare planının dönüşüm kararı için (RGB/YBR_FULL). */
+  photometricInterpretation?: string;
 }
 
 type DJson = Record<string, { Value?: unknown[] } | undefined>;
@@ -116,6 +118,7 @@ export function parseQidoInstances(arr: DJson[]): PacsInstance[] {
       bitsAllocated: numVal(o, "00280100"),
       bitsStored: numVal(o, "00280101"),
       pixelRep: numVal(o, "00280103"),
+      photometricInterpretation: val(o, "00280004") || undefined,
     });
   }
   return out;
@@ -338,7 +341,7 @@ export async function qidoInstances(
   if (cfg.includefield) {
     // includefield yoksa (strict PACS) eski iki alanla yetinilir; iskelet tahsisi için
     // rows/cols gerekir — eksikse istemci metadata yoluna düşer.
-    for (const f of ["0020000E", "00080018", "00080016", "00200013", "00200032", "00201041", "00180050", "00280010", "00280011", "00280030", "00280008", "00020010", "00280002", "00280100", "00280101", "00280103"]) {
+    for (const f of ["0020000E", "00080018", "00080016", "00200013", "00200032", "00201041", "00180050", "00280010", "00280011", "00280030", "00280008", "00020010", "00280002", "00280100", "00280101", "00280103", "00280004"]) {
       params.append("includefield", f);
     }
   }

@@ -35,6 +35,19 @@ export function fillSkeletonSlice(dst: Pixels[], index: number, src: Pixels): Fi
 }
 
 /**
+ * Renkli seride RGBA slotunu aynı sözleşmeyle doldurur: paylaşılan sıfır
+ * dizi asla yazılmaz, slot kaynağın kopyasıyla değiştirilir; boyut
+ * uyuşmazlığında slota dokunulmaz.
+ */
+export function fillSkeletonRgbaSlice(dst: Uint32Array[], index: number, src: Uint32Array): FillResult {
+  const target = dst[index];
+  if (!target || !src) return "incompatible";
+  if (src.length !== target.length) return "incompatible";
+  dst[index] = src.slice();
+  return "filled";
+}
+
+/**
  * Çok kareli örneği iskelete yazar (`start`'tan itibaren ardışık kesitler).
  *
  * Kare sayısı aralığa sığmazsa yalnız sığan kısım yazılır ve kalan
