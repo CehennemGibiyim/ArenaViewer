@@ -27,7 +27,7 @@ async function main() {
   const { db, pool } = await import("../src/db/index");
   const { eq, inArray } = await import("drizzle-orm");
   const { studies, reports, cohorts } = await import("../src/db/schema");
-  const { ensureCohortSchema, listCohorts, getCohort, createCohort, deleteCohort, queryCohort } = await import("../src/lib/server/cohortRepo");
+  const { ensureCohortSchema, listCohorts, getCohort, createCohort, deleteCohort, queryCohort, countCohort, streamCohortRows } = await import("../src/lib/server/cohortRepo");
   const { EMPTY_COHORT } = await import("../src/lib/cohort");
   const { scopeForUser } = await import("../src/lib/server/tenantRepo");
 
@@ -82,6 +82,38 @@ async function main() {
     const manifest = JSON.stringify(all.rows);
     assert.ok(!/patient|hasta|name/i.test(manifest), "manifest hasta alanı taşımaz");
     assert.ok(!manifest.includes("TEST HASTA"), "hasta adı yok");
+
+    // Akış (h-cohort): keyset sayfalama materialize sıra ile birebir aynıdır;
+    // aynı tarihli çalışmalarda id kırıcı atlama/yinelenme üretmez.
+    {
+      const tag2 = randomUUID().slice(0, 8);
+      const region2 = `Akis-${tag2}`;
+      const dates = ["2026-01-01", "2026-01-01", "2026-02-01", "2025-12-31", "2026-03-01"];
+      const inserted = await db.insert(studies).values(dates.map((studyDate, i) => ({
+        studyUid: `1.2.4.${tag2}.${i + 1}`, modality: "CT", bodyPart: region2, studyDate,
+        sliceCount: 10 + i, workStatus: "bekliyor", triageScore: 0.1, seriesDescription: `AK-${i}`,
+      }))).returning({ id: studies.id });
+      for (const r of inserted) ids.push(r.id);
+      const def2 = { ...EMPTY_COHORT, bodyPart: tag2 };
+      const materialized = await queryCohort(def2, scopeAll);
+      assert.equal(materialized.count, 5, "akış kümesi beş çalışma");
+      const streamed: string[] = [];
+      for await (const batch of streamCohortRows(def2, scopeAll, { batchSize: 2 })) {
+        assert.ok(batch.length <= 2, "parti boyutu aşılmaz");
+        streamed.push(...batch.map((r) => r.studyUid));
+      }
+      assert.deepEqual(streamed, materialized.rows.map((r) => r.studyUid), "akış sırası materialize ile aynı");
+      assert.equal(new Set(streamed).size, 5, "yinelenen satır yok");
+      assert.equal(await countCohort(def2, scopeAll), 5, "sayaç toplamı");
+      assert.equal(await countCohort({ ...def2, modalities: ["MR"] }, scopeAll), 0, "sayaç süzgeçli");
+      assert.equal(await countCohort(def2, { mode: "yok", reason: "test" }), 0, "kurumsuz sayaç boş");
+      const capped: string[] = [];
+      for await (const batch of streamCohortRows(def2, scopeAll, { batchSize: 2, maxRows: 3 })) capped.push(...batch.map((r) => r.studyUid));
+      assert.deepEqual(capped, streamed.slice(0, 3), "üst sınır akışın ön eki");
+      let yokCount = 0;
+      for await (const bb of streamCohortRows(def2, { mode: "yok", reason: "test" }, { batchSize: 2 })) yokCount += bb.length;
+      assert.equal(yokCount, 0, "kurumsuz akış boş");
+    }
 
     // Kurum kapsamı: kurumu boş çalışmalar yalnız includeUnassigned ile görünür.
     const orgStrict = { mode: "org" as const, org: orgKey, includeUnassigned: false };
