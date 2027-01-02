@@ -18,6 +18,7 @@ import { buildAddendumSr, buildKeyObjectSelection, buildPresentationState, build
 import { newUid } from "@/lib/dicomWrite";
 import { parseAnonSelection, selectionInstanceCountError, summarizeAnonResult, validateAnonStowBody } from "@/lib/stowPayload";
 import { customDeidTags, verifyAnonymizedDicomBytes } from "@/lib/dicomDeid";
+import { scanAnonInstanceCorners } from "@/lib/server/anonPixelScan";
 import { decryptText } from "@/lib/server/crypto";
 import { enterTenantScope } from "@/lib/server/tenantContext";
 
@@ -378,8 +379,9 @@ async function stowFromSeries(b: StowBody, user: Parameters<typeof audit>[0], sc
  * başlığını bayt düzeyinde doğrular (kimlik etiketi / ANON-* dışı numara /
  * yenilenmemiş UID / kurum etiketi sert bulgudur, örnek iletilmez).
  * Boyut/örnek sayısı da sunucuda yeniden doğrulanır; her gönderim denetime yazılır.
+ * Piksel köşeleri üçlemeye tabi tutulur (sayaç; engelleme yok, temizlik yok).
  * Sınır: sunucu orijinal değerleri bilmez — değer taraması istemcideki yazıcı
- * kapısındadır; piksel ve serbest metin hiçbir yerde doğrulanmaz.
+ * kapısındadır; piksel ve serbest metin hiçbir yerde doğrulanmaz/temizlenmez.
  */
 async function stowAnon(b: StowBody, user: Parameters<typeof audit>[0]) {
   const sel = parseAnonSelection(b.selection);
@@ -399,6 +401,8 @@ async function stowAnon(b: StowBody, user: Parameters<typeof audit>[0]) {
   if (!cfg) return NextResponse.json({ error: "PACS yapılandırılmamış (Yönetim → Entegrasyon → PACS)" }, { status: 503 });
 
   const results: { stored: number; failed: string[]; message?: string }[] = [];
+  let scannedInstances = 0;
+  let suspectInstances = 0;
   for (const it of v.instances) {
     const bytes = new Uint8Array(Buffer.from(it.data, "base64"));
     // Bayt kapısı: başlık sözleşmesi bozulmuş örnek PACS'e iletilmez (fail-closed);
@@ -411,6 +415,11 @@ async function stowAnon(b: StowBody, user: Parameters<typeof audit>[0]) {
       });
       continue;
     }
+    // Piksel köşe üçlemesi (w-deid): tespit değildir, gönderimi engellemez;
+    // sayaçlar yanıtta ve denetimde yükselir (şüpheli örnek yine iletilir).
+    const triage = await scanAnonInstanceCorners(bytes);
+    if (triage.scanned) scannedInstances++;
+    if (triage.suspect) suspectInstances++;
     try {
       const out = await stowInstance(cfg, bytes);
       results.push(out);
@@ -419,6 +428,6 @@ async function stowAnon(b: StowBody, user: Parameters<typeof audit>[0]) {
     }
   }
   const sum = summarizeAnonResult(results);
-  await audit(user, sum.ok ? "pacs.send_anon" : "pacs.send_anon_partial", "study", studyUid, { count: v.instances.length, stored: sum.stored, failed: sum.failed, pacs: cfg.name || cfg.kind, ...(sel.value ? { selection: sel.value } : {}) });
-  return NextResponse.json({ ...sum, kind: "anon", pacs: cfg.name || cfg.kind }, { status: sum.ok ? 200 : 207 });
+  await audit(user, sum.ok ? "pacs.send_anon" : "pacs.send_anon_partial", "study", studyUid, { count: v.instances.length, stored: sum.stored, failed: sum.failed, scanned: scannedInstances, suspect: suspectInstances, pacs: cfg.name || cfg.kind, ...(sel.value ? { selection: sel.value } : {}) });
+  return NextResponse.json({ ...sum, kind: "anon", pacs: cfg.name || cfg.kind, scannedInstances, suspectInstances }, { status: sum.ok ? 200 : 207 });
 }

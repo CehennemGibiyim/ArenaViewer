@@ -28,7 +28,8 @@ export function unescape(s: string): string {
   return s.replace(/\\([FSTE]|\.[bB][rR])\\/g, (_, esc: string) => HL7_ESCAPES[esc.toUpperCase()] ?? esc);
 }
 
-function escape(s: string): string {
+/** HL7 alan kaçışı (çıkış mesajı kuranlar için de kullanılır). */
+export function escapeHl7(s: string): string {
   return s.replace(/\\/g, "\\E\\").replace(/\|/g, "\\F\\").replace(/\^/g, "\\S\\").replace(/&/g, "\\T\\").replace(/\r|\n/g, "\\.br\\");
 }
 
@@ -132,10 +133,10 @@ export function orderFromHl7(msg: ParsedHl7): Hl7OrderPayload | null {
 /** ACK (AA/AR/AE) mesajı üretir; MLLP çerçevesi eklendiği gibi döner. */
 export function buildAck(inMsg: ParsedHl7, ackCode: "AA" | "AR" | "AE", text: string, controlId = ""): string {
   const id = controlId || inMsg.messageControlId || String(Date.now());
-  const msh2 = escape(`${inMsg.sendingFacility}^${inMsg.sendingApp}`);
+  const msh2 = escapeHl7(`${inMsg.sendingFacility}^${inMsg.sendingApp}`);
   const body = [
     `MSH|^~\\&|AtikViewer|HIS-Koprusu|${msh2}|${new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14)}||ACK|${id}|P|2.5`,
-    `MSA|${ackCode}|${inMsg.messageControlId}|${escape(text).slice(0, 100)}`,
+    `MSA|${ackCode}|${inMsg.messageControlId}|${escapeHl7(text).slice(0, 100)}`,
   ].join("\r");
   return `\x0b${body}\x1c\r`;
 }
