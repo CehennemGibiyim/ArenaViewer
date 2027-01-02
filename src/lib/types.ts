@@ -668,6 +668,8 @@ export interface NotificationRow {
   ackBy: number | null;
   ackByName: string;
   ackAt: string | null;
+  /** Çağıran kullanıcının okuma zamanı (okundu kaydı; ack'ten ayrı sınıf). */
+  readAt?: string | null;
   /** Kapanış döngüsü kanıtı (D1). */
   relayedTo: string;
   relayedAt: string | null;

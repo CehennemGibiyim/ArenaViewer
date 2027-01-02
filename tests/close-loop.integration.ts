@@ -26,7 +26,9 @@ async function main() {
   }
   const { db, pool } = await import("../src/db/index");
   const { notifications } = await import("../src/db/schema");
-  const { eq } = await import("drizzle-orm");
+  const { eq, sql } = await import("drizzle-orm");
+  const { markNotificationRead, notificationReadsFor } =
+    await import("../src/lib/server/notificationReadsRepo");
   const { runCloseLoopSweep, confirmFollowupOutcome, closureLedger, parseEscalationTarget } =
     await import("../src/lib/server/closeLoopSweep");
   const { loopStatus } = await import("../src/lib/closeLoopRules");
@@ -141,6 +143,19 @@ async function main() {
     assert.equal(bad.ok, false);
     assert.ok((bad as { error: string }).error.includes("herkes"));
 
+    // ── 8b) Okundu kayıtları (a-notify): kullanıcı başına, idempotent ──
+    const r1read = await markNotificationRead(esc, 4242, "test-org");
+    assert.equal(r1read.stored, true, "okundu kaydı yazılır");
+    assert.equal(r1read.first, true, "ilk işaretleme first");
+    const r2read = await markNotificationRead(esc, 4242, "test-org");
+    assert.equal(r2read.stored, true);
+    assert.equal(r2read.first, false, "ikinci işaretleme tekrar yazmaz (idempotent)");
+    const readsNow = await notificationReadsFor(4242, [esc, late]);
+    assert.ok(readsNow.has(esc), "okuma zamanı okunur");
+    assert.ok(!readsNow.has(late), "işaretlenmemiş bildirim listede yok");
+    const otherUserReads = await notificationReadsFor(777, [esc]);
+    assert.equal(otherUserReads.size, 0, "okundu durumu kullanıcıya özeldir");
+
     // ── 9) Sıfır hata ile ikinci tam tarama (idempotentlik) ────────────────
     const r8 = await runCloseLoopSweep({ actor, now: now + 46 * MIN, dispatch: false });
     assert.equal(r8.escalated, 0, "eskalasyonlar tekrar üretilmez");
@@ -148,6 +163,7 @@ async function main() {
     console.log(`PASS kapanış döngüsü: ${r1.escalated} eskalasyon, ${r3.reminded} hatırlatma, ${r6.followupAlerts} takip uyarısı, kapanış kanıtı ve defter doğrulandı.`);
     console.log("PASS takip kapanışı: sonuç metni + doğrulayan kişi kalıcı; geçersiz eskalasyon rolü reddediliyor.");
   } finally {
+    await db.execute(sql`delete from notification_reads where notification_id = any(${ids})`).catch(() => {});
     for (const id of ids) await db.delete(notifications).where(eq(notifications.id, id)).catch(() => {});
     await pool.end().catch(() => {});
   }

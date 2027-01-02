@@ -12,6 +12,8 @@ import { openFollowupTasks } from "@/lib/server/resultRepo";
 import { closureLedger, confirmFollowupOutcome, parseEscalationTarget, runCloseLoopSweep } from "@/lib/server/closeLoopSweep";
 import { ESCALATION_ROLES, loopStatus } from "@/lib/closeLoopRules";
 import { followupCsv, matchReturnedResult, summarizeFollowups, type FollowupTask } from "@/lib/followupQueue";
+import { markNotificationRead, notificationReadsFor, scopeOrg } from "@/lib/server/notificationReadsRepo";
+import { withReadState } from "@/lib/notifyReads";
 
 export const dynamic = "force-dynamic";
 
@@ -116,7 +118,10 @@ export async function GET(req: NextRequest) {
     sp.get("kind") === "followup" ? rows.filter((r) => r.kind === "followup")
       : sp.get("kind") === "adt" ? rows.filter((r) => r.kind === "adt")
         : rows;
-  return NextResponse.json(out.map(map));
+  // Okundu durumu çağırana özeldir (ack'ten ayrı sınıf); kayıt açılamazsa
+  // alanlar null döner — liste yine de çalışır.
+  const reads = await notificationReadsFor(a.user.id, out.map((r) => r.id));
+  return NextResponse.json(withReadState(out.map(map), reads));
 }
 
 /**
@@ -125,6 +130,7 @@ export async function GET(req: NextRequest) {
  *  - `action=escalate`→ eskalasyon kaydı
  *  - `action=status`  → takip görevi durumu
  *  - `action=outcome` → sonuç kaydı ve kapanış; `auto: true` yalnız uyan görevi **önerir**
+ *  - `action=read`    → okundu kaydı (kullanıcı başına; ack'ten ayrı sınıf)
  *  - belirtmezse      → “alındı” (ack)
  */
 export async function PATCH(req: NextRequest) {
@@ -202,6 +208,14 @@ export async function PATCH(req: NextRequest) {
     await setFollowupStatus(id, st as "acik" | "tamamlandi" | "iptal");
     await audit(a.user, "notify.followup", "notification", id, { status: st });
     return NextResponse.json({ ok: true });
+  }
+
+  // Okundu: yalnız çağıranın görme işareti; ilk işaretlemede denetime yazılır.
+  if (b.action === "read") {
+    const res = await markNotificationRead(id, a.user.id, scopeOrg(scope));
+    if (!res.stored) return NextResponse.json({ error: "Okundu kaydı yazılamadı" }, { status: 503 });
+    if (res.first) await audit(a.user, "notify.read", "notification", id, {});
+    return NextResponse.json({ ok: true, alreadyRead: !res.first });
   }
 
   // İlk alan yazılır: eşzamanlı iki "alındı"dan ikincisi birincinin adını ezmez.
