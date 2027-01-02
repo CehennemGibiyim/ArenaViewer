@@ -18,9 +18,11 @@
  *    metin bozulmaz.
  *
  * Dürüst sınırlar (UI'da da yazılı):
- *  - İçe aktarma **birleştirmez**: dosya sözlüğün tamamı sayılır. Kurumun
- *    mevcut girişleri dosyada yoksa düşer — bu yüzden arayüz önce mevcut
- *    listeyi dışa aktarmayı önerir.
+ *  - İçe aktarma varsayılanı **değiştirir**: dosya sözlüğün tamamı sayılır.
+ *    Kurumun mevcut girişleri dosyada yoksa düşer — bu yüzden arayüz önce
+ *    mevcut listeyi dışa aktarmayı önerir. İsteğe bağlı **birleştirme**
+ *    (`mergeDictionary`) çakışmayı stratejiyle çözer; sürüm geçmişi tutmaz
+ *    (değiştirme öncesi yedek yine dışa aktarmadır).
  *  - Dosya **serbest metindir**: içine hasta adı/numarası yazılırsa yazılım
  *    bunu tespit etmez (yalnız uzunluk ve karakter kümesi denetlenir). Dosya
  *    tarayıcıda işlenir; sunucuya yalnız doğrulanmış çiftler gider.
@@ -174,6 +176,72 @@ export function exportDictionaryCsv(entries: readonly DictEntry[]): string {
   const esc = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
   const lines = ["from,to", ...entries.map((e) => `${esc(e.from)},${esc(e.to)}`)];
   return `\uFEFF${lines.join("\r\n")}\r\n`;
+}
+
+export type MergeStrategy = "gelen-kazanir" | "mevcut-kazanir" | "catisma-reddet";
+
+export interface MergeResult {
+  ok: boolean;
+  /** Birleştirilmiş sözlük (`ok` iken); reddedilirse boş. */
+  entries: DictEntry[];
+  /** Yalnız dosyada olan yeni anahtar sayısı. */
+  added: number;
+  /** Çakışıp dosya değeriyle değişen anahtar sayısı (`gelen-kazanir`). */
+  updated: number;
+  /** Korunan giriş sayısı: yalnız mevcutta olanlar + birebir aynı çakışmalar (+ `mevcut-kazanir`'da çakışanlar). */
+  kept: number;
+  /** Çakışan anahtarların `from` değerleri (aynı anahtar, farklı karşılık). */
+  conflicts: string[];
+  error?: string;
+}
+
+/**
+ * Mevcut sözlükle gelen dosyayı birleştirir (r-dictate).
+ *
+ * Anahtar `dictKey(from)` (TR katlamalı) — «Kranial» ile «kranial» aynı
+ * anahtardır. Çakışma: aynı anahtar, farklı `to`. Stratejiler:
+ *  - `gelen-kazanir`: çakışmada dosya değeri geçerli (yerinde güncellenir).
+ *  - `mevcut-kazanir`: çakışmada mevcut değer korunur.
+ *  - `catisma-reddet`: tek çakışma bile varsa **hiçbir şey değişmez**.
+ * Sonuç `normalizeDictionary`'den geçer: üst sınır aşımı sessizce kırpılmaz,
+ * birleştirme reddedilir. Sıra: mevcut düzen korunur, yeniler sonda eklenir.
+ */
+export function mergeDictionary(
+  existing: readonly DictEntry[],
+  incoming: readonly DictEntry[],
+  strategy: MergeStrategy,
+): MergeResult {
+  const byKey = new Map<string, DictEntry>();
+  for (const e of existing) byKey.set(dictKey(e.from), e);
+  const conflicts: string[] = [];
+  let added = 0;
+  for (const e of incoming) {
+    const k = dictKey(e.from);
+    const cur = byKey.get(k);
+    if (!cur) { added++; continue; }
+    if (cur.to !== e.to) conflicts.push(cur.from);
+  }
+  if (strategy === "catisma-reddet" && conflicts.length > 0) {
+    return {
+      ok: false, entries: [], added: 0, updated: 0, kept: 0, conflicts,
+      error: `${conflicts.length} çakışma var (${conflicts.slice(0, 5).join(", ")}${conflicts.length > 5 ? "…" : ""}); birleştirme yapılmadı, sözlük değişmedi.`,
+    };
+  }
+  const incomingByKey = new Map<string, DictEntry>();
+  for (const e of incoming) incomingByKey.set(dictKey(e.from), e);
+  let updated = 0;
+  const merged: DictEntry[] = existing.map((e) => {
+    const inc = incomingByKey.get(dictKey(e.from));
+    if (inc && inc.to !== e.to && strategy === "gelen-kazanir") { updated++; return inc; }
+    return e;
+  });
+  const kept = existing.length - updated;
+  for (const e of incoming) if (!byKey.has(dictKey(e.from))) merged.push(e);
+  const norm = normalizeDictionary(merged);
+  if (!norm.ok) {
+    return { ok: false, entries: [], added: 0, updated: 0, kept: 0, conflicts, error: norm.error };
+  }
+  return { ok: true, entries: norm.value, added, updated, kept, conflicts };
 }
 
 /** Dışa aktarım dosya adı — tarih eklenir ki iki yedek karışmasın. */

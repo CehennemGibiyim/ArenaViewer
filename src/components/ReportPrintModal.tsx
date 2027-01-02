@@ -1,7 +1,7 @@
 "use client";
 
 import { buildReportSr, type EvidenceRef } from "@/lib/dicomSr";
-import { processDictation } from "@/lib/dictate";
+import { dictationChunkStart, processDictation } from "@/lib/dictate";
 import { applyDictionary, type DictEntry } from "@/lib/dictateDictionary";
 import {
   DICTATED_FIELDS, addDictationUse, buildDictationEvidence, dictatedFields, evidenceSummary,
@@ -157,9 +157,11 @@ type SpeechCtor = new () => SpeechRec;
 /** Kurum dikte sözlüğü oturum içinde bir kez çekilir (r-dictate). */
 let dictateDictCache: DictEntry[] | null = null;
 
-function MicButton({ onText, onClear, onDictated }: {
+function MicButton({ onText, onClear, onUndo, onDictated }: {
   onText: (t: string) => void;
   onClear?: () => void;
+  /** "geri al" komutu: son dikte eklemesini geri alır; başarıysa true döner. */
+  onUndo?: () => boolean;
   /** r-dictate: kullanım kaydı (karakter + düzeltme sayısı) — delilin girdisi. */
   onDictated?: (chars: number, corrections: number) => void;
 }) {
@@ -193,6 +195,8 @@ function MicButton({ onText, onClear, onDictated }: {
       if (d.commands.includes("temizle")) {
         onClear?.();
         setHint(" alan temizlendi");
+      } else if (d.commands.includes("geriAl")) {
+        setHint(onUndo?.() ? " son dikte geri alındı" : " geri alınacak dikte yok (alan o zamandan beri değişmiş olabilir)");
       } else {
         const corrected = applyDictionary(d.text, dict.current ?? []);
         // Düzeltme sayısı: sözlük/normalizasyon metni gerçekten değiştirdiyse 1.
@@ -218,7 +222,7 @@ function MicButton({ onText, onClear, onDictated }: {
 }
 
 /** Rapor metin alanı. Modül seviyesinde tanımlıdır; render sırasında bileşen oluşturulmaz. */
-function ReportField({ name, rows, value, editing, onChange, onMic, onClear, onGotoSlice, onClose, field, onDictated }: {
+function ReportField({ name, rows, value, editing, onChange, onMic, onClear, onUndo, onGotoSlice, onClose, field, onDictated }: {
   name: string;
   rows: number;
   value: string;
@@ -227,6 +231,8 @@ function ReportField({ name, rows, value, editing, onChange, onMic, onClear, onG
   onMic: (t: string) => void;
   /** "temizle" sesli komutu bu alanı boşaltır. */
   onClear?: () => void;
+  /** "geri al" sesli komutu son dikte eklemesini geri alır. */
+  onUndo?: () => boolean;
   onGotoSlice?: (sliceNumber: number) => void;
   onClose: () => void;
   /** r-dictate: dikte kaydının anahtarı (alan başına delil). */
@@ -247,6 +253,7 @@ function ReportField({ name, rows, value, editing, onChange, onMic, onClear, onG
         <MicButton
           onText={onMic}
           onClear={onClear}
+          onUndo={field ? onUndo : undefined}
           onDictated={field ? (chars, corrections) => onDictated?.(field, chars, corrections) : undefined}
         />
       )}</div>
@@ -263,6 +270,8 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
   const [report, setReport] = useState<ReportData>(initial);
   // r-dictate: oturum süresince dikte kullanımı; onayda delile dönüşür.
   const [dictLog, setDictLog] = useState<DictationLog>({});
+  // "geri al" sesli komutu: son dikte eklemesinin anlık görüntüsü (alan + önce/sonra).
+  const [micUndo, setMicUndo] = useState<{ field: "technique" | "findingsText" | "impression" | "recommendation"; prev: string; next: string } | null>(null);
   const [reviewed, setReviewed] = useState<ReviewedAnswer>("bos");
   const noteDictation = useCallback((field: "technique" | "findingsText" | "impression" | "recommendation", chars: number, corrections: number) => {
     setDictLog((log) => addDictationUse(log, field, chars, { corrections }));
@@ -670,7 +679,21 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
   const setReasonClass = (id: string, cls: ReasonClass) =>
     set("findingsReasonClass", { ...(report.findingsReasonClass ?? {}), [id]: cls });
   const set = <K extends keyof ReportData>(k: K, v: ReportData[K]) => setReport((r) => ({ ...r, [k]: v }));
-  const append = (k: "technique" | "findingsText" | "impression" | "recommendation") => (t: string) => setReport((r) => ({ ...r, [k]: (r[k] + (r[k] && !r[k].endsWith(" ") && !r[k].endsWith("\n") ? " " : "") + t).trimStart() }));
+  const append = (k: "technique" | "findingsText" | "impression" | "recommendation") => (t: string) => {
+    // Cümle başı büyük harf parça başında da uygulanır (önceki metin bilinir);
+    // durum arada ilerlediyse `undoMic`'in birebir karşılaştırması güvenle no-op olur.
+    const prev = report[k];
+    const next = (prev + (prev && !prev.endsWith(" ") && !prev.endsWith("\n") ? " " : "") + dictationChunkStart(prev, t)).trimStart();
+    setMicUndo({ field: k, prev, next });
+    setReport((r) => ({ ...r, [k]: (r[k] + (r[k] && !r[k].endsWith(" ") && !r[k].endsWith("\n") ? " " : "") + dictationChunkStart(r[k], t)).trimStart() }));
+  };
+  /** "geri al": son dikte eklemesini geri alır. Alan o zamandan beri değiştiyse (elle yazıldı/silindi) dokunmaz. */
+  const undoMic = (): boolean => {
+    if (!micUndo || report[micUndo.field] !== micUndo.next) return false;
+    set(micUndo.field, micUndo.prev);
+    setMicUndo(null);
+    return true;
+  };
 
   /**
    * Kümülatif doz cümlesini **Öneri** alanına ekler.
@@ -1363,8 +1386,8 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                   <div className="mt-3 grid grid-cols-1 items-start gap-5 md:grid-cols-12">
                     <div className="flex flex-col gap-3 text-[11.5px] leading-relaxed text-[var(--sl800)] md:col-span-8">
                       {report.clinicalInfo && <div><div className="font-bold uppercase text-[var(--sl900)]">Klinik bilgi</div><p className="mt-0.5 whitespace-pre-wrap">{report.clinicalInfo}</p></div>}
-                      <ReportField name="Teknik" field="technique" onDictated={noteDictation} rows={3} value={report.technique} editing={editing} onChange={(v) => set("technique", v)} onMic={append("technique")} onClear={() => set("technique", "")} onGotoSlice={onGotoSlice} onClose={onClose} />
-                      <ReportField name="Kesit bazlı bulgular" field="findingsText" onDictated={noteDictation} rows={8} value={report.findingsText} editing={editing} onChange={(v) => set("findingsText", v)} onMic={append("findingsText")} onClear={() => set("findingsText", "")} onGotoSlice={onGotoSlice} onClose={onClose} />
+                      <ReportField name="Teknik" field="technique" onDictated={noteDictation} rows={3} value={report.technique} editing={editing} onChange={(v) => set("technique", v)} onMic={append("technique")} onClear={() => set("technique", "")} onUndo={undoMic} onGotoSlice={onGotoSlice} onClose={onClose} />
+                      <ReportField name="Kesit bazlı bulgular" field="findingsText" onDictated={noteDictation} rows={8} value={report.findingsText} editing={editing} onChange={(v) => set("findingsText", v)} onMic={append("findingsText")} onClear={() => set("findingsText", "")} onUndo={undoMic} onGotoSlice={onGotoSlice} onClose={onClose} />
                       {onGotoFinding && (
                         <LinkedFindingsText
                           text={report.findingsText}
@@ -1380,8 +1403,8 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                           ({links.filter((l) => l.manual).length} elle düzeltme).
                         </p>
                       )}
-                      <ReportField name="Sonuç/İzlenim" field="impression" onDictated={noteDictation} rows={3} value={report.impression} editing={editing} onChange={(v) => set("impression", v)} onMic={append("impression")} onClear={() => set("impression", "")} onGotoSlice={onGotoSlice} onClose={onClose} />
-                      <ReportField name="Öneri" field="recommendation" onDictated={noteDictation} rows={2} value={report.recommendation} editing={editing} onChange={(v) => set("recommendation", v)} onMic={append("recommendation")} onClear={() => set("recommendation", "")} onGotoSlice={onGotoSlice} onClose={onClose} />
+                      <ReportField name="Sonuç/İzlenim" field="impression" onDictated={noteDictation} rows={3} value={report.impression} editing={editing} onChange={(v) => set("impression", v)} onMic={append("impression")} onClear={() => set("impression", "")} onUndo={undoMic} onGotoSlice={onGotoSlice} onClose={onClose} />
+                      <ReportField name="Öneri" field="recommendation" onDictated={noteDictation} rows={2} value={report.recommendation} editing={editing} onChange={(v) => set("recommendation", v)} onMic={append("recommendation")} onClear={() => set("recommendation", "")} onUndo={undoMic} onGotoSlice={onGotoSlice} onClose={onClose} />
 
                       {editing && (
                         <div className="rounded border border-[var(--sl300)] bg-[var(--sl50)] p-2">
