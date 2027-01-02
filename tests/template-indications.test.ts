@@ -3,6 +3,7 @@
  *
  *   npx tsx tests/template-indications.test.ts
  */
+import { readFileSync } from "node:fs";
 import { SEED } from "../src/lib/templates";
 import {
   INDICATION_MAX,
@@ -90,5 +91,28 @@ ok("tohumda endikasyonsuz şablon yok", SEED.every((t) => (t.indication ?? "").t
 ok("tohum endikasyonları sınırda", SEED.every((t) => (t.indication ?? "").length <= INDICATION_MAX));
 const mods = [...new Set(SEED.map((t) => t.modality))];
 ok("her tohum modalitesi için öneri var", mods.every((m) => indicationPicks([], m).length > 0));
+
+// ── favoriler: başa alma + yalnız favoriler ──
+{
+  const favFirst = filterTemplates(rows, { favorites: ["3", "1"] });
+  ok("favoriler başa, göreli sıra korunur", JSON.stringify(favFirst.map((t) => String(t.id))) === JSON.stringify(["1", "3", "2", "4", "5"]));
+  const only = filterTemplates(rows, { favorites: ["2"], favoritesOnly: true });
+  ok("yalnız favoriler", only.length === 1 && String(only[0].id) === "2");
+  const none = filterTemplates(rows, { favoritesOnly: true });
+  ok("favori listesi yokken yalnız-favoriler boş döner", none.length === 0);
+  const plain = filterTemplates(rows, {});
+  ok("favorisiz çağrı sırayı değiştirmez", JSON.stringify(plain.map((t) => String(t.id))) === JSON.stringify(["1", "2", "3", "4", "5"]));
+  const mixed = filterTemplates(rows, { modality: "MR", favorites: ["1"] });
+  ok("favori sıralaması süzgeci aşmaz (MR'da yalnız id 5)", mixed.length === 1 && String(mixed[0].id) === "5");
+}
+
+// ── arayüz sözleşmesi: favori düğmesi + yalnız-favoriler süzgeci modalde ──
+{
+  const ui = readFileSync("src/components/ReportPrintModal.tsx", "utf8");
+  ok("modal favori düğmesi taşır", ui.includes('data-testid="tpl-favorite-toggle"'));
+  ok("modal yalnız-favoriler kutusu taşır", ui.includes('data-testid="tpl-favorites-only"'));
+  ok("modal favorileri tercihlere yazar", ui.includes("/api/profile/preferences") && ui.includes("toggleTemplateFavorite"));
+  ok("modal süzgeci favorilerle besler", ui.includes("favorites: tplFavs"));
+}
 
 console.log(`template-indications: ${passed} assert OK`);

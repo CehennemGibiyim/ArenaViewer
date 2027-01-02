@@ -19,6 +19,8 @@ import { evaluateAddendum, summarizeAddendumSignatures } from "@/lib/reportAdden
 import ReportDiffView from "@/components/ReportDiffView";
 import { reportPlaceholders } from "@/lib/templateMacro";
 import { filterTemplates, groupByIndication, indicationPicks, indicationSummary } from "@/lib/templateIndications";
+import { DEFAULT_PREFS, isTemplateFavorite, toggleTemplateFavorite, type UserPrefs } from "@/lib/prefs";
+import { loadStoredPrefs, saveStoredPrefs } from "@/lib/prefsStore";
 import type { InstitutionIndication } from "@/lib/indicationCatalog";
 import { cumNoteAutoMessage, decideCumNoteAuto, type CumNoteAutoMode } from "@/lib/doseNoteAuto";
 import { pickStyleSample } from "@/lib/styleProfile";
@@ -399,6 +401,11 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
   // doğrulama anahtarı birlikte varsa seçilebilir (sahte servis nitelikli imza üretmez).
   const [nesStatus, setNesStatus] = useState<{ mode: string; receiptVerificationConfigured: boolean; note: string } | null>(null);
   const [tplQuery, setTplQuery] = useState("");
+  // Şablon favorileri (kullanıcı tercihi): cihaz kopyası + sunucu PATCH.
+  const [tplFavs, setTplFavs] = useState<string[]>(() => loadStoredPrefs()?.templateFavorites ?? []);
+  const [tplFavOnly, setTplFavOnly] = useState(false);
+  const [tplSel, setTplSel] = useState("");
+  const [tplFavError, setTplFavError] = useState("");
   const [versions, setVersions] = useState<ReportVersion[]>([]);
   const [addenda, setAddenda] = useState<ReportAddendum[]>([]);
   // Yapılandırılmış skorlama kayıt öğeleri (r-structured-score geçmişi).
@@ -596,11 +603,38 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
     () => indicationPicks(templates, report.modality, report.bodyPart, instIndications),
     [templates, report.modality, report.bodyPart, instIndications],
   );
-  const tplFiltered = filterTemplates(templates, { modality: report.modality, q: tplQuery, indication: tplIndication });
+  const tplFiltered = filterTemplates(templates, { modality: report.modality, q: tplQuery, indication: tplIndication, favorites: tplFavs, favoritesOnly: tplFavOnly });
   const tplGroups = useMemo(
-    () => groupByIndication(filterTemplates(templates, { modality: report.modality, q: tplQuery }), tplPicks),
-    [templates, report.modality, tplQuery, tplPicks],
+    () => groupByIndication(filterTemplates(templates, { modality: report.modality, q: tplQuery, favoritesOnly: tplFavOnly, favorites: tplFavs }), tplPicks),
+    [templates, report.modality, tplQuery, tplPicks, tplFavOnly, tplFavs],
   );
+
+  /** Son uygulanan şablonu favorilere ekler/kaldırır; cihaz + sunucu yazar, hata görünür. */
+  const toggleTplFav = async () => {
+    if (!tplSel) return;
+    const next = toggleTemplateFavorite(tplFavs, tplSel);
+    setTplFavs(next);
+    setTplFavError("");
+    const deviceOk = saveStoredPrefs({ ...(loadStoredPrefs() ?? DEFAULT_PREFS), templateFavorites: next } as UserPrefs);
+    if (!deviceOk) setTplFavError("Favori bu cihaza kaydedilemedi (tarayıcı depolaması kapalı).");
+    try {
+      const r = await apiFetch("/api/profile/preferences", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ templateFavorites: next }),
+      });
+      const d = (await r.json().catch(() => ({}))) as { ok?: boolean; prefs?: UserPrefs; error?: string };
+      if (r.ok && d.prefs) {
+        setTplFavs(d.prefs.templateFavorites);
+        saveStoredPrefs({ ...(loadStoredPrefs() ?? DEFAULT_PREFS), templateFavorites: d.prefs.templateFavorites } as UserPrefs);
+      } else if (!deviceOk) {
+        setTplFavError(`Favori kaydedilemedi: ${d.error ?? `HTTP ${r.status}`}`);
+      } else {
+        setTplFavError("Favori bu cihazda saklandı; sunucuya yazılamadı (oturum/demo?).");
+      }
+    } catch {
+      if (deviceOk) setTplFavError("Favori bu cihazda saklandı; sunucuya ulaşılamadı.");
+    }
+  };
 
   /**
    * Ek metni yazılmadan ÖNCE aynı saf politika çalıştırılır (sunucu da aynı
@@ -1112,14 +1146,21 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                 return <option key={ind} value={ind}>{ind}{count ? ` (${count})` : ""}</option>;
               })}
             </select>
-            <select aria-label="Rapor şablonu" defaultValue="" onChange={(e) => { applyTemplate(e.target.value); e.target.value = ""; }} className="max-w-72 rounded border border-[var(--t30)] bg-[var(--t10)] px-2 py-1 text-[var(--sl200)]">
+            <select aria-label="Rapor şablonu" defaultValue="" onChange={(e) => { setTplSel(e.target.value); applyTemplate(e.target.value); e.target.value = ""; }} className="max-w-72 rounded border border-[var(--t30)] bg-[var(--t10)] px-2 py-1 text-[var(--sl200)]">
               <option value="" disabled>Şablon uygula…</option>
               {tplFiltered.map((t) => (
                 <option key={t.id} value={t.id}>
-                  {t.name}{t.indication ? ` — ${t.indication}` : ""}{t.protocol ? ` · ${t.protocol}` : ""}
+                  {isTemplateFavorite(tplFavs, String(t.id)) ? "★ " : ""}{t.name}{t.indication ? ` — ${t.indication}` : ""}{t.protocol ? ` · ${t.protocol}` : ""}
                 </option>
               ))}
             </select>
+            <button type="button" data-testid="tpl-favorite-toggle" data-help-id="sablon-favori" disabled={!tplSel} onClick={() => void toggleTplFav()} title={tplSel ? "Son uygulanan şablonu favorilere ekler/kaldırır" : "Önce bir şablon uygulayın"} className="rounded border border-[var(--t39)] px-2 py-1 text-[var(--sl200)] hover:bg-[var(--t26)] disabled:opacity-40">
+              {tplSel && isTemplateFavorite(tplFavs, tplSel) ? "★ Favorilerde" : "☆ Favorilere ekle"}
+            </button>
+            <label className="flex items-center gap-1 text-[var(--sl300)]" title="Şablon listesinde yalnız favoriler gösterilir">
+              <input type="checkbox" data-testid="tpl-favorites-only" checked={tplFavOnly} onChange={(e) => setTplFavOnly(e.target.checked)} /> ★ Yalnız favoriler
+            </label>
+            {tplFavError && <span data-testid="tpl-favorite-error" className="text-[11px] text-[var(--ac-rose300)]">{tplFavError}</span>}
             <select
               defaultValue=""
               onChange={(e) => {

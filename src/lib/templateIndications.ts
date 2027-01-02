@@ -158,6 +158,10 @@ export interface TemplateFilter {
   bodyPart?: string;
   indication?: string;
   q?: string;
+  /** Verilirse favoriler listenin başına alınır (göreli sıra korunur). */
+  favorites?: readonly string[];
+  /** Yalnız favoriler listelenir (favorites ile birlikte). */
+  favoritesOnly?: boolean;
 }
 
 /** Şablon süzgeci (saf): modalite/bölge/endikasyon/arama. Boş alan = süzgeç yok. */
@@ -166,7 +170,9 @@ export function filterTemplates<T extends TemplateLike>(rows: T[], f: TemplateFi
   const part = (f.bodyPart ?? "").trim().toUpperCase();
   const ind = indicationKey(f.indication);
   const q = indicationKey(f.q);
-  return rows.filter((t) => {
+  const favSet = f.favorites ? new Set(f.favorites.map((x) => String(x))) : null;
+  const filtered = rows.filter((t) => {
+    if (f.favoritesOnly && !(favSet && favSet.has(String(t.id)))) return false;
     if (mod && (t.modality ?? "").toUpperCase() !== mod) return false;
     if (part && (t.bodyPart ?? "").toUpperCase() !== part) return false;
     if (ind && indicationKey(t.indication) !== ind) return false;
@@ -176,6 +182,11 @@ export function filterTemplates<T extends TemplateLike>(rows: T[], f: TemplateFi
     }
     return true;
   });
+  if (!favSet) return filtered;
+  const favs: T[] = [];
+  const rest: T[] = [];
+  for (const t of filtered) (favSet.has(String(t.id)) ? favs : rest).push(t);
+  return [...favs, ...rest];
 }
 
 export interface IndicationGroup {

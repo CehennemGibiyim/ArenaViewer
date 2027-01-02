@@ -899,24 +899,24 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
     title: "Segmentasyon editörü araçları (fırça, ara doldurma, geri al)",
     area: "measure",
     summary:
-      "Fırça/silgi ile maske çizer, eşik dolgusu ve bölge büyütme ile tohumdan alan üretir, «Arası doldur» iki boyalı kesit arasındaki boşlukları şekil tabanlı tahmin eder (en çok 20 kesit, **öneridir**). Geri al/yinele geçmişi tutar; maske tarayıcıda saklanır. SEG/RTSTRUCT indirme ve PACS gönderimi hasta geometrisi doğrulanana kadar kapalıdır. Kesitler arası gezinilir, kesit kopyalanır ya da silinir, maske bu tarayıcıda kaydedilir; AI tohumu JSON'dan yüklenip onaylanır (onay geometri kilidini kaldırmaz).",
+      "Fırça/silgi ile maske çizer, eşik dolgusu ve bölge büyütme ile tohumdan alan üretir, «Arası doldur» iki boyalı kesit arasındaki boşlukları şekil tabanlı tahmin eder (en çok 20 kesit, **öneridir**). Geri al/yinele geçmişi tutar; maske tarayıcıda saklanır. Hasta geometrisi (eksenel yön, tekdüze kesit aralığı, tutarlı referans) doğrulanırsa SEG/RTSTRUCT indirme açılır; PACS gönderimi kapalıdır. Kesitler arası gezinilir, kesit kopyalanır ya da silinir, maske bu tarayıcıda kaydedilir; AI tohumu JSON'dan yüklenip onaylanır (onay geometri kilidini kaldırmaz).",
     when: "Bir organ/lezyon maskesini elle düzeltirken veya AI tohumunu gözden geçirirken.",
     target: { section: "calisma-acma", step: "Ölçüm al ve anahtar kesit ekle", menu: "Bölge 6 — Segmentasyon · Dışa aktar · Tam ekran · İkinci ekran" },
     source: "src/components/SegEditor.tsx",
-    match: ["Segmentasyon editörü: fırça/silgi, eşik dolgusu, bölge büyütme, hacim (mL); DICOM SEG/RTSTRUCT dışa aktarımı kapalı"],
+    match: ["Segmentasyon editörü: fırça/silgi, eşik dolgusu, bölge büyütme, hacim (mL); geometri doğrulanırsa SEG/RTSTRUCT indirme, PACS gönderimi kapalı"],
     anchors: ["seg-araclari", "seg-geri-al", "seg-arasi-doldur", "seg-yinele", "seg-kesit-onceki", "seg-kesit-sonraki", "seg-wlww", "seg-json-yukle", "seg-tohumu-onayla", "seg-kesite-kopyala", "seg-kesit-sil", "seg-tumunu-sil", "seg-kaydet"],
   },
 
   {
     id: "seg-indirme",
-    title: "SEG/RTSTRUCT indirme neden kapalı",
+    title: "SEG/RTSTRUCT indirme ne zaman açık",
     area: "measure",
     summary:
-      "Bu editörden DICOM SEG/RTSTRUCT indirme ve PACS'e gönderim **kapalıdır**: maske tarayıcıda saklanır ve hasta geometrisi (yön/konum/UID eşleşmesi) doğrulanmadan dışa aktarım yanlış hizalama riski taşır. Düğmeler bu yüzden devre dışıdır; maske yalnız bu oturumda düzenlenir ve kaydedilir.",
-    when: "Segmentasyonu dosyaya/PACS'e aktarmak isteyip düğmelerin kapalı olduğunu görünce.",
+      "Bu editörden DICOM SEG/RTSTRUCT indirme ancak hasta geometrisi (eksenel yön, sabit konum, tekdüze kesit aralığı, tutarlı UID/FOR eşleşmesi) doğrulandığında açılır; doğrulanamazsa düğmeler kapalı kalır ve nedenler listelenir (yanlış hizalama riski). PACS'e gönderim her iki durumda da kapalıdır; maske tarayıcıda saklanır.",
+    when: "Segmentasyonu dosyaya aktarmak isteyip indirme düğmelerinin kapalı/açık olduğunu görünce.",
     target: { section: "calisma-acma", step: "Ölçüm al ve anahtar kesit ekle", menu: "Bölge 6 — Segmentasyon · Dışa aktar · Tam ekran · İkinci ekran" },
     source: "src/components/SegEditor.tsx",
-    match: ["Hasta geometrisi doğrulanmadı"],
+    match: ["Hasta geometrisi doğrulanmadı", "Hasta geometrisi doğrulandı"],
     anchors: ["seg-indir"],
   },
 
