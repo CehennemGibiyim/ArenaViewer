@@ -58,6 +58,7 @@ export const MACHINE_ENDPOINTS: Readonly<Record<string, { header: "authorization
   "/api/his/orders": { header: "x-api-key", env: "HIS_API_KEY" },
   "/api/his/results": { header: "x-api-key", env: "HIS_API_KEY" },
   "/api/his/oru": { header: "x-api-key", env: "HIS_API_KEY" },
+  "/api/his/fhir/report": { header: "x-api-key", env: "HIS_API_KEY" },
   "/api/metrics": { header: "authorization", env: "METRICS_TOKEN" },
 };
 
