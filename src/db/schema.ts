@@ -1225,6 +1225,31 @@ export const cohorts = pgTable(
 );
 
 /**
+ * Zamanlanmış kohort dışa aktarım kayıtları (h-cohort): nesne şifreli depoda
+ * tutulur; burada yalnız meta + SHA-256 özeti. Kohort silinirse kayıtlar da
+ * düşer (cascade). Nesnenin kendisi yetkiyle indirilir (rota denetimli).
+ */
+export const cohortExports = pgTable(
+  "cohort_exports",
+  {
+    id: serial("id").primaryKey(),
+    cohortId: integer("cohort_id").notNull().references(() => cohorts.id, { onDelete: "cascade" }),
+    org: text("org").notNull().default(""),
+    format: text("format").notNull(), // csv | json
+    fileName: text("file_name").notNull(),
+    objectKey: text("object_key").notNull(),
+    size: integer("size").notNull(),
+    sha256: text("sha256").notNull(),
+    rowCount: integer("row_count").notNull(),
+    truncated: boolean("truncated").notNull().default(false),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("cohort_exports_cohort_idx").on(t.cohortId, t.createdAt),
+  ],
+);
+
+/**
  * Model değişikliği onay talepleri (a-modelops — dört göz).
  * Kayıt defteri platform genelidir; talep satırı etkin kurumu taşır ki kurum
  * kendi onay kuyruğunu görsün (tek kurum kurulumunda `org` boştur).
