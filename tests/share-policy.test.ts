@@ -2,12 +2,15 @@
  * Paylaşım kurum politikası (f-share) — saf karar testleri.
  * Çalıştırma: npm run test:share-policy
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   SHARE_POLICY_DEFAULT,
   parseSharePolicy,
   serializeSharePolicy,
   sharePolicyError,
   sharePolicySummary,
+  shareRequiresCode,
   validateSharePolicy,
 } from "../src/lib/sharePolicy";
 
@@ -108,5 +111,27 @@ assert("özet gün yazar", sharePolicySummary({ requireCode: false, maxTtlHours:
 assert("özet isteğe bağlı der", sharePolicySummary({ requireCode: false, maxTtlHours: 24, maxViewsCap: null }).includes("isteğe bağlı"));
 assert("özet tavansız der", sharePolicySummary({ requireCode: false, maxTtlHours: 24, maxViewsCap: null }).includes("tavansız"));
 assert("özet tavanı yazar", sharePolicySummary({ requireCode: false, maxTtlHours: 24, maxViewsCap: 10 }).includes("tavanı 10"));
+
+// --- bağlantı düzeyi kod zorunluluğu (f-share) ---
+assert("etkin zorunluluk: kurum", shareRequiresCode({ requireCode: true, maxTtlHours: 720, maxViewsCap: null }, undefined) === true);
+assert("etkin zorunluluk: bağlantı", shareRequiresCode({ requireCode: false, maxTtlHours: 720, maxViewsCap: null }, true) === true);
+assert("etkin zorunluluk: yok", shareRequiresCode({ requireCode: false, maxTtlHours: 720, maxViewsCap: null }, undefined) === false);
+assert("etkin zorunluluk: bağlantı kurumun önünü kesmez", shareRequiresCode({ requireCode: true, maxTtlHours: 720, maxViewsCap: null }, false) === true);
+assert("bağlantı düzeyi zorunluluk kodsuz reddedilir", sharePolicyError(lax, { accessCode: null, ttlHours: 24, requireCode: true })?.code === "kod-zorunlu");
+assert("bağlantı düzeyi ret nedeni bağlantıyı söyler", (sharePolicyError(lax, { accessCode: null, ttlHours: 24, requireCode: true })?.error.includes("Bu bağlantı") ?? false) === true);
+assert("bağlantı düzeyi zorunluluk kodla geçer", sharePolicyError(lax, { accessCode: "123456", ttlHours: 24, requireCode: true }) === null);
+assert("bağlantı false kurum zorunluluğunu gevşetemez", sharePolicyError({ requireCode: true, maxTtlHours: 720, maxViewsCap: null }, { accessCode: null, ttlHours: 24, requireCode: false })?.code === "kod-zorunlu");
+assert("bağlantı false + kod verilirse geçer", sharePolicyError({ requireCode: true, maxTtlHours: 720, maxViewsCap: null }, { accessCode: "123456", ttlHours: 24, requireCode: false }) === null);
+assert("requireCode yoksa eski davranış", sharePolicyError(lax, { accessCode: null, ttlHours: 24 }) === null);
+
+// --- rota/UI sözleşmesi (kaynak kilidi) ---
+const sharesRoute = readFileSync(join(process.cwd(), "src/app/api/shares/route.ts"), "utf8");
+assert("rota requireCode'u politikaya iletir", sharesRoute.includes("requireCode: linkRequireCode"));
+assert("rota mantıksal olmayan requireCode'u reddeder", sharesRoute.includes("gecersiz-kod-zorunlulugu"));
+assert("denetim etkin zorunluluğu taşır", sharesRoute.includes("codeRequired"));
+const rpm = readFileSync(join(process.cwd(), "src/components/ReportPrintModal.tsx"), "utf8");
+assert("rapor paylaşımında bağlantı düzeyi anahtar var", rpm.includes("shareRequireCode"));
+const sid = readFileSync(join(process.cwd(), "src/components/ShareImageDialog.tsx"), "utf8");
+assert("görüntü paylaşımında bağlantı düzeyi anahtar var", sid.includes("requireCode: requireCode ? true : undefined"));
 
 console.log(`share-policy: ${ok} assert OK`);
