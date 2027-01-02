@@ -271,7 +271,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
   // r-dictate: oturum süresince dikte kullanımı; onayda delile dönüşür.
   const [dictLog, setDictLog] = useState<DictationLog>({});
   // "geri al" sesli komutu: son dikte eklemesinin anlık görüntüsü (alan + önce/sonra).
-  const micUndoRef = useRef<{ field: "technique" | "findingsText" | "impression" | "recommendation"; prev: string; next: string } | null>(null);
+  const [micUndo, setMicUndo] = useState<{ field: "technique" | "findingsText" | "impression" | "recommendation"; prev: string; next: string } | null>(null);
   const [reviewed, setReviewed] = useState<ReviewedAnswer>("bos");
   const noteDictation = useCallback((field: "technique" | "findingsText" | "impression" | "recommendation", chars: number, corrections: number) => {
     setDictLog((log) => addDictationUse(log, field, chars, { corrections }));
@@ -679,20 +679,19 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
   const setReasonClass = (id: string, cls: ReasonClass) =>
     set("findingsReasonClass", { ...(report.findingsReasonClass ?? {}), [id]: cls });
   const set = <K extends keyof ReportData>(k: K, v: ReportData[K]) => setReport((r) => ({ ...r, [k]: v }));
-  const append = (k: "technique" | "findingsText" | "impression" | "recommendation") => (t: string) => setReport((r) => {
+  const append = (k: "technique" | "findingsText" | "impression" | "recommendation") => (t: string) => {
     // Cümle başı büyük harf parça başında da uygulanır (önceki metin bilinir);
-    // eklemenin anlık görüntüsü "geri al" komutu için saklanır.
-    const chunk = dictationChunkStart(r[k], t);
-    const next = (r[k] + (r[k] && !r[k].endsWith(" ") && !r[k].endsWith("\n") ? " " : "") + chunk).trimStart();
-    micUndoRef.current = { field: k, prev: r[k], next };
-    return { ...r, [k]: next };
-  });
+    // durum arada ilerlediyse `undoMic`'in birebir karşılaştırması güvenle no-op olur.
+    const prev = report[k];
+    const next = (prev + (prev && !prev.endsWith(" ") && !prev.endsWith("\n") ? " " : "") + dictationChunkStart(prev, t)).trimStart();
+    setMicUndo({ field: k, prev, next });
+    setReport((r) => ({ ...r, [k]: (r[k] + (r[k] && !r[k].endsWith(" ") && !r[k].endsWith("\n") ? " " : "") + dictationChunkStart(r[k], t)).trimStart() }));
+  };
   /** "geri al": son dikte eklemesini geri alır. Alan o zamandan beri değiştiyse (elle yazıldı/silindi) dokunmaz. */
   const undoMic = (): boolean => {
-    const snap = micUndoRef.current;
-    if (!snap || report[snap.field] !== snap.next) return false;
-    set(snap.field, snap.prev);
-    micUndoRef.current = null;
+    if (!micUndo || report[micUndo.field] !== micUndo.next) return false;
+    set(micUndo.field, micUndo.prev);
+    setMicUndo(null);
     return true;
   };
 
