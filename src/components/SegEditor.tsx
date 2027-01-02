@@ -5,8 +5,8 @@
  *
  * Çekirdek mantık `src/lib/segmentation.ts` içindedir ve testlidir; bu bileşen
  * yalnız çizim ve etkileşim yapar. Maske seri kimliğiyle tarayıcıda saklanır
- * (`segmask:<seriesId>`); DICOM SEG / RTSTRUCT dışa aktarımı hasta geometrisi
- * doğrulanana kadar kapalıdır.
+ * (`segmask:<seriesId>`); DICOM SEG / RTSTRUCT indirme hasta geometrisi
+ * doğrulandığında (`segGeometry`) açılır, PACS gönderimi kapalıdır.
  *
  * UYARI: Üretilen maske hekim düzenlemesine açıktır, tıbbi cihaz değildir.
  */
@@ -15,9 +15,10 @@ import { useFocusTrap } from "@/lib/useFocusTrap";
 import type { SeriesData } from "@/lib/types";
 import {
   copySlice, cutEnclosed, emptyMask, fillEnclosed, growRegion, maskFromJson, maskPixelCount, maskStorageKey, maskToJson,
-  maxAxes, paint, thresholdFill, volume, type SegMask,
+  maxAxes, paint, thresholdFill, volume, type SegMask, type SegmentDef,
 } from "@/lib/segmentation";
-import { sliceNestingSummary } from "@/lib/dicomSeg";
+import { buildRtStruct, buildSegDocument, sliceNestingSummary } from "@/lib/dicomSeg";
+import { verifySegGeometry } from "@/lib/segGeometry";
 import { allSlices, canRedo, canUndo, capturePatch, commitHistory, emptyHistory, redoMask, undoMask, type MaskHistory } from "@/lib/maskHistory";
 import { interpolateSlices } from "@/lib/segInterpolate";
 import { aiSeedNote, confirmAiSeed, isAiSeedConfirmed, seedFromModelMask, type SeedProvenance } from "@/lib/segAiSeed";
@@ -35,6 +36,16 @@ interface Props {
 }
 
 type Tool = "brush" | "erase" | "threshold" | "grow" | "fill" | "island";
+
+function downloadBytes(bytes: Uint8Array, name: string) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/dicom" }));
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
 
 const MASK_COLOR = "rgba(34,211,238,0.45)";
 
@@ -59,6 +70,39 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
   const W = series?.width ?? 0;
   const H = series?.height ?? 0;
   const sliceCount = series?.slices.length ?? 0;
+
+  // Geometri kapısı: yazıcıların varsaydığı eksenel geometri doğrulanırsa
+  // indirme açılır; tohum onayı bu doğrulamanın yerine geçmez.
+  const geo = useMemo(() => (series ? verifySegGeometry(series) : null), [series]);
+
+  const downloadDerived = (kind: "seg" | "rtstruct") => {
+    if (!series || !geo?.ok || !geo.geometry) return;
+    if (maskPixelCount(mask) === 0) { toast("Maske boş; önce segmentasyon çizin.", 5000); return; }
+    const def: SegmentDef = {
+      segmentNumber: 1,
+      label: label.trim() || "Hedef alan",
+      color: [34, 211, 238],
+      algorithmType: seed ? "AUTOMATIC" : "MANUAL",
+      algorithmName: seed ? `${seed.modelId} ${seed.modelVersion}` : "hekim fırça",
+    };
+    const base = {
+      patientName: series.patientName, patientId: series.patientId, patientSex: series.patientSex,
+      studyUid: series.studyUid, studyDate: series.studyDate, institution: series.institution,
+      source: { seriesUid: geo.seriesUid ?? "", sopClassUid: geo.sopClassUid ?? "", sopUids: geo.sourceSopUids },
+      frameOfReferenceUid: geo.frameOfReferenceUid, geometry: geo.geometry,
+      width: W, height: H,
+    };
+    try {
+      if (kind === "seg") {
+        downloadBytes(buildSegDocument({ ...base, segments: [{ def, mask }] }), "segmentasyon-seg.dcm");
+      } else {
+        downloadBytes(buildRtStruct({ ...base, rois: [{ def, mask }], sliceSopUids: geo.sliceSopUids }), "segmentasyon-rtstruct.dcm");
+      }
+      toast(`${kind === "seg" ? "DICOM SEG" : "RTSTRUCT"} indirildi (geometri doğrulandı).`, 5000);
+    } catch {
+      toast("DICOM üretilemedi.", 5000);
+    }
+  };
 
   // Maske yükle (seri değişince) ve kesit sınırla.
   useEffect(() => {
@@ -349,7 +393,7 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
       setSeed(res.provenance);
       // Üretici etiketi verdiyse segment adı ondan gelir; vermediyse mevcut ad korunur.
       if (res.provenance.segmentLabel) setLabel(res.provenance.segmentLabel);
-      toast(`${aiSeedNote(res.provenance)} — ${res.added} piksel / ${res.slices} kesit eklendi. SEG/RTSTRUCT dışa aktarımı geometri doğrulanana kadar kapalıdır.`, 9000);
+      toast(`${aiSeedNote(res.provenance)} — ${res.added} piksel / ${res.slices} kesit eklendi. ${geo?.ok ? "SEG/RTSTRUCT dışa aktarımı hazır." : "SEG/RTSTRUCT dışa aktarımı geometri doğrulanmadığı için kapalıdır."}`, 9000);
     } catch {
       toast("AI tohumu dosyası okunamadı (geçerli JSON değil).", 7000);
     }
@@ -453,14 +497,14 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
               <div className="mt-1 space-y-1">
                 <div className="text-[10px] leading-relaxed text-[var(--ac-amber200)]">{aiSeedNote(seed)}</div>
                 {isAiSeedConfirmed(seed) ? (
-                  <div className="text-[10px] text-[var(--ac-emerald200)]">Tohum onaylandı — SEG/RTSTRUCT dışa aktarımı geometri nedeniyle kapalı.</div>
+                  <div className="text-[10px] text-[var(--ac-emerald200)]">Tohum onaylandı — {geo?.ok ? "SEG/RTSTRUCT dışa aktarımı hazır." : "SEG/RTSTRUCT dışa aktarımı geometri doğrulanmadığı için kapalı."}</div>
                 ) : (
                   <button data-help-id="seg-tohumu-onayla" className="w-full rounded border border-amber-400/50 px-1.5 py-0.5 text-[var(--ac-amber200)] hover:bg-amber-400/10" onClick={confirmSeed}>✔ Tohumu onayla</button>
                 )}
               </div>
             ) : (
               <div className="mt-1 text-[10px] text-[var(--sl500)]">
-                Model servisinin ürettiği <code>{`{ width, height, slices:[{slice, rle}] }`}</code> JSON&apos;u tohum olarak ekler; köken kaydı tutulur. Tohum onayı geometri kilidini kaldırmaz.
+                Model servisinin ürettiği <code>{`{ width, height, slices:[{slice, rle}] }`}</code> JSON&apos;u tohum olarak ekler; köken kaydı tutulur. Tohum onayı geometri doğrulamasının yerine geçmez.
               </div>
             )}
           </div>
@@ -483,16 +527,28 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
             <button className="rounded border border-[var(--t35)] px-2 py-1 text-[var(--sl300)] hover:border-cyan-400/50" data-help-id="seg-kaydet" onClick={() => { persist(mask); toast("Maske bu tarayıcıda kaydedildi.", 4000); }}>Kaydet</button>
           </div>
 
-          <div className="grid grid-cols-1 gap-1" data-testid="seg-export-blocked">
-            <button type="button" data-help-id="seg-indir" disabled title="Hasta geometrisi doğrulanmadı" className="rounded border border-[var(--t35)] px-2 py-1 opacity-40">🧩 DICOM SEG indir</button>
-            <button type="button" data-help-id="seg-indir" disabled title="Hasta geometrisi doğrulanmadı" className="rounded border border-[var(--t35)] px-2 py-1 opacity-40">🧩 RTSTRUCT indir</button>
-            <button type="button" data-help-id="seg-indir" disabled title="Hasta geometrisi doğrulanmadı" className="rounded border border-[var(--t35)] px-2 py-1 opacity-40">☁ SEG → PACS (STOW)</button>
-            <button type="button" data-help-id="seg-indir" disabled title="Hasta geometrisi doğrulanmadı" className="rounded border border-[var(--t35)] px-2 py-1 opacity-40">☁ RTSTRUCT → PACS (STOW)</button>
-          </div>
+          {geo?.ok ? (
+            <div className="grid grid-cols-1 gap-1" data-testid="seg-export-ready">
+              <button type="button" data-help-id="seg-indir" onClick={() => downloadDerived("seg")} className="rounded border border-emerald-400/50 px-2 py-1 text-emerald-300 hover:bg-emerald-400/10">🧩 DICOM SEG indir</button>
+              <button type="button" data-help-id="seg-indir" onClick={() => downloadDerived("rtstruct")} className="rounded border border-emerald-400/50 px-2 py-1 text-emerald-300 hover:bg-emerald-400/10">🧩 RTSTRUCT indir</button>
+              <button type="button" data-help-id="seg-indir" disabled title="PACS gönderimi kapalı" className="rounded border border-[var(--t35)] px-2 py-1 opacity-40">☁ SEG → PACS (STOW)</button>
+              <button type="button" data-help-id="seg-indir" disabled title="PACS gönderimi kapalı" className="rounded border border-[var(--t35)] px-2 py-1 opacity-40">☁ RTSTRUCT → PACS (STOW)</button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-1" data-testid="seg-export-blocked">
+              <button type="button" data-help-id="seg-indir" disabled title="Hasta geometrisi doğrulanmadı" className="rounded border border-[var(--t35)] px-2 py-1 opacity-40">🧩 DICOM SEG indir</button>
+              <button type="button" data-help-id="seg-indir" disabled title="Hasta geometrisi doğrulanmadı" className="rounded border border-[var(--t35)] px-2 py-1 opacity-40">🧩 RTSTRUCT indir</button>
+              <button type="button" data-help-id="seg-indir" disabled title="Hasta geometrisi doğrulanmadı" className="rounded border border-[var(--t35)] px-2 py-1 opacity-40">☁ SEG → PACS (STOW)</button>
+              <button type="button" data-help-id="seg-indir" disabled title="Hasta geometrisi doğrulanmadı" className="rounded border border-[var(--t35)] px-2 py-1 opacity-40">☁ RTSTRUCT → PACS (STOW)</button>
+            </div>
+          )}
 
           <p className="rounded border border-amber-400/30 bg-amber-400/5 p-2 text-[10px] leading-relaxed text-[var(--ac-amber200)]">
-            Maske tarayıcıda saklanır. Hasta geometrisi doğrulanmadığı için bu editörden SEG/RTSTRUCT indirme ve PACS gönderimi kapalıdır. AI aday örtüsü düzenlenebilir maske değildir.
-            Bu araç tıbbi cihaz değildir; klinik karar için kullanılamaz.
+            Maske tarayıcıda saklanır.{" "}
+            {geo?.ok
+              ? "Hasta geometrisi doğrulandı (eksenel kesitler, tekdüze aralık, tutarlı referans çerçeve); SEG/RTSTRUCT indirebilirsiniz. PACS gönderimi kapalıdır."
+              : `Hasta geometrisi doğrulanmadığı için bu editörden SEG/RTSTRUCT indirme ve PACS gönderimi kapalıdır.${geo?.reasons.length ? ` Nedenler: ${geo.reasons.slice(0, 3).join(" · ")}` : ""}`}{" "}
+            AI aday örtüsü düzenlenebilir maske değildir. Bu araç tıbbi cihaz değildir; klinik karar için kullanılamaz.
           </p>
         </aside>
       </div>

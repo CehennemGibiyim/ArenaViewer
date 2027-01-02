@@ -35,6 +35,8 @@ export interface UserPrefs {
   fontScale: FontScale;
   /** i-mobile: bölgesel kontrast kademesi (`hc` temasından bağımsız) */
   contrast: ContrastScale;
+  /** Şablon favorileri (şablon kimlikleri) — seçim listesinde başa alınır. */
+  templateFavorites: string[];
 }
 
 export const DEFAULT_PREFS: UserPrefs = {
@@ -45,6 +47,7 @@ export const DEFAULT_PREFS: UserPrefs = {
   autoSelectLatest: false,
   fontScale: 1,
   contrast: "normal",
+  templateFavorites: [],
 };
 
 const isStr = (v: unknown): v is string => typeof v === "string";
@@ -62,7 +65,40 @@ export function sanitizePrefs(input: unknown): Partial<UserPrefs> {
   // Ölçek alanları: yalnız tanımlı kademeler kabul edilir (uydurma değer sessizce atılır).
   if (isFontScale(o.fontScale)) out.fontScale = Number(o.fontScale) as FontScale;
   if (isContrastScale(o.contrast)) out.contrast = o.contrast;
+  if (Array.isArray(o.templateFavorites)) out.templateFavorites = sanitizeTemplateFavorites(o.templateFavorites);
   return out;
+}
+
+/** Favori kimlik üst sınırı (liste şişmesi yok). */
+export const TEMPLATE_FAVORITES_MAX = 200;
+
+/** Kimlik listesini temizler: dizgi olmayan/boş/64 karakter üstü atılır, tekilleştirilir, tavan uygulanır. */
+export function sanitizeTemplateFavorites(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const v of raw) {
+    if (typeof v !== "string") continue;
+    const id = v.trim();
+    if (!id || id.length > 64 || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+    if (out.length >= TEMPLATE_FAVORITES_MAX) break;
+  }
+  return out;
+}
+
+export function isTemplateFavorite(favs: readonly string[], id: string): boolean {
+  return favs.includes(id);
+}
+
+/** Favoriyi ekler/kaldırır; yeni liste döner (girdi değişmez). */
+export function toggleTemplateFavorite(favs: readonly string[], id: string): string[] {
+  const clean = sanitizeTemplateFavorites(favs);
+  const t = (id ?? "").trim();
+  if (!t || t.length > 64) return clean;
+  if (clean.includes(t)) return clean.filter((x) => x !== t);
+  return [...clean, t].slice(0, TEMPLATE_FAVORITES_MAX);
 }
 
 /** Mevcut tercihlere yamayı uygular; eksik alanlar korunur. */
