@@ -466,6 +466,9 @@ ok(!/fetch\(|axios/.test(lib), "perfüzyon çekirdeği ağ çağrısı yapmaz");
 
   ok(ui.includes("resolveFrameTiming"), "arayüz zaman aralığını çözer");
   ok(ws.includes("acquisitionTimesSec: series.acquisitionTimesSec"), "arayüz zaman dizisini panele geçirir");
+  ok(ui.includes("onPrepareCtpSeries"), "panel tamamlayıcı geri çağrısını kullanır");
+  ok(ws.includes("ensureCtpSeriesFilled"), "Workstation lazy tamamlama sağlar");
+  ok(read("src/components/ReportPrintModal.tsx").includes("onPrepareCtpSeries={onPrepareCtpSeries}"), "modal tamamlayıcıyı iletir");
   if (failed > 0) { console.error(`\n${failed} test başarısız`); process.exit(1); }
   console.log("\nTüm inme paketi testleri geçti");
   })();

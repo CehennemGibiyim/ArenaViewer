@@ -39,6 +39,13 @@ export interface LoadedCtpSeries {
   sliceThickness: number;
   /** Kesitlerle aynı sırada AcquisitionTime (saniye); yoksa zaman varsayımı kullanılır. */
   acquisitionTimesSec?: readonly (number | null)[] | null;
+  /**
+   * Tüm kesit pikselleri gerçek mi? PACS lazy iskelette eksik kareler sıfır
+   * iskelet olarak durur — panel bunlarla eğri ÜRETMEZ; önce
+   * `onPrepareCtpSeries` ile tamamlama ister. Tanımsız = tam kabul edilir
+   * (yerel yüklü seri).
+   */
+  complete?: boolean;
 }
 
 export type SeriesBuild = { series: Series4D } | { error: string };

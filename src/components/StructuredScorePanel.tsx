@@ -49,13 +49,18 @@ interface Props {
    * eğrileri üretilebilir. Yoksa düğme devre dışı kalır; sahte veri üretilmez.
    */
   ctpSeries?: LoadedCtpSeries | null;
+  /**
+   * Eksik (PACS lazy) seriyi tamamlar; çözüldüğünde kesitler dolmuş sayılır.
+   * Dönüş false/istisna → panel eğri üretmez (kısmi veriyle sahte eğri yok).
+   */
+  onPrepareCtpSeries?: () => Promise<boolean>;
 }
 
 const lbl = "block text-[10px] font-bold uppercase tracking-wide text-[var(--sl400)]";
 const sel = "mt-0.5 w-full rounded border border-[var(--t34)] bg-[var(--t17)] px-2 py-1 text-xs text-[var(--sl200)]";
 const num = "mt-0.5 w-full rounded border border-[var(--t34)] bg-[var(--t17)] px-2 py-1 text-xs text-[var(--sl200)]";
 
-export default function StructuredScorePanel({ modality, bodyPart, onApply, onScoreEntry, onCreateTask, ctpSeries }: Props) {
+export default function StructuredScorePanel({ modality, bodyPart, onApply, onScoreEntry, onCreateTask, ctpSeries, onPrepareCtpSeries }: Props) {
   const candidates = useMemo(() => {
     const m = (modality ?? "").toUpperCase();
     const b = (bodyPart ?? "").toLocaleUpperCase("tr-TR");
@@ -96,8 +101,19 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onSc
   const [ctpTz, setCtpTz] = useState("");
   // Yüklü seriden ROI eğrileri (a-stroke): "ad | x,y[,yarı]" normalize koordinat, · veya ; ile ayrılır
   const [ctpRoiText, setCtpRoiText] = useState("AIF | 0.6,0.5,0.05 · Core | 0.3,0.5");
-  const generateCtpFromSeries = () => {
+  const generateCtpFromSeries = async () => {
     if (!ctpSeries) { setCtpMsg("Aktif yüklü seri yok; önce seriyi açın."); return; }
+    if (ctpSeries.complete === false) {
+      if (!onPrepareCtpSeries) {
+        setCtpMsg("Seri eksik kare içeriyor (PACS lazy yükleme sürüyor); eğriler tamamlanmadan üretilemez."); return;
+      }
+      setCtpMsg("Eksik kareler PACS'ten indiriliyor…");
+      let prepared = false;
+      try { prepared = await onPrepareCtpSeries(); } catch { prepared = false; }
+      if (!prepared) {
+        setCtpMsg("Eksik kareler tamamlanamadı; CTP eğrisi üretilemiyor (kısmi veriyle sahte eğri üretilmez)."); return;
+      }
+    }
     const build = buildSeries4D(ctpSeries);
     if ("error" in build) { setCtpMsg(build.error); return; }
     const defs: RoiDef[] = [];
@@ -465,12 +481,17 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onSc
                 placeholder="AIF | 0.6,0.5 · Core | 0.3,0.5"
               />
               <button
-                type="button" disabled={!ctpSeries} onClick={generateCtpFromSeries}
+                type="button" disabled={!ctpSeries} onClick={() => void generateCtpFromSeries()}
                 className="cursor-pointer rounded border border-cyan-400/40 px-2 py-0.5 text-[11px] font-bold text-[var(--ac-cyan200)] hover:bg-cyan-400/10 disabled:cursor-not-allowed disabled:opacity-40"
               >📐 Yüklü seriden eğri üret</button>
               <span className="text-[10px] text-[var(--sl500)]">
                 Kesitler zaman karesi sayılır (aralık DICOM AcquisitionTime farklarından, yoksa 1 sn/kare varsayımı); merkezler normalize (0..1) koordinatlıdır.
               </span>
+              {ctpSeries?.complete === false && (
+                <span className="text-[10px] font-bold text-amber-300">
+                  Seri eksik kare içeriyor; ilk üretimde PACS kareleri tamamlanır, tamamlanamazsa eğri üretilmez.
+                </span>
+              )}
             </div>
             {ctpMsg && <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded bg-[var(--t10)] p-2 text-[10px] text-[var(--sl300)]">{ctpMsg}</pre>}
           </div>

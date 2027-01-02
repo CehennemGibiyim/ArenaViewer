@@ -22,3 +22,14 @@ const withSeries = renderToStaticMarkup(
 assert.match(html, /<button[^>]*disabled=""[^>]*>📐 Yüklü seriden eğri üret<\/button>/);
 assert.match(withSeries, /<button(?![^>]*disabled="")[^>]*>📐 Yüklü seriden eğri üret<\/button>/);
 console.log("CTP seri ROI düğmesi durumu: PASS (sentetik statik render)");
+
+// a-stroke PACS: eksik (lazy) seride düğme etkin kalır ama tamamlama uyarısı görünür
+const incomplete = renderToStaticMarkup(
+  <StructuredScorePanel modality="CT" bodyPart="BEYIN" onApply={() => {}} ctpSeries={{
+    slices: [new Int16Array(16), new Int16Array(16), new Int16Array(16)],
+    width: 4, height: 4, pixelSpacing: 0.5, sliceThickness: 5, complete: false,
+  }} onPrepareCtpSeries={async () => true} />,
+);
+assert.match(incomplete, /eksik kare içeriyor/);
+assert.doesNotMatch(withSeries, /eksik kare içeriyor/);
+console.log("CTP eksik seri uyarısı durumu: PASS (sentetik statik render)");

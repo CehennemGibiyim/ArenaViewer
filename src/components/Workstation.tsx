@@ -1345,6 +1345,40 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
       setPngImage({ dataUrl: canvas.toDataURL("image/png"), filename: `kesit-${slice + 1}.png`, sliceLabel: `${series.modality} · ${series.description} · Kesit ${slice + 1}/${series.slices.length}` });
     } catch (e) { toast(`PNG hazırlanamadı: ${e instanceof Error ? e.message : "görüntü hatası"}`); }
   };
+  // a-stroke: PACS lazy seride eksik kareleri tam indirip iskeletlere yazmak.
+  // Başarı yalnız TÜM kareler dolarsa true; kısmi dolgu eğri üretimine yetmez
+  // (panel mevcut diziyi yeniden okur, zaman dizisi de bu sırada dolar).
+  const ensureCtpSeriesFilled = useCallback(async (): Promise<boolean> => {
+    const sd = series;
+    if (!sd) return false;
+    if (!sd.lazyPending) return true;
+    if (sd.slices.length > 256 || !sd.sopUids?.length || !sd.studyUid || !sd.seriesUid) return false;
+    const sopUids = sd.sopUids;
+    const times: (number | null)[] = new Array(sd.slices.length).fill(null);
+    sd.acquisitionTimesSec?.forEach((t, i) => { if (i < times.length) times[i] = t; });
+    let filledTotal = 0;
+    for (const sop of new Set(sopUids)) {
+      try {
+        const r = await apiFetch(`/api/pacs/instance?${new URLSearchParams({ studyUid: sd.studyUid, seriesUid: sd.seriesUid, sopUid: sop })}`);
+        if (!r.ok) continue;
+        const f = new File([await r.blob()], `${sop}.dcm`);
+        const parsed = await loadMedicalFiles([f]);
+        const ps = parsed[0];
+        if (!ps) continue;
+        const start = sopUids.indexOf(sop);
+        const out = fillSkeletonFrames(sd.slices, start, ps.slices);
+        filledTotal += out.filled;
+        ps.acquisitionTimesSec?.forEach((t, k) => {
+          const idx = start + k;
+          if (idx < times.length && t !== null) times[idx] = t;
+        });
+      } catch { /* tek örnek hatası: kalanlarla devam; sonuç eksikse false döner */ }
+    }
+    const remaining = Math.max(0, sd.lazyPending - filledTotal);
+    setLoaded((prev) => prev.map((s) => (s.id === sd.id ? { ...s, lazyPending: remaining, acquisitionTimesSec: times } : s)));
+    return remaining === 0;
+  }, [series]);
+
   const exportAnon = () => {
     if (lazyGate("Anonim DICOM ZIP kaydedilemez")) return;
     if (!series || !isImageSeries) { toast("Anonim DICOM dışa aktarımı için bir görüntü serisi seçin."); return; }
@@ -2560,7 +2594,7 @@ export default function Workstation({ user, sessionIdentity = false }: { user: U
         </button>
       </footer>
 
-      {activeReport && <ReportPrintModal open={reportOpen} onClose={() => setReportOpen(false)} report={activeReport} user={user} orderIndication={orderIndication} onSave={saveReport} onRestored={(patch) => setActiveReport((cur) => (cur ? { ...cur, ...patch } : cur))} onGotoSlice={(n) => setSlice(Math.max(0, n - 1))} onGotoFinding={(id, n) => { setSlice(Math.max(0, n - 1)); if (liveFindings.some((f) => f.id === id)) setActiveFinding(id); }} srEvidence={srEvidence} sessionIdentity={sessionIdentity} priorReports={patientReports} ctpSeries={series && series.slices.length >= 3 ? { slices: series.slices, width: series.width, height: series.height, pixelSpacing: series.pixelSpacing, pixelSpacingX: series.pixelSpacingX, sliceThickness: series.sliceThickness, acquisitionTimesSec: series.acquisitionTimesSec } : null} />}
+      {activeReport && <ReportPrintModal open={reportOpen} onClose={() => setReportOpen(false)} report={activeReport} user={user} orderIndication={orderIndication} onSave={saveReport} onRestored={(patch) => setActiveReport((cur) => (cur ? { ...cur, ...patch } : cur))} onGotoSlice={(n) => setSlice(Math.max(0, n - 1))} onGotoFinding={(id, n) => { setSlice(Math.max(0, n - 1)); if (liveFindings.some((f) => f.id === id)) setActiveFinding(id); }} srEvidence={srEvidence} sessionIdentity={sessionIdentity} priorReports={patientReports} ctpSeries={series && series.slices.length >= 3 ? { slices: series.slices, width: series.width, height: series.height, pixelSpacing: series.pixelSpacing, pixelSpacingX: series.pixelSpacingX, sliceThickness: series.sliceThickness, acquisitionTimesSec: series.acquisitionTimesSec, complete: !series.lazyPending } : null} onPrepareCtpSeries={ensureCtpSeriesFilled} />}
       <WorklistModal open={worklistOpen} onClose={() => setWorklistOpen(false)} user={user} onOpenStudy={(s) => void openStored(s)} onOpenPacs={(s) => void openPacs(s)} />
       {mpr && series && <div className="fixed inset-0 z-50 bg-[var(--t02)]"><ViewerErrorBoundary resetKey={series.id} label="MPR" onClose={() => setMpr(false)}><VolumeView series={series} wl={wl} ww={ww} invert={invert} initialTab={mprInitialTab} onClose={() => setMpr(false)} /></ViewerErrorBoundary></div>}
       {noduleOpen && series && <NoduleTracker patientId={series.patientId} patientName={series.patientName} studyDate={series.studyDate} measurements={noduleMeasurements} onClose={() => setNoduleOpen(false)} />}
