@@ -135,6 +135,8 @@ interface Props {
   orderIndication?: string;
   /** Aktif yüklü seri (a-stroke): skor panelinde CTP ROI eğrisi üretimi için. */
   ctpSeries?: LoadedCtpSeries | null;
+  /** Eksik PACS lazy seriyi CTP öncesi tamamlama (a-stroke); panelden iletilir. */
+  onPrepareCtpSeries?: () => Promise<boolean>;
 }
 
 // ───────── Web Speech API (Türkçe dikte) ─────────
@@ -253,7 +255,7 @@ function ReportField({ name, rows, value, editing, onChange, onMic, onClear, onG
 
 const STATUS_TR: Record<FindingApprovalStatus, string> = { onaylandi: "✓ Radyolog onayladı", reddedildi: "✗ Reddedildi", duzenlendi: "✎ Düzenlendi", bekliyor: "Onay bekliyor" };
 
-export default function ReportPrintModal({ open, onClose, report: initial, user, onSave, onGotoSlice, onGotoFinding, srEvidence = null, sessionIdentity = false, priorReports = [], onRestored, orderIndication = "", ctpSeries = null }: Props) {
+export default function ReportPrintModal({ open, onClose, report: initial, user, onSave, onGotoSlice, onGotoFinding, srEvidence = null, sessionIdentity = false, priorReports = [], onRestored, orderIndication = "", ctpSeries = null, onPrepareCtpSeries }: Props) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const confirmRef = useRef<HTMLDivElement>(null);
   const [report, setReport] = useState<ReportData>(initial);
@@ -1248,6 +1250,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
               modality={report.modality}
               bodyPart={report.bodyPart}
               ctpSeries={ctpSeries}
+              onPrepareCtpSeries={onPrepareCtpSeries}
               onApply={(t) => setReport((r) => ({ ...r, impression: `${r.impression}${r.impression && !r.impression.endsWith("\n") ? "\n" : ""}${t}` }))}
               onScoreEntry={(e) => {
                 if (!report.id) return;
