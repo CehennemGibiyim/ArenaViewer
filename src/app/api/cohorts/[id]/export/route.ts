@@ -3,8 +3,8 @@ import { authorize } from "@/lib/server/auth";
 import { audit } from "@/lib/server/audit";
 import { enterTenantScope } from "@/lib/server/tenantContext";
 import { scopeForUser } from "@/lib/server/tenantRepo";
-import { MANIFEST_HEADER, manifestCsvRow } from "@/lib/cohort";
-import { getCohort, queryCohort } from "@/lib/server/cohortRepo";
+import { COHORT_MAX_ROWS, MANIFEST_HEADER, manifestCsvRow } from "@/lib/cohort";
+import { countCohort, getCohort, queryCohort, streamCohortRows } from "@/lib/server/cohortRepo";
 import { loadPacsConfig } from "@/lib/server/pacsConfig";
 import { qidoInstances, wadoInstance } from "@/lib/server/pacs";
 import { buildCohortDicomZip } from "@/lib/server/cohortDicomZip";
@@ -15,7 +15,8 @@ type Ctx = { params: Promise<{ id: string }> };
 /**
  * Kohort manifesti dışa aktarımı (**de-identified**).
  *
- * CSV/JSON akışlı yazılır; hasta adı/numarası yoktur. UID PACS'te yeniden
+ * CSV/JSON DB'den akışla yazılır (keyset sayfalama; satırlar bellekte
+ * malzemeleştirilmez); hasta adı/numarası yoktur. UID PACS'te yeniden
  * kimliklendirilebilir olduğundan uç yalnız radyolog/yöneticide, kurum kapsamlı
  * ve denetim kayıtlıdır. Sınır aşılırsa `x-cohort-truncated: 1` başlığı yazılır.
  *
@@ -34,9 +35,9 @@ export async function GET(req: NextRequest, { params }: Ctx) {
   enterTenantScope(scope);
   const cohort = await getCohort(id, scope);
   if (!cohort) return NextResponse.json({ error: "Kohort bulunamadı" }, { status: 404 });
-  const r = await queryCohort(cohort.definition, scope);
 
   if (format === "dicom-zip") {
+    const r = await queryCohort(cohort.definition, scope);
     const cfg = await loadPacsConfig();
     if (!cfg) {
       return NextResponse.json(
@@ -76,29 +77,51 @@ export async function GET(req: NextRequest, { params }: Ctx) {
     }
   }
 
+  // Manifest akışı (h-cohort): satırlar keyset sayfalamayla parti parti
+  // çekilir (`streamCohortRows`); başlık sayıları satır malzemesi çıkarmadan
+  // `countCohort` ile alınır. Akış anındaki eklemeler sayacı küçük ölçüde
+  // saptırabilir — dışa aktarma anlık görüntü değildir (repo belgesi).
+  const total = await countCohort(cohort.definition, scope);
+  const cappedCount = Math.min(total, COHORT_MAX_ROWS);
+  const truncated = total > COHORT_MAX_ROWS;
+
   await audit(a.user, "cohort.export", "cohort", id, {
-    name: cohort.name, format, count: r.count, truncated: r.truncated,
+    name: cohort.name, format, count: cappedCount, truncated,
   });
 
   const enc = new TextEncoder();
+  const iter = streamCohortRows(cohort.definition, scope)[Symbol.asyncIterator]();
+  let started = false;
+  let batchIndex = 0;
   const stream = new ReadableStream<Uint8Array>({
-    start(controller) {
-      if (format === "csv") {
-        controller.enqueue(enc.encode("\uFEFF" + MANIFEST_HEADER.join(",") + "\r\n"));
-        for (let i = 0; i < r.rows.length; i += 100) {
-          controller.enqueue(enc.encode(r.rows.slice(i, i + 100).map(manifestCsvRow).join("\r\n") + "\r\n"));
+    async pull(controller) {
+      try {
+        if (!started) {
+          started = true;
+          if (format === "csv") {
+            controller.enqueue(enc.encode("\uFEFF" + MANIFEST_HEADER.join(",") + "\r\n"));
+          } else {
+            const head = JSON.stringify({ cohort: { id: cohort.id, name: cohort.name }, count: cappedCount, truncated });
+            controller.enqueue(enc.encode(head.slice(0, -1) + ',"rows":[')); // baştaki `}` → `,"rows":[`
+          }
+          return;
         }
-      } else {
-        const head = JSON.stringify({ cohort: { id: cohort.id, name: cohort.name }, count: r.count, truncated: r.truncated });
-        controller.enqueue(enc.encode(head.slice(0, -1) + ',"rows":[')); // baştaki `}` → `,"rows":[`
-        for (let i = 0; i < r.rows.length; i += 100) {
-          const chunk = r.rows.slice(i, i + 100).map((x) => JSON.stringify(x)).join(",");
-          controller.enqueue(enc.encode((i ? "," : "") + chunk));
+        const { done, value } = await iter.next();
+        if (done) {
+          if (format === "json") controller.enqueue(enc.encode("]}"));
+          controller.close();
+          return;
         }
-        controller.enqueue(enc.encode("]}"));
+        if (format === "csv") {
+          controller.enqueue(enc.encode(value.map(manifestCsvRow).join("\r\n") + "\r\n"));
+        } else {
+          controller.enqueue(enc.encode((batchIndex++ ? "," : "") + value.map((x) => JSON.stringify(x)).join(",")));
+        }
+      } catch (e) {
+        controller.error(e);
       }
-      controller.close();
     },
+    async cancel() { await iter.return?.(undefined); },
   });
 
   const filename = `kohort-${cohort.id}.${format}`;
@@ -107,8 +130,8 @@ export async function GET(req: NextRequest, { params }: Ctx) {
       "Content-Type": format === "csv" ? "text/csv; charset=utf-8" : "application/json; charset=utf-8",
       "Content-Disposition": `attachment; filename="${filename}"`,
       "Cache-Control": "no-store",
-      "x-cohort-truncated": r.truncated ? "1" : "0",
-      "x-cohort-count": String(r.count),
+      "x-cohort-truncated": truncated ? "1" : "0",
+      "x-cohort-count": String(cappedCount),
     },
   });
 }

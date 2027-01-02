@@ -129,8 +129,8 @@ export interface CohortQueryResult {
  * Kohort sorgusu. `reportStatus` için **en son rapor** (id sırası) esas alınır;
  * "yok" hiç raporu olmayan çalışmaları verir.
  */
-export async function queryCohort(def: CohortDefinition, scope: TenantScope): Promise<CohortQueryResult> {
-  if (scope.mode === "yok") return { rows: [], count: 0, truncated: false };
+/** Tanım + kurum kapsamı → WHERE koşullarının tek kaynağı. */
+function cohortConds(def: CohortDefinition, scope: TenantScope): SQL[] {
   const conds: SQL[] = [];
   const org = studyOrgCondition(scope);
   if (org) conds.push(org);
@@ -150,9 +150,13 @@ export async function queryCohort(def: CohortDefinition, scope: TenantScope): Pr
   } else if (def.reportStatus) {
     conds.push(sql`(select r.status from reports r where r.study_id = ${studies.id} order by r.id desc limit 1) = ${def.reportStatus}`);
   }
+  return conds;
+}
 
-  const base = db
+function manifestQuery() {
+  return db
     .select({
+      id: studies.id,
       studyUid: studies.studyUid,
       modality: studies.modality,
       bodyPart: studies.bodyPart,
@@ -163,10 +167,67 @@ export async function queryCohort(def: CohortDefinition, scope: TenantScope): Pr
       reportStatus: sql<string>`coalesce((select r.status from reports r where r.study_id = ${studies.id} order by r.id desc limit 1), '')`,
     })
     .from(studies);
+}
+
+export async function queryCohort(def: CohortDefinition, scope: TenantScope): Promise<CohortQueryResult> {
+  if (scope.mode === "yok") return { rows: [], count: 0, truncated: false };
+  const conds = cohortConds(def, scope);
+  const base = manifestQuery();
   const q = conds.length ? base.where(and(...conds)) : base;
   const rows = await q.orderBy(desc(studies.studyDate), desc(studies.id)).limit(COHORT_MAX_ROWS + 1);
   const truncated = rows.length > COHORT_MAX_ROWS;
   const kept = truncated ? rows.slice(0, COHORT_MAX_ROWS) : rows;
   return { rows: kept.map(toManifestRow), count: kept.length, truncated };
+}
+
+/** Eşleşen toplam çalışma sayısı (satır malzemeleştirmeden; üst sınırsız). */
+export async function countCohort(def: CohortDefinition, scope: TenantScope): Promise<number> {
+  if (scope.mode === "yok") return 0;
+  const conds = cohortConds(def, scope);
+  const base = db.select({ n: sql<number>`count(*)::int` }).from(studies);
+  const rows = await (conds.length ? base.where(and(...conds)) : base);
+  return rows[0]?.n ?? 0;
+}
+
+/**
+ * Akışlı kohort satırları (h-cohort): keyset sayfalama ile **parti parti**
+ * çeker; bellek kullanımı parti boyutu kadardır (tüm sonuç değil).
+ *
+ * Sıra `queryCohort` ile birebir aynıdır (studyDate DESC, id DESC); aynı
+ * tarihli çalışmalarda id kırıcıdır, atlama/yinelenme olmaz. Akış sırasında
+ * eklenen satırlar imleç konumuna göre görünebilir ya da görünmeyebilir —
+ * dışa aktarma tutarlı bir anlık görüntü değildir; başlık sayısı ayrı bir
+ * `countCohort` ile alınır (küçük sapma olabilir).
+ */
+export async function* streamCohortRows(
+  def: CohortDefinition,
+  scope: TenantScope,
+  opts: { batchSize?: number; maxRows?: number } = {},
+): AsyncGenerator<CohortManifestRow[]> {
+  if (scope.mode === "yok") return;
+  const batchSize = Number.isInteger(opts.batchSize) && (opts.batchSize as number) > 0
+    ? Math.min(opts.batchSize as number, COHORT_MAX_ROWS)
+    : 500;
+  const maxRows = Number.isInteger(opts.maxRows) && (opts.maxRows as number) > 0
+    ? (opts.maxRows as number)
+    : COHORT_MAX_ROWS;
+  const conds = cohortConds(def, scope);
+  let delivered = 0;
+  let cursor: { date: string; id: number } | null = null;
+  while (delivered < maxRows) {
+    const limit = Math.min(batchSize, maxRows - delivered);
+    const pageConds: SQL[] = cursor
+      ? [...conds, sql`(${studies.studyDate}, ${studies.id}) < (${cursor.date}, ${cursor.id})`]
+      : conds;
+    const base = manifestQuery();
+    const q = pageConds.length ? base.where(and(...pageConds)) : base;
+    const rows = await q.orderBy(desc(studies.studyDate), desc(studies.id)).limit(limit);
+    if (rows.length === 0) return;
+    yield rows.map(toManifestRow);
+    delivered += rows.length;
+    const last = rows[rows.length - 1];
+    cursor = { date: last.studyDate, id: last.id };
+    if (rows.length < limit) return;
+  }
 }
 
