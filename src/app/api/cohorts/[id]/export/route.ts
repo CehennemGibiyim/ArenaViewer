@@ -54,6 +54,7 @@ export async function GET(req: NextRequest, { params }: Ctx) {
         name: cohort.name, studies: out.studies, instances: out.instances,
         files: out.files, bytes: out.sourceBytes, truncated: out.truncated,
         failures: out.failures.length, skipped: out.skippedInstances,
+        suspect: out.suspectInstances, scanned: out.scannedInstances,
       });
       return new NextResponse(new Uint8Array(out.zip), {
         headers: {

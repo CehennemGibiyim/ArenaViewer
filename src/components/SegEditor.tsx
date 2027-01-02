@@ -317,7 +317,7 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
     try {
       const payload = JSON.parse(await file.text()) as {
         width?: number; height?: number; slices?: { slice: number; rle: string }[];
-        modelId?: string; modelVersion?: string; confidence?: number;
+        modelId?: string; modelVersion?: string; confidence?: number; segmentLabel?: string;
       };
       if (!Array.isArray(payload.slices) || !payload.slices.length) {
         toast("AI tohumu dosyasında `slices` yok.", 7000);
@@ -333,6 +333,7 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
         modelId: payload.modelId,
         modelVersion: payload.modelVersion,
         confidence: payload.confidence,
+        segmentLabel: payload.segmentLabel,
       });
       if (res.error || !res.provenance) {
         toast(`AI tohumu alınamadı: ${res.error ?? "bilinmeyen hata"}`, 8000);
@@ -346,6 +347,8 @@ export default function SegEditor({ series, slice: activeSlice, wl, ww, invert, 
       persist(next);
       setHistory((h) => commitHistory(h, before));
       setSeed(res.provenance);
+      // Üretici etiketi verdiyse segment adı ondan gelir; vermediyse mevcut ad korunur.
+      if (res.provenance.segmentLabel) setLabel(res.provenance.segmentLabel);
       toast(`${aiSeedNote(res.provenance)} — ${res.added} piksel / ${res.slices} kesit eklendi. SEG/RTSTRUCT dışa aktarımı geometri doğrulanana kadar kapalıdır.`, 9000);
     } catch {
       toast("AI tohumu dosyası okunamadı (geçerli JSON değil).", 7000);

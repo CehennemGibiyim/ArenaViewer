@@ -115,6 +115,27 @@ ok(bounded.slices.get(0)![4 * W + 4] === 1 && bounded.slices.get(0)![8 * W + 8] 
 const emptyBox = seedFromBox(emptyMask(W, H), { slice: 0, box: { x: 0, y: 0, w: 4, h: 4 }, hu, lo: 1000, hi: 2000, modelId: "m", modelVersion: "1" });
 ok(Boolean(emptyBox.error) && emptyBox.added === 0, `eşik dışı kutu reddedilir: ${emptyBox.error}`);
 
+// ── 3b. Segment etiketi kökeni ──
+{
+  const withLabel = seedFromModelMask(emptyMask(W, H), {
+    width: W, height: H, slices: [{ slice: 0, rle: packRle(block) }],
+    modelId: "m", modelVersion: "1", segmentLabel: "Karaciğer",
+  }, { now: NOW });
+  ok(withLabel.provenance?.segmentLabel === "Karaciğer", "etiket kökene yazılır");
+  ok(aiSeedNote(withLabel.provenance).includes("Karaciğer"), "etiket köken satırında görünür");
+  const badLabel = seedFromModelMask(emptyMask(W, H), {
+    width: W, height: H, slices: [{ slice: 0, rle: packRle(block) }],
+    modelId: "m", modelVersion: "1", segmentLabel: "   ",
+  }, { now: NOW });
+  ok(!!badLabel.error && badLabel.added === 0 && !badLabel.provenance, `boş etiket reddedilir: ${badLabel.error}`);
+  const longLabel = seedFromModelMask(emptyMask(W, H), {
+    width: W, height: H, slices: [{ slice: 0, rle: packRle(block) }],
+    modelId: "m", modelVersion: "1", segmentLabel: "x".repeat(65),
+  }, { now: NOW });
+  ok(!!longLabel.error && longLabel.added === 0, "sınır üstü etiket reddedilir");
+  ok(seeded.provenance?.segmentLabel === null, "etiketsiz tohumda kayıt null (uydurma yok)");
+}
+
 // ── 4. Köken metni + onay kapısı ──
 const prov = seeded.provenance!;
 ok(aiSeedNote(prov).includes("seg-ct-liver") && aiSeedNote(prov).includes("hekim onayı bekliyor"), "köken satırı modeli ve onay durumunu yazar");

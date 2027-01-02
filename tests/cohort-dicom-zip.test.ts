@@ -68,6 +68,41 @@ function ctDicom(sopUid: string): Uint8Array {
   return concatAll([new Uint8Array(128), enc.encode("DICM"), el(0x0002, 0x0000, "UL", glen), ...meta, ...dataset]);
 }
 
+/** 200×200, sol-üst köşede yazı benzeri parlak bloklar taşıyan örnek (üçleme fantomu). */
+function ctDicomText(sopUid: string): Uint8Array {
+  const W = 200, H = 200;
+  const px = new Uint8Array(W * H);
+  const rects: [number, number, number, number][] = [[2, 2, 9, 6], [13, 2, 22, 6], [26, 2, 33, 6], [2, 10, 18, 14], [22, 10, 40, 14]];
+  for (const [x0, y0, x1, y1] of rects) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) px[y * W + x] = 255;
+  const meta = [
+    el(0x0002, 0x0001, "OB", new Uint8Array([0, 1])),
+    uidEl(0x0002, 0x0002, "1.2.840.10008.5.1.4.1.1.2"),
+    uidEl(0x0002, 0x0003, sopUid),
+    uidEl(0x0002, 0x0010, "1.2.840.10008.1.2.1"),
+    uidEl(0x0002, 0x0012, "1.2.826.0.1.3680043.8.498.1"),
+  ];
+  const glen = new Uint8Array(4);
+  new DataView(glen.buffer).setUint32(0, meta.reduce((a, p) => a + p.length, 0), true);
+  const dataset = [
+    uidEl(0x0008, 0x0016, "1.2.840.10008.5.1.4.1.1.2"),
+    uidEl(0x0008, 0x0018, sopUid),
+    cs(0x0008, 0x0060, "CT"),
+    uidEl(0x0020, 0x000d, "1.2.3.studyT"),
+    uidEl(0x0020, 0x000e, "1.2.3.seriesT"),
+    us(0x0020, 0x0013, 1),
+    us(0x0028, 0x0002, 1),
+    cs(0x0028, 0x0004, "MONOCHROME2"),
+    us(0x0028, 0x0010, H),
+    us(0x0028, 0x0011, W),
+    us(0x0028, 0x0100, 8),
+    us(0x0028, 0x0101, 8),
+    us(0x0028, 0x0102, 7),
+    us(0x0028, 0x0103, 0),
+    el(0x7fe0, 0x0010, "OB", pad(px, 0)),
+  ];
+  return concatAll([new Uint8Array(128), enc.encode("DICM"), el(0x0002, 0x0000, "UL", glen), ...meta, ...dataset]);
+}
+
 /** PixelData'sız, görüntü olmayan (PDF) örnek — ZIP'e girmemeli. */
 function pdfDicom(sopUid: string): Uint8Array {
   const meta = [
@@ -203,6 +238,16 @@ async function main() {
   const timed = await buildCohortDicomZip([row("1.2.3.studyA")], slowDeps, { concurrency: 1, deadlineMs: 100 });
   ok(timed.truncated && /süre/.test(timed.truncateReasons.join(";")) && timed.files >= 1 && timed.files < 4,
     "süre sınırı kırpması bildirilir");
+
+  // ── Köşe yazısı üçlemesi: şüpheli örnek sayılır, yine de yazılır ──
+  const textDeps = fakeDeps({
+    "1.2.3.studyT": [{ seriesUid: "1.2.3.seriesT", sopUid: "1.2.3.sopT1", bytes: ctDicomText("1.2.3.sopT1") }],
+  });
+  const tout = await buildCohortDicomZip([row("1.2.3.studyT")], textDeps);
+  ok(tout.scannedInstances === 1 && tout.suspectInstances === 1, "üçleme: köşe işaretli örnek şüpheli sayılır");
+  ok(tout.files === 1 && tout.failures.length === 0, "üçleme: şüpheli örnek yine de anonim yazılır (temizlik iddiası yok)");
+  const tInfo = new TextDecoder().decode(unzipSync(tout.zip)["EXPORT_INFO.txt"]);
+  ok(tInfo.includes("şüphe 1"), "üçleme: şüphe EXPORT_INFO'ya sayaçla yazılır");
 
   if (failed) { console.error(`${failed} kohort-DICOM-ZIP testi başarısız`); process.exit(1); }
   console.log("Tüm kohort DICOM ZIP testleri geçti.");
