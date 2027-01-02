@@ -47,6 +47,7 @@ export const MACHINE_ENDPOINTS: Readonly<Record<string, { header: "authorization
   "/api/audit/archive/sweep": { header: "authorization", env: "CRON_SECRET" },
   "/api/audit/archive/worm": { header: "authorization", env: "CRON_SECRET" },
   "/api/his/results/sweep": { header: "authorization", env: "CRON_SECRET" },
+  "/api/his/mwl/sweep": { header: "authorization", env: "CRON_SECRET" },
   "/api/notifications/outbox/retry": { header: "authorization", env: "CRON_SECRET" },
   "/api/notifications/sweep": { header: "authorization", env: "CRON_SECRET" },
   "/api/reports/peer-assignments/sweep": { header: "authorization", env: "CRON_SECRET" },

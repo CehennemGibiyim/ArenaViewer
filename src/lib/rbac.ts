@@ -190,6 +190,11 @@ export const MACHINE_ROUTES: readonly { path: string; auth: string; note: string
     note: "zamanlanmış FHIR sonuç çekimi (vade kontrolü + tur kaydı); FHIR kimliği ortamda",
   },
   {
+    path: "/api/his/mwl/sweep",
+    auth: "CRON_SECRET (ya da radyolog/yönetici oturumu)",
+    note: "zamanlanmış MWL otomatik sipariş çekme (e-hl7-mwl); yanıt yalnız sayaçlar",
+  },
+  {
     path: "/api/notifications/sweep",
     auth: "CRON_SECRET (ya da radyolog/yönetici oturumu)",
     note: "zamanlanmış kapanış döngüsü eskalasyon/hatırlatma taraması",

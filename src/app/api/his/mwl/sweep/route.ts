@@ -8,6 +8,8 @@ import { fetchMwl } from "@/lib/server/pacs";
 import { loadMwlEndpoints, loadPacsConfig } from "@/lib/server/pacsConfig";
 import { upsertStudy } from "@/lib/server/studyRepo";
 import { scopeForUser } from "@/lib/server/tenantRepo";
+import { withTenantScope } from "@/lib/server/tenantContext";
+import { systemTenantScope } from "@/lib/tenant";
 import { mwlFromDicomJson, sortMwl } from "@/lib/mwl";
 import { runMwlImportSweep, type MwlSweepDeps } from "@/lib/server/mwlSweep";
 
@@ -84,16 +86,18 @@ export async function POST(req: NextRequest) {
     }, "his", orgId),
   };
 
+  // Kapsam bağlantı bağlamına da bildirilir (RLS açıkken sorgular bu kapsamda koşar).
+  const runScope = scope.mode === "tum" ? systemTenantScope() : scope;
   let result;
   try {
-    result = await runMwlImportSweep(deps, {
+    result = await withTenantScope(runScope, () => runMwlImportSweep(deps, {
       org,
       date,
       modality: asStr(body.modality, 16),
       stationAe: asStr(body.stationAE, 16),
       dryRun: body.dryRun === true,
       fetchLimit,
-    });
+    }));
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 502 });
   }
