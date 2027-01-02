@@ -591,6 +591,8 @@ export function buildCdReadme(input: {
     `  INDEX.HTML            Bu CD'nin içerik listesi (tarayıcıda açılır)`,
     `  DICOM/…               ${input.images} DICOM dosyası (${input.studies} çalışma, ${input.series} seri)`,
     input.reportIncluded ? "  RAPOR.TXT             Onaylı rapor metni" : "",
+    "  SHA256SUMS.TXT        CD içeriğinin SHA-256 özetleri (sha256sum -c ile doğrulanır)",
+    "  SHA256SUMS.TXT.sig    SHA256SUMS.TXT'nin HMAC imzası (varsa; kurum anahtarıyla doğrulanır)",
     "",
     "NASIL AÇILIR",
     "  RadiAnt, Weasis, Horos veya benzeri bir DICOM görüntüleyicide DICOMDIR dosyasını açın.",
@@ -660,6 +662,7 @@ export const CD_FILES = {
   readme: "README.TXT",
   report: "RAPOR.TXT",
   sha256: "SHA256SUMS.TXT",
+  sha256Sig: "SHA256SUMS.TXT.sig",
 } as const;
 
 /**

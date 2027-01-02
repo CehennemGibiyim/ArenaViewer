@@ -25,6 +25,7 @@ import { studyUidCondition } from "@/lib/server/tenantRepo";
 import type { TenantScope } from "@/lib/tenant";
 import { readDicomKeys } from "@/lib/dicomHeader";
 import { createHash } from "node:crypto";
+import { signCdManifest } from "./cdManifestSig";
 import {
   buildCdIndexHtml, buildCdReadme, buildCdReportText, buildCdSha256Manifest, buildDicomDir, cdExportProblems, CD_FILES, groupCdTree,
   safeCdEntryName,
@@ -39,6 +40,8 @@ export interface CdExportStats {
   studies: number;
   series: number;
   reportIncluded: boolean;
+  /** SHA256SUMS.TXT HMAC ile imzalandı mı? (anahtar halkası yoksa false) */
+  manifestSigned: boolean;
   dicomDirBytes: number;
   zipBytes: number;
 }
@@ -201,7 +204,11 @@ export async function buildCdExport(studyUid: string, opts: { includeReport?: bo
     path: filePath,
     sha256: createHash("sha256").update(bytes).digest("hex"),
   }));
-  entries[CD_FILES.sha256] = enc.encode(buildCdSha256Manifest(manifestRows));
+  const manifestText = buildCdSha256Manifest(manifestRows);
+  entries[CD_FILES.sha256] = enc.encode(manifestText);
+  // Manifestin kendisi hariç tüm girdiler manifestte; imza manifest metnini kapsar.
+  const manifestSig = signCdManifest(manifestText);
+  if (manifestSig) entries[CD_FILES.sha256Sig] = enc.encode(manifestSig);
 
   // DICOM baytları sıkıştırılmaz (level 0); metin dosyaları da aynı ayarla
   // saklanır — böylece CD içeriği görüntüleyici için bayt-bayt aynıdır.
@@ -219,6 +226,7 @@ export async function buildCdExport(studyUid: string, opts: { includeReport?: bo
       studies: studiesCount,
       series: seriesCount,
       reportIncluded: reportText !== null,
+      manifestSigned: manifestSig !== null,
       dicomDirBytes: dicomDir.length,
       zipBytes: zip.length,
     },
