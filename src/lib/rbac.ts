@@ -184,6 +184,7 @@ export const MACHINE_ROUTES: readonly { path: string; auth: string; note: string
   { path: "/api/his/fhir", auth: "HIS_API_KEY", note: "FHIR kaynak alımı" },
   { path: "/api/his/mpps", auth: "HIS_API_KEY", note: "MPPS durum güncellemesi" },
   { path: "/api/his/results", auth: "HIS_API_KEY", note: "sonuç çekimi" },
+  { path: "/api/his/oru", auth: "HIS_API_KEY", note: "ORU^R01 sonuç gönderimi (HL7_OUTBOUND_HOST tanımlıysa MLLP)" },
   {
     path: "/api/his/results/sweep",
     auth: "CRON_SECRET (ya da radyolog/yönetici oturumu)",

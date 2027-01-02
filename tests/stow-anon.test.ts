@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { ANON_MAX_BYTES, ANON_MAX_INSTANCES, megabytes, planAnonStow, summarizeAnonResult, validateAnonStowBody } from "../src/lib/stowPayload";
 import { buildAnonymizedDicom } from "../src/lib/dicomWrite";
+import { scanAnonInstanceCorners } from "../src/lib/server/anonPixelScan";
 import type { SeriesData } from "../src/lib/types";
 
 let failed = 0;
@@ -77,5 +78,36 @@ const menu = readFileSync(path.join(root, "src/components/ExportMenu.tsx"), "utf
 ok(menu.includes("sendAnonToPacs") && menu.includes("kind: \"anon\""), "dışa aktarma menüsünden anonim gönderim");
 ok(menu.includes("buildAnonymizedDicom"), "baytlar tarayıcıda sıfırdan üretiliyor");
 
-if (failed) { console.error(`${failed} anonim STOW testi başarısız`); process.exit(1); }
-console.log("Tüm e-stow (anonim gönderim) testleri geçti.");
+// ── piksel köşe üçlemesi (w-deid): anonim baytlarda yazı benzeri köşe ──
+async function pixelTriageTests() {
+  const phantom = (withText: boolean) => {
+    const W = 200, H = 200;
+    const px = new Int16Array(W * H).fill(10);
+    if (withText) {
+      const rects: [number, number, number, number][] = [[2, 2, 9, 6], [13, 2, 22, 6], [26, 2, 33, 6], [2, 10, 18, 14], [22, 10, 40, 14]];
+      for (const [x0, y0, x1, y1] of rects) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) px[y * W + x] = 1000;
+    }
+    return {
+      id: "s2", modality: "CT", description: "Toraks", bodyPart: "TORAKS",
+      patientName: "GİZLİ^HASTA", patientId: "TC-123456", studyUid: "1.2.3.4",
+      width: W, height: H, pixelSpacing: 0.7, sliceThickness: 1, defaultWL: 40, defaultWW: 400, unit: "HU",
+      slices: [px],
+    } as unknown as SeriesData;
+  };
+  const cleanBytes = buildAnonymizedDicom(phantom(false))[0].bytes;
+  const clean = await scanAnonInstanceCorners(cleanBytes);
+  ok(clean.scanned && !clean.suspect, "boş köşeli anonim örnek temiz taranır");
+  const textBytes = buildAnonymizedDicom(phantom(true))[0].bytes;
+  const suspect = await scanAnonInstanceCorners(textBytes);
+  ok(suspect.scanned && suspect.suspect, "köşe yazı benzeri işaret şüpheli sayılır");
+  const garbage = await scanAnonInstanceCorners(new Uint8Array([1, 2, 3, 4, 5]));
+  ok(!garbage.scanned && !garbage.suspect, "ayrıştırılamayan örnek taranmadı sayılır (temiz değil)");
+  ok(route.includes("scanAnonInstanceCorners") && route.includes("suspectInstances"), "uç üçlemeyi sayaçla yanıta ve denetime yazıyor");
+}
+
+runPixelTriage(pixelTriageTests);
+async function runPixelTriage(fn: () => Promise<void>) {
+  await fn();
+  if (failed) { console.error(`${failed} anonim STOW testi başarısız`); process.exit(1); }
+  console.log("Tüm e-stow (anonim gönderim) testleri geçti.");
+}
