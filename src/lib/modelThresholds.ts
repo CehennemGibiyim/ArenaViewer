@@ -250,6 +250,97 @@ export function assessModel(
   return out.sort((a, b) => Date.parse(b.latestAt) - Date.parse(a.latestAt));
 }
 
+export interface SubgroupAssessmentInput {
+  group: string;
+  n: number;
+  reliable: boolean;
+  auc: number | null;
+  brier: number | null;
+  ece: number | null;
+  at05: { sensitivity: number | null; specificity: number | null };
+}
+
+export interface SubgroupAssessment {
+  group: string;
+  n: number;
+  reliable: boolean;
+  /** Hangi eşik kümesi uygulandı: gruba özel, genel (sürüm) ya da hiçbiri. */
+  source: "group" | "global" | "none";
+  verdict: "gecerli" | "altinda" | "belirsiz" | "esik-yok";
+  /** Eşik uygulanmadıysa null (uydurma hüküm yok). */
+  metrics: MetricAssessment[] | null;
+}
+
+const nonEmpty = (t: Thresholds | null | undefined): t is Thresholds =>
+  !!t && Object.keys(t).length > 0;
+
+/**
+ * Alt grup metriklerini eşik politikasına göre değerlendirir (h-model-eval).
+ *
+ * Politika sırası: gruba özel eşik → genel eşik → eşiksiz. Küçük/tek-sınıf
+ * gruplarda `assessMetric` zaten "belirsiz" döner; güvenilir olmayan grup
+ * "geçti" alamaz. Bu, çoklu karşılaştırma düzeltmesi değildir — grup
+ * sayısıyla birlikte okunur; dış doğrulama kanıtı üretmez.
+ */
+export function assessSubgroups(
+  groups: readonly SubgroupAssessmentInput[],
+  globalThresholds: Thresholds | null | undefined,
+  subgroupThresholds?: Record<string, Thresholds>,
+): SubgroupAssessment[] {
+  return groups.map((g) => {
+    const own = subgroupThresholds?.[g.group];
+    const source: SubgroupAssessment["source"] = nonEmpty(own) ? "group" : nonEmpty(globalThresholds) ? "global" : "none";
+    if (source === "none") {
+      return { group: g.group, n: g.n, reliable: g.reliable, source, verdict: "esik-yok", metrics: null };
+    }
+    const t = (source === "group" ? own : globalThresholds) as Thresholds;
+    const values: [MetricKey, number | null][] = [
+      ["auc", g.auc],
+      ["sensitivity", g.at05.sensitivity],
+      ["specificity", g.at05.specificity],
+      ["ece", g.ece],
+      ["brier", g.brier],
+    ];
+    const metrics = values.map(([k, v]) => assessMetric(k, v, t[k] ?? null, g.n));
+    const verdict: SubgroupAssessment["verdict"] =
+      !g.reliable || g.n < MIN_N_FOR_THRESHOLD ? "belirsiz"
+      : metrics.some((m) => m.status === "altinda") ? "altinda"
+      : metrics.some((m) => m.status === "gecerli") ? "gecerli"
+      : "esik-yok";
+    return { group: g.group, n: g.n, reliable: g.reliable, source, verdict, metrics };
+  });
+}
+
+/** Grup başına en çok eşik kümesi (girdi şişmesi yok). */
+export const SUBGROUP_THRESHOLDS_MAX_GROUPS = 50;
+/** Grup adı üst sınırı (değerlendirme grup etiketiyle aynı mertebe). */
+export const SUBGROUP_NAME_MAX = 80;
+
+/** `subgroupThresholds` gövdesini doğrular (her grup için `parseThresholds`). */
+export function parseSubgroupThresholds(
+  input: unknown,
+): { ok: true; value: Record<string, Thresholds> } | { ok: false; error: string } {
+  if (input === null || input === undefined) return { ok: true, value: {} };
+  if (typeof input !== "object" || Array.isArray(input)) {
+    return { ok: false, error: "subgroupThresholds nesne olmalı (ör. { \"cihaz-A\": { \"auc\": 0.8 } })." };
+  }
+  const entries = Object.entries(input as Record<string, unknown>);
+  if (entries.length > SUBGROUP_THRESHOLDS_MAX_GROUPS) {
+    return { ok: false, error: `subgroupThresholds en çok ${SUBGROUP_THRESHOLDS_MAX_GROUPS} grup içerebilir (${entries.length} geldi).` };
+  }
+  const out: Record<string, Thresholds> = {};
+  for (const [rawKey, rawVal] of entries) {
+    const group = rawKey.trim();
+    if (!group || group.length > SUBGROUP_NAME_MAX) {
+      return { ok: false, error: `subgroupThresholds grup adı boş ya da ${SUBGROUP_NAME_MAX} karakter üstünde olamaz.` };
+    }
+    const parsed = parseThresholds(rawVal);
+    if (!parsed.ok) return { ok: false, error: `«${group}»: ${parsed.error}` };
+    out[group] = parsed.thresholds;
+  }
+  return { ok: true, value: out };
+}
+
 /** Değerlendirme kaydını doğrular (ucun gövdesi için; kayıt defteri satırı değil). */
 export function parseThresholds(input: unknown): { ok: true; thresholds: Thresholds } | { ok: false; error: string } {
   if (input === null || input === undefined) return { ok: true, thresholds: {} };

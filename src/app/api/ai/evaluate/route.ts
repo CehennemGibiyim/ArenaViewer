@@ -29,7 +29,8 @@ import { db } from "@/db";
 import { aiModelRegistry } from "@/db/schema";
 import { authorize } from "@/lib/server/auth";
 import { audit } from "@/lib/server/audit";
-import { recordEval } from "@/lib/server/modelEvalRepo";
+import { loadThresholds, recordEval } from "@/lib/server/modelEvalRepo";
+import { assessSubgroups, parseSubgroupThresholds } from "@/lib/modelThresholds";
 import { insertRegistryEntry, resolveRegistryRow } from "@/lib/server/modelRegistryRepo";
 import {
   appendEvalToNotes,
@@ -54,6 +55,11 @@ interface Body {
    * yanıtta `bias.referenceHow` ile **açıkça söylenir** (gizli varsayım yok).
    */
   bias?: { metric?: BiasMetric; reference?: string; minDelta?: number; minN?: number };
+  /**
+   * h-model-eval — grup bazlı eşik politikası: `{ "cihaz-A": { "auc": 0.8 } }`.
+   * Verilmezse saklı genel eşik (/api/ai/thresholds) alt gruplara uygulanır.
+   */
+  subgroupThresholds?: unknown;
 }
 
 export async function POST(req: NextRequest) {
@@ -91,6 +97,14 @@ export async function POST(req: NextRequest) {
     minN: typeof biasOpts.minN === "number" ? biasOpts.minN : undefined,
   });
   const summary = formatMetricSummary(report);
+
+  // h-model-eval: alt grup eşik politikası (saf hesap `modelThresholds`'ta).
+  // Sıra: gruba özel eşik (gövde) → saklı genel eşik → eşiksiz. Güvenilir
+  // olmayan grup hüküm almaz; eşik sürümü durdurmaz (uyarıdır).
+  const parsedSub = parseSubgroupThresholds(b.subgroupThresholds);
+  if (!parsedSub.ok) return NextResponse.json({ error: parsedSub.error }, { status: 400 });
+  const globalThresholds = await loadThresholds(name, version).catch(() => null);
+  const subgroupAssessment = assessSubgroups(subgroups.groups, globalThresholds, parsedSub.value);
 
   // Geçmişe yaz (t-validation): sürüm bazlı eşik izleme bu kayıtlarla çalışır.
   // DB yoksa `yok` döner ve yanıtta **söylenir** — sessizce "kaydedildi" denmez.
@@ -178,6 +192,14 @@ export async function POST(req: NextRequest) {
       warnings: bias.results.filter((r) => r.verdict === "uyari").length,
       noEvidence: bias.results.filter((r) => r.verdict === "kanit-yok").length,
     },
+    subgroupThresholds: {
+      perGroup: Object.keys(parsedSub.value).length,
+      global: !!globalThresholds,
+      altinda: subgroupAssessment.filter((s) => s.verdict === "altinda").length,
+      belirsiz: subgroupAssessment.filter((s) => s.verdict === "belirsiz").length,
+      gecerli: subgroupAssessment.filter((s) => s.verdict === "gecerli").length,
+      esikYok: subgroupAssessment.filter((s) => s.verdict === "esik-yok").length,
+    },
   }).catch(() => undefined);
 
   return NextResponse.json({
@@ -188,6 +210,11 @@ export async function POST(req: NextRequest) {
     history,
     report,
     subgroups,
+    subgroupAssessment,
+    subgroupThresholdNote:
+      Object.keys(parsedSub.value).length > 0 || globalThresholds
+        ? "Alt grup eşikleri: gruba özel eşik → saklı genel eşik sırası uygulanır. Güvenilir olmayan grup (küçük n/tek sınıf) hüküm almaz (`belirsiz`); eşik sürümü durdurmaz, uyarıdır. Çoklu karşılaştırma düzeltmesi yoktur."
+        : "Alt grup eşiği yok: gövdede `subgroupThresholds` verilmemiş ve bu sürüm için saklı genel eşik bulunamadı — alt gruplar hükümsüzdür (`esik-yok`).",
     appliedToCard,
     cardForked,
     cardScope: appliedToCard ? (cardForked ? org : (entry.org || "(platform)")) : null,

@@ -428,6 +428,8 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
   const [shareTtl, setShareTtl] = useState<number>(24);
   // Alıcı erişim kodu (f-share): boş bırakılırsa bağlantı eski davranışla açıktır.
   const [shareCode, setShareCode] = useState("");
+  // Bağlantı düzeyi kod zorunluluğu (f-share): kurum politikasına eklenir, gevşetemez.
+  const [shareRequireCode, setShareRequireCode] = useState(false);
   // Azami görüntüleme sayısı (f-share): boş = sınırsız.
   const [shareMaxViews, setShareMaxViews] = useState("");
   const [shareMsg, setShareMsg] = useState("");
@@ -846,9 +848,10 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
   /** Süreli paylaşım bağlantısı oluşturur ve panoya kopyalar. */
   const createShare = async () => {
     if (!report.id) return;
+    if (shareRequireCode && !shareCode.trim()) { setError("Bu bağlantı kod korumalı isteniyor; 6 haneli kod girin."); return; }
     setBusy(true); setShareMsg(""); setError(""); setShareQr(null);
     try {
-      const r = await apiFetch("/api/shares", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "report", reportId: report.id, ttlHours: shareTtl, accessCode: shareCode.trim() || undefined, maxViews: shareMaxViews ? Number(shareMaxViews) : undefined }) });
+      const r = await apiFetch("/api/shares", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "report", reportId: report.id, ttlHours: shareTtl, accessCode: shareCode.trim() || undefined, requireCode: shareRequireCode ? true : undefined, maxViews: shareMaxViews ? Number(shareMaxViews) : undefined }) });
       const d = (await r.json().catch(() => ({}))) as { ok?: boolean; url?: string; error?: string; protected?: boolean; maxViews?: number | null };
       if (!r.ok || !d.url) throw new Error(d.error ?? "Bağlantı oluşturulamadı");
       const note = `${d.protected ? " Bağlantı kodla korunuyor; kodu alıcıya ayrı kanaldan iletin." : ""}${d.maxViews ? ` En fazla ${d.maxViews} kez açılabilir.` : ""}`;
@@ -1692,6 +1695,10 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                       placeholder="isteğe bağlı"
                       className="w-24 rounded border border-[var(--t34)] bg-[var(--t17)] px-2 py-1 font-mono text-xs tracking-[0.2em] text-[var(--sl200)]"
                     />
+                  </label>
+                  <label className="flex items-center gap-1.5 text-[11px] text-[var(--sl400)]" title="Bu bağlantı kod korumalı olur; kurum politikasından bağımsızdır, onu gevşetemez">
+                    <input type="checkbox" checked={shareRequireCode} onChange={(e) => setShareRequireCode(e.target.checked)} />
+                    Kod zorunlu (bu bağlantı)
                   </label>
                   <button disabled={busy} data-help-id="paylasim-link-olustur" onClick={() => void createShare()} className="cursor-pointer rounded bg-cyan-500 px-3 py-1 text-xs font-bold text-[var(--sl950)] hover:bg-cyan-400 disabled:opacity-40">Bağlantı oluştur + kopyala</button>
                 </div>

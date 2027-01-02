@@ -17,7 +17,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorize } from "@/lib/server/auth";
 import { audit } from "@/lib/server/audit";
-import { assessModel, parseThresholds, type Thresholds } from "@/lib/modelThresholds";
+import { assessModel, assessSubgroups, parseThresholds, type SubgroupAssessment, type Thresholds } from "@/lib/modelThresholds";
 import { standardizeHistoryByMetric } from "@/lib/modelStandardization";
 import { loadEvalHistory, loadThresholds } from "@/lib/server/modelEvalRepo";
 import { deleteSetting, setSetting } from "@/lib/server/settings";
@@ -53,6 +53,22 @@ export async function GET(req: NextRequest) {
   const standardized = latestAsc.some((r) => (r.strata?.length ?? 0) > 0)
     ? standardizeHistoryByMetric(latestAsc.map((r) => ({ version: r.modelVersion, strata: r.strata ?? [] })))
     : null;
+  // h-model-eval: son değerlendirmenin tabaka dökümü üzerinden alt grup eşik
+  // hükümleri. Dökümde yalnız duyarlılık/özgüllük@0,5 var; AUC/Brier/ECE yok
+  // (`hesaplanamadi`). Dökümsüz sürüm sessizce atlanmaz: yanıtta söylenir.
+  const subgroupsByVersion: Record<string, SubgroupAssessment[]> = {};
+  for (const v of versions) {
+    const rec = latestByVersion.get(v);
+    if (!rec?.strata?.length) continue;
+    subgroupsByVersion[v] = assessSubgroups(
+      rec.strata.map((s) => ({
+        group: s.key, n: s.n, reliable: s.reliable,
+        auc: null, brier: null, ece: null,
+        at05: { sensitivity: s.sensitivity05, specificity: s.specificity05 },
+      })),
+      thresholdsByVersion[v] ?? null,
+    );
+  }
   return NextResponse.json({
     ok: true,
     model,
@@ -62,6 +78,11 @@ export async function GET(req: NextRequest) {
       ? "Standardizasyon: sürüm başına son değerlendirmenin tabaka dökümü, havuzlanmış ağırlıklarla (duyarlılıkta pozitif, özgüllükte negatif sayıları). AUC standardize edilmez (rank istatistiğidir). Bu bir karşılaştırma yardımcısıdır; eşik hükmü değildir ve sürümü durdurmaz."
       : "Standardizasyon yok: hiçbir kayıtta tabaka dökümü bulunamadı (değerlendirmeler grup etiketsiz koşulmuş olabilir).",
     thresholds: thresholdsByVersion,
+    subgroupsByVersion,
+    subgroupNote:
+      Object.keys(subgroupsByVersion).length > 0
+        ? "Alt grup hükümleri son değerlendirmenin tabaka dökümündendir (yalnız duyarlılık/özgüllük@0,5; AUC/Brier/ECE dökümde yoktur). Güvenilir olmayan grup `belirsiz` alır; eşik sürümü durdurmaz. Dökümü olmayan sürümler bu alanda yoktur."
+        : "Alt grup hükmü yok: hiçbir sürümün son değerlendirmesinde tabaka dökümü bulunamadı (değerlendirmeler grup etiketsiz koşulmuş olabilir).",
     alerts: below.map((r) => ({ version: r.modelVersion, warnings: r.warnings })),
     summary:
       hist.records.length === 0

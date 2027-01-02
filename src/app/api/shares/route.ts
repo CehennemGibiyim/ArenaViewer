@@ -9,7 +9,7 @@ import { accessCodeError, normalizeAccessCode } from "@/lib/shareAccess";
 import { hashAccessCode } from "@/lib/server/shareAccess";
 import { createShare, listShares, putShareImages } from "@/lib/server/shareRepo";
 import { loadSharePolicy } from "@/lib/server/sharePolicyRepo";
-import { sharePolicyError } from "@/lib/sharePolicy";
+import { sharePolicyError, shareRequiresCode } from "@/lib/sharePolicy";
 import { MAX_SHARE_IMAGES, buildShareImagePackage, formatBytes } from "@/lib/shareImage";
 import { reportAccessFor } from "@/lib/server/privacyRepo";
 import { scopeForUser } from "@/lib/server/tenantRepo";
@@ -43,6 +43,14 @@ export async function POST(req: NextRequest) {
   const accessCode = normalizeAccessCode(b.accessCode);
   const accessHash = accessCode ? hashAccessCode(accessCode) : null;
 
+  // Bağlantı düzeyi kod zorunluluğu (f-share): kurum politikasına **eklenir**,
+  // onu gevşetemez. Kod yoksa ve etkin zorunluluk varsa politika katmanı
+  // reddeder (istemciye güvenilmez); burada yalnız tip doğrulanır.
+  if (b.requireCode !== undefined && typeof b.requireCode !== "boolean") {
+    return NextResponse.json({ error: "requireCode mantıksal değer olmalı", code: "gecersiz-kod-zorunlulugu" }, { status: 400 });
+  }
+  const linkRequireCode = b.requireCode === true;
+
   // Link başına azami görüntüleme (f-share): boş → sınırsız; geçersiz değer
   // sessizce sınırsıza düşürülmez, reddedilir.
   const maxViews = parseMaxViews(b.maxViews);
@@ -51,14 +59,17 @@ export async function POST(req: NextRequest) {
   // Kurum politikası (f-share): kod zorunluluğu, TTL tavanı ve görüntüleme
   // tavanı **sunucuda** uygulanır; istemciye güvenilmez. Politika yalnız yeni
   // bağlantıları kapsar (tavan varken sınırsız da reddedilir).
-  const policyErr = sharePolicyError(await loadSharePolicy(), {
+  const policy = await loadSharePolicy();
+  const policyErr = sharePolicyError(policy, {
     accessCode,
     ttlHours: Number(b.ttlHours ?? 24),
     maxViews: maxViews.value,
+    requireCode: linkRequireCode,
   });
   if (policyErr) return NextResponse.json({ error: policyErr.error, code: policyErr.code }, { status: 400 });
+  const codeRequired = shareRequiresCode(policy, linkRequireCode);
 
-  if (b.kind === "image") return createImageShare(req, a.user, b, accessHash, maxViews.value);
+  if (b.kind === "image") return createImageShare(req, a.user, b, accessHash, maxViews.value, codeRequired);
 
   const reportId = Number(b.reportId);
   if (!Number.isInteger(reportId) || reportId <= 0) return NextResponse.json({ error: "Geçersiz rapor kimliği" }, { status: 400 });
@@ -84,7 +95,7 @@ export async function POST(req: NextRequest) {
     accessHash,
     maxAccessCount: maxViews.value,
   });
-  await audit(a.user, "share.create", "report", reportId, { tokenPrefix: link.token.slice(0, 8), ttlHours, expiresAt: link.expiresAt, protected: !!accessHash, maxViews: link.maxAccessCount ?? null });
+  await audit(a.user, "share.create", "report", reportId, { tokenPrefix: link.token.slice(0, 8), ttlHours, expiresAt: link.expiresAt, protected: !!accessHash, codeRequired, maxViews: link.maxAccessCount ?? null });
   return NextResponse.json({
     ok: true,
     token: link.token,
@@ -113,6 +124,7 @@ async function createImageShare(
   b: Record<string, unknown>,
   accessHash: string | null,
   maxAccessCount: number | null,
+  codeRequired: boolean,
 ) {
   if (Object.keys(b).some((k) => /^patient/i.test(k))) {
     return NextResponse.json({ error: "Görüntü paylaşımında hasta kimliği alanı kabul edilmez" }, { status: 400 });
@@ -156,7 +168,7 @@ async function createImageShare(
 
   const totalBytes = built.pkg.frames.reduce((n, f) => n + f.bytes, 0);
   await audit(user, "share.create", "share", link.token.slice(0, 8), {
-    kind: "image", ttlHours, expiresAt: link.expiresAt, frames: built.pkg.frames.length, bytes: totalBytes, protected: !!accessHash, maxViews: link.maxAccessCount ?? null,
+    kind: "image", ttlHours, expiresAt: link.expiresAt, frames: built.pkg.frames.length, bytes: totalBytes, protected: !!accessHash, codeRequired, maxViews: link.maxAccessCount ?? null,
   });
   return NextResponse.json({
     ok: true,

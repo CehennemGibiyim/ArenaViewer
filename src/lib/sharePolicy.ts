@@ -13,6 +13,9 @@
  *  - TTL tavanı yalnız izinli süre listesini daraltır (24/72/168/720 saat).
  *  - Görüntüleme tavanı varken **sınırsız** bağlantı da açılmaz: tavan ayarı
  *    yalnız sonlu limitleri sınırlasaydı boş bırakmak tavanı atlatırdı.
+ *  - **Bağlantı düzeyi kod zorunluluğu** (`requireCode` isteği) kurum
+ *    politikasına eklenebilir ama onu **gevşetemez**: bağlantı `false` istese
+ *    bile kurum zorunlu tutuyorsa kod yine zorunludur.
  */
 
 import { SHARE_TTL_HOURS } from "./share";
@@ -106,6 +109,17 @@ export interface ShareCreateInput {
   ttlHours: number;
   /** Çözümlenmiş link görüntüleme limiti (null/undefined = sınırsız). */
   maxViews?: number | null;
+  /**
+   * Bağlantı düzeyi kod zorunluluğu isteği. `true` ise bu bağlantı kod
+   * istemek **zorunda** (kurum politikası izin verse bile). `false`/yok =
+   * kurum politikasına bırakılır; kurum zorunluluğunu **kaldıramaz**.
+   */
+  requireCode?: boolean;
+}
+
+/** Etkin kod zorunluluğu: kurum politikası ya da bağlantı düzeyi istek. */
+export function shareRequiresCode(policy: SharePolicy, perLink: boolean | undefined): boolean {
+  return policy.requireCode || perLink === true;
 }
 
 /** Yeni bağlantı isteği politikaya uyuyor mu? Uymuyorsa Türkçe hata + kod. */
@@ -123,9 +137,12 @@ export function sharePolicyError(
       code: "sure-politika",
     };
   }
-  if (policy.requireCode && !input.accessCode) {
+  if (shareRequiresCode(policy, input.requireCode) && !input.accessCode) {
     return {
-      error: "Kurum politikası bu bağlantıda erişim kodunu zorunlu tutuyor; 6 haneli kod girin.",
+      error:
+        input.requireCode === true && !policy.requireCode
+          ? "Bu bağlantı kod korumalı isteniyor; 6 haneli kod girin."
+          : "Kurum politikası bu bağlantıda erişim kodunu zorunlu tutuyor; 6 haneli kod girin.",
       code: "kod-zorunlu",
     };
   }

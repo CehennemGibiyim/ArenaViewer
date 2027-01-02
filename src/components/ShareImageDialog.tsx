@@ -53,6 +53,8 @@ export default function ShareImageDialog({
 
   // Alıcı erişim kodu (boş = kod yok). Kod QR'a gömülmez; ayrı kanaldan iletilir.
   const [code, setCode] = useState("");
+  // Bağlantı düzeyi kod zorunluluğu (f-share): kurum politikasına eklenir, gevşetemez.
+  const [requireCode, setRequireCode] = useState(false);
   // Ölçüm yakma varsayılan açık; kapatmak risk kabulünü de sıfırlar (riskKey).
   const [burnOverlay, setBurnOverlay] = useState(true);
 
@@ -83,6 +85,7 @@ export default function ShareImageDialog({
     if (plan.error || plan.slices.length === 0) { setError(plan.error || t("share.noFrames")); return; }
     const cleaned = code.trim();
     if (cleaned && normalizeAccessCode(cleaned) === null) { setError("Erişim kodu 6 haneli rakam olmalı (boş bırakılırsa kod istenmez)."); return; }
+    if (requireCode && !cleaned) { setError("Bu bağlantı kod korumalı isteniyor; 6 haneli kod girin."); return; }
     setBusy(true); setError(""); setResult(null);
     try {
       const frames: { slice: number; width: number; height: number; b64: string }[] = [];
@@ -101,6 +104,7 @@ export default function ShareImageDialog({
           // Serbest açıklama/tarih gönderilmez; pikseller ayrıca kimlik içerebilir.
           modality: series.modality,
           accessCode: cleaned || undefined,
+          requireCode: requireCode ? true : undefined,
           maxViews: maxViews ? Number(maxViews) : undefined,
           frames,
         }),
@@ -186,6 +190,10 @@ export default function ShareImageDialog({
               <div className="text-[10px] leading-relaxed text-[var(--sl500)]">
                 Kod verirseniz alıcı önce kodu girer (5 yanlış denemede 15 dk kilit). Boş bırakılırsa bağlantıyı bilen herkes açar.
               </div>
+              <label className="flex items-start gap-2 text-[10.5px] text-[var(--sl200)]">
+                <input type="checkbox" checked={requireCode} onChange={(e) => setRequireCode(e.target.checked)} />
+                <span>Bu bağlantı kod korumalı olsun (kurum politikasından bağımsız; kod alanı zorunlu olur)</span>
+              </label>
               <div className="text-[10.5px] leading-relaxed text-[var(--sl500)]">
                 <label className="flex items-start gap-2 text-[var(--sl200)]">
                 <input data-help-id="paylas-olcum-yak" type="checkbox" checked={burnOverlay} disabled={overlaySource.length === 0} onChange={(e) => setBurnOverlay(e.target.checked)} />
