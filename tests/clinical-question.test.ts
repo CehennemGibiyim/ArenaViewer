@@ -24,7 +24,8 @@ eq("sade soru", screenClinicalQuestion("Akut kanama var mı?"), { ok: true, text
 eq("boşluklar sadeleşir", screenClinicalQuestion("  Kontrastsız   BT'de\n kanama  "), { ok: true, text: "Kontrastsız BT'de kanama" });
 eq("kontrol karakteri", screenClinicalQuestion("a\u0000b\u001fc"), { ok: true, text: "a b c" });
 eq("yaş serbest", screenClinicalQuestion("65 yaşında hastada pnömoni düşünülür mü?").ok, true);
-eq("ayrık tarih serbest", screenClinicalQuestion("12.03.2024 kontrolünde büyüme var mı?").ok, true);
+eq("yılsız kısmi tarih serbest (belgeli sınır)", screenClinicalQuestion("12 mart kontrolünde büyüme var mı?").ok, true);
+eq("ölçü serbest", screenClinicalQuestion("2.5 cm nodül 12.03 mm mi?").ok, true);
 eq("modalite serbest", screenClinicalQuestion("PET-CT'de SUVmax artışı var mı?").ok, true);
 ok("sınır uzunluk kabul", screenClinicalQuestion("a".repeat(CLINICAL_QUESTION_MAX)).ok);
 eq("tam sınır metni", screenClinicalQuestion("a".repeat(CLINICAL_QUESTION_MAX)).ok && (screenClinicalQuestion("a".repeat(CLINICAL_QUESTION_MAX)) as { text: string }).text.length, CLINICAL_QUESTION_MAX);
@@ -45,7 +46,12 @@ eq("URL", rej("https://ornek.test/rapor"), "baglanti");
 eq("www", rej("www.ornek.test"), "baglanti");
 eq("7 hane", rej("Erişim 1234567"), "uzun-sayi");
 eq("bitişik tarih 8 hane", rej("20240312 tarihli tetkik"), "uzun-sayi");
-ok("hatalar Türkçe ve boş değil", ["", "a".repeat(301), "a@b.co", "05321234567", "12345678901", "TR12 3456 7890", "http://x", "1234567"]
+eq("sayısal tarih", rej("12.03.2024 kontrolünde büyüme var mı?"), "tarih");
+eq("ISO tarih", rej("2024-03-12 tarihli görüntü"), "tarih");
+eq("yazılı tarih", rej("12 mart 2024 kontrolü"), "tarih");
+eq("yazılı tarih büyük harf", rej("1 Ocak 2025 sonrası değişiklik"), "tarih");
+eq("yazılı tarih katlanmış", rej("3 subat 2024 raporu"), "tarih");
+ok("hatalar Türkçe ve boş değil", ["", "a".repeat(301), "a@b.co", "05321234567", "12345678901", "TR12 3456 7890", "http://x", "1234567", "12.03.2024"]
   .every((v) => { const r = screenClinicalQuestion(v); return !r.ok && r.error.trim().length > 0; }));
 
 // ── talimat/satır ─────────────────────────────────────────────────────────

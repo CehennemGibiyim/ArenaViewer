@@ -2,7 +2,7 @@
  * Klinik soru — LLM taslağına **isteğe bağlı** bağlam (a-vlm).
  *
  * Neden ayrı ve katı: klinik not/soru serbest metindir; hasta adı, telefon,
- * TCKN veya erişim numarası yazılmış olabilir. Bu modül gönderimden ÖNCE
+ * TCKN, tarih veya erişim numarası yazılmış olabilir. Bu modül gönderimden ÖNCE
  * yaygın kimlik kalıplarını reddeder ve metni sınırlar. **Tam bir de-identification
  * değildir**: ad-soyad gibi serbest metin tanınamaz; bu yüzden gönderim opt-in'dir,
  * arayüzde "ad yazmayın" uyarısı vardır ve denetime yalnız "dâhil edildi mi"
@@ -31,6 +31,7 @@ export type ClinicalQuestionRejection =
   | "kimlik-numarasi"
   | "iban"
   | "baglanti"
+  | "tarih"
   | "uzun-sayi";
 
 const REASONS: Record<ClinicalQuestionRejection, string> = {
@@ -41,8 +42,22 @@ const REASONS: Record<ClinicalQuestionRejection, string> = {
   "kimlik-numarasi": "Klinik soruda TCKN/hasta numarası gibi uzun kimlik numarası olmamalı.",
   iban: "Klinik soruda IBAN olmamalı.",
   baglanti: "Klinik soruda bağlantı (URL) olmamalı.",
+  tarih: "Klinik soruda tarih (gün/ay/yıl) olmamalı.",
   "uzun-sayi": "Klinik soruda 7+ haneli sayı (erişim/kimlik numarası olabilir) olmamalı.",
 };
+
+/**
+ * Tarih kalıpları (a-vlm): sayısal (12.03.2024, 2024-03-12) ve yazılı
+ * (12 mart 2024) tam tarihler. Yılsız kısmi tarih («12 mart») geçebilir —
+ * tanımlayıcılığı düşüktür ve klinik bağlamda sık meşrudur. Ay adları
+ * Türkçe + ASCII katlanmış yazımlarla; ölçü («2.5 cm») eşleşmez.
+ */
+const TR_MONTHS = "ocak|şubat|subat|mart|n[iİ]san|mayıs|mayis|haziran|temmuz|ağustos|agustos|eylül|eylul|ekim|kasım|kasim|aralık|aralik";
+const DATE_RES: RegExp[] = [
+  /\b\d{1,2}[./-]\d{1,2}[./-]\d{4}\b/,
+  /\b\d{4}-\d{1,2}-\d{1,2}\b/,
+  new RegExp(`\\b\\d{1,2}\\s+(?:${TR_MONTHS})\\s+\\d{4}\\b`, "i"),
+];
 
 export type ScreenClinicalQuestionResult =
   | { ok: true; text: string }
@@ -60,6 +75,8 @@ export function screenClinicalQuestion(raw: unknown): ScreenClinicalQuestionResu
   if (/\S+@\S+\.\S+/.test(text)) return { ok: false, code: "eposta", error: REASONS.eposta };
   if (/\bTR\d{2}[\s-]?\d{4}[\s-]?\d{4}/i.test(text)) return { ok: false, code: "iban", error: REASONS.iban };
   if (/\b(?:https?:\/\/|www\.)\S+/i.test(text)) return { ok: false, code: "baglanti", error: REASONS.baglanti };
+  // Tarih: tam tarih (yıllı) tanımlayıcıdır; ölçülerden ayrılır (biçim gerekir).
+  if (DATE_RES.some((re) => re.test(text))) return { ok: false, code: "tarih", error: REASONS.tarih };
   // Telefon: +90/0 ile başlayan 10–11 haneli diziler ve 5xx ile başlayan 10 hane.
   if (/(?:\+?90|0)?[\s-]?5\d{2}[\s.-]?\d{3}[\s.-]?\d{2}[\s.-]?\d{2}\b/.test(text)) {
     return { ok: false, code: "telefon", error: REASONS.telefon };
@@ -68,8 +85,8 @@ export function screenClinicalQuestion(raw: unknown): ScreenClinicalQuestionResu
   if (/\b[1-9]\d{10}\b/.test(text) || /\b\d{10,11}\b/.test(text)) {
     return { ok: false, code: "kimlik-numarasi", error: REASONS["kimlik-numarasi"] };
   }
-  // 7–9 haneli sayılar da erişim/kimlik numarası olabilir (tarih 8 hane bitişikse
-  // 20240312 de buraya girer; ayrık yazılmış tarih 12.03.2024 etkilenmez).
+  // 7–9 haneli sayılar da erişim/kimlik numarası olabilir (bitişik tarih
+  // 20240312 de buraya girer; ayrık/yazılı tam tarihler yukarıda «tarih» yakalanır).
   if (/\b\d{7,}\b/.test(text)) return { ok: false, code: "uzun-sayi", error: REASONS["uzun-sayi"] };
   return { ok: true, text };
 }

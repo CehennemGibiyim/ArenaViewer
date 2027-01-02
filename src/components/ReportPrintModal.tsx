@@ -1873,6 +1873,7 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
       {translateOpen && (
         <ReportTranslationModal
           source={{
+            reportId: report.id,
             clinicalInfo: report.clinicalInfo,
             technique: report.technique,
             findingsText: report.findingsText,
