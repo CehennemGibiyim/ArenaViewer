@@ -903,7 +903,7 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
     when: "Bir organ/lezyon maskesini elle düzeltirken veya AI tohumunu gözden geçirirken.",
     target: { section: "calisma-acma", step: "Ölçüm al ve anahtar kesit ekle", menu: "Bölge 6 — Segmentasyon · Dışa aktar · Tam ekran · İkinci ekran" },
     source: "src/components/SegEditor.tsx",
-    match: ["Segmentasyon editörü: fırça/silgi, eşik dolgusu, bölge büyütme, hacim (mL); DICOM SEG/RTSTRUCT dışa aktarımı kapalı"],
+    match: ["Segmentasyon editörü: fırça/silgi, eşik dolgusu, bölge büyütme, hacim (mL); geometri doğrulanırsa SEG/RTSTRUCT indirme, PACS gönderimi kapalı"],
     anchors: ["seg-araclari", "seg-geri-al", "seg-arasi-doldur", "seg-yinele", "seg-kesit-onceki", "seg-kesit-sonraki", "seg-wlww", "seg-json-yukle", "seg-tohumu-onayla", "seg-kesite-kopyala", "seg-kesit-sil", "seg-tumunu-sil", "seg-kaydet"],
   },
 

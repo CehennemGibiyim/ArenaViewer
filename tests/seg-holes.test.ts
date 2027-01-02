@@ -157,7 +157,8 @@ ok(Object.keys(sliceSopMap(undefined)).length === 0, "sopUids yoksa harita boş"
 const segEditor = readFileSync(path.join(__dirname, "..", "src/components/SegEditor.tsx"), "utf8");
 const exportMenu = readFileSync(path.join(__dirname, "..", "src/components/ExportMenu.tsx"), "utf8");
 const knee = readFileSync(path.join(__dirname, "..", "src/components/KneeSegPanel.tsx"), "utf8");
-ok(!/buildRtStruct|buildSegDocument|sendDerivedToPacs/.test(segEditor), "SegEditor doğrulanmamış geometriyle nesne oluşturmaz veya göndermez");
+ok(/verifySegGeometry\(/.test(segEditor) && /if \(!series \|\| !geo\?\./.test(segEditor), "SegEditor nesneyi yalnız doğrulanmış geometriyle oluşturur (kapı koşulu)");
+ok(!/sendDerivedToPacs/.test(segEditor), "SegEditor PACS gönderimi yapmaz (kapı yalnız indirme açar)");
 ok(!/buildRtStruct|buildSegDocument|sendDerivedToPacs/.test(exportMenu), "ExportMenu doğrulanmamış geometriyle nesne oluşturmaz veya göndermez");
 ok(!/buildRtStruct|buildSegDocument|sendDerivedToPacs/.test(knee), "Diz paneli doğrulanmamış maskeyi DICOM oluşturucu veya PACS'e göndermez");
 
