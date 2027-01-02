@@ -82,6 +82,46 @@ export interface CiteResult {
   total: number;
   /** Alıntılananlardan görüntü kutusu taşıyanların sayısı (ROI'li). */
   withRoi: number;
+  /** Hiçbir doğrulanmış bulguyla eşleşmeyen taslak cümle sayısı (r-genai). */
+  uncitedSentences: number;
+  groundedSentences: number;
+  totalSentences: number;
+}
+
+export interface SentenceGrounding {
+  total: number;
+  grounded: number;
+  uncited: number;
+}
+
+/**
+ * Taslağın kaç cümlesi doğrulanmış bulgulara dayanıyor (yüzeysel denetim):
+ * cümle, bulduğu kesit numarasını yazıyorsa ya da bulgu etiketinin anlamlı
+ * sözcüklerinin çoğunluğunu taşıyorsa "dayalı" sayılır. Alıntı satırının
+ * kendisi hesaptan düşülür. Bu tıbbi doğrulama değildir.
+ */
+export function sentenceGrounding(draft: string, findings: readonly CiteFinding[]): SentenceGrounding {
+  const text = String(draft ?? "").replace(/\n+Kesit alıntıları:[^\n]*$/, "");
+  const usable = (findings ?? [])
+    .map((f) => ({ slice: usableSlice(f?.slice), tokens: citeTokens(shortLabel(String(f?.label ?? ""))) }))
+    .filter((f) => f.slice !== null || f.tokens.length > 0);
+  const sentences = text
+    .split(/[.!?\n]+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 12 && s.split(/\s+/).filter(Boolean).length >= 3);
+  let grounded = 0;
+  for (const s of sentences) {
+    const words = new Set(normalizeStyleText(s).split(" ").filter(Boolean));
+    const slices = citedSlices(s);
+    const hit = usable.some((f) => {
+      if (f.slice !== null && slices.has(f.slice)) return true;
+      if (f.tokens.length === 0) return false;
+      const need = Math.max(1, Math.ceil(f.tokens.length * 0.6));
+      return f.tokens.filter((t) => words.has(t)).length >= need;
+    });
+    if (hit) grounded++;
+  }
+  return { total: sentences.length, grounded, uncited: sentences.length - grounded };
 }
 
 const LABEL_MAX = 60;
@@ -177,6 +217,7 @@ export function appendCitations(
   // Taslak kesitleri zaten kendisi yazıyorsa (`Kesit 42 …`) satırı tekrarlamayız;
   // eşleme yine `citations` ile döner (arayüzde çip olarak gösterilir).
   const explicit = citations.length > 0 && citations.every((c) => c.via === "kesit");
+  const grounding = sentenceGrounding(text, findings);
   return {
     text: line.length === 0 || already || explicit ? text : `${text}${text.endsWith("\n") ? "" : "\n"}\n${line}`,
     citations,
@@ -184,5 +225,8 @@ export function appendCitations(
     cited: citations.length,
     total: (findings ?? []).filter((f) => usableSlice(f?.slice) !== null).length,
     withRoi: citations.filter((c) => c.roi === true).length,
+    uncitedSentences: grounding.uncited,
+    groundedSentences: grounding.grounded,
+    totalSentences: grounding.total,
   };
 }

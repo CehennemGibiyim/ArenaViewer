@@ -93,7 +93,7 @@ export async function POST(req: NextRequest) {
     source, findings: verified.length, clinicalQuestion: clinicalQuestionIncluded,
     ...(styleMatch ? { style: styleMatchAudit(styleMatch) } : {}),
     ...(styleValidation ? { styleValidation: validationAudit(styleValidation) } : {}),
-    cite: { cited: cite.cited, total: cite.total, withRoi: cite.withRoi },
+    cite: { cited: cite.cited, total: cite.total, withRoi: cite.withRoi, uncitedSentences: cite.uncitedSentences },
   });
   return NextResponse.json({
     text: cite.text,
@@ -116,5 +116,9 @@ export async function POST(req: NextRequest) {
     citations: cite.citations,
     cited: cite.cited,
     citeTotal: cite.total,
+    // r-genai: alıntısız cümle sayısı (yüzeysel denetim; tıbbi doğrulama değil).
+    uncitedSentences: cite.uncitedSentences,
+    groundedSentences: cite.groundedSentences,
+    totalSentences: cite.totalSentences,
   });
 }

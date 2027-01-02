@@ -318,6 +318,8 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
   /** Taslağın dayandığı kesitler — yalnız gerçekten eşleşen bulgular (r-style-cite). */
   const [citations, setCitations] = useState<{ label: string; slice: number; via: string; id?: string | null; roi?: boolean }[]>([]);
   const [citeTotal, setCiteTotal] = useState(0);
+  /** Taslakta hiçbir doğrulanmış bulguya dayanmayan cümle sayısı (yüzeysel denetim). */
+  const [uncitedSentences, setUncitedSentences] = useState(0);
 
   // Kümülatif doz: raporun çalışması için bir kez (panelde toplanmış özetler).
   useEffect(() => {
@@ -774,12 +776,14 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
       citations?: { label: string; slice: number; via: string; id?: string | null; roi?: boolean }[];
       cited?: number;
       citeTotal?: number;
+      uncitedSentences?: number;
     };
     if (!r.ok || !d.text) { setError(d.error ?? "Taslak üretilemedi"); return; }
     if (d.styleMatch) setStyleNote(d.styleMatch.note);
     // Doğrulama yalnız ölçüm yapıldıysa gösterilir; «duyarsız» ise uyarı tonunda.
     setStyleValidationNote(d.styleValidation?.note ?? "");
     if (Array.isArray(d.citations)) { setCitations(d.citations); setCiteTotal(d.citeTotal ?? 0); }
+    setUncitedSentences(d.uncitedSentences ?? 0);
     if (useClinicalQuestion) {
       setDraftMsg(d.clinicalQuestionIncluded
         ? "Klinik soru LLM istemine dâhil edildi (kimlik kalıpları sunucuda reddedilir)."
@@ -1279,6 +1283,11 @@ export default function ReportPrintModal({ open, onClose, report: initial, user,
                   );
                 })}
                 <span className="text-[var(--sl500)]">— yalnız taslakta gerçekten geçen bulgular; alıntı tıbbi doğrulama değildir. ROI işaretli alıntı, bulgu hâlâ görüntüdeyse kutusunu vurgular.</span>
+              </span>
+            )}
+            {uncitedSentences > 0 && (
+              <span role="status" data-testid="draft-uncited" className="rounded border border-amber-400/40 bg-amber-400/10 px-1.5 py-0.5 font-semibold text-[var(--ac-amber200)]" title="Bu cümleler doğrulanmış bulgu etiketi/kesit numarasıyla eşleşmedi; yüzeysel denetimdir, tıbbi doğrulama değildir">
+                ⚠ {uncitedSentences} cümle bulgu alıntısı taşımıyor — doğrulanmadı
               </span>
             )}
             <span className="text-[var(--sl500)]">Taslak izlenim yalnızca doğruladığınız bulgulara dayanır; klinik soru açıksa yalnız ekranlanmış metin LLM istemine gider, görüntü gönderilmez. Serbest metne ad/hasta no yazmayın.</span>

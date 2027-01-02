@@ -110,6 +110,7 @@ export default function NotificationsBell() {
     void load();
   };
   const ack = (id: number) => patch(id, {});
+  const markRead = (id: number) => patch(id, { action: "read" });
   const relay = (id: number) => {
     const to = window.prompt("Bildirim kime/kanala iletildi? (ör. Göğüs Cerrahisi — telefon)", "");
     if (to && to.trim()) void patch(id, { action: "relay", relayedTo: to.trim() });
@@ -212,7 +213,10 @@ export default function NotificationsBell() {
               {findings.map((n) => (
                 <div key={n.id} className="border-b border-[var(--t18)] p-3 text-[11px]">
                   <div className="flex items-center justify-between">
-                    <span className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-black ${n.severity === "kritik" ? "bg-rose-500/20 text-[var(--ac-rose300)]" : "bg-orange-500/20 text-[var(--ac-orange300)]"}`}>{n.severity.toUpperCase()}</span>
+                    <span className="flex items-center gap-1.5">
+                      {!n.readAt && <span title="Sizin için okunmadı" data-testid="notify-unread-dot" className="inline-block h-2 w-2 rounded-full bg-cyan-400" />}
+                      <span className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-black ${n.severity === "kritik" ? "bg-rose-500/20 text-[var(--ac-rose300)]" : "bg-orange-500/20 text-[var(--ac-orange300)]"}`}>{n.severity.toUpperCase()}</span>
+                    </span>
                     <span className="font-mono text-[9.5px] text-[var(--sl500)]">{new Date(n.createdAt).toLocaleString("tr-TR")}</span>
                   </div>
                   <p className="mt-1 text-[var(--sl200)]">{n.message}</p>
@@ -231,6 +235,7 @@ export default function NotificationsBell() {
                   )}
                   <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                     {!n.ackAt && <button onClick={() => void ack(n.id)} className="cursor-pointer rounded bg-cyan-500 px-2.5 py-1 text-[10.5px] font-bold text-[var(--sl950)] hover:bg-cyan-400">Alındı</button>}
+                    {!n.readAt && <button onClick={() => void markRead(n.id)} title="Bu bildirimi sizin için okundu işaretler (alındı işaretinden ayrı)" className="cursor-pointer rounded border border-[var(--sl500)]/40 px-2 py-1 text-[10px] font-semibold text-[var(--sl300)] hover:bg-[var(--sl500)]/10">👁 Okundu</button>}
                     <button onClick={() => relay(n.id)} title="Bildirimin iletildiğini kaydet" className="cursor-pointer rounded border border-[var(--sl500)]/40 px-2 py-1 text-[10px] font-semibold text-[var(--sl300)] hover:bg-[var(--sl500)]/10">İletildi…</button>
                     <button onClick={() => escalate(n.id)} title="Eskalasyonu kaydet" className="cursor-pointer rounded border border-amber-500/40 px-2 py-1 text-[10px] font-semibold text-[var(--ac-amber300)] hover:bg-amber-500/10">⚑ Eskalasyon</button>
                     {n.reminderCount ? (

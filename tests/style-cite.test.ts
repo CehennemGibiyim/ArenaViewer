@@ -8,6 +8,7 @@ import {
   citedSlices,
   findingHasRoi,
   matchCitations,
+  sentenceGrounding,
   type CiteFinding,
 } from "../src/lib/draftCitations";
 
@@ -124,5 +125,22 @@ assert("roi: kesit kutusu anahtar kesitte true", findingHasRoi({ bbox: null, sli
 assert("roi: kesit kutusu başka kesitte false", findingHasRoi({ bbox: null, sliceIndex: 3, sliceBoxes: { 4: box } }) === false);
 assert("roi: kutu yoksa false", findingHasRoi({ bbox: null, sliceIndex: 3 }) === false);
 assert("roi: bulgu yoksa false", findingHasRoi(null) === false && findingHasRoi(undefined) === false);
+
+// --- sentenceGrounding (r-genai: alıntısız cümle denetimi) ---
+{
+  const g1 = sentenceGrounding("Sağ akciğer posterobazal segmentte nodül izlenmektedir. Hastada yaygın kemik metastazı düşünülmektedir.", findings);
+  assert("etiket sözcüğü cümleyi dayandırır", g1.grounded === 1 && g1.total === 2);
+  assert("uydurma cümle alıntısız sayılır", g1.uncited === 1);
+  const g2 = sentenceGrounding("Kesit 18'de sıvı artışı mevcuttur. Kesit 99'da ölçüm tekrarlandı.", findings);
+  assert("kesit numarası cümleyi dayandırır (bilinmeyen numara dayandırmaz)", g2.grounded === 1 && g2.uncited === 1);
+  const withLine = appendCitations("Posterobazal nodül izlendi. Tamamen uydurma bir cümle yazıldı.", findings);
+  const g3 = sentenceGrounding(withLine.text, findings);
+  assert("alıntı satırı hesaba katılmaz", g3.total === 2 && g3.uncited === 1);
+  assert("CiteResult alıntısız sayacı taşır", withLine.uncitedSentences === g3.uncited && withLine.groundedSentences + withLine.uncitedSentences === withLine.totalSentences);
+  const g4 = sentenceGrounding("Kısa not. ++ ##", findings);
+  assert("kısa parçalar cümle sayılmaz", g4.total === 0 && g4.uncited === 0);
+  const g5 = sentenceGrounding("", findings);
+  assert("boş taslakta sayaçlar sıfır", g5.total === 0 && g5.grounded === 0 && g5.uncited === 0);
+}
 
 console.log(`style-cite: ${ok} assert OK`);
