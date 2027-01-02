@@ -1021,7 +1021,7 @@ const CORE_HELP_ENTRIES: HelpEntry[] = [
     title: "Rapor yazma araçları: dikte ve düzenleme",
     area: "report",
     summary:
-      "Sesle dikte (Türkçe) bulgu metnini konuşarak yazdırır; Düzenle/Kaydet yazma alanını açıp taslağı kaydeder. Bulgu satırındaki kesit düğmesi görüntüleyiciyi ilgili kesite taşır, döngü düğmesi aynı bulgunun kesitleri arasında dolaşır. ICD ekle tanıyı kod listesine ekler; onaylı raporun kilidi ayrıca geçerlidir.",
+      "Sesle dikte (Türkçe) bulgu metnini konuşarak yazdırır. Sesli komutlar: «temizle» alanı boşaltır, «yeni satır/paragraf» böler, «geri al» son dikte parçasını kaldırır; cümle başları büyük harfle düzeltilir. Düzenle/Kaydet yazma alanını açıp taslağı kaydeder. Bulgu satırındaki kesit düğmesi görüntüleyiciyi ilgili kesite taşır, döngü düğmesi aynı bulgunun kesitleri arasında dolaşır. ICD ekle tanıyı kod listesine ekler; onaylı raporun kilidi ayrıca geçerlidir.",
     when: "Rapor yazarken dikteyi, kesit gezinmeyi ya da ICD kod eklemeyi aradığınızda.",
     target: { section: "rapor", step: "Raporu aç", menu: "Bölge 11 — Vision AI / Rapor / Ölçüm / DICOM / Geçmiş" },
     source: "src/components/ReportPrintModal.tsx",

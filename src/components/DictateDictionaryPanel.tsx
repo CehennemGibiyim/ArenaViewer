@@ -27,7 +27,8 @@ import {
   DICT_LIMITS, DICT_MIN_FROM, dictionarySummary, normalizeEntry, type DictEntry,
 } from "@/lib/dictateDictionary";
 import {
-  exportDictionaryCsv, exportDictionaryFilename, importDictionaryFile,
+  exportDictionaryCsv, exportDictionaryFilename, importDictionaryFile, mergeDictionary,
+  type MergeStrategy,
 } from "@/lib/dictateDictionaryFile";
 
 interface Props {
@@ -55,6 +56,9 @@ export default function DictateDictionaryPanel({ onFlash }: Props) {
   const [flashMsg, setFlashMsg] = useState("");
   const [importErrors, setImportErrors] = useState<string[]>([]);
   const [importFormat, setImportFormat] = useState<string>("");
+  // İçe aktarma kipi: değiştir (varsayılan) ya da mevcut sözlükle birleştir.
+  const [importMode, setImportMode] = useState<"degistir" | "birlestir">("degistir");
+  const [mergeStrategy, setMergeStrategy] = useState<MergeStrategy>("gelen-kazanir");
   const [query, setQuery] = useState("");
   // Tek satır formu
   const [from, setFrom] = useState("");
@@ -129,6 +133,18 @@ export default function DictateDictionaryPanel({ onFlash }: Props) {
     }
     if (res.entries.length === 0) {
       setImportErrors(["Dosyada giriş yok; sözlük değiştirilmedi."]);
+      return;
+    }
+    if (importMode === "birlestir") {
+      const m = mergeDictionary(entries, res.entries, mergeStrategy);
+      if (!m.ok) {
+        setImportErrors([m.error ?? "Birleştirme reddedildi; sözlük değişmedi."]);
+        return;
+      }
+      const conflictNote = m.conflicts.length > 0
+        ? (mergeStrategy === "mevcut-kazanir" ? ` ${m.conflicts.length} çakışmada mevcut değer korundu.` : ` ${m.conflicts.length} çakışma dosyayla güncellendi.`)
+        : "";
+      await save(m.entries, `Birleştirildi: ${m.added} eklendi, ${m.updated} güncellendi, ${m.kept} korundu.${conflictNote}`);
       return;
     }
     await save(res.entries, `${res.entries.length} giriş ${res.format === "json" ? "JSON" : "CSV"} dosyasından yüklendi.`);
@@ -218,6 +234,23 @@ export default function DictateDictionaryPanel({ onFlash }: Props) {
           <b className="text-xs text-[var(--sl200)]">Dosyadan içe / dışa aktarma</b>
           <span className="text-[10.5px] text-[var(--sl500)]">CSV (yanlis,dogru) · TSV · JSON · en çok {DICT_LIMITS.entries} satır</span>
         </div>
+        <div className="flex flex-wrap items-center gap-2 text-[10.5px] text-[var(--sl500)]">
+          <label>İçe aktarma
+            <select aria-label="İçe aktarma biçimi" data-testid="dict-import-mode" value={importMode} onChange={(e) => setImportMode(e.target.value as "degistir" | "birlestir")} className={`${input} ml-1`}>
+              <option value="degistir">Değiştir (dosya sözlüğün tamamı)</option>
+              <option value="birlestir">Birleştir (dosyayla kaynaştır)</option>
+            </select>
+          </label>
+          {importMode === "birlestir" && (
+            <label>Çakışmada
+              <select aria-label="Birleştirme çakışma stratejisi" data-testid="dict-merge-strategy" value={mergeStrategy} onChange={(e) => setMergeStrategy(e.target.value as MergeStrategy)} className={`${input} ml-1`}>
+                <option value="gelen-kazanir">dosya kazansın</option>
+                <option value="mevcut-kazanir">mevcut korunsun</option>
+                <option value="catisma-reddet">reddedilsin (hiçbir şey değişmez)</option>
+              </select>
+            </label>
+          )}
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <input
             ref={fileRef}
@@ -246,8 +279,9 @@ export default function DictateDictionaryPanel({ onFlash }: Props) {
           </div>
         )}
         <p className="text-[10px] leading-relaxed text-[var(--sl500)]">
-          İçe aktarma <b>birleştirmez</b>: dosya sözlüğün tamamı sayılır, dosyada olmayan mevcut girişler düşer.
-          Önce «CSV indir» ile yedek alın. Dosya tarayıcıda okunur; sunucuya yalnız doğrulanmış çiftler gider.
+          «Değiştir» kipinde dosya sözlüğün tamamı sayılır — dosyada olmayan mevcut girişler düşer; önce «CSV indir» ile yedek alın.
+          «Birleştir» kipi mevcut girişleri korur, çakışmada seçilen kural uygulanır («reddedilsin» seçilirse çakışmada sözlük değişmez). Sürüm geçmişi tutulmaz.
+          Dosya tarayıcıda okunur; sunucuya yalnız doğrulanmış çiftler gider.
           Dosya serbest metindir — içine hasta adı/numarası yazılmamalıdır (yazılım bunu tespit edemez).
         </p>
       </div>

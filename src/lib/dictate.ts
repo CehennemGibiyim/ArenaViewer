@@ -10,7 +10,7 @@
  * hiçbir şey içermez; test edilebilir.
  */
 
-export type DictationCommand = "temizle" | "yeniSatir" | "yeniParagraf";
+export type DictationCommand = "temizle" | "yeniSatir" | "yeniParagraf" | "geriAl";
 
 export interface DictationResult {
   /** Komutlar ve noktalama uygulanmış metin. */
@@ -168,6 +168,9 @@ export function splitDictationCommands(text: string): DictationResult {
   const commands: DictationCommand[] = [];
   let out = ` ${text} `;
   out = out.replace(new RegExp(`\\s*(?<![${TR_LETTERS}])(temizle)(?![${TR_LETTERS}])\\s*`, "gi"), () => { commands.push("temizle"); return " "; });
+  // "geri al": son dikte eklemesinin geri alınması (tüketici üstlenir; burada
+  // yalnız komut ayrıştırılır). "geri alımı" gibi sözcükler harf sınırıyla korunur.
+  out = out.replace(new RegExp(`\\s*(?<![${TR_LETTERS}])(geri al)(?![${TR_LETTERS}])\\s*`, "gi"), () => { commands.push("geriAl"); return " "; });
   // "yeni satır/paragraf" zaten SPOKEN_PUNCTUATION ile kaça dönüşür; komut da işaretlenir.
   out = out.replace(new RegExp(`\\s*(?<![${TR_LETTERS}])(yeni satır)(?![${TR_LETTERS}])\\s*`, "gi"), () => { commands.push("yeniSatir"); return "\n"; });
   out = out.replace(new RegExp(`\\s*(?<![${TR_LETTERS}])(yeni paragraf)(?![${TR_LETTERS}])\\s*`, "gi"), () => { commands.push("yeniParagraf"); return "\n\n"; });
@@ -207,7 +210,25 @@ export function normalizeDictation(raw: string): string {
   t = t.replace(/[ \t]{2,}/g, " ");
   t = t.replace(/\n{3,}/g, "\n\n");
   t = t.replace(/^[ \t.]+/, "");
-  return t.trim();
+  t = t.trim();
+  // Cümle başı büyük harf (parça **içi** cümleler): ASR çıktısı küçük harflidir.
+  // Ondalık «2.5» gibi boşluksuz noktalamaya dokunulmaz; kısaltma («örn.»)
+  // sonrası da büyür — kozmetiktir, hekim düzeltir. Parça **başı** harfi
+  // `dictationChunkStart` üstlenir (önceki metin orada bilinir).
+  t = t.replace(/([.!?]\s+)([a-zçğıöşüâîû])/g, (_m, p1: string, ch: string) => p1 + ch.toLocaleUpperCase("tr-TR"));
+  t = t.replace(/(\n\s*)([a-zçğıöşüâîû])/g, (_m, p1: string, ch: string) => p1 + ch.toLocaleUpperCase("tr-TR"));
+  return t;
+}
+
+/**
+ * Dikte parçasının ilk harfini, alan cümle başında bitiyorsa büyütür.
+ * `prev` boşsa ya da `[.!?]`/satır sonuyla bitiyorsa parça yeni cümledir;
+ * değilse (ör. virgülden sonra) dokunulmaz. Boşluklu parça başı korunur.
+ */
+export function dictationChunkStart(prev: string, chunk: string): string {
+  const p = prev.trimEnd();
+  if (p !== "" && !/[.!?]$/.test(p) && !prev.endsWith("\n")) return chunk;
+  return chunk.replace(/^(\s*)([a-zçğıöşüâîû])/, (_m, sp: string, ch: string) => sp + ch.toLocaleUpperCase("tr-TR"));
 }
 
 /** Mikrofon çıktısını komutlarla birlikte normalize eder. */

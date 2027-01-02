@@ -12,6 +12,7 @@ import {
   exportDictionaryCsv,
   exportDictionaryFilename,
   importDictionaryFile,
+  mergeDictionary,
   splitCsvRows,
 } from "../src/lib/dictateDictionaryFile";
 import { DICT_LIMITS, normalizeEntry, type DictEntry } from "../src/lib/dictateDictionary";
@@ -113,5 +114,52 @@ ok(
   "ay iki haneli",
   exportDictionaryFilename(new Date(2026, 10, 9)) === "dikte-sozlugu-2026-11-09.csv",
 );
+
+// ── 9. Birleştirme (mergeDictionary)
+const MEVCUT: DictEntry[] = [
+  { from: "kranial", to: "Kraniyal" },
+  { from: "grafisi", to: "Grafisi PA" },
+];
+const GELEN: DictEntry[] = [
+  { from: "grafisi", to: "PA grafisi" },
+  { from: "torax", to: "Toraks" },
+];
+{
+  const m = mergeDictionary(MEVCUT, GELEN, "gelen-kazanir");
+  ok("gelen-kazanir başarılı", m.ok);
+  ok("gelen-kazanir sayaçları", m.added === 1 && m.updated === 1 && m.kept === 1);
+  ok("gelen-kazanir çakışması listeler", m.conflicts.length === 1 && m.conflicts[0] === "grafisi");
+  ok("gelen-kazanir sırası korur", m.entries.map((e) => e.from).join(",") === "kranial,grafisi,torax");
+  ok("gelen-kazanir değeri günceller", m.entries[1].to === "PA grafisi");
+}
+{
+  const m = mergeDictionary(MEVCUT, GELEN, "mevcut-kazanir");
+  ok("mevcut-kazanir başarılı", m.ok);
+  ok("mevcut-kazanir sayaçları", m.added === 1 && m.updated === 0 && m.kept === 2);
+  ok("mevcut-kazanir değeri korur", m.entries[1].to === "Grafisi PA");
+  ok("mevcut-kazanir çakışmayı yine listeler", m.conflicts.length === 1);
+}
+{
+  const m = mergeDictionary(MEVCUT, GELEN, "catisma-reddet");
+  ok("catisma-reddet çakışmada reddeder", !m.ok && m.entries.length === 0);
+  ok("catisma-reddet çakışanı listeler", m.conflicts.length === 1 && m.conflicts[0] === "grafisi");
+  ok("catisma-reddet gerekçesi değişmedi der", (m.error ?? "").includes("değişmedi"));
+}
+{
+  const same = mergeDictionary(MEVCUT, [{ from: "grafisi", to: "Grafisi PA" }], "catisma-reddet");
+  ok("birebir aynı çakışma sayılmaz", same.ok && same.conflicts.length === 0 && same.updated === 0);
+  const folded = mergeDictionary(
+    [{ from: "Kranial", to: "Kraniyal" }],
+    [{ from: "KRANIAL", to: "Kraniyal BT" }],
+    "catisma-reddet",
+  );
+  ok("TR katlamalı anahtar çakışma yakalar", !folded.ok && folded.conflicts.length === 1);
+}
+{
+  const full: DictEntry[] = [];
+  for (let i = 0; i < DICT_LIMITS.entries; i++) full.push({ from: `kelime${i}`, to: `deger${i}` });
+  const over = mergeDictionary(full, [{ from: "yeniterim", to: "Yeni Terim" }], "gelen-kazanir");
+  ok("üst sınır aşımı kırpılmadan reddedilir", !over.ok && over.entries.length === 0);
+}
 
 console.log(`\n${passed} doğrulama geçti`);
