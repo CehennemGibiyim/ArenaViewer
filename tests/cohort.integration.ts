@@ -27,7 +27,8 @@ async function main() {
   const { db, pool } = await import("../src/db/index");
   const { eq, inArray } = await import("drizzle-orm");
   const { studies, reports, cohorts } = await import("../src/db/schema");
-  const { ensureCohortSchema, listCohorts, getCohort, createCohort, deleteCohort, queryCohort, countCohort, streamCohortRows } = await import("../src/lib/server/cohortRepo");
+  const { ensureCohortSchema, listCohorts, getCohort, createCohort, deleteCohort, queryCohort, countCohort, streamCohortRows,
+    loadCohortSchedule, saveCohortSchedule, clearCohortSchedule, runCohortExportDue, listCohortExports, readCohortExportBytes } = await import("../src/lib/server/cohortRepo");
   const { EMPTY_COHORT } = await import("../src/lib/cohort");
   const { scopeForUser } = await import("../src/lib/server/tenantRepo");
 
@@ -129,6 +130,41 @@ async function main() {
     assert.equal((await createCohort({ name: cohortName, definition: base, userId: null, userName: "Test", org: orgKey })), null, "aynı ad ikinci kez reddedilir");
 
     const orgOther = { mode: "org" as const, org: `${orgKey}-x`, includeUnassigned: false };
+    // Zamanlanmış dışa aktarım (h-cohort): kaydet → kuru tur → gerçek tur → meta + içerik.
+    {
+      const actor = { id: null, username: "test" };
+      const savedSched = await saveCohortSchedule(created.id, { enabled: true, format: "csv", intervalHours: 24 }, actor);
+      assert.ok(savedSched.ok, "zamanlama kaydedildi");
+      assert.ok(!savedSched.ok || savedSched.schedule.lastRunAt === null, "ilk kayıt koşmamış");
+      const loaded = await loadCohortSchedule(created.id);
+      assert.equal(loaded?.enabled, true);
+      assert.equal(loaded?.format, "csv");
+
+      const dry = await runCohortExportDue(actor, { dryRun: true });
+      assert.ok(dry.results.some((r) => r.cohortId === created.id && r.status === "atlandi"), "kuru tur listeler");
+      assert.equal(dry.exported, 0, "kuru tur üretmez");
+
+      const run = await runCohortExportDue(actor, { force: true });
+      const mine = run.results.find((r) => r.cohortId === created.id);
+      assert.equal(mine?.status, "exported", "zorla tur üretir");
+      assert.ok((mine?.count ?? -1) >= 0, "satır sayacı döner");
+      const after = await loadCohortSchedule(created.id);
+      assert.equal(after?.lastStatus, "basarili", "durum yazıldı");
+      assert.ok(after?.lastRunAt, "koşu zamanı yazıldı");
+
+      const exps = await listCohortExports(created.id);
+      assert.equal(exps.length, 1, "kayıt araca yazıldı");
+      assert.match(exps[0].sha256, /^[0-9a-f]{64}$/);
+      const bytes = await readCohortExportBytes(exps[0]);
+      assert.ok(bytes && bytes.length > 0, "içerik okunur (şifreli nesne)");
+      const text = bytes!.toString("utf8");
+      assert.ok(text.charCodeAt(0) === 0xfeff, "CSV BOM");
+      assert.ok(!text.includes("patientName"), "hasta alanı yok");
+
+      assert.ok(await clearCohortSchedule(created.id, actor), "zamanlama kaldırılır");
+      assert.equal(await loadCohortSchedule(created.id), null, "kaldırınca yok");
+      assert.equal((await listCohortExports(created.id)).length, 1, "geçmiş korunur");
+    }
     const listed = await listCohorts(orgLoose);
     assert.ok(listed?.some((x) => x.id === cohortId), "kurum kapsamında listelenir");
     assert.ok(!(await listCohorts(orgOther))?.some((x) => x.id === cohortId), "başka kurum listesinde yok");
