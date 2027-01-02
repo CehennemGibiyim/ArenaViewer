@@ -438,6 +438,12 @@ export interface SeriesData {
   sliceGeometry?: (SliceGeometryMetadata | null)[];
   /** Kesit başına SOP Instance UID ve ortak SOP Class UID (KO/SR başvuruları için). */
   sopUids?: string[];
+  /**
+   * Kesitlerle AYNI sırada AcquisitionTime/SeriesTime (gün başlangıcından saniye);
+   * etikette zaman yoksa null. Dinamik seri zaman ekseni (CTP/TIC) için tutulur;
+   * dizi yoksa zaman bilgisi bilinmiyor demektir (uydurma yapılmaz).
+   */
+  acquisitionTimesSec?: (number | null)[];
   sopClassUid?: string;
   /** Sütun (x) yönündeki piksel aralığı; `pixelSpacing` satır (y) aralığıdır. */
   pixelSpacingX?: number;

@@ -18,7 +18,11 @@ import {
   ASPECTS_LABELS, ASPECTS_REGIONS, ASPECTS_TERRITORY, aspectsAssessment, aspectsScore,
 } from "../src/lib/stroke";
 import { parseCtpRegions, ctpSvdSummary, selectAif } from "../src/lib/ctp";
-import { buildSeries4D, formatCtpRegions, roiBoxes, seriesRegionCurves } from "../src/lib/ctpSeries";
+import { buildSeries4D, formatCtpRegions, resolveFrameTiming, roiBoxes, seriesRegionCurves } from "../src/lib/ctpSeries";
+import { loadMedicalFiles } from "../src/lib/dicom";
+import {
+  concat as dcConcat, el as dcEl, enc as dcEnc, pad as dcPad, str as dcStr, uidEl as dcUidEl, us as dcUs,
+} from "../src/lib/dicomWrite";
 
 let failed = 0;
 const ok = (cond: boolean, msg: string) => {
@@ -372,6 +376,10 @@ ok(!/fetch\(|axios/.test(lib), "perfüzyon çekirdeği ağ çağrısı yapmaz");
         const aifCurve = res.regions[0].curve;
         ok(aifCurve.t.length === T && Math.abs(aifCurve.t[1] - aifCurve.t[0] - 1) < 1e-9, "ctpSeries: zaman ekseni 1 sn/kare");
         ok(res.note.includes("1 sn/kare varsayımı"), "ctpSeries: zaman varsayımı nota yazılır");
+        const resDic = seriesRegionCurves(build.series, bx.boxes, { secondsPerFrame: 2.5, timingSource: "dicom" });
+        ok(!("error" in resDic) && resDic.note.includes("DICOM AcquisitionTime") && !resDic.note.includes("varsayımı (DICOM"),
+          "ctpSeries: DICOM kaynağı nota aynen yazılır");
+        if (!("error" in resDic)) near(resDic.regions[0].curve.t[1] - resDic.regions[0].curve.t[0], 2.5, 1e-9, "ctpSeries: DICOM aralığı eğri zamanına yansır");
 
         const text = formatCtpRegions(res.regions);
         const parsed = parseCtpRegions(text);
@@ -396,7 +404,69 @@ ok(!/fetch\(|axios/.test(lib), "perfüzyon çekirdeği ağ çağrısı yapmaz");
   ok(ui.includes("Yüklü seriden eğri üret"), "arayüz seri ROI düğmesini gösterir");
   ok(ui.includes("1 sn/kare varsayımı"), "arayüz zaman varsayımını etiketler");
   ok(ui.includes("disabled={!ctpSeries}"), "arayüz seri yoksa düğmeyi devre dışı bırakır");
-}
 
-if (failed > 0) { console.error(`\n${failed} test başarısız`); process.exit(1); }
-console.log("\nTüm inme paketi testleri geçti");
+  // ── Zaman aralığı çıkarımı: DICOM etiketleri varsa gerçek, yoksa varsayım ──
+  eq(resolveFrameTiming([0, 2, 4, 6], 4), { secondsPerFrame: 2, source: "dicom" }, "zaman: düzenli farklar DICOM kaynağı");
+  eq(resolveFrameTiming([0, 1, null, 3, 4], 5), { secondsPerFrame: 1, source: "dicom" }, "zaman: boş hücre komşu farkları bozmaz");
+  eq(resolveFrameTiming([100, 100, 100, 100], 4), { secondsPerFrame: 1, source: "assumed" }, "zaman: aynı damga (çok kareli dosya) varsayıma düşer");
+  eq(resolveFrameTiming([0, 5, null], 3), { secondsPerFrame: 1, source: "assumed" }, "zaman: tek fark yetmezse varsayım");
+  eq(resolveFrameTiming([0, 1, 2], 4), { secondsPerFrame: 1, source: "assumed" }, "zaman: uzunluk uyuşmazsa varsayım");
+  eq(resolveFrameTiming(undefined, 4), { secondsPerFrame: 1, source: "assumed" }, "zaman: dizi yoksa varsayım");
+  eq(resolveFrameTiming([86390, 10, 20, 30], 4), { secondsPerFrame: 10, source: "dicom" }, "zaman: gece yarısı aşımı negatif fark elenir");
+  eq(resolveFrameTiming([0, 5, 2, 9], 4), { secondsPerFrame: 6, source: "dicom" }, "zaman: ters tek fark ortancada elenir");
+
+  // ── Yükleyici hizalaması: kesit sirasiyla AcquisitionTime dizisi ──
+  // (loadMedicalFiles async; dosya sonundaki çıkış denetimi bu bloğun İÇİNDE kapanır)
+  void (async () => {
+  const tinyDicom = (n: number, tm: string, fill: number): File => {
+    const meta = [
+      dcEl(0x0002, 0x0001, "OB", new Uint8Array([0, 1])),
+      dcUidEl(0x0002, 0x0002, "1.2.840.10008.5.1.4.1.1.2"),
+      dcUidEl(0x0002, 0x0003, `1.2.3.tm${n}`),
+      dcUidEl(0x0002, 0x0010, "1.2.840.10008.1.2.1"),
+      dcUidEl(0x0002, 0x0012, "1.2.826.0.1.3680043.8.498.1"),
+    ];
+    const glen = new Uint8Array(4);
+    new DataView(glen.buffer).setUint32(0, meta.reduce((a, p) => a + p.length, 0), true);
+    const dataset = [
+      dcUidEl(0x0008, 0x0016, "1.2.840.10008.5.1.4.1.1.2"),
+      dcUidEl(0x0008, 0x0018, `1.2.3.tm${n}`),
+      dcStr(0x0008, 0x0032, "TM", tm),
+      dcStr(0x0008, 0x0060, "CS", "CT"),
+      dcUidEl(0x0020, 0x000d, "1.2.3.tmStudy"),
+      dcUidEl(0x0020, 0x000e, "1.2.3.tmSeries"),
+      dcStr(0x0020, 0x0013, "IS", String(n)),
+      dcStr(0x0020, 0x1041, "DS", String(n)),
+      dcUs(0x0028, 0x0002, 1),
+      dcStr(0x0028, 0x0004, "CS", "MONOCHROME2"),
+      dcUs(0x0028, 0x0010, 2),
+      dcUs(0x0028, 0x0011, 2),
+      dcUs(0x0028, 0x0100, 8),
+      dcUs(0x0028, 0x0101, 8),
+      dcUs(0x0028, 0x0102, 7),
+      dcUs(0x0028, 0x0103, 0),
+      dcEl(0x7fe0, 0x0010, "OB", dcPad(new Uint8Array([fill, fill, fill, fill]), 0)),
+    ];
+    const bytes = dcConcat([new Uint8Array(128), dcEnc.encode("DICM"), dcEl(0x0002, 0x0000, "UL", glen), ...meta, ...dataset]);
+    return new File([bytes as BlobPart], `tm${n}.dcm`, { type: "application/dicom" });
+  };
+  const shuffled = [
+    tinyDicom(3, "101505.00", 60),
+    tinyDicom(1, "101500.00", 20),
+    tinyDicom(4, "101507.50", 80),
+    tinyDicom(2, "101502.50", 40),
+  ];
+  const loaded = await loadMedicalFiles(shuffled);
+  eq(loaded.length, 1, "yükleyici: tek zaman serisi kurulur");
+  const tmSeries = loaded[0];
+  eq(tmSeries?.acquisitionTimesSec, [36900, 36902.5, 36905, 36907.5], "yükleyici: AcquisitionTime kesit sırasıyla hizalı");
+  eq(tmSeries?.slices.map((s) => Math.round(s[0] ?? -1)), [20, 40, 60, 80], "yükleyici: kesitler de aynı sırada (hizalama tutarlı)");
+  eq(resolveFrameTiming(tmSeries?.acquisitionTimesSec, tmSeries?.slices.length ?? 0),
+    { secondsPerFrame: 2.5, source: "dicom" }, "uçtan uca: gerçek aralık çıkarılır");
+
+  ok(ui.includes("resolveFrameTiming"), "arayüz zaman aralığını çözer");
+  ok(ws.includes("acquisitionTimesSec: series.acquisitionTimesSec"), "arayüz zaman dizisini panele geçirir");
+  if (failed > 0) { console.error(`\n${failed} test başarısız`); process.exit(1); }
+  console.log("\nTüm inme paketi testleri geçti");
+  })();
+}

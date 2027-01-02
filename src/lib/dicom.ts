@@ -916,6 +916,8 @@ export async function loadMedicalFiles(
       slicePositions: positions,
       ipp: list.every((s) => s.ipp) ? list.map((s) => s.ipp!) : undefined,
       sliceGeometry: list.map((s) => s.sliceGeometry),
+      // Kesitlerle aynı sıra (list sıralaması sonrası map): dinamik açıdan hizalama korunur.
+      acquisitionTimesSec: list.map((s) => s.seriesTimeS ?? null),
       sopUids: list.every((s) => s.sopUid) ? list.map((s) => s.sopUid!) : undefined,
       sopClassUid: first.string("x00080016")?.trim(),
       pixelSpacingX,
