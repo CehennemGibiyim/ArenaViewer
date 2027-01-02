@@ -22,6 +22,7 @@ import { zipSync } from "fflate";
 import { loadMedicalFiles } from "@/lib/dicom";
 import { buildAnonymizedDicom } from "@/lib/dicomWrite";
 import { anonymizedPatientId } from "@/lib/dicomDeid";
+import { scanCornersForBurnedIn } from "@/lib/burnedIn";
 import { manifestCsv, type CohortManifestRow } from "@/lib/cohort";
 
 /** Bellek içi ZIP sınırları (sessiz kırpma yok — hepsi sonuçta bildirilir). */
@@ -65,6 +66,10 @@ export interface CohortZipResult {
   failures: CohortZipFailure[];
   /** Görüntü olmayan/desteklenmeyen instance sayısı (SR, PDF vb.). */
   skippedInstances: number;
+  /** Köşe yazısı şüphesi bulunan örnek sayısı (üçleme; tespit değildir). */
+  suspectInstances: number;
+  /** Köşe taraması gerçekten koşan örnek sayısı (boyut yeterliyse). */
+  scannedInstances: number;
 }
 
 export interface CohortZipOpts {
@@ -142,6 +147,8 @@ export async function buildCohortDicomZip(
   let files = 0;
   let instances = 0;
   let skippedInstances = 0;
+  let suspectInstances = 0;
+  let scannedInstances = 0;
   let sourceBytes = 0;
   let cursor = 0;
   let stopped = false;
@@ -180,6 +187,12 @@ export async function buildCohortDicomZip(
     }
     const series = seriesList.find((s) => s.slices.length > 0 && s.width > 0 && s.height > 0);
     if (!series) { skippedInstances++; return; }
+
+    // Köşe yazısı üçlemesi (w-deid): tespit değildir, piksel temizlenmez;
+    // şüphe yalnız EXPORT_INFO/denetime sayaç olarak yansır, örnek yine de yazılır.
+    const scan = scanCornersForBurnedIn(series.slices, series.width, series.height);
+    if (scan.sampledSlices.length > 0) scannedInstances++;
+    if (scan.suspect) suspectInstances++;
 
     const prefix = `study-${String(t.studyIdx + 1).padStart(2, "0")}/inst-${String(t.instIdx + 1).padStart(3, "0")}`;
     // Yazıcıdaki bayt doğrulama kapısı hata fırlatırsa instance izole başarısız sayılır
@@ -225,6 +238,7 @@ export async function buildCohortDicomZip(
     `Çalışma (dosyası olan): ${exportedStudies.size} / denenen ${takenStudies.length}`,
     `Görüntü örneği (instance): ${instances} · atlanan (görüntü olmayan): ${skippedInstances} · başarısız: ${failures.length}`,
     `DICOM dosyası: ${files}`,
+    `Köşe yazısı üçlemesi: taranan ${scannedInstances} örnek · şüphe ${suspectInstances} (tespit değildir; şüpheli örnekleri dosyalar açılmadan önce elle inceleyin).`,
     `Kaynak baytı: ${sourceBytes}`,
     `Kırpma: ${truncated ? truncateReasons.join("; ") : "yok"}`,
     "",
@@ -245,5 +259,7 @@ export async function buildCohortDicomZip(
     truncateReasons,
     failures,
     skippedInstances,
+    suspectInstances,
+    scannedInstances,
   };
 }

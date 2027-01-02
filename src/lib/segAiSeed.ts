@@ -20,7 +20,7 @@
  * değildir; kutu tohumu basit bağlantılı-bölge büyütmedir, eğitilmiş piksel
  * segmentasyonu değildir.
  */
-import { growRegion, type SegMask } from "./segmentation";
+import { growRegion, SEG_LABEL_MAX, type SegMask } from "./segmentation";
 
 export const AI_SEED_FORMAT = "atikviewer-ai-seed/v1";
 
@@ -38,6 +38,13 @@ export interface ModelMaskInput {
   modelId?: string;
   modelVersion?: string;
   confidence?: number;
+  /**
+   * Üreticinin bildirdiği segment/ROI etiketi (kurum sözlüğündeki ad).
+   * Köken kaydına yazılır ve editör segment adına yansır; verilmezse kayıt
+   * `null` olur (uydurma etiket basılmaz). Verilirse boş olamaz, en çok
+   * SEG_LABEL_MAX karakter.
+   */
+  segmentLabel?: string;
 }
 
 export interface BoxSeedInput {
@@ -61,6 +68,8 @@ export interface SeedProvenance {
   modelVersion: string;
   /** 0…1; model vermediyse `null` (uydurulmaz). */
   confidence: number | null;
+  /** Üreticinin bildirdiği segment etiketi; belirtilmediyse `null`. */
+  segmentLabel: string | null;
   createdAt: string;
   /** Hekim onayı (yoksa dışa aktarım kapalıdır). */
   confirmedAt: string | null;
@@ -112,16 +121,22 @@ export function unpackRle(rle: string, length: number): Uint8Array | null {
   return out;
 }
 
-function provenance(input: { modelId?: string; modelVersion?: string; confidence?: number }, source: SeedProvenance["source"], now: string): SeedProvenance {
+function provenance(
+  input: { modelId?: string; modelVersion?: string; confidence?: number; segmentLabel?: string },
+  source: SeedProvenance["source"],
+  now: string,
+): SeedProvenance {
   const confidence = typeof input.confidence === "number" && Number.isFinite(input.confidence)
     ? Math.min(1, Math.max(0, input.confidence))
     : null;
+  const lbl = typeof input.segmentLabel === "string" ? input.segmentLabel.trim() : "";
   return {
     format: AI_SEED_FORMAT,
     source,
     modelId: String(input.modelId ?? "bilinmeyen").slice(0, 120),
     modelVersion: String(input.modelVersion ?? "bilinmeyen").slice(0, 60),
     confidence,
+    segmentLabel: lbl ? lbl.slice(0, SEG_LABEL_MAX) : null,
     createdAt: now,
     confirmedAt: null,
     confirmedBy: null,
@@ -165,6 +180,13 @@ export function seedFromModelMask(
     const data = unpackRle(s.rle, px);
     if (!data) return { added: 0, slices: 0, error: `RLE çözülemedi ya da uzunluk tutmuyor (kesit ${s.slice})` };
     decoded.push({ slice: s.slice, data });
+  }
+  // Segment etiketi verildiyse geçerli olmalı; sessizce yok sayılmaz (köken kaydı yalan söylemesin).
+  if (input.segmentLabel !== undefined) {
+    const lbl = typeof input.segmentLabel === "string" ? input.segmentLabel.trim() : "";
+    if (!lbl || lbl.length > SEG_LABEL_MAX) {
+      return { added: 0, slices: 0, error: `segmentLabel geçersiz (boş olamaz, en çok ${SEG_LABEL_MAX} karakter).` };
+    }
   }
   let added = 0;
   let slices = 0;
@@ -258,7 +280,8 @@ export function aiSeedNote(p: SeedProvenance | null | undefined): string {
   const conf = p.confidence === null ? "güven belirtilmedi" : `güven ${(p.confidence * 100).toFixed(0)}%`;
   const src = p.source === "model-mask" ? "model maskesi" : "model kutusu + eşik";
   const onay = p.confirmedAt ? `hekim onayı ${p.confirmedAt}${p.confirmedBy ? ` (${p.confirmedBy})` : ""}` : "hekim onayı bekliyor";
-  return `AI tohumu — ${src} (${p.modelId} ${p.modelVersion}, ${conf}); ${onay}`;
+  const seg = p.segmentLabel ? `; segment: ${p.segmentLabel}` : "";
+  return `AI tohumu — ${src} (${p.modelId} ${p.modelVersion}, ${conf}${seg}); ${onay}`;
 }
 
 /** Hekim/kullanıcı onayını işler (yeni nesne; girdi değişmez). */
