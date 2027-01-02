@@ -17,7 +17,7 @@ import {
 } from "@/lib/stroke";
 import { ctpSvdSummary, ctpSvdText, parseCtpCurves, parseCtpRegions } from "@/lib/ctp";
 import {
-  buildSeries4D, formatCtpRegions, roiBoxes, seriesRegionCurves,
+  buildSeries4D, formatCtpRegions, resolveFrameTiming, roiBoxes, seriesRegionCurves,
   type LoadedCtpSeries, type RoiDef,
 } from "@/lib/ctpSeries";
 import { apiFetch } from "@/lib/csrfClient";
@@ -117,7 +117,10 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onSc
     if (defs.length < 2) { setCtpMsg("Seriden en az iki ROI gerekir (biri AIF olur): ad | x,y · ad | x,y"); return; }
     const bx = roiBoxes(defs, build.series.width, build.series.height);
     if ("error" in bx) { setCtpMsg(bx.error); return; }
-    const res = seriesRegionCurves(build.series, bx.boxes);
+    const timing = resolveFrameTiming(ctpSeries.acquisitionTimesSec, build.series.frames.length);
+    const res = seriesRegionCurves(build.series, bx.boxes, {
+      secondsPerFrame: timing.secondsPerFrame, timingSource: timing.source,
+    });
     if ("error" in res) { setCtpMsg(res.error); return; }
     setCtpText(formatCtpRegions(res.regions));
     setCtpMsg(`${res.note}\nEğriler yukarıdaki alana yazıldı; “CTP çöz” veya “Sunucuda hesapla + denetime yaz” ile işleyin.`);
@@ -466,7 +469,7 @@ export default function StructuredScorePanel({ modality, bodyPart, onApply, onSc
                 className="cursor-pointer rounded border border-cyan-400/40 px-2 py-0.5 text-[11px] font-bold text-[var(--ac-cyan200)] hover:bg-cyan-400/10 disabled:cursor-not-allowed disabled:opacity-40"
               >📐 Yüklü seriden eğri üret</button>
               <span className="text-[10px] text-[var(--sl500)]">
-                Kesitler zaman karesi sayılır (1 sn/kare varsayımı); merkezler normalize (0..1) koordinatlıdır.
+                Kesitler zaman karesi sayılır (aralık DICOM AcquisitionTime farklarından, yoksa 1 sn/kare varsayımı); merkezler normalize (0..1) koordinatlıdır.
               </span>
             </div>
             {ctpMsg && <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded bg-[var(--t10)] p-2 text-[10px] text-[var(--sl300)]">{ctpMsg}</pre>}

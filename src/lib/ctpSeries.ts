@@ -7,9 +7,11 @@
  * değerleridir; dönüşüm burada yalnız tip normalize eder (Float32Array kopyası).
  *
  * Dürüst sınırlar:
- * - Zaman aralığı DICOM'dan çıkarılmaz; varsayılan 1 sn/kare etiketlenir ve
- *   panel bunu kullanıcıya yazar. Gerçek CTP akışı (AcquisitionTime farkları)
- *   bu dilimin kapsamı dışındadır.
+ * - Zaman aralığı kesit AcquisitionTime'larından (ardı ardına pozitif
+ *   farkların ortancası) çıkarılabilir; etiket zamanları yoksa, kesitlerle
+ *   hizalı değilse veya yeterli fark yoksa 1 sn/kare VARSAYIMI kullanılır ve
+ *   ikisi de kullanıcıya aynen etiketlenir. Çok kareli dosyada tüm kareler
+ *   dosya zamanını paylaşır (fark 0) — o durumda varsayıma düşülür.
  * - Yalnız tek kesit konumundan gelen seriler (aynı x,y kutusu her karede)
  *   anlamlıdır; hacimsel (z yönünde yayvan) serilerde kutu her kesitte aynı
  *   piksel konumuna düşer — konum seçimi kullanıcı sorumluluğundadır.
@@ -35,6 +37,8 @@ export interface LoadedCtpSeries {
   pixelSpacing: number;
   pixelSpacingX?: number;
   sliceThickness: number;
+  /** Kesitlerle aynı sırada AcquisitionTime (saniye); yoksa zaman varsayımı kullanılır. */
+  acquisitionTimesSec?: readonly (number | null)[] | null;
 }
 
 export type SeriesBuild = { series: Series4D } | { error: string };
@@ -112,6 +116,46 @@ export function roiBoxes(defs: readonly RoiDef[], width: number, height: number)
   return { boxes };
 }
 
+export type FrameTimingSource = "dicom" | "assumed";
+
+export interface FrameTiming {
+  secondsPerFrame: number;
+  source: FrameTimingSource;
+}
+
+const medianOf = (xs: number[]): number => {
+  const s = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? (s[m] ?? 0) : ((s[m - 1] ?? 0) + (s[m] ?? 0)) / 2;
+};
+
+/**
+ * Kare aralığını kesit zamanlarından çıkarır. Koşullar (hepsi yoksa varsayım):
+ * dizi kare sayısıyla bire bir, ardışık çiftlerin en az ikisinde pozitif fark.
+ * Aynı zaman damgası (çok kareli dosya) ve gece yarısı aşımı farkları elenir;
+ * ortanca aykırı tek farka dayanıklıdır. Uydurma yapılmaz: emin olunamazsa
+ * 1 sn/kare varsayımı `assumed` olarak etiketlenir.
+ */
+export function resolveFrameTiming(
+  times: readonly (number | null)[] | null | undefined,
+  frameCount: number,
+): FrameTiming {
+  const assumed: FrameTiming = { secondsPerFrame: DEFAULT_SECONDS_PER_FRAME, source: "assumed" };
+  if (!times || times.length !== frameCount || frameCount < 3) return assumed;
+  const diffs: number[] = [];
+  for (let i = 1; i < times.length; i++) {
+    const a = times[i - 1];
+    const b = times[i];
+    if (typeof a !== "number" || typeof b !== "number" || !Number.isFinite(a) || !Number.isFinite(b)) continue;
+    const d = b - a;
+    if (d > 0) diffs.push(d);
+  }
+  if (diffs.length < 2) return assumed;
+  const med = medianOf(diffs);
+  if (!Number.isFinite(med) || med <= 0) return assumed;
+  return { secondsPerFrame: med, source: "dicom" };
+}
+
 export interface RegionCurvesResult {
   regions: RegionCurve[];
   /** Hareket düzeltmesi ve zaman varsayımı notu (kullanıcıya aynen gösterilir). */
@@ -121,12 +165,13 @@ export type RegionCurvesOutcome = RegionCurvesResult | { error: string };
 
 /**
  * Hareket düzeltmeli seriden her kutu için bölge eğrisi çıkarır.
- * `secondsPerFrame` verilmezse 1 sn/kare varsayılır ve nota yazılır.
+ * `secondsPerFrame` verilmezse 1 sn/kare varsayılır; kaynak `timingSource`
+ * ile nota aynen yazılır (DICOM'dan çıkarıldıysa "varsayım" denmez).
  */
 export function seriesRegionCurves(
   series: Series4D,
   boxes: readonly RoiBox[],
-  opts: { secondsPerFrame?: number } = {},
+  opts: { secondsPerFrame?: number; timingSource?: FrameTimingSource } = {},
 ): RegionCurvesOutcome {
   const spf = opts.secondsPerFrame ?? DEFAULT_SECONDS_PER_FRAME;
   if (!Number.isFinite(spf) || spf <= 0) return { error: "Kare başına süre geçersiz." };
@@ -138,9 +183,12 @@ export function seriesRegionCurves(
       voxels: b.voxels.length,
       curve: roiCurve(corrected, b.voxels, { secondsPerFrame: spf }),
     }));
+    const timingNote = opts.timingSource === "dicom"
+      ? `Zaman ekseni: DICOM AcquisitionTime farklarının ortancası (${spf} sn/kare).`
+      : `Zaman ekseni: ${spf} sn/kare varsayımı (DICOM'dan çıkarılmadı).`;
     const note = [
       `Hareket düzeltmesi: ${motion.note}`,
-      `Zaman ekseni: ${spf} sn/kare varsayımı (DICOM'dan çıkarılmadı).`,
+      timingNote,
     ].join(" ");
     return { regions, note };
   } catch (e) {
